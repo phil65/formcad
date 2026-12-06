@@ -1,17 +1,37 @@
+export {
+  type OrthographicView,
+  type ProjectedSvg,
+  type ProjectSvgOptions,
+  projectFourViewSvg,
+} from "./drawing.ts";
 export { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
-export { CAD_RECIPE_SCHEMA } from "./schema.ts";
+export {
+  type CounterboreSpec,
+  type CountersinkSpec,
+  type HoleFit,
+  type HoleOptions,
+  METRIC_HOLES,
+  type MetricFastenerSpec,
+  type MetricSize,
+} from "./holes.ts";
+export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.ts";
 export {
   type CadRecipe,
   type EdgeSelectorSpec,
   evalNumber,
   type FaceSelectorSpec,
   type NumExpr,
+  RecipeCache,
+  type RecipeCacheStats,
   type RecipeLoopSpec,
   type RecipeProfileSpec,
   type RecipeResult,
   type RecipeStep,
+  type RunRecipeOptions,
   runRecipe,
 } from "./recipe.ts";
+export { CAD_RECIPE_SCHEMA } from "./schema.ts";
+export { CadScope, withScope } from "./scope.ts";
 export {
   type AxisName,
   EdgeQuery,
@@ -36,6 +56,7 @@ export {
   type WasmSource,
 } from "./solid.ts";
 export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.ts";
+export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.ts";
 export type {
   BoundsInfo,
   CheckInfo,

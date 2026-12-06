@@ -251,6 +251,7 @@ export const CAD_RECIPE_SCHEMA = {
             "fillet",
             "chamfer",
             "split",
+            "hole",
             "shell",
             "offsetFaces",
             "offsetSolid",

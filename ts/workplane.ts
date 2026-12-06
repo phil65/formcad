@@ -1,0 +1,330 @@
+import type { CounterboreSpec, CountersinkSpec, HoleFit, MetricSize } from "./holes.ts";
+import { Path2DBuilder } from "./path2d.ts";
+import type { Sketch, Solid } from "./solid.ts";
+import type { ExtrudeOptions, LoopSpec, PlaneSpec, Vec2, Vec3 } from "./types.ts";
+
+function normalize3(v: Vec3): [number, number, number] {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  if (l <= 1e-12) throw new Error("Plane normal must be non-zero");
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+function cross3(a: Vec3, b: Vec3): [number, number, number] {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+/** Builds a right-handed orthonormal plane frame `{ origin, x, y }` with `x × y = normal`. */
+export function planeFromOriginNormal(
+  origin: Vec3,
+  normal: Vec3,
+): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
+  const n = normalize3(normal);
+  // Pick a predictable horizontal X axis for top/bottom faces
+  let x: [number, number, number];
+  if (Math.abs(n[2]) > 0.99) {
+    x = [1, 0, 0];
+  } else {
+    x = normalize3(cross3([0, 0, 1], n));
+  }
+  const y = normalize3(cross3(n, x));
+  return { origin: [origin[0], origin[1], origin[2]], x, y, normal: n };
+}
+
+export interface WorkplaneHoleOptions {
+  /** Single 2D `[u, v]` or array of 2D positions on this workplane (default `[0, 0]`). */
+  at?: Vec2 | readonly Vec2[];
+  diameter?: number;
+  size?: MetricSize;
+  fit?: HoleFit;
+  depth?: number;
+  counterbore?: CounterboreSpec | boolean;
+  countersink?: CountersinkSpec | boolean;
+}
+
+/**
+ * Face-relative 2D/3D CAD workplane (CadQuery / build123d style).
+ *
+ * Create via `solid.workplane(f => f.top())` or `Workplane.xy()`, then sketch shapes
+ * and call `.extrude(h)` (unions onto parent solid), `.cut(depth)`, `.cutThruAll()`, or `.hole(...)`.
+ */
+export class Workplane {
+  readonly #origin: Vec3;
+  readonly #x: Vec3;
+  readonly #y: Vec3;
+  readonly #normal: Vec3;
+  readonly #base: Solid | null;
+  readonly #pendingLoop: LoopSpec | null;
+  readonly #pendingHoles: LoopSpec[];
+
+  /** @internal */
+  constructor(
+    frame: { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 },
+    base: Solid | null = null,
+    pendingLoop: LoopSpec | null = null,
+    pendingHoles: LoopSpec[] = [],
+  ) {
+    this.#origin = frame.origin;
+    this.#x = frame.x;
+    this.#y = frame.y;
+    this.#normal = frame.normal;
+    this.#base = base;
+    this.#pendingLoop = pendingLoop;
+    this.#pendingHoles = pendingHoles;
+  }
+
+  static xy(z = 0, base: Solid | null = null): Workplane {
+    return new Workplane(planeFromOriginNormal([0, 0, z], [0, 0, 1]), base);
+  }
+
+  static xz(y = 0, base: Solid | null = null): Workplane {
+    return new Workplane(
+      { origin: [0, y, 0], x: [1, 0, 0], y: [0, 0, -1], normal: [0, 1, 0] },
+      base,
+    );
+  }
+
+  static yz(x = 0, base: Solid | null = null): Workplane {
+    return new Workplane(planeFromOriginNormal([x, 0, 0], [1, 0, 0]), base);
+  }
+
+  static fromOriginNormal(origin: Vec3, normal: Vec3, base: Solid | null = null): Workplane {
+    return new Workplane(planeFromOriginNormal(origin, normal), base);
+  }
+
+  get plane(): PlaneSpec {
+    return { origin: this.#origin, x: this.#x, y: this.#y };
+  }
+
+  get origin(): Vec3 {
+    return this.#origin;
+  }
+
+  get normal(): Vec3 {
+    return this.#normal;
+  }
+
+  /** Converts a 2D point `[u, v]` on this workplane into 3D world coordinates. */
+  toWorld(pt: Vec2, normalOffset = 0): Vec3 {
+    return [
+      this.#origin[0] + pt[0] * this.#x[0] + pt[1] * this.#y[0] + normalOffset * this.#normal[0],
+      this.#origin[1] + pt[0] * this.#x[1] + pt[1] * this.#y[1] + normalOffset * this.#normal[1],
+      this.#origin[2] + pt[0] * this.#x[2] + pt[1] * this.#y[2] + normalOffset * this.#normal[2],
+    ];
+  }
+
+  /** Shifts this workplane along its normal by `distance` mm. */
+  offset(distance: number): Workplane {
+    return new Workplane(
+      {
+        origin: this.toWorld([0, 0], distance),
+        x: this.#x,
+        y: this.#y,
+        normal: this.#normal,
+      },
+      this.#base,
+      this.#pendingLoop,
+      this.#pendingHoles,
+    );
+  }
+
+  /** Shifts the workplane's 2D origin to `[u, v]` in local plane coordinates. */
+  moveOrigin(u: number, v: number): Workplane {
+    return new Workplane(
+      {
+        origin: this.toWorld([u, v]),
+        x: this.#x,
+        y: this.#y,
+        normal: this.#normal,
+      },
+      this.#base,
+      this.#pendingLoop,
+      this.#pendingHoles,
+    );
+  }
+
+  rect(width: number, height: number, center: Vec2 = [0, 0]): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      { kind: "rect", width, height, center },
+      [],
+    );
+  }
+
+  roundedRect(width: number, height: number, radius: number, center: Vec2 = [0, 0]): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      { kind: "roundedRect", width, height, radius, center },
+      [],
+    );
+  }
+
+  circle(radius: number, center: Vec2 = [0, 0]): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      { kind: "circle", radius, center },
+      [],
+    );
+  }
+
+  slot(length: number, width: number, center: Vec2 = [0, 0]): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      { kind: "slot", length, width, center },
+      [],
+    );
+  }
+
+  polygon(points: Vec2[]): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      { kind: "polygon", points },
+      [],
+    );
+  }
+
+  /** Builds a custom 2D path on this workplane using a `Path2DBuilder` callback. */
+  path(build: (p: Path2DBuilder) => Path2DBuilder | void): Workplane {
+    const pb = new Path2DBuilder(this.plane);
+    build(pb);
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      pb.toLoop(),
+      [],
+    );
+  }
+
+  /** Adds a 2D hole loop inside the pending workplane sketch. */
+  addHole(loop: LoopSpec): Workplane {
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      this.#pendingLoop,
+      [...this.#pendingHoles, loop],
+    );
+  }
+
+  /** Uses an existing `Sketch`'s loops on this workplane. */
+  fromSketch(sketch: Sketch): Workplane {
+    const prof = sketch.toProfile();
+    return new Workplane(
+      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
+      this.#base,
+      prof.outer,
+      prof.holes ?? [],
+    );
+  }
+
+  #requireLoop(): LoopSpec {
+    if (!this.#pendingLoop) {
+      throw new Error("Workplane has no active 2D profile; call .rect(), .circle(), .slot(), .polygon(), or .path() first");
+    }
+    return this.#pendingLoop;
+  }
+
+  /**
+   * Extrudes the active 2D profile along the workplane normal by `distance` mm.
+   * When attached to a parent `Solid` and `combine !== false`, automatically unions the boss
+   * onto the parent solid (overlapping by a tiny epsilon to guarantee clean B-Rep union).
+   */
+  extrude(distance: number, opts: ExtrudeOptions & { combine?: boolean } = {}): Solid {
+    const outer = this.#requireLoop();
+    const SolidCtor = getSolidCtor();
+    const combine = opts.combine !== false && this.#base !== null;
+    // Slight inward start overlap when bossing onto a parent face avoids coplanar tangency
+    const start = opts.start ?? (combine && distance > 0 ? -0.05 : undefined);
+    const end = opts.end ?? (start !== undefined ? distance : undefined);
+    const feature = SolidCtor.extrude(
+      { plane: this.plane, outer, holes: this.#pendingHoles },
+      distance,
+      { ...opts, start, end },
+    );
+    if (!combine || !this.#base) return feature;
+    const combined = this.#base.union(feature);
+    feature.dispose();
+    return combined;
+  }
+
+  /**
+   * Cuts a pocket of `depth` mm into the parent solid along `-normal`.
+   * Starts slightly proud of the face (`+0.5 mm`) so cuts always pierce cleanly without slivers.
+   */
+  cut(depth: number, opts: { draftDeg?: number } = {}): Solid {
+    if (!this.#base) {
+      throw new Error("Workplane.cut() requires a parent Solid (create via solid.workplane(...))");
+    }
+    const outer = this.#requireLoop();
+    const SolidCtor = getSolidCtor();
+    const tool = SolidCtor.extrude(
+      { plane: this.plane, outer, holes: this.#pendingHoles },
+      -(depth + 0.5),
+      { start: -depth, end: 0.5, draftDeg: opts.draftDeg },
+    );
+    const result = this.#base.subtract(tool);
+    tool.dispose();
+    return result;
+  }
+
+  /** Cuts all the way through the parent solid along `-normal`. */
+  cutThruAll(): Solid {
+    if (!this.#base) {
+      throw new Error("Workplane.cutThruAll() requires a parent Solid");
+    }
+    const sz = this.#base.measure().bounds.size;
+    const span = Math.hypot(sz[0], sz[1], sz[2]) + 10;
+    return this.cut(span);
+  }
+
+  /**
+   * Drills one or more holes into the parent solid at 2D workplane coordinates `at`.
+   */
+  hole(opts: WorkplaneHoleOptions): Solid {
+    if (!this.#base) {
+      throw new Error("Workplane.hole() requires a parent Solid");
+    }
+    const rawAt = opts.at ?? ([0, 0] as Vec2);
+    const positions: readonly Vec2[] =
+      Array.isArray(rawAt) && typeof rawAt[0] === "number"
+        ? [rawAt as unknown as Vec2]
+        : (rawAt as readonly Vec2[]);
+    const dir: Vec3 = [-this.#normal[0], -this.#normal[1], -this.#normal[2]];
+
+    let current = this.#base;
+    let ownsCurrent = false;
+    for (const pt of positions) {
+      const next = current.hole({
+        at: this.toWorld(pt),
+        direction: dir,
+        diameter: opts.diameter,
+        size: opts.size,
+        fit: opts.fit,
+        depth: opts.depth,
+        counterbore: opts.counterbore,
+        countersink: opts.countersink,
+      });
+      if (ownsCurrent) current.dispose();
+      current = next;
+      ownsCurrent = true;
+    }
+    return current;
+  }
+}
+
+// Late binding avoids circular module init between solid.ts and workplane.ts
+let solidCtorRef: typeof Solid | null = null;
+export function bindWorkplaneSolidCtor(ctor: typeof Solid): void {
+  solidCtorRef = ctor;
+}
+function getSolidCtor(): typeof Solid {
+  if (!solidCtorRef) throw new Error("Workplane Solid constructor not bound");
+  return solidCtorRef;
+}

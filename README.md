@@ -8,39 +8,51 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 
 ## Features
 
-- **Exact B-Rep solids & operations:** `box`, `cylinder`, `cone`, `sphere`, `torus`, 2D `Sketch` (`rect`, `roundedRect`, `circle`, `slot`, `polygon`, custom segments + holes), `extrude` (with optional draft), `revolve`, `sweep`, `loft`, `screwSweep` (helical coils/threads).
+- **Exact B-Rep solids & operations:** `box`, `cylinder`, `cone`, `sphere`, `torus`, 2D `Sketch` (`rect`, `roundedRect`, `circle`, `slot`, `polygon`, fluent `Sketch.path()` with `.filletCorners()`, exact 2D `union`/`subtract`/`intersect`), `extrude` (with optional draft), `revolve`, `sweep`, `loft`, `screwSweep` (helical coils/threads).
+- **Face-relative `Workplane` & first-class `hole()`:** `solid.workplane(f => f.top()).rect(24, 18).extrude(8)`, `.cut(4)`, `.cutThruAll()`, and `.hole({ size: "M3", counterbore: true })` (ISO 273 `M2`–`M8` clearance/tap/counterbore/countersink presets).
 - **Booleans & local B-Rep ops:** `union`, `subtract`, `intersect`, `split` (by plane), rolling-ball `fillet` & `chamfer` (including `followTangent` tangent-chain propagation and asymmetric two-distance / distance+angle chamfers), `shell` (hollowing), `offsetFaces`, `offsetSolid`, `draft`, plus `translate`, `rotate`, `scale`, `mirror`.
+- **Automatic WASM memory arena (`withScope`):** chain operations freely without leaking intermediate WASM handles.
 - **Fluent topology selectors:** `solid.fillet(e => e.vertical(), 4)`, `solid.chamfer(e => e.top(), 1.5)`, `solid.shell(f => f.top(), -2.5)` — resolved against exact B-Rep faces and edges.
-- **Declarative parametric JSON recipes (`runRecipe` + `CAD_RECIPE_SCHEMA`):** compact, LLM- and diff-friendly JSON format with named numeric parameters, arithmetic expressions, linear/circular patterns, declarative selectors, and exported JSON Schema draft-07.
+- **Declarative parametric JSON recipes (`runRecipe` + `RecipeCache` + `CAD_RECIPE_SCHEMA`):** compact JSON format with named parameters, arithmetic expressions, linear/circular patterns, declarative selectors, and **step-level LRU memoization** for fast slider rebuilds.
+- **Exact 2D vector engineering drawings (HLR SVG):** `solid.projectSvg("front" | "top" | "right" | "iso")` and `projectFourViewSvg(solid)` emit exact visible + dashed hidden SVG paths directly from `solidcore_ops::hlr`.
 - **Exact measurement, health checks & topology inspection:** analytical volume, surface area, centroid, tight bounding box, manifold check, `check("geometry")`, point classification, face/edge listings, and compact LLM-readable summaries (`summarizeSolid`).
 - **CAD & 3D-printing I/O:**
   - **STEP AP242** export (single part & multi-body colored assemblies) + **STEP import**
-  - **Binary STL** export
-  - **Multi-color 3MF** export (millimeters, ready for PrusaSlicer / OrcaSlicer / Bambu Studio)
-  - **Binary glTF 2.0 (GLB)** export (Y-up meters, PBR materials)
+  - **2D Engineering Drawing SVG** (exact hidden-line removal)
+  - **Binary STL**, **multi-color 3MF**, and **binary glTF 2.0 (GLB)** export
   - Indexed `MeshData` (`Float32Array` positions/normals, `Uint32Array` indices/faceIds, B-Rep edge polylines) + `toFlatTriangles()` helper
-- **Drop-in Web Worker adapter** (`solidcraft-wasm/worker`) with zero-copy `Transferable` buffers and built-in `runRecipe` + `importStep`.
-- **CLI** (`solidcraft-wasm build | inspect | schema`) for headless builds, parameter overrides, and CI pipelines.
+- **Drop-in Web Worker adapter** (`solidcraft-wasm/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, `runRecipe`, and `importStep`.
+- **CLI** (`solidcraft-wasm build | inspect | schema`) for headless builds (`step|3mf|stl|glb|svg`), parameter overrides, and CI pipelines.
 
 ## Quick Start
 
-### Imperative TypeScript API
+### Imperative TypeScript API (`withScope` + `Workplane` + `hole`)
 
 ```ts
-import { init, Solid, Sketch } from "solidcraft-wasm";
+import { init, Solid, withScope, projectFourViewSvg } from "solidcraft-wasm";
 
 await init();
 
-const mount = Solid.box(60, 60, 6, { center: [true, true, false] })
-  .fillet((e) => e.vertical(), 6)
-  .subtract(Solid.cylinder(11.25, 10, { origin: [0, 0, -2] }))
-  .withName("NEMA17_Mount")
-  .withColor("#2563eb");
+const mount = withScope(() =>
+  Solid.box(60, 60, 6, { center: [true, true, false] })
+    .fillet((e) => e.vertical(), 6)
+    .workplane((f) => f.top())
+    .circle(11.25)
+    .cutThruAll()
+    .workplane((f) => f.top())
+    .hole({
+      at: [[-15.5, -15.5], [15.5, -15.5], [-15.5, 15.5], [15.5, 15.5]],
+      size: "M3",
+      counterbore: true,
+    })
+    .withName("NEMA17_Mount")
+    .withColor("#2563eb"),
+);
 
-console.log(mount.measure()); // exact volume, area, bounds, manifold check
-const stepText = mount.toStep(); // ISO 10303-21 AP242 STEP
-const threemf = mount.to3mf();   // multi-color 3MF bytes
-const mesh = mount.tessellate(); // positions, normals, indices, faceIds, edgePolylines
+console.log(mount.measure());            // exact volume, area, bounds, manifold check
+const stepText = mount.toStep();         // ISO 10303-21 AP242 STEP
+const drawingSvg = projectFourViewSvg(mount); // 4-view HLR engineering drawing SVG
+const threemf = mount.to3mf();           // multi-color 3MF bytes
 
 mount.dispose();
 ```

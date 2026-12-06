@@ -1,3 +1,4 @@
+import { projectFourViewSvg } from "./drawing.ts";
 import {
   export3mfAssembly,
   exportGlbAssembly,
@@ -6,11 +7,11 @@ import {
   init,
   type Solid,
 } from "./solid.ts";
-import { type CadRecipe, runRecipe } from "./recipe.ts";
+import { type CadRecipe, RecipeCache, type RecipeCacheStats, runRecipe } from "./recipe.ts";
 import { summarizeScene } from "./summary.ts";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.ts";
 
-export type ExportFormat = "step" | "stl" | "3mf" | "glb";
+export type ExportFormat = "step" | "stl" | "3mf" | "glb" | "svg";
 
 export type WorkerRequest =
   | {
@@ -47,6 +48,7 @@ export type WorkerResponse =
       params: Record<string, number>;
       bodies: WorkerBodyOutput[];
       summary: string;
+      cacheStats?: RecipeCacheStats;
       exported?: Uint8Array | string;
     }
   | {
@@ -85,6 +87,8 @@ function packSolids(
     exported = export3mfAssembly(solids, options.chordTolerance);
   } else if (options.exportFormat === "glb") {
     exported = exportGlbAssembly(solids, { chordTolerance: options.chordTolerance });
+  } else if (options.exportFormat === "svg" && solids.length > 0) {
+    exported = projectFourViewSvg(solids[0], { title: options.baseName });
   }
 
   const transfer: Transferable[] = [];
@@ -108,12 +112,13 @@ function packSolids(
  */
 export function startCadWorker(wasmUrl?: string | URL): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+  const cache = new RecipeCache(64);
   scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const req = event.data;
     try {
       await init(wasmUrl);
       if (req.kind === "runRecipe") {
-        const res = runRecipe(req.recipe, req.paramOverrides);
+        const res = runRecipe(req.recipe, { paramOverrides: req.paramOverrides, cache });
         try {
           const { bodies, exported, transfer } = packSolids(res.outputs, {
             baseName: req.recipe.name ?? "model",
@@ -127,6 +132,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             params: res.params,
             bodies,
             summary: res.summary,
+            cacheStats: res.cacheStats,
             exported,
           };
           scope.postMessage(reply, transfer);

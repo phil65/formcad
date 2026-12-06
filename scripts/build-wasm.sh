@@ -18,7 +18,10 @@ wasm-bindgen "$RAW_WASM" \
   --out-dir "$OUT_DIR" \
   --out-name solidcraft_wasm
 
-if [ "${WASM_OPT:-1}" != "0" ] && command -v wasm-opt >/dev/null 2>&1; then
+# Rust's release profile (opt-level="s", thin LTO, stripped) already produces a ~7.2 MB Brotli /
+# ~11.8 MB gzip WASM binary in seconds. Pass WASM_OPT=1 to additionally run `wasm-opt -Oz`
+# (saves ~8 MB uncompressed on disk at the cost of ~10+ min compile time).
+if [ "${WASM_OPT:-0}" = "1" ] && command -v wasm-opt >/dev/null 2>&1; then
   OPT_LEVEL="${WASM_OPT_LEVEL:--Oz}"
   echo "==> Running wasm-opt $OPT_LEVEL"
   wasm-opt "$OPT_LEVEL" --enable-bulk-memory --enable-nontrapping-float-to-int \
@@ -34,6 +37,6 @@ LC_ALL=C printf "==> Output: %s\n" "$WASM_FILE"
 LC_ALL=C printf "    raw:  %.2f MB (%d bytes)\n" "$(LC_ALL=C awk "BEGIN {print $RAW_BYTES / 1048576}")" "$RAW_BYTES"
 LC_ALL=C printf "    gzip: %.2f MB (%d bytes)\n" "$(LC_ALL=C awk "BEGIN {print $GZIP_BYTES / 1048576}")" "$GZIP_BYTES"
 if command -v brotli >/dev/null 2>&1; then
-  BR_BYTES=$(brotli -q 11 -c "$WASM_FILE" | wc -c)
+  BR_BYTES=$(brotli -q 6 -c "$WASM_FILE" | wc -c)
   LC_ALL=C printf "    br:   %.2f MB (%d bytes)\n" "$(LC_ALL=C awk "BEGIN {print $BR_BYTES / 1048576}")" "$BR_BYTES"
 fi

@@ -1,4 +1,5 @@
 mod export;
+mod hlr_svg;
 mod profile;
 mod topology;
 
@@ -22,6 +23,7 @@ use crate::export::{
     body_diagonal, export_step_multi, export_step_single, import_step_text, tessellate_record,
     write_binary_stl,
 };
+use crate::hlr_svg::project_record_svg;
 use crate::profile::{Curve3Spec, ProfileSpec, profile_to_region, profile_to_sweep_curves};
 use crate::topology::{extract_measure, extract_topology};
 
@@ -865,6 +867,36 @@ impl WasmSolid {
         serde_json::to_string(&record).map_err(js_err)
     }
 
+    /// Computes an exact 2D orthographic hidden-line drawing (SVG + stats JSON)
+    /// using `solidcore_ops::hlr`.
+    #[wasm_bindgen(js_name = "projectSvgJson")]
+    pub fn project_svg_json(
+        &self,
+        view_name: Option<String>,
+        dir_json: Option<String>,
+        up_json: Option<String>,
+        show_hidden: Option<bool>,
+    ) -> Result<String, JsError> {
+        let (record, _order) = self.body.to_record().map_err(js_err)?;
+        let custom_dir: Option<[f64; 3]> = match dir_json.as_deref() {
+            Some(s) if !s.trim().is_empty() => Some(serde_json::from_str(s).map_err(js_err)?),
+            _ => None,
+        };
+        let custom_up: Option<[f64; 3]> = match up_json.as_deref() {
+            Some(s) if !s.trim().is_empty() => Some(serde_json::from_str(s).map_err(js_err)?),
+            _ => None,
+        };
+        let proj = project_record_svg(
+            &record,
+            view_name.as_deref(),
+            custom_dir,
+            custom_up,
+            show_hidden.unwrap_or(true),
+        )
+        .map_err(js_err)?;
+        serde_json::to_string(&proj).map_err(js_err)
+    }
+
     #[wasm_bindgen(js_name = "fromBrepJson")]
     pub fn from_brep_json(json: &str) -> Result<WasmSolid, JsError> {
         let record: Brep = serde_json::from_str(json).map_err(js_err)?;
@@ -909,4 +941,137 @@ pub fn import_step(step_text: &str) -> Result<Vec<WasmSolid>, JsError> {
         .into_iter()
         .map(|(name, body)| WasmSolid::with_meta(body, name, None))
         .collect())
+}
+
+/// Exact 2D planar boolean (`"union" | "subtract" | "intersect"`) between two profiles,
+/// returning an extruded `WasmSolid` along the first profile's plane normal.
+#[wasm_bindgen(js_name = "extrudeProfileBoolean")]
+pub fn extrude_profile_boolean(
+    profile_a_json: &str,
+    profile_b_json: &str,
+    op: &str,
+    distance: f64,
+) -> Result<WasmSolid, JsError> {
+    let spec_a: ProfileSpec = serde_json::from_str(profile_a_json).map_err(js_err)?;
+    let spec_b: ProfileSpec = serde_json::from_str(profile_b_json).map_err(js_err)?;
+    let (plane, reg_a) = profile_to_region(&spec_a).map_err(js_err)?;
+    let (_plane_b, reg_b) = profile_to_region(&spec_b).map_err(js_err)?;
+    let bool_op = match op {
+        "union" => BooleanOp::Union,
+        "subtract" => BooleanOp::Subtract,
+        "intersect" => BooleanOp::Intersect,
+        other => {
+            return Err(js_err(format!(
+                "unknown 2D boolean op '{other}' (use union, subtract, or intersect)"
+            )));
+        }
+    };
+    let merged = prism::planar_regions_boolean(&[reg_a], &[reg_b], bool_op, 1e-6).map_err(js_err)?;
+    if merged.is_empty() {
+        return Err(js_err("2D boolean produced an empty region"));
+    }
+    let (start, end) = if distance >= 0.0 {
+        (0.0, distance)
+    } else {
+        (distance, 0.0)
+    };
+    let body = prism::extrude_planar_regions(&plane, &merged, start, end).map_err(js_err)?;
+    Ok(WasmSolid::new(body))
+}
+
+/// Computes an exact 2D planar boolean (`"union" | "subtract" | "intersect"`) between two
+/// `ProfileSpec` objects and returns the resulting `ProfileSpec[]` JSON (`segments` loops).
+#[wasm_bindgen(js_name = "booleanProfilesJson")]
+pub fn boolean_profiles_json(
+    profile_a_json: &str,
+    profile_b_json: &str,
+    op: &str,
+) -> Result<String, JsError> {
+    use solidcore_record::Seg2;
+
+    #[derive(Serialize)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    enum OutSeg {
+        Line { a: [f64; 2], b: [f64; 2] },
+        Arc { center: [f64; 2], radius: f64, start: f64, sweep: f64 },
+        Cubic { p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2] },
+    }
+    #[derive(Serialize)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    enum OutLoop {
+        Segments { segments: Vec<OutSeg> },
+    }
+    #[derive(Serialize)]
+    struct OutProfile {
+        outer: OutLoop,
+        holes: Vec<OutLoop>,
+    }
+
+    let convert_seg = |s: &Seg2| -> Result<OutSeg, JsError> {
+        match *s {
+            Seg2::Line { a, b } => Ok(OutSeg::Line {
+                a: [a.x, a.y],
+                b: [b.x, b.y],
+            }),
+            Seg2::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            } => Ok(OutSeg::Arc {
+                center: [center.x, center.y],
+                radius,
+                start,
+                sweep,
+            }),
+            Seg2::Cubic { p0, p1, p2, p3 } => Ok(OutSeg::Cubic {
+                p0: [p0.x, p0.y],
+                p1: [p1.x, p1.y],
+                p2: [p2.x, p2.y],
+                p3: [p3.x, p3.y],
+            }),
+            _ => Err(js_err("unsupported segment kind in 2D boolean output")),
+        }
+    };
+
+    let spec_a: ProfileSpec = serde_json::from_str(profile_a_json).map_err(js_err)?;
+    let spec_b: ProfileSpec = serde_json::from_str(profile_b_json).map_err(js_err)?;
+    let (_plane, reg_a) = profile_to_region(&spec_a).map_err(js_err)?;
+    let (_plane_b, reg_b) = profile_to_region(&spec_b).map_err(js_err)?;
+    let bool_op = match op {
+        "union" => BooleanOp::Union,
+        "subtract" => BooleanOp::Subtract,
+        "intersect" => BooleanOp::Intersect,
+        other => {
+            return Err(js_err(format!(
+                "unknown 2D boolean op '{other}' (use union, subtract, or intersect)"
+            )));
+        }
+    };
+    let regions = prism::planar_regions_boolean(&[reg_a], &[reg_b], bool_op, 1e-6).map_err(js_err)?;
+    let mut out = Vec::with_capacity(regions.len());
+    for reg in &regions {
+        let outer_segs = reg
+            .outer
+            .segs
+            .iter()
+            .map(convert_seg)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut holes = Vec::with_capacity(reg.holes.len());
+        for h in &reg.holes {
+            let h_segs = h
+                .segs
+                .iter()
+                .map(convert_seg)
+                .collect::<Result<Vec<_>, _>>()?;
+            holes.push(OutLoop::Segments { segments: h_segs });
+        }
+        out.push(OutProfile {
+            outer: OutLoop::Segments {
+                segments: outer_segs,
+            },
+            holes,
+        });
+    }
+    serde_json::to_string(&out).map_err(js_err)
 }

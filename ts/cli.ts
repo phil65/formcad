@@ -9,6 +9,7 @@ import {
   exportStepAssembly,
   importStep,
   init,
+  projectFourViewSvg,
   runRecipe,
   type Solid,
   summarizeScene,
@@ -17,7 +18,7 @@ import {
 function usage(): string {
   return [
     "Usage:",
-    "  solidcraft-wasm build <recipe.json> [-o <out.step|3mf|stl|glb>] [--param k=v] [--inspect]",
+    "  solidcraft-wasm build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
     "  solidcraft-wasm inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  solidcraft-wasm schema",
   ].join("\n");
@@ -91,6 +92,10 @@ async function writeExport(solids: readonly Solid[], outPath: string): Promise<n
       break;
     case ".glb":
       data = exportGlbAssembly(solids);
+      break;
+    case ".svg":
+      if (solids.length === 0) throw new Error("SVG export requires at least 1 output body");
+      data = projectFourViewSvg(solids[0], { title: path.basename(outPath, ext) });
       break;
     case ".stl":
       if (solids.length !== 1) {

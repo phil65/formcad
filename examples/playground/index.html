@@ -326,6 +326,7 @@
           </div>
           <div class="hud-group">
             <button data-export="step">Export STEP</button>
+            <button data-export="svg">Export 2D SVG</button>
             <button data-export="3mf">Export 3MF</button>
             <button data-export="stl">Export STL</button>
             <button data-export="glb">Export GLB</button>
@@ -682,7 +683,11 @@
         const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
         const allManifold = res.bodies.every((b) => b.measure.isManifold);
         setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
-        timingBadge.textContent = `${dt} ms · ${res.bodies.length} body · ${totalTris.toLocaleString()} tris`;
+        const cacheNote =
+          res.cacheStats && res.cacheStats.hits > 0
+            ? ` · ${res.cacheStats.hits}/${res.cacheStats.hits + res.cacheStats.misses} cached`
+            : "";
+        timingBadge.textContent = `${dt} ms${cacheNote} · ${res.bodies.length} body · ${totalTris.toLocaleString()} tris`;
         countsBadge.textContent = res.bodies
           .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
           .join(" + ");

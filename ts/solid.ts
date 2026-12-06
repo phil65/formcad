@@ -1,10 +1,15 @@
 import wasmInit, {
+  booleanProfilesJson as wasmBooleanProfilesJson,
   exportStepAssembly as wasmExportStepAssembly,
   importStep as wasmImportStep,
   version as wasmVersion,
   WasmSolid,
 } from "../pkg/solidcraft_wasm.js";
+import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.ts";
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
+import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.ts";
+import { Path2DBuilder } from "./path2d.ts";
+import { registerScopedSolid } from "./scope.ts";
 import {
   type EdgeSelectorFn,
   type FaceSelectorFn,
@@ -28,6 +33,7 @@ import type {
   Vec2,
   Vec3,
 } from "./types.ts";
+import { bindWorkplaneSolidCtor, Workplane } from "./workplane.ts";
 
 let initPromise: Promise<void> | null = null;
 let initialized = false;
@@ -136,6 +142,7 @@ export class Solid {
   /** @internal */
   constructor(raw: WasmSolid) {
     this.#raw = raw;
+    registerScopedSolid(this);
   }
 
   /** @internal */
@@ -461,6 +468,89 @@ export class Solid {
     return behind;
   }
 
+  /**
+   * Creates a face-relative `Workplane` anchored at the center & outward normal of the
+   * first planar face matching `faceSelector` (e.g. `solid.workplane(f => f.top())`).
+   */
+  workplane(faceSelector: number[] | FaceSelectorFn): Workplane {
+    const topo = this.topology();
+    const indices = resolveFaceIndices(topo, faceSelector);
+    if (indices.length === 0) {
+      throw new Error("workplane: selector matched 0 faces");
+    }
+    const face = topo.faces[indices[0]];
+    if (!face?.normal) {
+      throw new Error(`workplane: face F${indices[0]} has no outward normal`);
+    }
+    return Workplane.fromOriginNormal(face.center, face.normal, this);
+  }
+
+  /**
+   * Drills a through, blind, counterbored, or countersunk hole into this solid
+   * (supports explicit `diameter` or standard metric fastener `size: "M2".."M8"`).
+   */
+  hole(opts: HoleOptions): Solid {
+    const { diameter, counterbore, countersink } = resolveHoleDimensions(opts);
+    const dir = opts.direction ?? ([0, 0, -1] as Vec3);
+    const sz = this.measure().bounds.size;
+    const throughDepth = Math.hypot(sz[0], sz[1], sz[2]) + 10;
+    const depth = opts.depth ?? throughDepth;
+    const leadIn = 0.5; // start slightly above the surface to avoid coplanar tangency
+    const r = diameter * 0.5;
+
+    // Build cutter along +Z from z = -leadIn to z = depth, then orient +Z -> dir and translate to `at`
+    let cutter = Solid.cylinder(r, depth + leadIn, { origin: [0, 0, -leadIn] });
+    try {
+      if (counterbore) {
+        const cb = Solid.cylinder(counterbore.diameter * 0.5, counterbore.depth + leadIn, {
+          origin: [0, 0, -leadIn],
+        });
+        try {
+          const merged = cutter.union(cb);
+          cutter.dispose();
+          cutter = merged;
+        } finally {
+          cb.dispose();
+        }
+      }
+      if (countersink) {
+        const halfRad = ((countersink.angleDeg * 0.5) * Math.PI) / 180;
+        const rTop = countersink.diameter * 0.5;
+        if (rTop > r) {
+          const coneH = (rTop - r) / Math.tan(halfRad);
+          // At z=0 radius is rTop, at z=coneH radius is r; also add leadIn cylinder above z=0
+          const cone = Solid.cone(rTop, r, coneH, { origin: [0, 0, 0] });
+          const cap = Solid.cylinder(rTop, leadIn + 0.05, { origin: [0, 0, -leadIn] });
+          try {
+            const m1 = cutter.union(cone);
+            cutter.dispose();
+            cutter = m1;
+            const m2 = cutter.union(cap);
+            cutter.dispose();
+            cutter = m2;
+          } finally {
+            cone.dispose();
+            cap.dispose();
+          }
+        }
+      }
+
+      const rot = rotationFromZTo(dir);
+      if (rot) {
+        const rotated = cutter.rotate(rot.axis, rot.angleDeg);
+        cutter.dispose();
+        cutter = rotated;
+      }
+      const positioned = cutter.translate(opts.at[0], opts.at[1], opts.at[2]);
+      cutter.dispose();
+      cutter = positioned;
+
+      return this.subtract(cutter);
+    } finally {
+      cutter.dispose();
+    }
+  }
+
   chamferByPoints(points: readonly Vec3[], distance: number, tolerance = 1.0): Solid {
     return new Solid(this._raw.chamferByPoints(JSON.stringify(points), distance, tolerance));
   }
@@ -658,7 +748,23 @@ export class Solid {
   toBrepJson(): string {
     return this._raw.toBrepJson();
   }
+
+  /**
+   * Projects exact visible and hidden B-Rep curves to a 2D vector SVG using `solidcore_ops::hlr`.
+   */
+  projectSvg(
+    view: OrthographicView = "iso",
+    options: ProjectSvgOptions = {},
+  ): ProjectedSvg {
+    const dirJson = options.direction ? JSON.stringify(options.direction) : undefined;
+    const upJson = options.up ? JSON.stringify(options.up) : undefined;
+    return JSON.parse(
+      this._raw.projectSvgJson(view, dirJson, upJson, options.showHidden ?? true),
+    ) as ProjectedSvg;
+  }
 }
+
+bindWorkplaneSolidCtor(Solid);
 
 /** Exports multiple named/colored `Solid`s into a single AP242 STEP file. */
 export function exportStepAssembly(solids: readonly Solid[], fileName = "assembly.step"): string {
@@ -764,11 +870,49 @@ export class Sketch {
     return new Sketch({ kind: "segments", segments }, opts.plane ?? "XY");
   }
 
+  /** Creates a sketch via a fluent `Path2DBuilder` callback (supports arcs, cubics, and `.filletCorners(r)`). */
+  static path(
+    build: (p: Path2DBuilder) => Path2DBuilder | void,
+    opts: { plane?: PlaneSpec } = {},
+  ): Sketch {
+    const plane = opts.plane ?? "XY";
+    const builder = new Path2DBuilder(plane);
+    build(builder);
+    return new Sketch(builder.toLoop(), plane);
+  }
+
   static loft(sketches: readonly Sketch[], degree = 3): Solid {
     return Solid.loft(
       sketches.map((s) => s.toProfile()),
       degree,
     );
+  }
+
+  #boolean2d(other: Sketch, op: "union" | "subtract" | "intersect"): Sketch[] {
+    ensureInit();
+    const raw = JSON.parse(
+      wasmBooleanProfilesJson(
+        JSON.stringify(this.toProfile()),
+        JSON.stringify(other.toProfile()),
+        op,
+      ),
+    ) as { outer: LoopSpec; holes: LoopSpec[] }[];
+    return raw.map((r) => new Sketch(r.outer, this.#plane, r.holes));
+  }
+
+  /** Exact 2D planar union with another sketch on the same plane. */
+  union(other: Sketch): Sketch[] {
+    return this.#boolean2d(other, "union");
+  }
+
+  /** Exact 2D planar subtraction of `other` from this sketch. */
+  subtract(other: Sketch): Sketch[] {
+    return this.#boolean2d(other, "subtract");
+  }
+
+  /** Exact 2D planar intersection with another sketch. */
+  intersect(other: Sketch): Sketch[] {
+    return this.#boolean2d(other, "intersect");
   }
 
   hole(loop: LoopSpec): Sketch {

@@ -11,14 +11,53 @@ import { createMcpHandler } from "./dist/mcp.js";
 
 const STORAGE_KEY = "formcad:acp-web:settings:v1";
 
-/** Shows the agent's permission request (`session/request_permission`) to the user. */
+/** Shows the agent's permission request (ACP v2 `session/request_permission`) to the user. */
 async function askPermission(params) {
-  const call = params.toolCall ?? {};
-  const what = call.title || call.kind || "an action";
-  const input = call.rawInput !== undefined ? `\n\n${JSON.stringify(call.rawInput, null, 2).slice(0, 600)}` : "";
-  return window.confirm(`The agent wants to run: ${what}${input}\n\nAllow this once?`)
+  const subject = params.subject ?? {};
+  let detail = "";
+  if (subject.type === "command") {
+    detail = `\n\n$ ${subject.command}\n(in ${subject.cwd})`;
+  } else if (subject.type === "tool_call" && subject.toolCall?.rawInput !== undefined) {
+    detail = `\n\n${JSON.stringify(subject.toolCall.rawInput, null, 2).slice(0, 600)}`;
+  }
+  const what = params.title || subject.toolCall?.title || "an action";
+  return window.confirm(`The agent wants to: ${what}${detail}\n\nAllow this once?`)
     ? approveAllPermissions(params)
     : rejectAllPermissions(params);
+}
+
+/**
+ * The playground's MCP server: formcad's tools plus `get_active_recipe`, which reads the live
+ * viewport. Served to every agent: in-browser BYOK and, over ACP (`mcp/message`), bridge/remote agents.
+ */
+function withPlaygroundTools(base, { getActiveRecipe, getSelectionSummary }) {
+  const activeRecipeTool = {
+    name: "get_active_recipe",
+    description:
+      "Returns the currently active FormCAD recipe JSON, slider overrides, and any selected B-Rep face or caliper measurement from the 3D viewport.",
+    inputSchema: { type: "object", properties: {} },
+  };
+  return {
+    async handleRequest(req) {
+      if (req.method === "tools/list") {
+        const resp = await base.handleRequest(req);
+        if (resp?.result?.tools) resp.result.tools = [...resp.result.tools, activeRecipeTool];
+        return resp;
+      }
+      if (req.method === "tools/call" && req.params?.name === activeRecipeTool.name) {
+        const recipe = getActiveRecipe();
+        const sel = getSelectionSummary?.() ?? "";
+        if (recipe) base.setModel("active", recipe);
+        const text = JSON.stringify(
+          { modelId: "active", recipe, ...(sel ? { viewportSelection: sel } : {}) },
+          null,
+          2,
+        );
+        return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text }] } };
+      }
+      return base.handleRequest(req);
+    },
+  };
 }
 
 const PROVIDER_PRESETS = {
@@ -428,6 +467,7 @@ export function mountAiDrawer({
     const mcp = ensureMcpHandler();
     const activeRecipe = getActiveRecipe();
     if (activeRecipe) mcp.setModel("active", activeRecipe);
+    const playgroundMcp = withPlaygroundTools(mcp, { getActiveRecipe, getSelectionSummary });
 
     let transport;
     if (settings.mode === "byok") {
@@ -456,29 +496,7 @@ export function mountAiDrawer({
         baseUrl,
         headers: extraHeaders,
         systemPrompt: CAD_SYSTEM_PROMPT,
-        mcpHandlers: [mcp],
-        tools: [
-          {
-            name: "get_active_recipe",
-            description:
-              "Returns the currently active FormCAD recipe JSON, slider overrides, and any selected B-Rep face or caliper measurement from the 3D viewport.",
-            inputSchema: { type: "object", properties: {} },
-            async execute() {
-              const recipe = getActiveRecipe();
-              const sel = getSelectionSummary?.() ?? "";
-              if (recipe) mcp.setModel("active", recipe);
-              return JSON.stringify(
-                {
-                  modelId: "active",
-                  recipe,
-                  ...(sel ? { viewportSelection: sel } : {}),
-                },
-                null,
-                2,
-              );
-            },
-          },
-        ],
+        mcpHandlers: [playgroundMcp],
         maxSteps: 10,
         ...(customFetch ? { fetch: customFetch } : {}),
       });
@@ -499,8 +517,9 @@ export function mountAiDrawer({
     }
 
     client = new AcpClient(transport, {
-      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.1" },
-      mcpHandlers: { formcad: mcp },
+      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.2" },
+      // Served to bridge/remote agents over ACP (`type: "acp"` MCP server, `mcp/message`).
+      mcpServers: { formcad: playgroundMcp },
       // A local or remote agent asks before it runs commands or edits files: let the user decide.
       onPermissionRequest: askPermission,
     });
@@ -508,8 +527,13 @@ export function mountAiDrawer({
     await client.initialize();
     const res = await client.newSession({
       cwd: "/",
-      systemPrompt: settings.mode === "byok" ? CAD_SYSTEM_PROMPT : undefined,
-      model: settings.mode === "byok" ? settings.model.trim() : undefined,
+      // Sent as an ACP v2 system prompt to every agent that accepts one.
+      systemPrompt: CAD_SYSTEM_PROMPT,
+      // Claude Code (claude-agent-acp): no own tools, no global MCP config: only the playground's
+      // formcad server. Other agents ignore this.
+      ...(settings.mode === "byok"
+        ? {}
+        : { _meta: { claudeCode: { options: { tools: [], strictMcpConfig: true } } } }),
     });
     sessionId = res.sessionId;
     updateConnectionBadge();
@@ -631,6 +655,17 @@ export function mountAiDrawer({
               }
             }
           }
+        } else if (u.sessionUpdate === "tool_call_content_chunk" && u.content?.content?.type === "image") {
+          // ACP v2 streams tool output as chunks; show returned renders like full updates.
+          const card = upsertToolCard(u.toolCallId, undefined, undefined);
+          const c = u.content.content;
+          const src = `data:${c.mimeType};base64,${c.data}`;
+          const img = document.createElement("img");
+          img.src = src;
+          img.alt = "CAD preview";
+          img.title = "Click to zoom render";
+          img.addEventListener("click", () => openLightbox(src));
+          card.querySelector(".ai-tool-gallery").appendChild(img);
         } else if (u.sessionUpdate === "usage_update" && u.usage) {
           const parts = [];
           if (u.usage.inputTokens != null) parts.push(`↑${u.usage.inputTokens}`);

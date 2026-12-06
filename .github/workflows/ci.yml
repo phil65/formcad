@@ -68,7 +68,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p _site
-          cp examples/playground/index.html examples/playground/presets.js examples/playground/worker.js _site/
+          cp examples/playground/index.html examples/playground/presets.js examples/playground/worker.js examples/playground/ai-drawer.js _site/
           cp -r dist pkg _site/
 
       - name: Upload Pages artifact

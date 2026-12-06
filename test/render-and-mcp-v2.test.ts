@@ -278,4 +278,47 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     mcp.dispose();
     expect(liveSolidCount()).toBe(before);
   });
+
+  test("browserMode filters disk-only tools and fires onModelBuilt with setModel/getModel", async () => {
+    const built: { modelId?: string; params?: Record<string, unknown> }[] = [];
+    const mcp = createMcpHandler({
+      browserMode: true,
+      onModelBuilt: ({ modelId, recipe }) => {
+        built.push({ modelId, params: recipe.params });
+      },
+    });
+    try {
+      const list = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const names = ((list?.result as { tools: { name: string }[] }).tools).map((t) => t.name);
+      expect(names).toContain("build_recipe");
+      expect(names).toContain("render_preview_png");
+      expect(names).not.toContain("export_model");
+      expect(names).not.toContain("inspect_step");
+
+      mcp.setModel("active", {
+        name: "seed-box",
+        params: { w: 20 },
+        steps: [{ op: "box", id: "b", size: ["w", 20, 10] }],
+        outputs: ["b"],
+      });
+      expect(mcp.getModel("active")?.name).toBe("seed-box");
+
+      await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "build_recipe",
+          arguments: {
+            modelId: "active",
+            patches: [{ kind: "setParams", params: { w: 35 } }],
+          },
+        },
+      });
+      expect(built).toEqual([{ modelId: "active", params: { w: 35 } }]);
+      expect(mcp.getModel("active")?.params?.w).toBe(35);
+    } finally {
+      mcp.dispose();
+    }
+  });
 });

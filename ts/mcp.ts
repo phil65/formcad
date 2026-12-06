@@ -479,13 +479,25 @@ async function writeModelArtifact(
   return { path: outputPath, bytes };
 }
 
+export interface McpHandlerOptions {
+  /** When true, omits disk-only tools (`export_model`, `inspect_step`) from `tools/list`. */
+  browserMode?: boolean;
+  /** Optional callback fired whenever `build_recipe` succeeds with the resolved recipe. */
+  onModelBuilt?: (info: { modelId?: string; recipe: CadRecipe }) => void;
+}
+
+const DISK_ONLY_TOOLS = new Set(["export_model", "inspect_step"]);
+
 /**
  * Creates a reusable FormCAD MCP JSON-RPC request handler with built-in `RecipeCache`
  * and stateful `modelId` workbench storage.
  */
-export function createMcpHandler() {
+export function createMcpHandler(options: McpHandlerOptions = {}) {
   const cache = new RecipeCache(64);
   const models = new Map<string, CadRecipe>();
+  const exposedTools = options.browserMode
+    ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
+    : MCP_TOOLS;
 
   function resolveRecipeFromArgs(args: Record<string, unknown>): CadRecipe {
     const modelId = typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
@@ -538,8 +550,15 @@ export function createMcpHandler() {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache });
+            const res = runRecipe(recipe, { paramOverrides, cache });
           try {
+            options.onModelBuilt?.({
+              modelId: typeof args.modelId === "string" ? args.modelId : undefined,
+              recipe:
+                paramOverrides && Object.keys(paramOverrides).length > 0
+                  ? { ...recipe, params: { ...(recipe.params ?? {}), ...paramOverrides } }
+                  : recipe,
+            });
             const analysis = analyzeAssembly(res.outputs, {
               maxOverhangDeg:
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
@@ -876,7 +895,7 @@ export function createMcpHandler() {
       case "ping":
         return { jsonrpc: "2.0", id, result: {} };
       case "tools/list":
-        return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+        return { jsonrpc: "2.0", id, result: { tools: exposedTools } };
       case "tools/call": {
         const p = req.params ?? {};
         const toolName = typeof p.name === "string" ? p.name : "";
@@ -903,6 +922,14 @@ export function createMcpHandler() {
 
   return {
     handleRequest,
+    /** Seeds or replaces a named recipe in the handler's stateful workbench. */
+    setModel(modelId: string, recipe: CadRecipe) {
+      models.set(modelId, recipe);
+    },
+    /** Reads back a stored recipe from the handler's stateful workbench. */
+    getModel(modelId: string): CadRecipe | undefined {
+      return models.get(modelId);
+    },
     dispose,
     [Symbol.dispose]: dispose,
   };

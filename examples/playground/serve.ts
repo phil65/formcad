@@ -19,7 +19,9 @@ const server = Bun.serve({
     const url = new URL(req.url);
     let rel = decodeURIComponent(url.pathname);
     if (rel === "/" || rel === "") rel = "/examples/playground/index.html";
-    else if (rel === "/worker.js" || rel === "/presets.js") rel = `/examples/playground${rel}`;
+    else if (rel === "/worker.js" || rel === "/presets.js" || rel === "/ai-drawer.js") {
+      rel = `/examples/playground${rel}`;
+    }
 
     const filePath = path.resolve(ROOT, `.${rel}`);
     if (!filePath.startsWith(ROOT)) {

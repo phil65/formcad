@@ -11,6 +11,25 @@ import { createMcpHandler } from "./dist/mcp.js";
 
 const STORAGE_KEY = "formcad:acp-web:settings:v1";
 
+/** The bridge's `/health` URL for its WebSocket URL (`ws://host:port` -> `http://host:port/health`). */
+function bridgeHealthUrl(wsUrl) {
+  return wsUrl.replace(/^ws(s?):\/\//, "http$1://").replace(/\/+$/, "") + "/health";
+}
+
+/**
+ * The bridge agent's working directory (acp-web >= 0.4.1 reports it on `/health`), used as the ACP
+ * session `cwd`: a web page can't know paths on the user's machine. Falls back to `/`.
+ */
+async function bridgeSessionCwd(wsUrl) {
+  try {
+    const data = await (await fetch(bridgeHealthUrl(wsUrl))).json();
+    const absolute = typeof data.cwd === "string" && /^(\/|[A-Za-z]:[\\/])/.test(data.cwd);
+    return absolute ? data.cwd : "/";
+  } catch {
+    return "/";
+  }
+}
+
 /** Shows the agent's permission request (ACP v2 `session/request_permission`) to the user. */
 async function askPermission(params) {
   const subject = params.subject ?? {};
@@ -517,7 +536,7 @@ export function mountAiDrawer({
     }
 
     client = new AcpClient(transport, {
-      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.2" },
+      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.3" },
       // Served to bridge/remote agents over ACP (`type: "acp"` MCP server, `mcp/message`).
       mcpServers: { formcad: playgroundMcp },
       // A local or remote agent asks before it runs commands or edits files: let the user decide.
@@ -526,7 +545,11 @@ export function mountAiDrawer({
 
     await client.initialize();
     const res = await client.newSession({
-      cwd: "/",
+      // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
+      cwd:
+        settings.mode === "bridge"
+          ? await bridgeSessionCwd(settings.bridgeUrl.trim() || "ws://127.0.0.1:4174")
+          : "/",
       // Sent as an ACP v2 system prompt to every agent that accepts one.
       systemPrompt: CAD_SYSTEM_PROMPT,
       // Claude Code (claude-agent-acp): no own tools, no global MCP config: only the playground's
@@ -804,13 +827,13 @@ export function mountAiDrawer({
 
   async function probeBridgeHealth() {
     const wsUrl = bridgeUrlInput.value.trim() || "ws://127.0.0.1:4174";
-    const healthUrl = wsUrl.replace(/^ws(s?):\/\//, "http$1://").replace(/\/+$/, "") + "/health";
+    const healthUrl = bridgeHealthUrl(wsUrl);
     bridgeStatusEl.textContent = `Checking ${healthUrl}…`;
     try {
       const res = await fetch(healthUrl);
       const data = await res.json();
       bridgeStatusEl.textContent = data.ok
-        ? `✓ Bridge online (${data.agent})`
+        ? `✓ Bridge online (${data.agent}${data.cwd ? ` in ${data.cwd}` : ""})`
         : `Unexpected response (${res.status})`;
     } catch {
       bridgeStatusEl.textContent = "Not reachable yet — start `npx acp-web bridge ...` locally.";

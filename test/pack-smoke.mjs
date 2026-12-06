@@ -41,7 +41,9 @@ async function main() {
     const appTs = `
 import {
   analyzeAssembly,
+  generateBom,
   init,
+  MATERIALS,
   Solid,
   liveSolidCount,
   runRecipe,
@@ -54,6 +56,7 @@ import { createCadWorkerClient } from "formcad/worker";
 import { createMcpHandler } from "formcad/mcp";
 import { buildThreeBody, measureBetweenFaces, encodeRecipeHash } from "formcad/three";
 import { renderPreviewPng, renderTurntableApng } from "formcad/render";
+import { bearing, engraveText, extrusion2020, gussetRib, heatSetBoss, hexNutTrap, stepperMountPlate } from "formcad/parts";
 
 export async function runCheck(): Promise<number> {
   await init();
@@ -77,7 +80,16 @@ export async function runCheck(): Promise<number> {
     typeof measureBetweenFaces !== "function" ||
     typeof encodeRecipeHash !== "function" ||
     typeof renderPreviewPng !== "function" ||
-    typeof renderTurntableApng !== "function"
+    typeof renderTurntableApng !== "function" ||
+    typeof generateBom !== "function" ||
+    !MATERIALS.Aluminum6061 ||
+    typeof heatSetBoss !== "function" ||
+    typeof hexNutTrap !== "function" ||
+    typeof bearing !== "function" ||
+    typeof stepperMountPlate !== "function" ||
+    typeof extrusion2020 !== "function" ||
+    typeof gussetRib !== "function" ||
+    typeof engraveText !== "function"
   ) {
     throw new Error("Invalid exports");
   }

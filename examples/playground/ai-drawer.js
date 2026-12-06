@@ -121,6 +121,7 @@ export function mountAiDrawer({
   getActiveRecipe,
   applyRecipe,
   getSelectionSummary,
+  captureViewportPng,
   onLayoutChange,
   customFetch,
 }) {
@@ -249,7 +250,13 @@ export function mountAiDrawer({
         placeholder="Ask AI to design or modify this CAD part… (Enter to send, Shift+Enter for newline)"
       ></textarea>
       <div class="ai-composer-actions">
-        <span id="aiUsageLabel" class="ai-muted"></span>
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">
+          <label class="ai-attach-view" title="Attach a PNG screenshot of your current 3D camera angle to this prompt">
+            <input type="checkbox" id="aiAttachViewChk" />
+            <span>📷 Send 3D view</span>
+          </label>
+          <span id="aiUsageLabel" class="ai-muted"></span>
+        </div>
         <div style="display:flex;gap:6px">
           <button type="button" id="aiCancelBtn" style="display:none">Stop</button>
           <button type="submit" id="aiSendBtn" class="primary">Send</button>
@@ -294,6 +301,7 @@ export function mountAiDrawer({
   const inputEl = $("aiInput");
   const sendBtn = $("aiSendBtn");
   const cancelBtn = $("aiCancelBtn");
+  const attachViewChk = $("aiAttachViewChk");
   const usageLabel = $("aiUsageLabel");
   const lightbox = $("aiLightbox");
   const lightboxImg = $("aiLightboxImg");
@@ -479,7 +487,7 @@ export function mountAiDrawer({
     }
 
     client = new AcpClient(transport, {
-      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.6.0" },
+      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.0" },
       mcpHandlers: { formcad: mcp },
     });
 
@@ -494,7 +502,7 @@ export function mountAiDrawer({
     return { client, sessionId };
   }
 
-  function appendUserBubble(text, selectionNote) {
+  function appendUserBubble(text, selectionNote, attachedImgDataUrl) {
     const empty = messagesEl.querySelector(".ai-empty");
     if (empty) empty.remove();
 
@@ -510,6 +518,14 @@ export function mountAiDrawer({
     body.className = "ai-msg-text";
     body.textContent = text;
     el.appendChild(body);
+    if (attachedImgDataUrl) {
+      const thumb = document.createElement("img");
+      thumb.src = attachedImgDataUrl;
+      thumb.alt = "Attached 3D viewport view";
+      thumb.className = "ai-user-thumb";
+      thumb.addEventListener("click", () => openLightbox(attachedImgDataUrl));
+      el.appendChild(thumb);
+    }
     messagesEl.appendChild(el);
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
@@ -648,12 +664,27 @@ export function mountAiDrawer({
     }
 
     const selSummary = getSelectionSummary?.() ?? "";
+    const wantView = Boolean(attachViewChk?.checked && captureViewportPng);
+    let capturedDataUrl = "";
+    let capturedBase64 = "";
+    if (wantView) {
+      try {
+        capturedDataUrl = captureViewportPng() || "";
+        if (capturedDataUrl.startsWith("data:image/png;base64,")) {
+          capturedBase64 = capturedDataUrl.slice("data:image/png;base64,".length);
+        }
+      } catch {
+        // ignore capture errors
+      }
+      attachViewChk.checked = false;
+    }
+
     inputEl.value = "";
     busy = true;
     sendBtn.disabled = true;
     cancelBtn.style.display = "inline-block";
 
-    appendUserBubble(rawText, selSummary ? `Viewport: ${selSummary}` : "");
+    appendUserBubble(rawText, selSummary ? `Viewport: ${selSummary}` : "", capturedDataUrl);
     const assistantBubble = createAssistantBubble();
 
     try {
@@ -669,7 +700,14 @@ export function mountAiDrawer({
         ? `${rawText}\n\n[Viewport selection context: ${selSummary}]`
         : rawText;
 
-      const turn = await acp.prompt(sid, fullPrompt, {
+      const promptPayload = capturedBase64
+        ? [
+            { type: "text", text: fullPrompt },
+            { type: "image", data: capturedBase64, mimeType: "image/png" },
+          ]
+        : fullPrompt;
+
+      const turn = await acp.prompt(sid, promptPayload, {
         onUpdate: (u) => assistantBubble.handleUpdate(u),
       });
       assistantBubble.finish(turn);
@@ -715,9 +753,27 @@ export function mountAiDrawer({
     syncSettingsUi();
   });
 
+  async function probeBridgeHealth() {
+    const wsUrl = bridgeUrlInput.value.trim() || "ws://127.0.0.1:4174";
+    const healthUrl = wsUrl.replace(/^ws(s?):\/\//, "http$1://").replace(/\/+$/, "") + "/health";
+    bridgeStatusEl.textContent = `Checking ${healthUrl}…`;
+    try {
+      const res = await fetch(healthUrl);
+      const data = await res.json();
+      bridgeStatusEl.textContent = data.ok
+        ? `✓ Bridge online (${data.agent})`
+        : `Unexpected response (${res.status})`;
+    } catch {
+      bridgeStatusEl.textContent = "Not reachable yet — start `npx acp-web bridge ...` locally.";
+    }
+  }
+
   modeSelect.addEventListener("change", () => {
     settings.mode = modeSelect.value;
     syncSettingsUi();
+    if (settings.mode === "bridge") {
+      void probeBridgeHealth();
+    }
   });
 
   providerSelect.addEventListener("change", () => {
@@ -758,19 +814,8 @@ export function mountAiDrawer({
     }
   });
 
-  probeBridgeBtn.addEventListener("click", async () => {
-    const wsUrl = bridgeUrlInput.value.trim() || "ws://127.0.0.1:4174";
-    const healthUrl = wsUrl.replace(/^ws(s?):\/\//, "http$1://").replace(/\/+$/, "") + "/health";
-    bridgeStatusEl.textContent = `Checking ${healthUrl}…`;
-    try {
-      const res = await fetch(healthUrl);
-      const data = await res.json();
-      bridgeStatusEl.textContent = data.ok
-        ? `✓ Bridge online (${data.agent})`
-        : `Unexpected response (${res.status})`;
-    } catch {
-      bridgeStatusEl.textContent = "Not reachable yet — start `npx acp-web bridge ...` locally.";
-    }
+  probeBridgeBtn.addEventListener("click", () => {
+    void probeBridgeHealth();
   });
 
   newChatBtn.addEventListener("click", () => {

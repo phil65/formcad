@@ -1,5 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { analyzeAssembly } from "./analyze.js";
+import { analyzeAssembly, MATERIALS, type MaterialName } from "./analyze.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
 import {
@@ -59,6 +59,8 @@ const AGENT_CHEATSHEET = [
   "- Prefer `align` and `stack` steps instead of manual coordinate math (`{ op: 'stack', id, target, on, side: 'top', offset: -0.5 }` embeds 0.5mm for clean boolean union).",
   "- Use `{ kind: 'path', points: [{ at: [x,y], fillet: r }, ...], fillet: defaultR }` for filleted 2D contours.",
   "- Use `{ op: 'hole', target, at, size: 'M3', counterbore: true }` for standard ISO 273 metric fasteners (M2..M8).",
+  "- Use `{ op: 'part', id, kind: 'heatSetBoss' | 'hexNutTrap' | 'bearing' | 'stepperMount' | 'extrusion2020' | 'gussetRib', ... }` for zero-math standard hardware & mechanical parts.",
+  "- Use `{ op: 'text', id, text: 'REV 1', height: 6, depth: 1.0 }` to create 3D B-Rep embossed (union) or engraved (subtract) text labels.",
   "- Use `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) on `build_recipe` to iterate cleanly without re-sending the entire recipe JSON.",
   "- Combine `preview: true` (inline 4-view shaded PNG image), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
   "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
@@ -179,6 +181,12 @@ const MCP_TOOLS = [
         maxOverhangDeg: {
           type: "number",
           description: "Maximum self-supporting overhang angle in degrees (default 45).",
+        },
+        material: {
+          type: "string",
+          enum: Object.keys(MATERIALS),
+          description:
+            "Engineering material for BOM & mass calculation (e.g. PLA, PETG, Aluminum6061, Steel; default PLA).",
         },
         preview: {
           ...PREVIEW_OPTIONS_SCHEMA,
@@ -562,6 +570,10 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const analysis = analyzeAssembly(res.outputs, {
               maxOverhangDeg:
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
+              material:
+                typeof args.material === "string" && args.material in MATERIALS
+                  ? (args.material as MaterialName)
+                  : undefined,
             });
             const summary = summarizeScene(res.outputs, {
               topology: args.includeTopology !== false,

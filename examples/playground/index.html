@@ -588,6 +588,40 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 6px;
+      }
+      .ai-attach-view {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .ai-attach-view input { accent-color: var(--accent); margin: 0; }
+      .ai-user-thumb {
+        max-width: 180px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        cursor: zoom-in;
+        margin-top: 2px;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .inspector-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .material-select {
+        flex: 0 0 auto;
+        padding: 2px 6px;
+        font-size: 11px;
+        height: 22px;
       }
       .ai-lightbox {
         position: fixed;
@@ -615,6 +649,8 @@
         <div class="header">
           <div class="brand">form<span>cad</span></div>
           <select id="presetSelect" aria-label="Preset"></select>
+          <button id="undoBtn" title="Undo recipe change (Ctrl/Cmd+Z)" disabled>↩</button>
+          <button id="redoBtn" title="Redo recipe change (Ctrl/Cmd+Shift+Z)" disabled>↪</button>
           <button id="runBtn" class="primary" title="Ctrl/Cmd+Enter">Run</button>
         </div>
 
@@ -638,7 +674,20 @@
         <div class="section">
           <div class="section-title">
             <span>Exact B-Rep Inspector</span>
-            <span id="countsBadge"></span>
+            <div class="inspector-controls">
+              <select id="materialSelect" class="material-select" aria-label="Material for mass & BOM" title="Material for BOM mass estimate">
+                <option value="PLA">PLA</option>
+                <option value="PETG">PETG</option>
+                <option value="ABS">ABS</option>
+                <option value="Nylon">Nylon</option>
+                <option value="Aluminum6061">Al 6061</option>
+                <option value="Steel">Steel</option>
+                <option value="Stainless304">SS 304</option>
+                <option value="Brass">Brass</option>
+                <option value="Titanium">Ti-6Al-4V</option>
+              </select>
+              <span id="countsBadge"></span>
+            </div>
           </div>
           <pre id="summaryBox" class="summary">Loading WASM kernel…</pre>
         </div>
@@ -946,12 +995,42 @@
       const view2dBtn = document.getElementById("view2dBtn");
       const measureBtn = document.getElementById("measureBtn");
       const shareBtn = document.getElementById("shareBtn");
+      const undoBtn = document.getElementById("undoBtn");
+      const redoBtn = document.getElementById("redoBtn");
+      const materialSelect = document.getElementById("materialSelect");
 
       let currentParams = {};
       let lastBodies = [];
       let importedStep = null;
       let buildSeq = 0;
       let debounceTimer = null;
+      const historyStack = [];
+      let historyIndex = -1;
+
+      function updateHistoryButtons() {
+        undoBtn.disabled = historyIndex <= 0;
+        redoBtn.disabled = historyIndex < 0 || historyIndex >= historyStack.length - 1;
+      }
+
+      function pushHistory(recipe) {
+        const snap = JSON.stringify(recipe);
+        if (historyIndex >= 0 && historyStack[historyIndex] === snap) return;
+        historyStack.splice(historyIndex + 1);
+        historyStack.push(snap);
+        if (historyStack.length > 50) historyStack.shift();
+        historyIndex = historyStack.length - 1;
+        updateHistoryButtons();
+      }
+
+      function applyHistoryAt(idx) {
+        if (idx < 0 || idx >= historyStack.length) return;
+        historyIndex = idx;
+        updateHistoryButtons();
+        const recipe = JSON.parse(historyStack[historyIndex]);
+        recipeEditor.value = JSON.stringify(recipe, null, 2);
+        buildParamSliders(recipe);
+        rebuild();
+      }
 
       for (const p of PRESETS) {
         const opt = document.createElement("option");
@@ -1112,6 +1191,7 @@
             paramOverrides: currentParams,
             includeTopology: true,
             includeAnalysis: true,
+            material: materialSelect.value,
             exportFormat: viewMode === "2d" ? "svg" : undefined,
           });
           if (seq !== buildSeq) return;
@@ -1136,6 +1216,7 @@
             fileName: file.name,
             includeTopology: true,
             includeAnalysis: true,
+            material: materialSelect.value,
             exportFormat: viewMode === "2d" ? "svg" : undefined,
           });
           if (seq !== buildSeq) return;
@@ -1153,10 +1234,11 @@
         debounceTimer = setTimeout(rebuild, 120);
       }
 
-      function loadRecipeObject(recipe) {
+      function loadRecipeObject(recipe, { recordHistory = true, resetCamera = true } = {}) {
         recipeEditor.value = JSON.stringify(recipe, null, 2);
         buildParamSliders(recipe);
-        hasFittedOnce = false;
+        if (recordHistory) pushHistory(recipe);
+        if (resetCamera) hasFittedOnce = false;
         rebuild();
       }
 
@@ -1167,9 +1249,28 @@
       }
 
       presetSelect.addEventListener("change", () => loadPreset(presetSelect.value));
+      undoBtn.addEventListener("click", () => applyHistoryAt(historyIndex - 1));
+      redoBtn.addEventListener("click", () => applyHistoryAt(historyIndex + 1));
+      materialSelect.addEventListener("change", () => {
+        if (importedStep) {
+          loadStepFile(new File([importedStep.text], importedStep.fileName));
+        } else {
+          rebuild();
+        }
+      });
+      window.addEventListener("keydown", (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+        const tag = document.activeElement?.tagName;
+        if (tag === "TEXTAREA" || tag === "INPUT") return;
+        e.preventDefault();
+        if (e.shiftKey) applyHistoryAt(historyIndex + 1);
+        else applyHistoryAt(historyIndex - 1);
+      });
       document.getElementById("runBtn").addEventListener("click", () => {
         try {
-          buildParamSliders(parseEditorRecipe());
+          const r = parseEditorRecipe();
+          buildParamSliders(r);
+          pushHistory(r);
         } catch {}
         rebuild();
       });
@@ -1177,7 +1278,9 @@
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
           e.preventDefault();
           try {
-            buildParamSliders(parseEditorRecipe());
+            const r = parseEditorRecipe();
+            buildParamSliders(r);
+            pushHistory(r);
           } catch {}
           rebuild();
         }
@@ -1321,10 +1424,14 @@
         },
         applyRecipe(recipe) {
           if (recipe && typeof recipe === "object") {
-            loadRecipeObject(recipe);
+            loadRecipeObject(recipe, { recordHistory: true, resetCamera: false });
           }
         },
         getSelectionSummary: getCurrentSelectionSummary,
+        captureViewportPng() {
+          renderer.render(scene, camera);
+          return renderer.domElement.toDataURL("image/png");
+        },
         onLayoutChange(open) {
           appEl.classList.toggle("ai-open", open);
           requestAnimationFrame(resizeViewport);

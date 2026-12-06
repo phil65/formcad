@@ -1,5 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { analyzeAssembly, type AssemblyReport } from "./analyze.js";
+import { analyzeAssembly, type AssemblyReport, type MaterialName } from "./analyze.js";
 import { projectFourViewSvg } from "./drawing.js";
 import {
   deserializeError,
@@ -30,6 +30,7 @@ export type WorkerRequest =
       chordTolerance?: number;
       includeTopology?: boolean;
       includeAnalysis?: boolean;
+      material?: MaterialName;
       exportFormat?: ExportFormat;
     }
   | {
@@ -40,6 +41,7 @@ export type WorkerRequest =
       chordTolerance?: number;
       includeTopology?: boolean;
       includeAnalysis?: boolean;
+      material?: MaterialName;
       exportFormat?: ExportFormat;
     };
 
@@ -138,7 +140,9 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             includeTopology: req.includeTopology,
             exportFormat: req.exportFormat,
           });
-          const analysis = req.includeAnalysis ? analyzeAssembly(res.outputs) : undefined;
+          const analysis = req.includeAnalysis
+            ? analyzeAssembly(res.outputs, { material: req.material })
+            : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
@@ -164,7 +168,9 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             includeTopology: req.includeTopology,
             exportFormat: req.exportFormat,
           });
-          const analysis = req.includeAnalysis ? analyzeAssembly(solids) : undefined;
+          const analysis = req.includeAnalysis
+            ? analyzeAssembly(solids, { material: req.material })
+            : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
@@ -315,6 +321,7 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         chordTolerance?: number;
         includeTopology?: boolean;
         includeAnalysis?: boolean;
+        material?: MaterialName;
         exportFormat?: ExportFormat;
       } = {},
     ) {
@@ -327,6 +334,7 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         chordTolerance?: number;
         includeTopology?: boolean;
         includeAnalysis?: boolean;
+        material?: MaterialName;
         exportFormat?: ExportFormat;
       } = {},
     ) {

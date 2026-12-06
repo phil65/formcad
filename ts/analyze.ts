@@ -1,12 +1,59 @@
-import { GeometryError } from "./errors.js";
+import { GeometryError, ValidationError } from "./errors.js";
 import type { Solid } from "./solid.js";
+
+export interface MaterialSpec {
+  name: string;
+  /** Density in g/cm³. */
+  densityGPerCm3: number;
+  category: "polymer" | "metal";
+}
+
+/** Common 3D-printing and CNC engineering material densities (g/cm³). */
+export const MATERIALS = {
+  PLA: { name: "PLA", densityGPerCm3: 1.24, category: "polymer" },
+  PETG: { name: "PETG", densityGPerCm3: 1.27, category: "polymer" },
+  ABS: { name: "ABS", densityGPerCm3: 1.04, category: "polymer" },
+  ASA: { name: "ASA", densityGPerCm3: 1.07, category: "polymer" },
+  TPU: { name: "TPU", densityGPerCm3: 1.21, category: "polymer" },
+  Nylon: { name: "Nylon (PA12)", densityGPerCm3: 1.14, category: "polymer" },
+  Resin: { name: "Photopolymer Resin", densityGPerCm3: 1.18, category: "polymer" },
+  Aluminum6061: { name: "Aluminum 6061-T6", densityGPerCm3: 2.7, category: "metal" },
+  Steel: { name: "Mild Steel (1018)", densityGPerCm3: 7.85, category: "metal" },
+  Stainless304: { name: "Stainless Steel 304", densityGPerCm3: 8.0, category: "metal" },
+  Brass: { name: "Brass (C360)", densityGPerCm3: 8.5, category: "metal" },
+  Copper: { name: "Copper (C110)", densityGPerCm3: 8.96, category: "metal" },
+  Titanium: { name: "Titanium (Ti-6Al-4V)", densityGPerCm3: 4.43, category: "metal" },
+} as const satisfies Record<string, MaterialSpec>;
+
+export type MaterialName = keyof typeof MATERIALS;
+
+export interface BomItem {
+  index: number;
+  name: string;
+  boundsMm: [number, number, number];
+  volumeCm3: number;
+  massGrams: number;
+  faces: number;
+  isManifold: boolean;
+}
+
+export interface BomReport {
+  material: string;
+  densityGPerCm3: number;
+  items: BomItem[];
+  totalVolumeCm3: number;
+  totalMassGrams: number;
+  summary: string;
+}
 
 export interface PrintabilityOptions {
   /** Maximum self-supporting overhang angle from vertical in degrees (default `45`). */
   maxOverhangDeg?: number;
   /** Printer build volume `[x, y, z]` in mm (default `[250, 250, 250]`). */
   bedSizeMm?: readonly [number, number, number];
-  /** Material density in g/cm³ for solid mass estimate (default `1.24` for PLA). */
+  /** Named engineering material from `MATERIALS` (default `"PLA"`). */
+  material?: MaterialName;
+  /** Explicit material density in g/cm³ (overrides `material`). */
   densityGPerCm3?: number;
   /** Optional tessellation chord tolerance in mm. */
   chordTolerance?: number;
@@ -49,8 +96,76 @@ export interface InterferenceReport {
 export interface AssemblyReport {
   bodies: PrintabilityReport[];
   interferences: InterferenceReport[];
+  bom: BomReport;
   warnings: string[];
   summary: string;
+}
+
+function resolveMaterial(options: Pick<PrintabilityOptions, "material" | "densityGPerCm3">): {
+  label: string;
+  density: number;
+} {
+  if (options.densityGPerCm3 !== undefined) {
+    if (!Number.isFinite(options.densityGPerCm3) || options.densityGPerCm3 <= 0) {
+      throw new ValidationError(`densityGPerCm3 must be > 0 (got ${options.densityGPerCm3})`, {
+        op: "analyze",
+      });
+    }
+    return {
+      label: options.material ? MATERIALS[options.material].name : `Custom (${options.densityGPerCm3} g/cm³)`,
+      density: options.densityGPerCm3,
+    };
+  }
+  const key = options.material ?? "PLA";
+  const spec = MATERIALS[key];
+  if (!spec) {
+    throw new ValidationError(
+      `Unknown material "${String(key)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`,
+      { op: "analyze" },
+    );
+  }
+  return { label: spec.name, density: spec.densityGPerCm3 };
+}
+
+/**
+ * Generates a Bill of Materials (BOM) with per-body dimensions, volume, and material mass estimates.
+ */
+export function generateBom(
+  solids: readonly Solid[],
+  options: Pick<PrintabilityOptions, "material" | "densityGPerCm3"> = {},
+): BomReport {
+  const { label, density } = resolveMaterial(options);
+  const items: BomItem[] = solids.map((s, idx) => {
+    const m = s.measure();
+    const volumeCm3 = m.volume / 1000;
+    return {
+      index: idx + 1,
+      name: s.name || `Body_${idx + 1}`,
+      boundsMm: [m.bounds.size[0], m.bounds.size[1], m.bounds.size[2]],
+      volumeCm3,
+      massGrams: volumeCm3 * density,
+      faces: m.counts.faces,
+      isManifold: m.isManifold,
+    };
+  });
+  const totalVolumeCm3 = items.reduce((acc, it) => acc + it.volumeCm3, 0);
+  const totalMassGrams = items.reduce((acc, it) => acc + it.massGrams, 0);
+  const lines = [
+    `BOM (${label}, ${density.toFixed(2)} g/cm³):`,
+    ...items.map(
+      (it) =>
+        `  ${it.index}. ${it.name} — ${it.boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm | ${it.volumeCm3.toFixed(2)} cm³ | ${it.massGrams.toFixed(1)} g`,
+    ),
+    `  Total: ${totalVolumeCm3.toFixed(2)} cm³ | ${totalMassGrams.toFixed(1)} g`,
+  ];
+  return {
+    material: label,
+    densityGPerCm3: density,
+    items,
+    totalVolumeCm3,
+    totalMassGrams,
+    summary: lines.join("\n"),
+  };
 }
 
 /**
@@ -63,7 +178,7 @@ export function analyzePrintability(
 ): PrintabilityReport {
   const maxOverhangDeg = options.maxOverhangDeg ?? 45;
   const bed = options.bedSizeMm ?? ([250, 250, 250] as const);
-  const density = options.densityGPerCm3 ?? 1.24;
+  const { density } = resolveMaterial(options);
 
   const m = solid.measure();
   const health = solid.check("geometry");
@@ -285,8 +400,9 @@ export function analyzeAssembly(
     }
   }
 
+  const bom = generateBom(solids, options);
   const lines = [
-    `Assembly analysis (${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}):`,
+    `Assembly analysis (${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}, ${bom.material}):`,
     ...bodies.map(
       (b) =>
         `  - "${b.name}": ${b.boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm, ` +
@@ -294,6 +410,7 @@ export function analyzeAssembly(
         `bed=${b.bedContactAreaMm2.toFixed(0)} mm², overhang=${b.overhangPercent.toFixed(1)}%, ` +
         `${b.printable ? "PRINTABLE" : "NEEDS ATTENTION"}`,
     ),
+    `  Total mass (${bom.material}): ${bom.totalMassGrams.toFixed(1)} g (${bom.totalVolumeCm3.toFixed(2)} cm³)`,
   ];
   if (warnings.length > 0) {
     lines.push("Warnings:", ...warnings.map((w) => `  ! ${w}`));
@@ -304,6 +421,7 @@ export function analyzeAssembly(
   return {
     bodies,
     interferences,
+    bom,
     warnings,
     summary: lines.join("\n"),
   };

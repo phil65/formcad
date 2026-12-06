@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 describe("Recipe JSON Schema & runtime contract", () => {
-  test("CAD_RECIPE_SCHEMA covers all 30 modeling operations with strict per-op schemas", () => {
+  test("CAD_RECIPE_SCHEMA covers all 32 modeling operations with strict per-op schemas", () => {
     expect(CAD_RECIPE_SCHEMA_VERSION).toBe(1);
     const ops = CAD_RECIPE_SCHEMA.definitions.step.oneOf.map((v) => v.properties.op.const);
     expect(ops).toEqual([
@@ -50,9 +50,11 @@ describe("Recipe JSON Schema & runtime contract", () => {
       "stack",
       "patternLinear",
       "patternCircular",
+      "part",
+      "text",
       "style",
     ]);
-    expect(ops).toHaveLength(30);
+    expect(ops).toHaveLength(32);
   });
 
   test("validates minimal examples for all 30 ops, path loops, and edge/face selectors", () => {
@@ -167,6 +169,8 @@ describe("Recipe JSON Schema & runtime contract", () => {
         },
         { op: "patternLinear", id: "s_pl", target: "s_box", count: 2, step: [30, 0, 0] },
         { op: "patternCircular", id: "s_pc", target: "s_box", count: 3, axis: [0, 0, 1], angleDeg: 360 },
+        { op: "part", id: "s_prt", kind: "heatSetBoss", size: "M3", height: 8 },
+        { op: "text", id: "s_txt", text: "REV1", height: 6, depth: 1.0 },
         { op: "style", id: "s_sty", target: "s_box", name: "Final", color: "#3b82f6" },
       ],
       outputs: ["s_sty"],

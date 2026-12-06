@@ -1,11 +1,11 @@
 {
   "name": "formcad",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/phil65/formcad.git"
+    "url": "git+https://github.com/phil65/formcad.git"
   },
   "homepage": "https://phil65.github.io/formcad/",
   "bugs": {
@@ -19,12 +19,16 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "formcad": "./dist/cli.js"
+    "formcad": "dist/cli.js"
   },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./parts": {
+      "types": "./dist/parts.d.ts",
+      "import": "./dist/parts.js"
     },
     "./worker": {
       "types": "./dist/worker.d.ts",

@@ -1,6 +1,18 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { attachStepContext, ValidationError } from "./errors.js";
 import type { HoleFit, MetricSize } from "./holes.js";
+import {
+  bearing,
+  type BearingDesignation,
+  engraveText,
+  extrusion2020,
+  gussetRib,
+  heatSetBoss,
+  type HeatSetSize,
+  hexNutTrap,
+  type NemaSize,
+  stepperMountPlate,
+} from "./parts.js";
 import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.js";
 import { type AxisAlign, Solid, type StackSide } from "./solid.js";
@@ -554,6 +566,55 @@ export type RecipeStep =
       axis?: Vec3Expr;
       origin?: Vec3Expr;
       angleDeg?: NumExpr;
+    }
+  | {
+      op: "part";
+      id: string;
+      kind:
+        | "heatSetBoss"
+        | "hexNutTrap"
+        | "bearing"
+        | "stepperMount"
+        | "extrusion2020"
+        | "gussetRib";
+      /** Fastener or motor size (e.g. `"M3"`, `"NEMA17"`). */
+      size?: HeatSetSize | MetricSize | NemaSize;
+      /** Bearing designation (e.g. `"608"`, `"6000"`). */
+      designation?: BearingDesignation;
+      /** Extrusion cross-section (`"2020"` | `"2040"`). */
+      profile?: "2020" | "2040";
+      /** Part mode (`"solid"` | `"pocket"` for bearing; `"plate"` | `"cutout"` for stepperMount). */
+      mode?: "solid" | "pocket" | "plate" | "cutout";
+      height?: NumExpr;
+      width?: NumExpr;
+      depth?: NumExpr;
+      length?: NumExpr;
+      thickness?: NumExpr;
+      outerDiameter?: NumExpr;
+      holeDepth?: NumExpr;
+      plateSize?: NumExpr;
+      cornerRadius?: NumExpr;
+      clearance?: NumExpr;
+      shoulder?: NumExpr;
+      throughBoreDepth?: NumExpr;
+      throughHoleDepth?: NumExpr;
+      slotLength?: NumExpr;
+      slotDirection?: "x" | "-x" | "y" | "-y";
+      slotWidth?: NumExpr;
+      centerBore?: NumExpr;
+      tipFlat?: NumExpr;
+      baseFlange?: { diameter: NumExpr; height: NumExpr };
+    }
+  | {
+      op: "text";
+      id: string;
+      text: string;
+      height?: NumExpr;
+      depth?: NumExpr;
+      stroke?: NumExpr;
+      spacing?: NumExpr;
+      align?: "left" | "center" | "right";
+      plane?: RecipePlaneSpec;
     }
   | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string };
 
@@ -1214,6 +1275,89 @@ export function runRecipe(
               axis: step.axis ? evalVec3(step.axis, params) : undefined,
               origin: step.origin ? evalVec3(step.origin, params) : undefined,
               angleDeg: step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : undefined,
+            });
+            break;
+          }
+          case "part": {
+            switch (step.kind) {
+              case "heatSetBoss":
+                result = heatSetBoss({
+                  size: (step.size ?? "M3") as HeatSetSize,
+                  height: step.height !== undefined ? evalNumber(step.height, params) : 8,
+                  outerDiameter:
+                    step.outerDiameter !== undefined ? evalNumber(step.outerDiameter, params) : undefined,
+                  holeDepth: step.holeDepth !== undefined ? evalNumber(step.holeDepth, params) : undefined,
+                  baseFlange: step.baseFlange
+                    ? {
+                        diameter: evalNumber(step.baseFlange.diameter, params),
+                        height: evalNumber(step.baseFlange.height, params),
+                      }
+                    : undefined,
+                });
+                break;
+              case "hexNutTrap":
+                result = hexNutTrap({
+                  size: (step.size ?? "M3") as MetricSize,
+                  depth: step.depth !== undefined ? evalNumber(step.depth, params) : undefined,
+                  clearance: step.clearance !== undefined ? evalNumber(step.clearance, params) : undefined,
+                  slotLength: step.slotLength !== undefined ? evalNumber(step.slotLength, params) : undefined,
+                  slotDirection: step.slotDirection,
+                  throughHoleDepth:
+                    step.throughHoleDepth !== undefined
+                      ? evalNumber(step.throughHoleDepth, params)
+                      : undefined,
+                });
+                break;
+              case "bearing":
+                result = bearing({
+                  designation: (step.designation ?? "608") as BearingDesignation,
+                  mode: step.mode === "pocket" ? "pocket" : "solid",
+                  clearance: step.clearance !== undefined ? evalNumber(step.clearance, params) : undefined,
+                  shoulder: step.shoulder !== undefined ? evalNumber(step.shoulder, params) : undefined,
+                  throughBoreDepth:
+                    step.throughBoreDepth !== undefined
+                      ? evalNumber(step.throughBoreDepth, params)
+                      : undefined,
+                });
+                break;
+              case "stepperMount":
+                result = stepperMountPlate({
+                  size: (step.size ?? "NEMA17") as NemaSize,
+                  thickness: step.thickness !== undefined ? evalNumber(step.thickness, params) : undefined,
+                  plateSize: step.plateSize !== undefined ? evalNumber(step.plateSize, params) : undefined,
+                  cornerRadius:
+                    step.cornerRadius !== undefined ? evalNumber(step.cornerRadius, params) : undefined,
+                  mode: step.mode === "cutout" ? "cutout" : "plate",
+                });
+                break;
+              case "extrusion2020":
+                result = extrusion2020({
+                  length: step.length !== undefined ? evalNumber(step.length, params) : 100,
+                  profile: step.profile,
+                  slotWidth: step.slotWidth !== undefined ? evalNumber(step.slotWidth, params) : undefined,
+                  centerBore: step.centerBore !== undefined ? evalNumber(step.centerBore, params) : undefined,
+                });
+                break;
+              case "gussetRib":
+                result = gussetRib({
+                  width: step.width !== undefined ? evalNumber(step.width, params) : 15,
+                  height: step.height !== undefined ? evalNumber(step.height, params) : 15,
+                  thickness: step.thickness !== undefined ? evalNumber(step.thickness, params) : 4,
+                  tipFlat: step.tipFlat !== undefined ? evalNumber(step.tipFlat, params) : undefined,
+                });
+                break;
+            }
+            break;
+          }
+          case "text": {
+            result = engraveText({
+              text: step.text,
+              height: step.height !== undefined ? evalNumber(step.height, params) : undefined,
+              depth: step.depth !== undefined ? evalNumber(step.depth, params) : undefined,
+              stroke: step.stroke !== undefined ? evalNumber(step.stroke, params) : undefined,
+              spacing: step.spacing !== undefined ? evalNumber(step.spacing, params) : undefined,
+              align: step.align,
+              plane: step.plane ? resolvePlane(step.plane, params) : undefined,
             });
             break;
           }

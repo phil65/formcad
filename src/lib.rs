@@ -1,0 +1,725 @@
+mod export;
+mod profile;
+mod topology;
+
+use serde::Deserialize;
+use solidcore_ops::affine;
+use solidcore_ops::blend::{self, Blend, BlendOptions, Corners};
+use solidcore_ops::body::{
+    Body, make_box, make_cone, make_cylinder, make_sphere, make_torus,
+};
+use solidcore_ops::boolean::{self, BooleanOp};
+use solidcore_ops::offset;
+use solidcore_ops::pick;
+use solidcore_ops::prism;
+use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
+use solidcore_record::brep::Brep;
+use wasm_bindgen::prelude::*;
+
+use crate::export::{
+    body_diagonal, export_step_multi, export_step_single, import_step_text, tessellate_record,
+    write_binary_stl,
+};
+use crate::profile::{Curve3Spec, ProfileSpec, profile_to_region, profile_to_sweep_curves};
+use crate::topology::{extract_measure, extract_topology};
+
+fn js_err(msg: impl std::fmt::Display) -> JsError {
+    JsError::new(&msg.to_string())
+}
+
+#[wasm_bindgen]
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// Tessellated triangle mesh + B-Rep face tags and edge polylines.
+#[wasm_bindgen]
+pub struct WasmMesh {
+    positions: Vec<f32>,
+    normals: Vec<f32>,
+    indices: Vec<u32>,
+    face_ids: Vec<u32>,
+    edge_polylines_json: String,
+    triangle_count: usize,
+    vertex_count: usize,
+}
+
+#[wasm_bindgen]
+impl WasmMesh {
+    #[wasm_bindgen(getter)]
+    pub fn positions(&self) -> js_sys::Float32Array {
+        js_sys::Float32Array::from(self.positions.as_slice())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn normals(&self) -> js_sys::Float32Array {
+        js_sys::Float32Array::from(self.normals.as_slice())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn indices(&self) -> js_sys::Uint32Array {
+        js_sys::Uint32Array::from(self.indices.as_slice())
+    }
+
+    #[wasm_bindgen(getter, js_name = "faceIds")]
+    pub fn face_ids(&self) -> js_sys::Uint32Array {
+        js_sys::Uint32Array::from(self.face_ids.as_slice())
+    }
+
+    #[wasm_bindgen(getter, js_name = "edgePolylinesJson")]
+    pub fn edge_polylines_json(&self) -> String {
+        self.edge_polylines_json.clone()
+    }
+
+    #[wasm_bindgen(getter, js_name = "triangleCount")]
+    pub fn triangle_count(&self) -> usize {
+        self.triangle_count
+    }
+
+    #[wasm_bindgen(getter, js_name = "vertexCount")]
+    pub fn vertex_count(&self) -> usize {
+        self.vertex_count
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtrudeOptions {
+    #[serde(default)]
+    start: Option<f64>,
+    #[serde(default)]
+    end: Option<f64>,
+    #[serde(default)]
+    symmetric: bool,
+    #[serde(default)]
+    draft_rad: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SweepOptions {
+    #[serde(default)]
+    frame: Option<String>,
+    #[serde(default)]
+    up: Option<[f64; 3]>,
+}
+
+/// An exact B-Rep solid backed by SolidCraft's `solidcore` kernel.
+///
+/// Every modeling operation returns a new `WasmSolid` without mutating `self`.
+#[wasm_bindgen]
+pub struct WasmSolid {
+    body: Body,
+    name: String,
+    color: Option<[u8; 3]>,
+}
+
+impl WasmSolid {
+    fn new(body: Body) -> Self {
+        Self {
+            body,
+            name: String::new(),
+            color: None,
+        }
+    }
+
+    fn with_meta(body: Body, name: String, color: Option<[u8; 3]>) -> Self {
+        Self { body, name, color }
+    }
+
+    fn cloned_body(&self) -> Result<Body, JsError> {
+        self.body.copy().map_err(js_err)
+    }
+}
+
+#[wasm_bindgen]
+impl WasmSolid {
+    // -------------------------------------------------------------------------
+    // Primitives
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(js_name = "makeBox")]
+    pub fn make_box(
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        dx: f64,
+        dy: f64,
+        dz: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let body = make_box([ox, oy, oz], [dx, dy, dz]).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "makeCylinder")]
+    pub fn make_cylinder(
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        radius: f64,
+        height: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let body = make_cylinder([ox, oy, oz], radius, height).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "makeCone")]
+    pub fn make_cone(
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        base_radius: f64,
+        top_radius: f64,
+        height: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let body = make_cone([ox, oy, oz], base_radius, top_radius, height).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "makeSphere")]
+    pub fn make_sphere(cx: f64, cy: f64, cz: f64, radius: f64) -> Result<WasmSolid, JsError> {
+        let body = make_sphere([cx, cy, cz], radius).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "makeTorus")]
+    pub fn make_torus(
+        cx: f64,
+        cy: f64,
+        cz: f64,
+        major_radius: f64,
+        minor_radius: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let body = make_torus([cx, cy, cz], major_radius, minor_radius).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    // -------------------------------------------------------------------------
+    // Sketch-based 3D construction
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(js_name = "extrudeProfile")]
+    pub fn extrude_profile(
+        profile_json: &str,
+        distance: f64,
+        options_json: Option<String>,
+    ) -> Result<WasmSolid, JsError> {
+        let spec: ProfileSpec = serde_json::from_str(profile_json).map_err(js_err)?;
+        let opts: ExtrudeOptions = match options_json.as_deref() {
+            Some(s) if !s.trim().is_empty() => serde_json::from_str(s).map_err(js_err)?,
+            _ => ExtrudeOptions {
+                start: None,
+                end: None,
+                symmetric: false,
+                draft_rad: 0.0,
+            },
+        };
+
+        if opts.draft_rad.abs() > 1e-9 {
+            let (plane, curves) = profile_to_sweep_curves(&spec).map_err(js_err)?;
+            let nx = plane.x.y * plane.y.z - plane.x.z * plane.y.y;
+            let ny = plane.x.z * plane.y.x - plane.x.x * plane.y.z;
+            let nz = plane.x.x * plane.y.y - plane.x.y * plane.y.x;
+            let body = sweep::extrude(
+                &curves,
+                [nx, ny, nz],
+                distance,
+                opts.draft_rad,
+                DraftCorner::Round,
+                true,
+            )
+            .map_err(js_err)?;
+            return Ok(Self::new(body));
+        }
+
+        let (plane, region) = profile_to_region(&spec).map_err(js_err)?;
+        let (start, end) = match (opts.start, opts.end) {
+            (Some(s), Some(e)) => (s, e),
+            _ if opts.symmetric => (-distance * 0.5, distance * 0.5),
+            _ if distance >= 0.0 => (0.0, distance),
+            _ => (distance, 0.0),
+        };
+        let body = prism::extrude_planar_regions(&plane, &[region], start, end).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "revolveProfile")]
+    pub fn revolve_profile(
+        profile_json: &str,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        angle_rad: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let spec: ProfileSpec = serde_json::from_str(profile_json).map_err(js_err)?;
+        let (_plane, curves) = profile_to_sweep_curves(&spec).map_err(js_err)?;
+        let body =
+            sweep::revolve(&curves, [ox, oy, oz], [ax, ay, az], angle_rad, true).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "sweepProfile")]
+    pub fn sweep_profile(
+        profile_json: &str,
+        path_json: &str,
+        options_json: Option<String>,
+    ) -> Result<WasmSolid, JsError> {
+        let spec: ProfileSpec = serde_json::from_str(profile_json).map_err(js_err)?;
+        let path_specs: Vec<Curve3Spec> = serde_json::from_str(path_json).map_err(js_err)?;
+        let opts: SweepOptions = match options_json.as_deref() {
+            Some(s) if !s.trim().is_empty() => serde_json::from_str(s).map_err(js_err)?,
+            _ => SweepOptions {
+                frame: None,
+                up: None,
+            },
+        };
+        let (_plane, profile_curves) = profile_to_sweep_curves(&spec).map_err(js_err)?;
+        let path_curves: Vec<_> = path_specs.iter().map(Curve3Spec::to_sweep_curve).collect();
+        let frame = match opts.frame.as_deref() {
+            Some("translate") => SweepFrame::Translate,
+            Some("upright") => SweepFrame::Upright(opts.up.unwrap_or([0.0, 0.0, 1.0])),
+            _ => SweepFrame::Follow,
+        };
+        let (body, _placed, _route) =
+            sweep::sweep_placed(&profile_curves, &path_curves, frame, true).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    #[wasm_bindgen(js_name = "loftProfiles")]
+    pub fn loft_profiles(sections_json: &str, degree: u32) -> Result<WasmSolid, JsError> {
+        let specs: Vec<ProfileSpec> = serde_json::from_str(sections_json).map_err(js_err)?;
+        let mut sections = Vec::with_capacity(specs.len());
+        for s in &specs {
+            let (_plane, curves) = profile_to_sweep_curves(s).map_err(js_err)?;
+            sections.push(curves);
+        }
+        let body = sweep::loft(&sections, degree.clamp(1, 3), true).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
+    // -------------------------------------------------------------------------
+    // Metadata & cloning
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(getter)]
+    pub fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    #[wasm_bindgen(js_name = "withName")]
+    pub fn with_name(&self, name: &str) -> Result<WasmSolid, JsError> {
+        Ok(Self::with_meta(
+            self.cloned_body()?,
+            name.to_string(),
+            self.color,
+        ))
+    }
+
+    #[wasm_bindgen(js_name = "withColor")]
+    pub fn with_color(&self, r: u8, g: u8, b: u8) -> Result<WasmSolid, JsError> {
+        Ok(Self::with_meta(
+            self.cloned_body()?,
+            self.name.clone(),
+            Some([r, g, b]),
+        ))
+    }
+
+    #[wasm_bindgen(getter, js_name = "color")]
+    pub fn color_rgb(&self) -> Option<js_sys::Uint8Array> {
+        self.color.map(|c| js_sys::Uint8Array::from(c.as_slice()))
+    }
+
+    pub fn clone_solid(&self) -> Result<WasmSolid, JsError> {
+        Ok(Self::with_meta(
+            self.cloned_body()?,
+            self.name.clone(),
+            self.color,
+        ))
+    }
+
+    // -------------------------------------------------------------------------
+    // Booleans
+    // -------------------------------------------------------------------------
+
+    pub fn union(&self, other: &WasmSolid) -> Result<WasmSolid, JsError> {
+        let a = self.cloned_body()?;
+        let b = other.cloned_body()?;
+        let out = boolean::boolean(a, b, BooleanOp::Union)
+            .map_err(js_err)?
+            .ok_or_else(|| js_err("union produced an empty solid"))?;
+        Ok(Self::with_meta(out, self.name.clone(), self.color))
+    }
+
+    pub fn subtract(&self, other: &WasmSolid) -> Result<WasmSolid, JsError> {
+        let a = self.cloned_body()?;
+        let b = other.cloned_body()?;
+        let out = boolean::boolean(a, b, BooleanOp::Subtract)
+            .map_err(js_err)?
+            .ok_or_else(|| js_err("subtract produced an empty solid"))?;
+        Ok(Self::with_meta(out, self.name.clone(), self.color))
+    }
+
+    pub fn intersect(&self, other: &WasmSolid) -> Result<WasmSolid, JsError> {
+        let a = self.cloned_body()?;
+        let b = other.cloned_body()?;
+        let out = boolean::boolean(a, b, BooleanOp::Intersect)
+            .map_err(js_err)?
+            .ok_or_else(|| js_err("intersect produced an empty solid"))?;
+        Ok(Self::with_meta(out, self.name.clone(), self.color))
+    }
+
+    // -------------------------------------------------------------------------
+    // B-Rep Local Operations (fillet, chamfer, shell, offset, draft)
+    // Indices match `topologyJson()` (canonical `to_record()` Order).
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(js_name = "filletEdges")]
+    pub fn fillet_edges(&self, edge_indices: &[u32], radius: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        blend::blend_ordered(
+            &copy,
+            &order,
+            Blend::Round,
+            &edges,
+            &[radius],
+            &[],
+            Corners::Filled,
+            BlendOptions::default(),
+        )
+        .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "filletByPoints")]
+    pub fn fillet_by_points(
+        &self,
+        points_json: &str,
+        radius: f64,
+        tolerance: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let pts: Vec<[f64; 3]> = serde_json::from_str(points_json).map_err(js_err)?;
+        let copy = self.cloned_body()?;
+        let picked = pick::edges(&copy, &pts, tolerance)
+            .map_err(js_err)?
+            .map_err(|m| js_err(format!("edge pick failed: {m:?}")))?;
+        blend::blend(&copy, Blend::Round, &picked, &[radius], &[], Corners::Filled)
+            .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "chamferEdges")]
+    pub fn chamfer_edges(&self, edge_indices: &[u32], distance: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        blend::blend_ordered(
+            &copy,
+            &order,
+            Blend::Chamfer,
+            &edges,
+            &[distance],
+            &[],
+            Corners::Filled,
+            BlendOptions::default(),
+        )
+        .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "chamferByPoints")]
+    pub fn chamfer_by_points(
+        &self,
+        points_json: &str,
+        distance: f64,
+        tolerance: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let pts: Vec<[f64; 3]> = serde_json::from_str(points_json).map_err(js_err)?;
+        let copy = self.cloned_body()?;
+        let picked = pick::edges(&copy, &pts, tolerance)
+            .map_err(js_err)?
+            .map_err(|m| js_err(format!("edge pick failed: {m:?}")))?;
+        blend::blend(
+            &copy,
+            Blend::Chamfer,
+            &picked,
+            &[distance],
+            &[],
+            Corners::Filled,
+        )
+        .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "shellFaces")]
+    pub fn shell_faces(&self, open_face_indices: &[u32], thickness: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let open: Vec<usize> = open_face_indices.iter().map(|&i| i as usize).collect();
+        offset::shell(&copy, &order, &open, thickness).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "offsetFaces")]
+    pub fn offset_faces(&self, face_indices: &[u32], distance: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let faces: Vec<usize> = face_indices.iter().map(|&i| i as usize).collect();
+        offset::offset_faces(&copy, &order, &faces, distance).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "offsetSolid")]
+    pub fn offset_solid(&self, distance: f64, round: bool) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        offset::offset_solid(&copy, distance, round).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "draftFaces")]
+    pub fn draft_faces(
+        &self,
+        face_indices: &[u32],
+        neutral_origin_x: f64,
+        neutral_origin_y: f64,
+        neutral_origin_z: f64,
+        neutral_normal_x: f64,
+        neutral_normal_y: f64,
+        neutral_normal_z: f64,
+        pull_x: f64,
+        pull_y: f64,
+        pull_z: f64,
+        angle_rad: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let faces: Vec<usize> = face_indices.iter().map(|&i| i as usize).collect();
+        offset::draft(
+            &copy,
+            &order,
+            &faces,
+            [neutral_origin_x, neutral_origin_y, neutral_origin_z],
+            [neutral_normal_x, neutral_normal_y, neutral_normal_z],
+            [pull_x, pull_y, pull_z],
+            angle_rad,
+        )
+        .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    // -------------------------------------------------------------------------
+    // Transforms
+    // -------------------------------------------------------------------------
+
+    pub fn translate(&self, dx: f64, dy: f64, dz: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let m = affine::translation([dx, dy, dz]).map_err(js_err)?;
+        copy.transform(&m).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    pub fn rotate(
+        &self,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        angle_rad: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let m = affine::rotation([ox, oy, oz], [ax, ay, az], angle_rad).map_err(js_err)?;
+        copy.transform(&m).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    pub fn scale(&self, cx: f64, cy: f64, cz: f64, factor: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let m = affine::scaling([cx, cy, cz], factor).map_err(js_err)?;
+        copy.transform(&m).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "scaleXYZ")]
+    pub fn scale_xyz(&self, sx: f64, sy: f64, sz: f64) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let m = [
+            [sx, 0.0, 0.0, 0.0],
+            [0.0, sy, 0.0, 0.0],
+            [0.0, 0.0, sz, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        copy.transform(&m).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    pub fn mirror(
+        &self,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        nx: f64,
+        ny: f64,
+        nz: f64,
+    ) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let m = affine::reflection([ox, oy, oz], [nx, ny, nz]).map_err(js_err)?;
+        copy.transform(&m).map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    // -------------------------------------------------------------------------
+    // Measurement, Topology, Tessellation
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(js_name = "measureJson")]
+    pub fn measure_json(&self) -> Result<String, JsError> {
+        let info = extract_measure(&self.body).map_err(js_err)?;
+        serde_json::to_string(&info).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = "topologyJson")]
+    pub fn topology_json(&self) -> Result<String, JsError> {
+        let (record, order) = self.body.to_record().map_err(js_err)?;
+        let info = extract_topology(&self.body, &record, &order).map_err(js_err)?;
+        serde_json::to_string(&info).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = "classifyPoint")]
+    pub fn classify_point(&self, x: f64, y: f64, z: f64) -> Result<String, JsError> {
+        use solidcore_ops::measure::PointClass;
+        let cls = self.body.classify_point([x, y, z]).map_err(js_err)?;
+        Ok(match cls {
+            PointClass::Inside => "inside",
+            PointClass::Outside => "outside",
+            PointClass::OnBoundary => "on_boundary",
+        }
+        .to_string())
+    }
+
+    pub fn tessellate(&self, chord_tolerance: Option<f64>) -> Result<WasmMesh, JsError> {
+        let (record, _order) = self.body.to_record().map_err(js_err)?;
+        let diag = body_diagonal(&self.body);
+        let mesh = tessellate_record(&record, diag, chord_tolerance).map_err(js_err)?;
+
+        let vertex_count = mesh.positions.len();
+        let triangle_count = mesh.triangles.len();
+
+        let mut positions = Vec::with_capacity(vertex_count * 3);
+        for p in &mesh.positions {
+            positions.push(p.x as f32);
+            positions.push(p.y as f32);
+            positions.push(p.z as f32);
+        }
+
+        let mut normals = Vec::with_capacity(mesh.normals.len() * 3);
+        for n in &mesh.normals {
+            normals.push(n.x as f32);
+            normals.push(n.y as f32);
+            normals.push(n.z as f32);
+        }
+
+        let mut indices = Vec::with_capacity(triangle_count * 3);
+        for &[a, b, c] in &mesh.triangles {
+            indices.push(a);
+            indices.push(b);
+            indices.push(c);
+        }
+
+        let polylines: Vec<Vec<[f32; 3]>> = mesh
+            .edges
+            .iter()
+            .map(|poly| {
+                poly.iter()
+                    .map(|p| [p.x as f32, p.y as f32, p.z as f32])
+                    .collect()
+            })
+            .collect();
+        let edge_polylines_json = serde_json::to_string(&polylines).map_err(js_err)?;
+
+        Ok(WasmMesh {
+            positions,
+            normals,
+            indices,
+            face_ids: mesh.tri_face,
+            edge_polylines_json,
+            triangle_count,
+            vertex_count,
+        })
+    }
+
+    // -------------------------------------------------------------------------
+    // STEP, STL, and B-Rep Serialization
+    // -------------------------------------------------------------------------
+
+    #[wasm_bindgen(js_name = "exportStep")]
+    pub fn export_step(&self, name: Option<String>) -> Result<String, JsError> {
+        let (record, _order) = self.body.to_record().map_err(js_err)?;
+        let label = name.as_deref().unwrap_or(self.name.as_str());
+        export_step_single(&record, label, self.color).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = "exportStlBinary")]
+    pub fn export_stl_binary(&self, chord_tolerance: Option<f64>) -> Result<Vec<u8>, JsError> {
+        let (record, _order) = self.body.to_record().map_err(js_err)?;
+        let diag = body_diagonal(&self.body);
+        let mesh = tessellate_record(&record, diag, chord_tolerance).map_err(js_err)?;
+        Ok(write_binary_stl(&mesh))
+    }
+
+    #[wasm_bindgen(js_name = "toBrepJson")]
+    pub fn to_brep_json(&self) -> Result<String, JsError> {
+        let (record, _order) = self.body.to_record().map_err(js_err)?;
+        serde_json::to_string(&record).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = "fromBrepJson")]
+    pub fn from_brep_json(json: &str) -> Result<WasmSolid, JsError> {
+        let record: Brep = serde_json::from_str(json).map_err(js_err)?;
+        record.validate().map_err(js_err)?;
+        let (body, _order) = Body::from_record(&record, false).map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+}
+
+/// Multi-body AP242 STEP exporter taking serialized B-Rep JSON entries:
+/// `[{ name, brepJson, color?: [r, g, b] }]`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StepAssemblyEntry {
+    #[serde(default)]
+    name: String,
+    brep_json: String,
+    #[serde(default)]
+    color: Option<[u8; 3]>,
+}
+
+#[wasm_bindgen(js_name = "exportStepAssembly")]
+pub fn export_step_assembly(entries_json: &str, file_name: Option<String>) -> Result<String, JsError> {
+    let entries: Vec<StepAssemblyEntry> = serde_json::from_str(entries_json).map_err(js_err)?;
+    let mut parsed: Vec<(String, Brep, Option<[u8; 3]>)> = Vec::with_capacity(entries.len());
+    for e in entries {
+        let brep: Brep = serde_json::from_str(&e.brep_json).map_err(js_err)?;
+        parsed.push((e.name, brep, e.color));
+    }
+    let refs: Vec<(&str, &Brep, Option<[u8; 3]>)> = parsed
+        .iter()
+        .map(|(n, b, c)| (n.as_str(), b, *c))
+        .collect();
+    export_step_multi(&refs, file_name.as_deref().unwrap_or("assembly.step")).map_err(js_err)
+}
+
+/// Imports a STEP file into an array of `WasmSolid` objects (preserving names).
+#[wasm_bindgen(js_name = "importStep")]
+pub fn import_step(step_text: &str) -> Result<Vec<WasmSolid>, JsError> {
+    let imported = import_step_text(step_text).map_err(js_err)?;
+    Ok(imported
+        .into_iter()
+        .map(|(name, body)| WasmSolid::with_meta(body, name, None))
+        .collect())
+}

@@ -1,0 +1,801 @@
+import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.ts";
+import { Solid } from "./solid.ts";
+import { summarizeScene } from "./summary.ts";
+import type {
+  Curve3Spec,
+  ExtrudeOptions,
+  LoopSpec,
+  PlaneSpec,
+  ProfileSpec,
+  Rgb,
+  SweepOptions,
+  TopologyInfo,
+  Vec2,
+  Vec3,
+} from "./types.ts";
+
+// -----------------------------------------------------------------------------
+// Safe arithmetic expression evaluator (for parametric JSON recipes)
+// -----------------------------------------------------------------------------
+
+export type NumExpr = number | string;
+export type Vec2Expr = readonly [NumExpr, NumExpr];
+export type Vec3Expr = readonly [NumExpr, NumExpr, NumExpr];
+
+const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
+  abs: Math.abs,
+  min: Math.min,
+  max: Math.max,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  sqrt: Math.sqrt,
+  pow: Math.pow,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+};
+
+const MATH_CONSTS: Record<string, number> = {
+  PI: Math.PI,
+  TAU: Math.PI * 2,
+  E: Math.E,
+};
+
+export function evalNumber(expr: NumExpr, params: Record<string, number>): number {
+  if (typeof expr === "number") {
+    if (!Number.isFinite(expr)) throw new Error(`Non-finite numeric value: ${expr}`);
+    return expr;
+  }
+  const src = expr.trim();
+  if (!src) throw new Error("Empty numeric expression");
+  let pos = 0;
+
+  const skipWs = () => {
+    while (pos < src.length && /\s/.test(src[pos])) pos++;
+  };
+
+  const parseExpr = (): number => {
+    let val = parseTerm();
+    while (true) {
+      skipWs();
+      const ch = src[pos];
+      if (ch === "+") {
+        pos++;
+        val += parseTerm();
+      } else if (ch === "-") {
+        pos++;
+        val -= parseTerm();
+      } else {
+        break;
+      }
+    }
+    return val;
+  };
+
+  const parseTerm = (): number => {
+    let val = parseUnary();
+    while (true) {
+      skipWs();
+      const ch = src[pos];
+      if (ch === "*") {
+        pos++;
+        val *= parseUnary();
+      } else if (ch === "/") {
+        pos++;
+        const rhs = parseUnary();
+        if (rhs === 0) throw new Error(`Division by zero in expression "${expr}"`);
+        val /= rhs;
+      } else {
+        break;
+      }
+    }
+    return val;
+  };
+
+  const parseUnary = (): number => {
+    skipWs();
+    if (src[pos] === "+") {
+      pos++;
+      return parseUnary();
+    }
+    if (src[pos] === "-") {
+      pos++;
+      return -parseUnary();
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number => {
+    skipWs();
+    if (src[pos] === "(") {
+      pos++;
+      const v = parseExpr();
+      skipWs();
+      if (src[pos] !== ")") throw new Error(`Expected ')' in expression "${expr}"`);
+      pos++;
+      return v;
+    }
+    const numMatch = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(pos));
+    if (numMatch) {
+      pos += numMatch[0].length;
+      return Number(numMatch[0]);
+    }
+    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(pos));
+    if (idMatch) {
+      const name = idMatch[0];
+      pos += name.length;
+      skipWs();
+      if (src[pos] === "(") {
+        const fn = MATH_FUNCS[name];
+        if (!fn) throw new Error(`Unknown function "${name}" in expression "${expr}"`);
+        pos++;
+        const args: number[] = [];
+        skipWs();
+        if (src[pos] !== ")") {
+          while (true) {
+            args.push(parseExpr());
+            skipWs();
+            if (src[pos] === ",") {
+              pos++;
+              continue;
+            }
+            break;
+          }
+        }
+        if (src[pos] !== ")") throw new Error(`Expected ')' after ${name}(...) in "${expr}"`);
+        pos++;
+        return fn(...args);
+      }
+      if (Object.hasOwn(params, name)) return params[name];
+      if (Object.hasOwn(MATH_CONSTS, name)) return MATH_CONSTS[name];
+      throw new Error(`Unknown parameter "${name}" in expression "${expr}"`);
+    }
+    throw new Error(`Unexpected token at ${pos} in expression "${expr}"`);
+  };
+
+  const result = parseExpr();
+  skipWs();
+  if (pos !== src.length) {
+    throw new Error(`Trailing characters at ${pos} in expression "${expr}"`);
+  }
+  if (!Number.isFinite(result)) {
+    throw new Error(`Expression "${expr}" evaluated to non-finite number`);
+  }
+  return result;
+}
+
+function evalVec2(v: Vec2Expr, p: Record<string, number>): Vec2 {
+  return [evalNumber(v[0], p), evalNumber(v[1], p)];
+}
+
+function evalVec3(v: Vec3Expr, p: Record<string, number>): Vec3 {
+  return [evalNumber(v[0], p), evalNumber(v[1], p), evalNumber(v[2], p)];
+}
+
+// -----------------------------------------------------------------------------
+// Declarative Selector Specs
+// -----------------------------------------------------------------------------
+
+export type EdgeSelectorSpec =
+  | "all"
+  | "vertical"
+  | "horizontal"
+  | "top"
+  | "bottom"
+  | "lines"
+  | "circles"
+  | number[]
+  | { axis: AxisName }
+  | { perp: AxisName }
+  | { max: AxisName }
+  | { min: AxisName }
+  | { atZ: NumExpr; tol?: number }
+  | { radius: NumExpr; tol?: number }
+  | { near: Vec3Expr; maxDistance?: NumExpr }
+  | { within: [Vec3Expr, Vec3Expr] }
+  | { and: EdgeSelectorSpec[] }
+  | { or: EdgeSelectorSpec[] }
+  | { not: EdgeSelectorSpec };
+
+export type FaceSelectorSpec =
+  | "all"
+  | "top"
+  | "bottom"
+  | "front"
+  | "back"
+  | "left"
+  | "right"
+  | "planar"
+  | "cylindrical"
+  | "largest"
+  | "smallest"
+  | number[]
+  | { normal: Vec3Expr; tol?: number }
+  | { max: AxisName }
+  | { min: AxisName }
+  | { atZ: NumExpr; tol?: number }
+  | { radius: NumExpr; tol?: number }
+  | { near: Vec3Expr; maxDistance?: NumExpr }
+  | { and: FaceSelectorSpec[] }
+  | { or: FaceSelectorSpec[] }
+  | { not: FaceSelectorSpec };
+
+function resolveEdgeSpec(
+  topo: TopologyInfo,
+  spec: EdgeSelectorSpec,
+  params: Record<string, number>,
+): EdgeQuery {
+  const all = new EdgeQuery(topo.edges);
+  if (Array.isArray(spec)) return all.indices(...spec);
+  if (typeof spec === "string") {
+    switch (spec) {
+      case "all":
+        return all;
+      case "vertical":
+        return all.vertical();
+      case "horizontal":
+        return all.horizontal();
+      case "top":
+        return all.top();
+      case "bottom":
+        return all.bottom();
+      case "lines":
+        return all.lines();
+      case "circles":
+        return all.circles();
+    }
+  }
+  if ("axis" in spec) return all.parallel(spec.axis);
+  if ("perp" in spec) return all.perpendicular(spec.perp);
+  if ("max" in spec) return all.max(spec.max);
+  if ("min" in spec) return all.min(spec.min);
+  if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
+  if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
+  if ("near" in spec) {
+    return all.near(
+      evalVec3(spec.near, params),
+      spec.maxDistance !== undefined ? evalNumber(spec.maxDistance, params) : undefined,
+    );
+  }
+  if ("within" in spec) {
+    return all.within(evalVec3(spec.within[0], params), evalVec3(spec.within[1], params));
+  }
+  if ("and" in spec) {
+    return spec.and.reduce<EdgeQuery>(
+      (acc, sub, i) =>
+        i === 0 ? resolveEdgeSpec(topo, sub, params) : acc.and(resolveEdgeSpec(topo, sub, params)),
+      all,
+    );
+  }
+  if ("or" in spec) {
+    return spec.or.reduce<EdgeQuery>(
+      (acc, sub, i) =>
+        i === 0 ? resolveEdgeSpec(topo, sub, params) : acc.or(resolveEdgeSpec(topo, sub, params)),
+      new EdgeQuery(topo.edges, []),
+    );
+  }
+  if ("not" in spec) return resolveEdgeSpec(topo, spec.not, params).not();
+  throw new Error(`Invalid edge selector: ${JSON.stringify(spec)}`);
+}
+
+function resolveFaceSpec(
+  topo: TopologyInfo,
+  spec: FaceSelectorSpec,
+  params: Record<string, number>,
+): FaceQuery {
+  const all = new FaceQuery(topo.faces);
+  if (Array.isArray(spec)) return all.indices(...spec);
+  if (typeof spec === "string") {
+    switch (spec) {
+      case "all":
+        return all;
+      case "top":
+        return all.top();
+      case "bottom":
+        return all.bottom();
+      case "front":
+        return all.front();
+      case "back":
+        return all.back();
+      case "left":
+        return all.left();
+      case "right":
+        return all.right();
+      case "planar":
+        return all.planar();
+      case "cylindrical":
+        return all.cylindrical();
+      case "largest":
+        return all.largest();
+      case "smallest":
+        return all.smallest();
+    }
+  }
+  if ("normal" in spec) return all.normal(evalVec3(spec.normal, params), spec.tol);
+  if ("max" in spec) return all.max(spec.max);
+  if ("min" in spec) return all.min(spec.min);
+  if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
+  if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
+  if ("near" in spec) {
+    return all.near(
+      evalVec3(spec.near, params),
+      spec.maxDistance !== undefined ? evalNumber(spec.maxDistance, params) : undefined,
+    );
+  }
+  if ("and" in spec) {
+    return spec.and.reduce<FaceQuery>(
+      (acc, sub, i) =>
+        i === 0 ? resolveFaceSpec(topo, sub, params) : acc.and(resolveFaceSpec(topo, sub, params)),
+      all,
+    );
+  }
+  if ("or" in spec) {
+    return spec.or.reduce<FaceQuery>(
+      (acc, sub, i) =>
+        i === 0 ? resolveFaceSpec(topo, sub, params) : acc.or(resolveFaceSpec(topo, sub, params)),
+      new FaceQuery(topo.faces, []),
+    );
+  }
+  if ("not" in spec) return resolveFaceSpec(topo, spec.not, params).not();
+  throw new Error(`Invalid face selector: ${JSON.stringify(spec)}`);
+}
+
+// -----------------------------------------------------------------------------
+// Recipe Schema & Runner
+// -----------------------------------------------------------------------------
+
+export type RecipeLoopSpec =
+  | { kind: "rect"; width: NumExpr; height: NumExpr; center?: Vec2Expr }
+  | { kind: "roundedRect"; width: NumExpr; height: NumExpr; radius: NumExpr; center?: Vec2Expr }
+  | { kind: "circle"; radius: NumExpr; center?: Vec2Expr }
+  | { kind: "slot"; length: NumExpr; width: NumExpr; center?: Vec2Expr }
+  | { kind: "polygon"; points: Vec2Expr[] };
+
+export interface RecipeProfileSpec {
+  plane?: PlaneSpec;
+  outer: RecipeLoopSpec;
+  holes?: RecipeLoopSpec[];
+}
+
+export type RecipeStep =
+  | {
+      op: "box";
+      id: string;
+      size: Vec3Expr;
+      origin?: Vec3Expr;
+      center?: boolean | readonly [boolean, boolean, boolean];
+    }
+  | {
+      op: "cylinder";
+      id: string;
+      radius: NumExpr;
+      height: NumExpr;
+      origin?: Vec3Expr;
+      center?: boolean;
+    }
+  | {
+      op: "cone";
+      id: string;
+      baseRadius: NumExpr;
+      topRadius: NumExpr;
+      height: NumExpr;
+      origin?: Vec3Expr;
+      center?: boolean;
+    }
+  | { op: "sphere"; id: string; radius: NumExpr; center?: Vec3Expr }
+  | { op: "torus"; id: string; majorRadius: NumExpr; minorRadius: NumExpr; center?: Vec3Expr }
+  | {
+      op: "extrude";
+      id: string;
+      profile: RecipeProfileSpec;
+      distance: NumExpr;
+      options?: ExtrudeOptions;
+    }
+  | {
+      op: "revolve";
+      id: string;
+      profile: RecipeProfileSpec;
+      axis: Vec3Expr;
+      angleDeg?: NumExpr;
+      origin?: Vec3Expr;
+    }
+  | {
+      op: "sweep";
+      id: string;
+      profile: RecipeProfileSpec;
+      path: Curve3Spec[];
+      options?: SweepOptions;
+    }
+  | { op: "loft"; id: string; sections: RecipeProfileSpec[]; degree?: number }
+  | { op: "union"; id: string; bodies: string[] }
+  | { op: "subtract"; id: string; target: string; tool: string | string[] }
+  | { op: "intersect"; id: string; a: string; b: string }
+  | { op: "fillet"; id: string; target: string; edges: EdgeSelectorSpec; radius: NumExpr }
+  | { op: "chamfer"; id: string; target: string; edges: EdgeSelectorSpec; distance: NumExpr }
+  | { op: "shell"; id: string; target: string; openFaces: FaceSelectorSpec; thickness: NumExpr }
+  | { op: "offsetFaces"; id: string; target: string; faces: FaceSelectorSpec; distance: NumExpr }
+  | { op: "offsetSolid"; id: string; target: string; distance: NumExpr; round?: boolean }
+  | {
+      op: "draft";
+      id: string;
+      target: string;
+      faces: FaceSelectorSpec;
+      angleDeg: NumExpr;
+      neutralOrigin?: Vec3Expr;
+      neutralNormal?: Vec3Expr;
+      pull?: Vec3Expr;
+    }
+  | { op: "translate"; id: string; target: string; by: Vec3Expr }
+  | { op: "rotate"; id: string; target: string; axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr }
+  | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
+  | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr }
+  | {
+      op: "patternLinear";
+      id: string;
+      target: string;
+      count: NumExpr;
+      step: Vec3Expr;
+      count2?: NumExpr;
+      step2?: Vec3Expr;
+    }
+  | {
+      op: "patternCircular";
+      id: string;
+      target: string;
+      count: NumExpr;
+      axis?: Vec3Expr;
+      origin?: Vec3Expr;
+      angleDeg?: NumExpr;
+    }
+  | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string };
+
+export interface CadRecipe {
+  /** Optional model title / name. */
+  name?: string;
+  /** Named numeric parameters (can reference earlier parameters via expressions). */
+  params?: Record<string, NumExpr>;
+  /** Ordered sequence of parametric B-Rep modeling operations. */
+  steps: RecipeStep[];
+  /** Body IDs to output (defaults to the last step's `id`). */
+  outputs?: string[];
+}
+
+export interface RecipeResult {
+  params: Record<string, number>;
+  solids: Record<string, Solid>;
+  outputs: Solid[];
+  summary: string;
+  dispose(): void;
+}
+
+function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec {
+  switch (spec.kind) {
+    case "rect":
+      return {
+        kind: "rect",
+        width: evalNumber(spec.width, p),
+        height: evalNumber(spec.height, p),
+        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
+      };
+    case "roundedRect":
+      return {
+        kind: "roundedRect",
+        width: evalNumber(spec.width, p),
+        height: evalNumber(spec.height, p),
+        radius: evalNumber(spec.radius, p),
+        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
+      };
+    case "circle":
+      return {
+        kind: "circle",
+        radius: evalNumber(spec.radius, p),
+        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
+      };
+    case "slot":
+      return {
+        kind: "slot",
+        length: evalNumber(spec.length, p),
+        width: evalNumber(spec.width, p),
+        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
+      };
+    case "polygon":
+      return {
+        kind: "polygon",
+        points: spec.points.map((pt) => evalVec2(pt, p)),
+      };
+  }
+}
+
+function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): ProfileSpec {
+  return {
+    plane: spec.plane ?? "XY",
+    outer: resolveLoop(spec.outer, p),
+    holes: spec.holes?.map((h) => resolveLoop(h, p)),
+  };
+}
+
+/**
+ * Evaluates a declarative JSON `CadRecipe` into exact B-Rep `Solid` objects.
+ * Supports overriding any parameter via `paramOverrides`.
+ */
+export function runRecipe(
+  recipe: CadRecipe,
+  paramOverrides: Record<string, number> = {},
+): RecipeResult {
+  const params: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(recipe.params ?? {})) {
+    params[key] = Object.hasOwn(paramOverrides, key)
+      ? paramOverrides[key]
+      : evalNumber(raw, params);
+  }
+  for (const [key, val] of Object.entries(paramOverrides)) {
+    if (!Object.hasOwn(params, key)) params[key] = val;
+  }
+
+  const solids: Record<string, Solid> = {};
+  const owned: Solid[] = [];
+
+  const getSolid = (id: string, stepId: string): Solid => {
+    const s = solids[id];
+    if (!s) throw new Error(`Step "${stepId}" references unknown body "${id}"`);
+    return s;
+  };
+
+  try {
+    for (const step of recipe.steps) {
+      let result: Solid;
+      switch (step.op) {
+        case "box": {
+          const [dx, dy, dz] = evalVec3(step.size, params);
+          result = Solid.box(dx, dy, dz, {
+            center: step.center,
+            origin: step.origin ? evalVec3(step.origin, params) : undefined,
+          });
+          break;
+        }
+        case "cylinder": {
+          result = Solid.cylinder(
+            evalNumber(step.radius, params),
+            evalNumber(step.height, params),
+            {
+              center: step.center,
+              origin: step.origin ? evalVec3(step.origin, params) : undefined,
+            },
+          );
+          break;
+        }
+        case "cone": {
+          result = Solid.cone(
+            evalNumber(step.baseRadius, params),
+            evalNumber(step.topRadius, params),
+            evalNumber(step.height, params),
+            {
+              center: step.center,
+              origin: step.origin ? evalVec3(step.origin, params) : undefined,
+            },
+          );
+          break;
+        }
+        case "sphere": {
+          result = Solid.sphere(
+            evalNumber(step.radius, params),
+            step.center ? evalVec3(step.center, params) : undefined,
+          );
+          break;
+        }
+        case "torus": {
+          result = Solid.torus(
+            evalNumber(step.majorRadius, params),
+            evalNumber(step.minorRadius, params),
+            step.center ? evalVec3(step.center, params) : undefined,
+          );
+          break;
+        }
+        case "extrude": {
+          result = Solid.extrude(
+            resolveProfile(step.profile, params),
+            evalNumber(step.distance, params),
+            step.options,
+          );
+          break;
+        }
+        case "revolve": {
+          result = Solid.revolve(
+            resolveProfile(step.profile, params),
+            evalVec3(step.axis, params),
+            step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : 360,
+            step.origin ? evalVec3(step.origin, params) : undefined,
+          );
+          break;
+        }
+        case "sweep": {
+          result = Solid.sweep(resolveProfile(step.profile, params), step.path, step.options);
+          break;
+        }
+        case "loft": {
+          result = Solid.loft(
+            step.sections.map((s) => resolveProfile(s, params)),
+            step.degree,
+          );
+          break;
+        }
+        case "union": {
+          result = Solid.unionAll(step.bodies.map((id) => getSolid(id, step.id)));
+          break;
+        }
+        case "subtract": {
+          const target = getSolid(step.target, step.id);
+          const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
+          let acc = target.clone();
+          for (const tid of tools) {
+            const next = acc.subtract(getSolid(tid, step.id));
+            acc.dispose();
+            acc = next;
+          }
+          result = acc;
+          break;
+        }
+        case "intersect": {
+          result = getSolid(step.a, step.id).intersect(getSolid(step.b, step.id));
+          break;
+        }
+        case "fillet": {
+          const target = getSolid(step.target, step.id);
+          const edges = resolveEdgeSpec(target.topology(), step.edges, params).resolve();
+          result = target.fillet(edges, evalNumber(step.radius, params));
+          break;
+        }
+        case "chamfer": {
+          const target = getSolid(step.target, step.id);
+          const edges = resolveEdgeSpec(target.topology(), step.edges, params).resolve();
+          result = target.chamfer(edges, evalNumber(step.distance, params));
+          break;
+        }
+        case "shell": {
+          const target = getSolid(step.target, step.id);
+          const faces = resolveFaceSpec(target.topology(), step.openFaces, params).resolve();
+          result = target.shell(faces, evalNumber(step.thickness, params));
+          break;
+        }
+        case "offsetFaces": {
+          const target = getSolid(step.target, step.id);
+          const faces = resolveFaceSpec(target.topology(), step.faces, params).resolve();
+          result = target.offsetFaces(faces, evalNumber(step.distance, params));
+          break;
+        }
+        case "offsetSolid": {
+          const target = getSolid(step.target, step.id);
+          result = target.offsetSolid(evalNumber(step.distance, params), step.round ?? true);
+          break;
+        }
+        case "draft": {
+          const target = getSolid(step.target, step.id);
+          const faces = resolveFaceSpec(target.topology(), step.faces, params).resolve();
+          result = target.draft(faces, evalNumber(step.angleDeg, params), {
+            neutralOrigin: step.neutralOrigin ? evalVec3(step.neutralOrigin, params) : undefined,
+            neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, params) : undefined,
+            pull: step.pull ? evalVec3(step.pull, params) : undefined,
+          });
+          break;
+        }
+        case "translate": {
+          const [dx, dy, dz] = evalVec3(step.by, params);
+          result = getSolid(step.target, step.id).translate(dx, dy, dz);
+          break;
+        }
+        case "rotate": {
+          result = getSolid(step.target, step.id).rotate(
+            evalVec3(step.axis, params),
+            evalNumber(step.angleDeg, params),
+            step.origin ? evalVec3(step.origin, params) : undefined,
+          );
+          break;
+        }
+        case "scale": {
+          result = getSolid(step.target, step.id).scale(
+            evalNumber(step.factor, params),
+            step.center ? evalVec3(step.center, params) : undefined,
+          );
+          break;
+        }
+        case "mirror": {
+          result = getSolid(step.target, step.id).mirror(
+            evalVec3(step.normal, params),
+            step.origin ? evalVec3(step.origin, params) : undefined,
+          );
+          break;
+        }
+        case "patternLinear": {
+          const base = getSolid(step.target, step.id);
+          const n1 = Math.max(1, Math.round(evalNumber(step.count, params)));
+          const s1 = evalVec3(step.step, params);
+          const n2 =
+            step.count2 !== undefined ? Math.max(1, Math.round(evalNumber(step.count2, params))) : 1;
+          const s2 = step.step2 ? evalVec3(step.step2, params) : ([0, 0, 0] as const);
+          const copies: Solid[] = [];
+          try {
+            for (let i = 0; i < n1; i++) {
+              for (let j = 0; j < n2; j++) {
+                copies.push(
+                  base.translate(
+                    i * s1[0] + j * s2[0],
+                    i * s1[1] + j * s2[1],
+                    i * s1[2] + j * s2[2],
+                  ),
+                );
+              }
+            }
+            result = Solid.unionAll(copies);
+          } finally {
+            for (const c of copies) c.dispose();
+          }
+          break;
+        }
+        case "patternCircular": {
+          const base = getSolid(step.target, step.id);
+          const count = Math.max(1, Math.round(evalNumber(step.count, params)));
+          const axis = step.axis ? evalVec3(step.axis, params) : ([0, 0, 1] as const);
+          const origin = step.origin ? evalVec3(step.origin, params) : ([0, 0, 0] as const);
+          const span = step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : 360;
+          const copies: Solid[] = [];
+          try {
+            for (let i = 0; i < count; i++) {
+              const deg = (span * i) / count;
+              copies.push(deg === 0 ? base.clone() : base.rotate(axis, deg, origin));
+            }
+            result = Solid.unionAll(copies);
+          } finally {
+            for (const c of copies) c.dispose();
+          }
+          break;
+        }
+        case "style": {
+          let cur = getSolid(step.target, step.id).clone();
+          if (step.name !== undefined) {
+            const next = cur.withName(step.name);
+            cur.dispose();
+            cur = next;
+          }
+          if (step.color !== undefined) {
+            const next = cur.withColor(step.color);
+            cur.dispose();
+            cur = next;
+          }
+          result = cur;
+          break;
+        }
+      }
+
+      if (!result.name) {
+        const named = result.withName(step.id);
+        result.dispose();
+        result = named;
+      }
+      solids[step.id] = result;
+      owned.push(result);
+    }
+
+    const outputIds =
+      recipe.outputs && recipe.outputs.length > 0
+        ? recipe.outputs
+        : recipe.steps.length > 0
+          ? [recipe.steps[recipe.steps.length - 1].id]
+          : [];
+    const outputs = outputIds.map((id) => getSolid(id, "outputs"));
+    const summary = summarizeScene(outputs);
+
+    return {
+      params,
+      solids,
+      outputs,
+      summary,
+      dispose() {
+        for (const s of owned) s.dispose();
+      },
+    };
+  } catch (err) {
+    for (const s of owned) s.dispose();
+    throw err;
+  }
+}

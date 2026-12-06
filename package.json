@@ -1,0 +1,51 @@
+{
+  "name": "solidcraft-wasm",
+  "version": "0.1.0",
+  "description": "WebAssembly + TypeScript B-Rep CAD engine powered by SolidCraft's solidcore kernel",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
+    "./pkg/solidcraft_wasm.js": "./pkg/solidcraft_wasm.js",
+    "./pkg/solidcraft_wasm_bg.wasm": "./pkg/solidcraft_wasm_bg.wasm"
+  },
+  "files": [
+    "pkg",
+    "ts",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "build:ts": "tsc -p tsconfig.build.json",
+    "build": "bun run build:wasm && bun run build:ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.8.0"
+  },
+  "keywords": [
+    "cad",
+    "brep",
+    "solidcore",
+    "solidcraft",
+    "wasm",
+    "step",
+    "stl",
+    "3mf",
+    "glb",
+    "3d"
+  ]
+}

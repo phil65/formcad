@@ -2,6 +2,14 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.5.0] - 2026-12-06
+
+### Added
+- **Dimensioned 2D engineering drawing sheets** (`ts/drawing.ts`): `projectFourViewSvg()` now draws automatic overall mm dimension lines with arrowheads on `FRONT`, `RIGHT`, and `TOP` orthographic views plus a spec footer with bounding box, volume, area, topology counts, and cylindrical diameter callouts (`dimensions?: boolean`, default `true`).
+- **Zero-dependency Three.js & caliper adapter** (`ts/three.ts`, exported as `formcad/three`): `buildThreeBody()`, `buildThreeFaceHighlight()`, `buildThreeMeasureLine()`, `disposeThreeObject()`, `measureBetweenFaces()` (exact parallel-plane distance, parallel hole axis-to-axis spacing, center distance, and dihedral angle), plus `encodeRecipeHash()` / `decodeRecipeHash()`.
+- **Worker DFM analysis**: `WorkerRequest` now supports `includeAnalysis?: boolean`, returning full `AssemblyReport` printability and collision metrics alongside tessellated bodies.
+- **Playground v2** (`examples/playground/index.html`): rebuilt on `formcad/three` and the resilient worker factory, adding a live **2D Drawing** tab, **Click-to-Measure Caliper** (`Measure` / `Shift+Click` two faces), live **DFM Printable** HUD badge, and zero-backend **Share URL** recipe links (`#recipe=...`).
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

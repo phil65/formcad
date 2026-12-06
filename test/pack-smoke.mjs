@@ -52,6 +52,7 @@ import {
 import { CAD_RECIPE_SCHEMA } from "formcad/schema";
 import { createCadWorkerClient } from "formcad/worker";
 import { createMcpHandler } from "formcad/mcp";
+import { buildThreeBody, measureBetweenFaces, encodeRecipeHash } from "formcad/three";
 
 export async function runCheck(): Promise<number> {
   await init();
@@ -70,7 +71,10 @@ export async function runCheck(): Promise<number> {
     !asm.bodies[0]?.printable ||
     !CAD_RECIPE_SCHEMA.$id ||
     typeof createCadWorkerClient !== "function" ||
-    typeof createMcpHandler !== "function"
+    typeof createMcpHandler !== "function" ||
+    typeof buildThreeBody !== "function" ||
+    typeof measureBetweenFaces !== "function" ||
+    typeof encodeRecipeHash !== "function"
   ) {
     throw new Error("Invalid exports");
   }

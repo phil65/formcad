@@ -8,6 +8,7 @@ export {
   type PrintabilityReport,
 } from "./analyze.js";
 export {
+  type FourViewDrawingOptions,
   type OrthographicView,
   type ProjectedSvg,
   type ProjectSvgOptions,
@@ -93,6 +94,12 @@ export {
   type WasmSource,
 } from "./solid.js";
 export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
+export {
+  decodeRecipeHash,
+  encodeRecipeHash,
+  type FaceMeasurement,
+  measureBetweenFaces,
+} from "./three.js";
 export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.js";
 export type {
   BoundsInfo,

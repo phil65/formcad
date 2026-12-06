@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+import { analyzeAssembly, type AssemblyReport } from "./analyze.js";
 import { projectFourViewSvg } from "./drawing.js";
 import {
   deserializeError,
@@ -28,6 +29,7 @@ export type WorkerRequest =
       paramOverrides?: Record<string, number>;
       chordTolerance?: number;
       includeTopology?: boolean;
+      includeAnalysis?: boolean;
       exportFormat?: ExportFormat;
     }
   | {
@@ -37,6 +39,7 @@ export type WorkerRequest =
       fileName?: string;
       chordTolerance?: number;
       includeTopology?: boolean;
+      includeAnalysis?: boolean;
       exportFormat?: ExportFormat;
     };
 
@@ -55,6 +58,7 @@ export type WorkerResponse =
       params: Record<string, number>;
       bodies: WorkerBodyOutput[];
       summary: string;
+      analysis?: AssemblyReport;
       cacheStats?: RecipeCacheStats;
       exported?: Uint8Array | string;
     }
@@ -134,12 +138,14 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             includeTopology: req.includeTopology,
             exportFormat: req.exportFormat,
           });
+          const analysis = req.includeAnalysis ? analyzeAssembly(res.outputs) : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
             params: res.params,
             bodies,
             summary: res.summary,
+            analysis,
             cacheStats: res.cacheStats,
             exported,
           };
@@ -158,12 +164,14 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             includeTopology: req.includeTopology,
             exportFormat: req.exportFormat,
           });
+          const analysis = req.includeAnalysis ? analyzeAssembly(solids) : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
             params: {},
             bodies,
             summary,
+            analysis,
             exported,
           };
           scope.postMessage(reply, transfer);
@@ -306,6 +314,7 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         paramOverrides?: Record<string, number>;
         chordTolerance?: number;
         includeTopology?: boolean;
+        includeAnalysis?: boolean;
         exportFormat?: ExportFormat;
       } = {},
     ) {
@@ -317,6 +326,7 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         fileName?: string;
         chordTolerance?: number;
         includeTopology?: boolean;
+        includeAnalysis?: boolean;
         exportFormat?: ExportFormat;
       } = {},
     ) {

@@ -1,0 +1,195 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import {
+  decodeRecipeHash,
+  encodeRecipeHash,
+  init,
+  liveSolidCount,
+  measureBetweenFaces,
+  projectFourViewSvg,
+  Solid,
+  withScope,
+} from "../ts/index.js";
+import {
+  buildThreeBody,
+  buildThreeFaceHighlight,
+  buildThreeMeasureLine,
+  disposeThreeObject,
+  type ThreeModuleLike,
+  type ThreeObjectLike,
+} from "../ts/three.js";
+
+beforeAll(async () => {
+  await init();
+});
+
+function createMockThree(): { THREE: ThreeModuleLike; disposedCount: () => number } {
+  let disposed = 0;
+  class MockGeom {
+    attrs = new Map<string, unknown>();
+    setAttribute(n: string, a: unknown) {
+      this.attrs.set(n, a);
+    }
+    setIndex(a: unknown) {
+      this.attrs.set("index", a);
+    }
+    dispose() {
+      disposed++;
+    }
+  }
+  class MockMat {
+    params?: Record<string, unknown>;
+    constructor(params?: Record<string, unknown>) {
+      this.params = params;
+    }
+    dispose() {
+      disposed++;
+    }
+  }
+  class MockObj implements ThreeObjectLike {
+    name?: string;
+    userData: Record<string, unknown> = {};
+    children: ThreeObjectLike[] = [];
+    geometry?: { dispose(): void };
+    material?: { dispose(): void };
+    position = { set(_x: number, _y: number, _z: number) {} };
+    constructor(geom?: { dispose(): void }, mat?: { dispose(): void }) {
+      this.geometry = geom;
+      this.material = mat;
+    }
+    add(...objs: ThreeObjectLike[]) {
+      this.children.push(...objs);
+    }
+    traverse(cb: (child: ThreeObjectLike) => void) {
+      cb(this);
+      for (const c of this.children) c.traverse(cb);
+    }
+  }
+
+  const THREE: ThreeModuleLike = {
+    DoubleSide: 2,
+    Group: MockObj,
+    BufferGeometry: MockGeom,
+    BufferAttribute: class {
+      constructor(
+        public array: ArrayLike<number>,
+        public itemSize: number,
+      ) {}
+    },
+    Float32BufferAttribute: class {
+      constructor(
+        public array: ArrayLike<number>,
+        public itemSize: number,
+      ) {}
+    },
+    Color: class {
+      constructor(
+        public r?: number,
+        public g?: number,
+        public b?: number,
+      ) {}
+    },
+    MeshStandardMaterial: MockMat,
+    LineBasicMaterial: MockMat,
+    Mesh: MockObj as unknown as ThreeModuleLike["Mesh"],
+    LineSegments: MockObj as unknown as ThreeModuleLike["LineSegments"],
+    SphereGeometry: MockGeom as unknown as ThreeModuleLike["SphereGeometry"],
+  };
+  return { THREE, disposedCount: () => disposed };
+}
+
+describe("Dimensioned 2D engineering drawing sheets", () => {
+  test("projectFourViewSvg emits dimension lines, arrowheads, title block, and bore callouts", () => {
+    const before = liveSolidCount();
+    using plate = withScope(() =>
+      Solid.box(60, 40, 8, { center: [true, true, false] })
+        .workplane((f) => f.top())
+        .hole({ at: [[-18, 0], [18, 0]], diameter: 6 })
+        .withName("DimPlate"),
+    );
+
+    const svg = projectFourViewSvg(plate, { title: "DimPlate" });
+    expect(svg).toContain('id="dim-arrow"');
+    expect(svg).toContain("60 mm");
+    expect(svg).toContain("40 mm");
+    expect(svg).toContain("8 mm");
+    expect(svg).toContain("BBOX: 60 × 40 × 8 mm");
+    expect(svg).toContain("2× Ø6 mm");
+
+    const rawSvg = projectFourViewSvg(plate, { dimensions: false });
+    expect(rawSvg).not.toContain('class="dim"');
+
+    plate.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+});
+
+describe("formcad/three adapter, caliper math & shareable URLs", () => {
+  test("measureBetweenFaces computes exact parallel plane distance, dihedral angle, and hole spacing", () => {
+    const before = liveSolidCount();
+    using plate = withScope(() =>
+      Solid.box(50, 30, 12, { center: [true, true, false] })
+        .workplane((f) => f.top())
+        .hole({ at: [[-15, 0], [15, 0]], diameter: 5 }),
+    );
+    const topo = plate.topology();
+    const topFace = topo.faces.find((f) => f.kind === "plane" && (f.normal?.[2] ?? 0) > 0.99)!;
+    const bottomFace = topo.faces.find((f) => f.kind === "plane" && (f.normal?.[2] ?? 0) < -0.99)!;
+    const rightFace = topo.faces.find((f) => f.kind === "plane" && (f.normal?.[0] ?? 0) > 0.99)!;
+    const cyls = topo.faces.filter((f) => f.kind === "cylinder");
+
+    const thickness = measureBetweenFaces(topFace, bottomFace);
+    expect(thickness.planeDistanceMm).toBeCloseTo(12, 3);
+    expect(thickness.angleDeg).toBeCloseTo(180, 1);
+    expect(thickness.summary).toContain("plane dist = 12 mm");
+
+    const corner = measureBetweenFaces(topFace, rightFace);
+    expect(corner.planeDistanceMm).toBeUndefined();
+    expect(corner.angleDeg).toBeCloseTo(90, 1);
+
+    expect(cyls).toHaveLength(2);
+    const holeSpacing = measureBetweenFaces(cyls[0], cyls[1]);
+    expect(holeSpacing.axisDistanceMm).toBeCloseTo(30, 2);
+    expect(holeSpacing.summary).toContain("axis dist = 30 mm");
+
+    plate.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("buildThreeBody, buildThreeFaceHighlight, buildThreeMeasureLine & disposeThreeObject work cleanly", () => {
+    const before = liveSolidCount();
+    const { THREE, disposedCount } = createMockThree();
+    using box = Solid.box(20, 15, 10);
+    const body = { name: "MockBox", color: [59, 130, 246] as const, mesh: box.tessellate() };
+
+    const built = buildThreeBody(THREE, body, { showEdges: true });
+    expect(built.mesh.userData.formcadBody).toBe(body);
+    expect(built.edges).not.toBeNull();
+    expect(built.group.children).toHaveLength(2);
+
+    const hl = buildThreeFaceHighlight(THREE, body, 0);
+    expect(hl).not.toBeNull();
+    const line = buildThreeMeasureLine(THREE, [0, 0, 0], [20, 15, 10]);
+    expect(line.children).toHaveLength(3); // 1 line + 2 endpoint spheres
+
+    disposeThreeObject(built.group);
+    disposeThreeObject(line);
+    expect(built.group.children).toHaveLength(0);
+    expect(disposedCount()).toBeGreaterThanOrEqual(8);
+
+    box.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("encodeRecipeHash and decodeRecipeHash round-trip UTF-8 recipes cleanly", () => {
+    const recipe = {
+      schemaVersion: 1,
+      name: "M3 Halterung — Ø6 mm",
+      params: { w: 42.5, h: 18 },
+      steps: [{ op: "box", id: "b", size: ["w", "h", 6] }],
+    };
+    const hash = encodeRecipeHash(recipe);
+    expect(hash.startsWith("#recipe=")).toBe(true);
+    expect(decodeRecipeHash(hash)).toEqual(recipe);
+    expect(decodeRecipeHash("#other=123")).toBeNull();
+  });
+});

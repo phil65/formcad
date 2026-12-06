@@ -4,7 +4,7 @@ A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by the pure-R
 
 Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, 2D HLR SVG, binary STL, multi-color 3MF, and GLB** export.
 
-**Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, click-to-pick B-Rep face inspector, live parameter sliders, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
+**Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, click-to-pick B-Rep face inspector, **2-face click-to-measure caliper**, live **2D dimensioned drawing tab**, live **DFM printability badge**, **URL-shareable recipes**, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
 
 ## Features
 
@@ -14,7 +14,8 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 - **Automatic WASM memory arena (`withScope`):** chain operations freely without leaking intermediate WASM handles.
 - **Fluent topology selectors:** `solid.fillet(e => e.vertical(), 4)`, `solid.chamfer(e => e.top(), 1.5)`, `solid.shell(f => f.top(), -2.5)` — resolved against exact B-Rep faces and edges.
 - **Declarative parametric JSON recipes (`runRecipe` + `RecipeCache` + `CAD_RECIPE_SCHEMA`):** compact JSON format with named parameters, arithmetic expressions, linear/circular patterns, declarative selectors, and **step-level LRU memoization** for fast slider rebuilds.
-- **Exact 2D vector engineering drawings (HLR SVG):** `solid.projectSvg("front" | "top" | "right" | "iso")` and `projectFourViewSvg(solid)` emit exact visible + dashed hidden SVG paths directly from `solidcore_ops::hlr`.
+- **Exact dimensioned 2D vector engineering drawings (HLR SVG):** `solid.projectSvg("front" | "top" | "right" | "iso")` and `projectFourViewSvg(solid)` emit exact visible + dashed hidden SVG paths directly from `solidcore_ops::hlr` with automatic overall mm dimension lines, arrowheads, and cylindrical bore callouts.
+- **Zero-dependency Three.js & caliper adapter (`formcad/three`):** `buildThreeBody()`, `buildThreeFaceHighlight()`, `buildThreeMeasureLine()`, `measureBetweenFaces()`, and `encodeRecipeHash()` / `decodeRecipeHash()` for drop-in web CAD viewers.
 - **Exact measurement, health checks & topology inspection:** analytical volume, surface area, centroid, tight bounding box, manifold check, `check("geometry")`, point classification, face/edge listings, and compact LLM-readable summaries (`summarizeSolid`).
 - **CAD & 3D-printing I/O:**
   - **STEP AP242** export (single part & multi-body colored assemblies) + **STEP import**

@@ -178,6 +178,25 @@
         overflow: hidden;
       }
       #viewport { width: 100%; height: 100%; display: block; }
+      #drawingPane {
+        display: none;
+        position: absolute;
+        inset: 0;
+        background: #f8fafc;
+        padding: 58px 24px 62px;
+        overflow: auto;
+        align-items: center;
+        justify-content: center;
+        z-index: 5;
+      }
+      #drawingPane.visible { display: flex; }
+      #drawingPane svg {
+        max-width: 100%;
+        max-height: 100%;
+        height: auto;
+        border-radius: 8px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+      }
       .drop-overlay {
         display: none;
         position: absolute;
@@ -223,8 +242,11 @@
         backdrop-filter: blur(8px);
       }
       .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+      .badge.warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
       .badge.busy { color: #93c5fd; border-color: rgba(59, 130, 246, 0.4); }
       .badge.err { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+      .hud-top { z-index: 10; }
+      .hud-bottom { z-index: 10; }
       .hud-bottom {
         position: absolute;
         bottom: 12px;
@@ -303,19 +325,25 @@
 
       <main id="viewportWrap" class="viewport-wrap">
         <div id="viewport"></div>
+        <div id="drawingPane"></div>
         <div id="dropOverlay" class="drop-overlay">Drop a .step / .stp file to inspect & convert</div>
 
         <div class="hud-top">
           <div class="hud-group">
             <span id="statusBadge" class="badge busy">Initializing solidcore WASM…</span>
+            <span id="dfmBadge" class="badge" style="display:none"></span>
             <span id="timingBadge" class="badge"></span>
           </div>
           <div class="hud-group">
+            <button id="view3dBtn" class="active" title="Interactive 3D B-Rep viewport">3D View</button>
+            <button id="view2dBtn" title="Dimensioned 4-view HLR engineering drawing">2D Drawing</button>
+            <button id="measureBtn" title="Click 2 B-Rep faces (or Shift+Click) to measure distance & angle">Measure</button>
             <input id="stepFileInput" type="file" accept=".step,.stp" hidden />
             <button id="importStepBtn" title="Import an ISO 10303-21 STEP file">Import STEP</button>
-            <button id="toggleEdgesBtn" class="active">B-Rep Edges</button>
-            <button id="toggleWireBtn">Wireframe</button>
-            <button id="fitBtn">Fit View</button>
+            <button id="toggleEdgesBtn" class="active">Edges</button>
+            <button id="toggleWireBtn">Wire</button>
+            <button id="fitBtn">Fit</button>
+            <button id="shareBtn" title="Copy a shareable link containing this recipe">Share URL</button>
           </div>
         </div>
 
@@ -338,14 +366,24 @@
     <script type="module">
       import * as THREE from "three";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import {
+        buildThreeBody,
+        buildThreeFaceHighlight,
+        buildThreeMeasureLine,
+        decodeRecipeHash,
+        disposeThreeObject,
+        encodeRecipeHash,
+        measureBetweenFaces,
+      } from "./dist/three.js";
       import { createCadWorkerClient } from "./dist/worker.js";
       import { PRESETS } from "./presets.js";
 
       // -----------------------------------------------------------------------
-      // Three.js Z-up CAD Viewport
+      // Three.js Z-up CAD Viewport (powered by formcad/three)
       // -----------------------------------------------------------------------
       const viewportWrap = document.getElementById("viewportWrap");
       const container = document.getElementById("viewport");
+      const drawingPane = document.getElementById("drawingPane");
       const dropOverlay = document.getElementById("dropOverlay");
       const pickCard = document.getElementById("pickCard");
       const pickTitle = document.getElementById("pickTitle");
@@ -395,93 +433,75 @@
 
       let showEdges = true;
       let wireframe = false;
+      let measureMode = false;
+      let viewMode = "3d"; // "3d" | "2d"
       let hasFittedOnce = false;
       let pickableMeshes = [];
+      let selectedPicks = []; // [{ body, faceId, face }]
 
       function fmt(n, digits = 2) {
         const v = Math.abs(n) < 1e-9 ? 0 : n;
         return Number(v.toFixed(digits)).toString();
       }
 
-      function clearGroup(group) {
-        while (group.children.length > 0) {
-          const obj = group.children.pop();
-          obj.traverse((child) => {
-            child.geometry?.dispose?.();
-            if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-            else child.material?.dispose?.();
-          });
-        }
-      }
-
       function clearSelection() {
-        clearGroup(highlightGroup);
+        selectedPicks = [];
+        disposeThreeObject(highlightGroup);
         pickCard.classList.remove("visible");
       }
 
-      function highlightFace(body, faceId) {
-        clearGroup(highlightGroup);
-        const { positions, normals, indices, faceIds } = body.mesh;
-        const triPositions = [];
-        const triNormals = [];
-        for (let t = 0; t < faceIds.length; t++) {
-          if (faceIds[t] !== faceId) continue;
-          const i0 = indices[t * 3] * 3;
-          const i1 = indices[t * 3 + 1] * 3;
-          const i2 = indices[t * 3 + 2] * 3;
-          triPositions.push(
-            positions[i0], positions[i0 + 1], positions[i0 + 2],
-            positions[i1], positions[i1 + 1], positions[i1 + 2],
-            positions[i2], positions[i2 + 1], positions[i2 + 2],
-          );
-          triNormals.push(
-            normals[i0], normals[i0 + 1], normals[i0 + 2],
-            normals[i1], normals[i1 + 1], normals[i1 + 2],
-            normals[i2], normals[i2 + 1], normals[i2 + 2],
-          );
+      function renderSelection() {
+        disposeThreeObject(highlightGroup);
+        if (selectedPicks.length === 0) {
+          pickCard.classList.remove("visible");
+          return;
         }
-        if (triPositions.length > 0) {
-          const geom = new THREE.BufferGeometry();
-          geom.setAttribute("position", new THREE.Float32BufferAttribute(triPositions, 3));
-          geom.setAttribute("normal", new THREE.Float32BufferAttribute(triNormals, 3));
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0xf59e0b,
-            emissive: 0xb45309,
-            emissiveIntensity: 0.45,
-            roughness: 0.35,
-            metalness: 0.1,
-            transparent: true,
-            opacity: 0.85,
-            side: THREE.DoubleSide,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2,
-          });
-          highlightGroup.add(new THREE.Mesh(geom, mat));
+        const p0 = selectedPicks[0];
+        const hl0 = buildThreeFaceHighlight(THREE, p0.body, p0.faceId, {
+          color: 0xf59e0b,
+          emissive: 0xb45309,
+        });
+        if (hl0) highlightGroup.add(hl0);
+
+        if (selectedPicks.length === 1) {
+          const face = p0.face;
+          if (face) {
+            pickTitle.textContent = `${p0.body.name || "Body"} · F${face.index} (${face.kind}) · area ${fmt(face.area, 1)} mm²`;
+            const details = [`center [${face.center.map((x) => fmt(x, 1)).join(", ")}]`];
+            if (face.normal) details.push(`n [${face.normal.map((x) => fmt(x, 2)).join(", ")}]`);
+            if (face.radius !== undefined) details.push(`Ø=${fmt(face.radius * 2, 2)} mm (r=${fmt(face.radius, 2)})`);
+            if (measureMode) details.push("Click a 2nd face to measure");
+            pickMeta.textContent = details.join(" · ");
+            pickCard.classList.add("visible");
+          }
+          return;
         }
 
-        const face = body.topology?.faces?.[faceId];
-        if (face) {
-          pickTitle.textContent = `${body.name || "Body"} · F${face.index} (${face.kind}) · area ${fmt(face.area, 1)} mm²`;
-          const details = [
-            `center [${face.center.map((x) => fmt(x, 1)).join(", ")}]`,
-          ];
-          if (face.normal) details.push(`n [${face.normal.map((x) => fmt(x, 2)).join(", ")}]`);
-          if (face.radius !== undefined) details.push(`r=${fmt(face.radius, 2)} mm`);
-          if (face.edges?.length) details.push(`edges: ${face.edges.map((e) => `E${e}`).join(", ")}`);
-          pickMeta.textContent = details.join(" · ");
+        const p1 = selectedPicks[1];
+        const hl1 = buildThreeFaceHighlight(THREE, p1.body, p1.faceId, {
+          color: 0x10b981,
+          emissive: 0x047857,
+        });
+        if (hl1) highlightGroup.add(hl1);
+
+        if (p0.face && p1.face) {
+          const meas = measureBetweenFaces(p0.face, p1.face);
+          const line = buildThreeMeasureLine(THREE, p0.face.center, p1.face.center);
+          highlightGroup.add(line);
+          pickTitle.textContent = `Caliper: F${p0.face.index} (${p0.face.kind}) ↔ F${p1.face.index} (${p1.face.kind})`;
+          pickMeta.textContent = meas.summary;
           pickCard.classList.add("visible");
         }
       }
 
-      // Click-to-pick B-Rep face via Raycaster (ignores orbit drags)
+      // Click-to-pick B-Rep face or 2-face caliper via Raycaster (ignores orbit drags)
       const raycaster = new THREE.Raycaster();
       let downPos = null;
       renderer.domElement.addEventListener("pointerdown", (e) => {
         downPos = { x: e.clientX, y: e.clientY };
       });
       renderer.domElement.addEventListener("pointerup", (e) => {
-        if (!downPos) return;
+        if (!downPos || viewMode !== "3d") return;
         const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
         downPos = null;
         if (moved > 5) return;
@@ -497,11 +517,22 @@
           return;
         }
         const hit = hits[0];
-        const body = hit.object.userData.body;
+        const body = hit.object.userData.formcadBody;
         const faceId = body?.mesh?.faceIds?.[hit.faceIndex];
-        if (body && faceId !== undefined) {
-          highlightFace(body, faceId);
+        const face = body?.topology?.faces?.[faceId];
+        if (!body || faceId === undefined) return;
+
+        const pick = { body, faceId, face };
+        if (measureMode || e.shiftKey) {
+          if (selectedPicks.length === 1) {
+            selectedPicks = [selectedPicks[0], pick];
+          } else {
+            selectedPicks = [pick];
+          }
+        } else {
+          selectedPicks = [pick];
         }
+        renderSelection();
       });
 
       function fitCamera() {
@@ -521,49 +552,12 @@
 
       function renderBodies(bodies) {
         clearSelection();
-        clearGroup(modelGroup);
+        disposeThreeObject(modelGroup);
         pickableMeshes = [];
         for (const body of bodies) {
-          const { positions, normals, indices, edgePolylines } = body.mesh;
-          const geom = new THREE.BufferGeometry();
-          geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-          geom.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-          geom.setIndex(new THREE.BufferAttribute(indices, 1));
-
-          const [r, g, b] = body.color ?? [148, 163, 184];
-          const mat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(r / 255, g / 255, b / 255),
-            roughness: 0.42,
-            metalness: 0.18,
-            wireframe,
-            polygonOffset: true,
-            polygonOffsetFactor: 1,
-            polygonOffsetUnits: 1,
-          });
-          const mesh = new THREE.Mesh(geom, mat);
-          mesh.name = body.name;
-          mesh.userData.body = body;
-          modelGroup.add(mesh);
+          const { group, mesh } = buildThreeBody(THREE, body, { showEdges, wireframe });
+          modelGroup.add(group);
           pickableMeshes.push(mesh);
-
-          if (showEdges && edgePolylines?.length) {
-            const segPts = [];
-            for (const poly of edgePolylines) {
-              for (let i = 0; i + 1 < poly.length; i++) {
-                segPts.push(...poly[i], ...poly[i + 1]);
-              }
-            }
-            if (segPts.length > 0) {
-              const edgeGeom = new THREE.BufferGeometry();
-              edgeGeom.setAttribute("position", new THREE.Float32BufferAttribute(segPts, 3));
-              const edgeMat = new THREE.LineBasicMaterial({
-                color: 0x0f172a,
-                transparent: true,
-                opacity: 0.72,
-              });
-              modelGroup.add(new THREE.LineSegments(edgeGeom, edgeMat));
-            }
-          }
         }
         if (!hasFittedOnce) {
           fitCamera();
@@ -584,9 +578,9 @@
       })();
 
       // -----------------------------------------------------------------------
-      // Worker Client & UI Binding
+      // Worker Client (with automatic trap recovery) & UI Binding
       // -----------------------------------------------------------------------
-      const cad = createCadWorkerClient(new Worker("./worker.js", { type: "module" }));
+      const cad = createCadWorkerClient(() => new Worker("./worker.js", { type: "module" }));
 
       const presetSelect = document.getElementById("presetSelect");
       const paramsGrid = document.getElementById("paramsGrid");
@@ -594,13 +588,18 @@
       const errorBanner = document.getElementById("errorBanner");
       const summaryBox = document.getElementById("summaryBox");
       const statusBadge = document.getElementById("statusBadge");
+      const dfmBadge = document.getElementById("dfmBadge");
       const timingBadge = document.getElementById("timingBadge");
       const countsBadge = document.getElementById("countsBadge");
       const stepFileInput = document.getElementById("stepFileInput");
+      const view3dBtn = document.getElementById("view3dBtn");
+      const view2dBtn = document.getElementById("view2dBtn");
+      const measureBtn = document.getElementById("measureBtn");
+      const shareBtn = document.getElementById("shareBtn");
 
       let currentParams = {};
       let lastBodies = [];
-      let importedStep = null; // { text, fileName } when inspecting an imported STEP file
+      let importedStep = null;
       let buildSeq = 0;
       let debounceTimer = null;
 
@@ -623,6 +622,39 @@
         } else {
           errorBanner.style.display = "block";
           errorBanner.textContent = msg;
+        }
+      }
+
+      function setViewMode(mode) {
+        viewMode = mode;
+        view3dBtn.classList.toggle("active", mode === "3d");
+        view2dBtn.classList.toggle("active", mode === "2d");
+        drawingPane.classList.toggle("visible", mode === "2d");
+        if (mode === "2d") {
+          refreshDrawingPane();
+        }
+      }
+
+      async function refreshDrawingPane() {
+        drawingPane.innerHTML = `<div style="color:#475569;font:13px monospace">Projecting exact 2D HLR drawing…</div>`;
+        try {
+          let res;
+          if (importedStep) {
+            res = await cad.importStep(importedStep.text, {
+              fileName: importedStep.fileName,
+              exportFormat: "svg",
+            });
+          } else {
+            res = await cad.runRecipe(parseEditorRecipe(), {
+              paramOverrides: currentParams,
+              exportFormat: "svg",
+            });
+          }
+          if (typeof res.exported === "string") {
+            drawingPane.innerHTML = res.exported;
+          }
+        } catch (err) {
+          drawingPane.innerHTML = `<div style="color:#dc2626;font:13px monospace">${err.message}</div>`;
         }
       }
 
@@ -683,6 +715,17 @@
         const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
         const allManifold = res.bodies.every((b) => b.measure.isManifold);
         setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
+
+        if (res.analysis) {
+          const warns = res.analysis.warnings.length;
+          dfmBadge.style.display = "inline-block";
+          dfmBadge.textContent = warns === 0 ? "DFM Printable ✓" : `DFM: ${warns} warning${warns === 1 ? "" : "s"}`;
+          dfmBadge.className = `badge ${warns === 0 ? "ok" : "warn"}`;
+          dfmBadge.title = res.analysis.summary;
+        } else {
+          dfmBadge.style.display = "none";
+        }
+
         const cacheNote =
           res.cacheStats && res.cacheStats.hits > 0
             ? ` · ${res.cacheStats.hits}/${res.cacheStats.hits + res.cacheStats.misses} cached`
@@ -691,7 +734,13 @@
         countsBadge.textContent = res.bodies
           .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
           .join(" + ");
-        summaryBox.textContent = res.summary;
+        summaryBox.textContent = res.analysis
+          ? `${res.summary}\n\n${res.analysis.summary}`
+          : res.summary;
+
+        if (viewMode === "2d" && typeof res.exported === "string") {
+          drawingPane.innerHTML = res.exported;
+        }
       }
 
       async function rebuild() {
@@ -712,6 +761,8 @@
           const res = await cad.runRecipe(recipe, {
             paramOverrides: currentParams,
             includeTopology: true,
+            includeAnalysis: true,
+            exportFormat: viewMode === "2d" ? "svg" : undefined,
           });
           if (seq !== buildSeq) return;
           applyWorkerResult(res, Math.round(performance.now() - t0));
@@ -734,6 +785,8 @@
           const res = await cad.importStep(text, {
             fileName: file.name,
             includeTopology: true,
+            includeAnalysis: true,
+            exportFormat: viewMode === "2d" ? "svg" : undefined,
           });
           if (seq !== buildSeq) return;
           hasFittedOnce = false;
@@ -750,12 +803,17 @@
         debounceTimer = setTimeout(rebuild, 120);
       }
 
-      function loadPreset(id) {
-        const preset = PRESETS.find((p) => p.id === id) ?? PRESETS[0];
-        recipeEditor.value = JSON.stringify(preset.recipe, null, 2);
-        buildParamSliders(preset.recipe);
+      function loadRecipeObject(recipe) {
+        recipeEditor.value = JSON.stringify(recipe, null, 2);
+        buildParamSliders(recipe);
         hasFittedOnce = false;
         rebuild();
+      }
+
+      function loadPreset(id) {
+        const preset = PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+        if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+        loadRecipeObject(preset.recipe);
       }
 
       presetSelect.addEventListener("change", () => loadPreset(presetSelect.value));
@@ -772,6 +830,36 @@
             buildParamSliders(parseEditorRecipe());
           } catch {}
           rebuild();
+        }
+      });
+
+      view3dBtn.addEventListener("click", () => setViewMode("3d"));
+      view2dBtn.addEventListener("click", () => setViewMode("2d"));
+      measureBtn.addEventListener("click", () => {
+        measureMode = !measureMode;
+        measureBtn.classList.toggle("active", measureMode);
+        if (!measureMode && selectedPicks.length > 1) {
+          selectedPicks = [selectedPicks[0]];
+          renderSelection();
+        }
+      });
+      shareBtn.addEventListener("click", async () => {
+        try {
+          const recipe = parseEditorRecipe();
+          if (Object.keys(currentParams).length > 0) {
+            recipe.params = { ...(recipe.params ?? {}), ...currentParams };
+          }
+          const hash = encodeRecipeHash(recipe);
+          history.replaceState(null, "", hash);
+          const url = location.href;
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+          }
+          const prev = shareBtn.textContent;
+          shareBtn.textContent = "Copied!";
+          setTimeout(() => (shareBtn.textContent = prev), 1400);
+        } catch (err) {
+          showError(err.message);
         }
       });
 
@@ -852,7 +940,18 @@
         });
       }
 
-      loadPreset(PRESETS[0].id);
+      // Restore shared recipe from URL hash if present; otherwise load first preset
+      let restored = null;
+      if (location.hash.startsWith("#recipe=")) {
+        try {
+          restored = decodeRecipeHash(location.hash);
+        } catch {}
+      }
+      if (restored && typeof restored === "object") {
+        loadRecipeObject(restored);
+      } else {
+        loadPreset(PRESETS[0].id);
+      }
     </script>
   </body>
 </html>

@@ -183,9 +183,31 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
       const report = JSON.parse(inspectOut);
       assert.equal(report.length, 1);
       assert.equal(report[0].check.valid, true);
+      assert.equal(report[0].printability.printable, true);
       assert.ok(Math.abs(report[0].measure.bounds.size[0] - 30) < 0.1);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test("MCP stdio server (`formcad mcp`) responds to initialize and tools/list over stdio", () => {
+    const input = [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    ].join("\n") + "\n";
+
+    const out = execFileSync(process.execPath, [CLI, "mcp"], {
+      input,
+      encoding: "utf8",
+    });
+    const lines = out
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l));
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0].id, 1);
+    assert.equal(lines[0].result.serverInfo.name, "formcad");
+    assert.equal(lines[1].id, 2);
+    assert.equal(lines[1].result.tools.length, 6);
   });
 });

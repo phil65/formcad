@@ -40,6 +40,7 @@ async function main() {
 
     const appTs = `
 import {
+  analyzeAssembly,
   init,
   Solid,
   liveSolidCount,
@@ -50,11 +51,13 @@ import {
 } from "formcad";
 import { CAD_RECIPE_SCHEMA } from "formcad/schema";
 import { createCadWorkerClient } from "formcad/worker";
+import { createMcpHandler } from "formcad/mcp";
 
 export async function runCheck(): Promise<number> {
   await init();
   const before = liveSolidCount();
   const box = Solid.box(20, 15, 10).fillet((e) => e.vertical(), 2);
+  const asm = analyzeAssembly([box]);
   const vol = box.measure().volume;
   box.dispose();
   if (liveSolidCount() !== before) throw new Error("WASM handle leak");
@@ -62,7 +65,13 @@ export async function runCheck(): Promise<number> {
     schemaVersion: CAD_RECIPE_SCHEMA_VERSION,
     steps: [{ op: "box", id: "b", size: [10, 10, 10] }],
   });
-  if (!valid.valid || !CAD_RECIPE_SCHEMA.$id || typeof createCadWorkerClient !== "function") {
+  if (
+    !valid.valid ||
+    !asm.bodies[0]?.printable ||
+    !CAD_RECIPE_SCHEMA.$id ||
+    typeof createCadWorkerClient !== "function" ||
+    typeof createMcpHandler !== "function"
+  ) {
     throw new Error("Invalid exports");
   }
   const res = runRecipe({ steps: [{ op: "box", id: "b", size: [5, 5, 5] }] });

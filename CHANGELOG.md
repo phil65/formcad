@@ -2,6 +2,14 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- **Zero-math relative placement & patterns**: `Solid.alignTo()`, `Solid.stackOn()` (all 6 sides with flush, clearance gap, or embedded boolean contact offset), `Solid.patternLinear()`, and `Solid.patternCircular()`.
+- **Declarative recipe parity**: `align` and `stack` recipe ops, plus filleted `kind: "path"` 2D contour loops in `CadRecipe`, `CAD_RECIPE_SCHEMA` (now 30 strict per-op schemas), and `validateRecipe()`.
+- **DFM printability & assembly interference analyzer** (`ts/analyze.ts`): `analyzePrintability()` (bed contact area, unsupported overhang % & exact B-Rep `overhangFaceIds`, disconnected-island checks, build-plate fit, solid mass estimate), `checkInterference(a, b)`, and `analyzeAssembly()`, integrated into `formcad inspect`.
+- **Zero-dependency built-in MCP server** (`ts/mcp.ts`, `formcad/mcp`, `formcad mcp`): stdio JSON-RPC 2.0 MCP server exposing `get_recipe_schema`, `validate_recipe`, `build_recipe`, `render_drawing_svg`, `export_model`, and `inspect_step` with built-in `RecipeCache`, DFM/collision feedback, and structured `FormCadError` hints.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

@@ -128,6 +128,59 @@ export interface CylinderOptions {
   origin?: Vec3;
 }
 
+export type AxisAlign = "min" | "center" | "max" | "before" | "after";
+
+export interface AlignOptions {
+  /** X-axis alignment relative to target (`"before"` = `this.max = target.min`, `"after"` = `this.min = target.max`). */
+  x?: AxisAlign;
+  /** Y-axis alignment relative to target. */
+  y?: AxisAlign;
+  /** Z-axis alignment relative to target. */
+  z?: AxisAlign;
+  /** Extra `[dx, dy, dz]` translation in mm applied after alignment. */
+  offset?: Vec3;
+}
+
+export type StackSide = "top" | "bottom" | "left" | "right" | "front" | "back";
+
+export interface StackOptions {
+  /**
+   * Extra offset along the stacking normal in mm (default `0` = flush contact).
+   * Use a small negative value (e.g. `-0.5`) for embedded boolean contact or positive for a clearance gap.
+   */
+  offset?: number;
+  /** Alignment on the two perpendicular axes (default `"center"`, or `"keep"` to leave unchanged). */
+  align?: "center" | "min" | "max" | "keep";
+}
+
+function alignDelta1D(
+  srcMin: number,
+  srcMax: number,
+  dstMin: number,
+  dstMax: number,
+  mode: AxisAlign | undefined,
+): number {
+  switch (mode) {
+    case undefined:
+      return 0;
+    case "min":
+      return dstMin - srcMin;
+    case "max":
+      return dstMax - srcMax;
+    case "center":
+      return (dstMin + dstMax) * 0.5 - (srcMin + srcMax) * 0.5;
+    case "before":
+      return dstMin - srcMax;
+    case "after":
+      return dstMax - srcMin;
+    default:
+      throw new ValidationError(
+        `Invalid align mode "${String(mode)}" (use min, center, max, before, or after)`,
+        { op: "alignTo" },
+      );
+  }
+}
+
 /**
  * Parses an RGB tuple `[r, g, b]` (`0..255`) or hex string (`"#rgb"` / `"#rrggbb"`).
  * Throws `ValidationError` for malformed hex strings or out-of-range channel values.
@@ -777,6 +830,120 @@ export class Solid {
         this._raw.mirror(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
       ),
     );
+  }
+
+  /**
+   * Translates this solid to align its bounding box with `target`'s bounding box along the specified axes.
+   * Eliminates manual coordinate arithmetic for assemblies and multi-feature parts.
+   */
+  alignTo(target: Solid, opts: AlignOptions): Solid {
+    const a = this.measure().bounds;
+    const b = target.measure().bounds;
+    const off = opts.offset ?? [0, 0, 0];
+    const dx = alignDelta1D(a.min[0], a.max[0], b.min[0], b.max[0], opts.x) + off[0];
+    const dy = alignDelta1D(a.min[1], a.max[1], b.min[1], b.max[1], opts.y) + off[1];
+    const dz = alignDelta1D(a.min[2], a.max[2], b.min[2], b.max[2], opts.z) + off[2];
+    if (Math.abs(dx) <= 1e-12 && Math.abs(dy) <= 1e-12 && Math.abs(dz) <= 1e-12) {
+      return this.clone();
+    }
+    return this.translate(dx, dy, dz);
+  }
+
+  /**
+   * Places this solid directly against one side (`"top"|"bottom"|"left"|"right"|"front"|"back"`) of `target`.
+   * Default `align` centers on the two perpendicular axes; `offset` shifts outward (`+`) or embeds inward (`-`).
+   */
+  stackOn(target: Solid, side: StackSide, opts: StackOptions = {}): Solid {
+    const off = opts.offset ?? 0;
+    if (!Number.isFinite(off)) {
+      throw new ValidationError(`stackOn offset must be finite (got ${off})`, { op: "stackOn" });
+    }
+    const perp: AxisAlign | undefined = opts.align === "keep" ? undefined : (opts.align ?? "center");
+    switch (side) {
+      case "top":
+        return this.alignTo(target, { x: perp, y: perp, z: "after", offset: [0, 0, off] });
+      case "bottom":
+        return this.alignTo(target, { x: perp, y: perp, z: "before", offset: [0, 0, -off] });
+      case "right":
+        return this.alignTo(target, { x: "after", y: perp, z: perp, offset: [off, 0, 0] });
+      case "left":
+        return this.alignTo(target, { x: "before", y: perp, z: perp, offset: [-off, 0, 0] });
+      case "back":
+        return this.alignTo(target, { x: perp, y: "after", z: perp, offset: [0, off, 0] });
+      case "front":
+        return this.alignTo(target, { x: perp, y: "before", z: perp, offset: [0, -off, 0] });
+      default:
+        throw new ValidationError(
+          `Invalid stackOn side "${String(side)}" (use top, bottom, left, right, front, or back)`,
+          { op: "stackOn" },
+        );
+    }
+  }
+
+  /**
+   * Repeats this solid in a 1D or 2D linear grid and unions the copies into a single `Solid`.
+   */
+  patternLinear(
+    count: number,
+    step: Vec3,
+    opts: { count2?: number; step2?: Vec3 } = {},
+  ): Solid {
+    if (!Number.isFinite(count) || count < 1) {
+      throw new ValidationError(`patternLinear count must be >= 1 (got ${count})`, {
+        op: "patternLinear",
+      });
+    }
+    const n1 = Math.round(count);
+    const n2 = opts.count2 !== undefined ? Math.round(opts.count2) : 1;
+    if (!Number.isFinite(n2) || n2 < 1) {
+      throw new ValidationError(`patternLinear count2 must be >= 1 (got ${opts.count2})`, {
+        op: "patternLinear",
+      });
+    }
+    const s2 = opts.step2 ?? ([0, 0, 0] as const);
+    const copies: Solid[] = [];
+    try {
+      for (let i = 0; i < n1; i++) {
+        for (let j = 0; j < n2; j++) {
+          const dx = i * step[0] + j * s2[0];
+          const dy = i * step[1] + j * s2[1];
+          const dz = i * step[2] + j * s2[2];
+          copies.push(i === 0 && j === 0 ? this.clone() : this.translate(dx, dy, dz));
+        }
+      }
+      return Solid.unionAll(copies);
+    } finally {
+      for (const c of copies) c.dispose();
+    }
+  }
+
+  /**
+   * Repeats this solid radially around `(origin, axis)` across `angleDeg` (default `360°`)
+   * and unions the copies into a single `Solid`.
+   */
+  patternCircular(
+    count: number,
+    opts: { axis?: Vec3; origin?: Vec3; angleDeg?: number } = {},
+  ): Solid {
+    if (!Number.isFinite(count) || count < 1) {
+      throw new ValidationError(`patternCircular count must be >= 1 (got ${count})`, {
+        op: "patternCircular",
+      });
+    }
+    const n = Math.round(count);
+    const axis = opts.axis ?? ([0, 0, 1] as const);
+    const origin = opts.origin ?? ([0, 0, 0] as const);
+    const span = opts.angleDeg ?? 360;
+    const copies: Solid[] = [];
+    try {
+      for (let i = 0; i < n; i++) {
+        const deg = (span * i) / n;
+        copies.push(deg === 0 ? this.clone() : this.rotate(axis, deg, origin));
+      }
+      return Solid.unionAll(copies);
+    } finally {
+      for (const c of copies) c.dispose();
+    }
   }
 
   // ---------------------------------------------------------------------------

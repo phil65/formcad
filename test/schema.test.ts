@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 describe("Recipe JSON Schema & runtime contract", () => {
-  test("CAD_RECIPE_SCHEMA covers all 28 modeling operations with strict per-op schemas", () => {
+  test("CAD_RECIPE_SCHEMA covers all 30 modeling operations with strict per-op schemas", () => {
     expect(CAD_RECIPE_SCHEMA_VERSION).toBe(1);
     const ops = CAD_RECIPE_SCHEMA.definitions.step.oneOf.map((v) => v.properties.op.const);
     expect(ops).toEqual([
@@ -46,14 +46,16 @@ describe("Recipe JSON Schema & runtime contract", () => {
       "rotate",
       "scale",
       "mirror",
+      "align",
+      "stack",
       "patternLinear",
       "patternCircular",
       "style",
     ]);
-    expect(ops).toHaveLength(28);
+    expect(ops).toHaveLength(30);
   });
 
-  test("validates minimal examples for all 28 ops and edge/face selectors", () => {
+  test("validates minimal examples for all 30 ops, path loops, and edge/face selectors", () => {
     const comprehensive: CadRecipe = {
       schemaVersion: 1,
       name: "all-ops-contract",
@@ -148,6 +150,21 @@ describe("Recipe JSON Schema & runtime contract", () => {
         { op: "rotate", id: "s_rot", target: "s_box", axis: [0, 0, 1], angleDeg: 45 },
         { op: "scale", id: "s_scl", target: "s_box", factor: 1.5 },
         { op: "mirror", id: "s_mir", target: "s_box", normal: [1, 0, 0] },
+        { op: "align", id: "s_aln", target: "s_cyl", to: "s_box", x: "center", y: "center", z: "after", offset: [0, 0, -0.5] },
+        { op: "stack", id: "s_stk", target: "s_cyl", on: "s_box", side: "top", offset: 0, align: "center" },
+        {
+          op: "extrude",
+          id: "s_pth",
+          profile: {
+            plane: "XY",
+            outer: {
+              kind: "path",
+              fillet: 2,
+              points: [{ at: [0, 0] }, { at: [30, 0], fillet: 4 }, [30, 15], [0, 15]],
+            },
+          },
+          distance: 5,
+        },
         { op: "patternLinear", id: "s_pl", target: "s_box", count: 2, step: [30, 0, 0] },
         { op: "patternCircular", id: "s_pc", target: "s_box", count: 3, axis: [0, 0, 1], angleDeg: 360 },
         { op: "style", id: "s_sty", target: "s_box", name: "Final", color: "#3b82f6" },

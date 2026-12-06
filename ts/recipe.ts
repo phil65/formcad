@@ -1,8 +1,9 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { attachStepContext, ValidationError } from "./errors.js";
 import type { HoleFit, MetricSize } from "./holes.js";
+import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.js";
-import { Solid } from "./solid.js";
+import { type AxisAlign, Solid, type StackSide } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import type {
   Curve3Spec,
@@ -373,12 +374,15 @@ function resolveFaceSpec(
 // Recipe Schema & Runner
 // -----------------------------------------------------------------------------
 
+export type RecipePathPointSpec = Vec2Expr | { at: Vec2Expr; fillet?: NumExpr };
+
 export type RecipeLoopSpec =
   | { kind: "rect"; width: NumExpr; height: NumExpr; center?: Vec2Expr }
   | { kind: "roundedRect"; width: NumExpr; height: NumExpr; radius: NumExpr; center?: Vec2Expr }
   | { kind: "circle"; radius: NumExpr; center?: Vec2Expr }
   | { kind: "slot"; length: NumExpr; width: NumExpr; center?: Vec2Expr }
-  | { kind: "polygon"; points: Vec2Expr[] };
+  | { kind: "polygon"; points: Vec2Expr[] }
+  | { kind: "path"; points: RecipePathPointSpec[]; fillet?: NumExpr };
 
 export type RecipePlaneSpec =
   | NamedPlane
@@ -515,6 +519,25 @@ export type RecipeStep =
   | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
   | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr }
   | {
+      op: "align";
+      id: string;
+      target: string;
+      to: string;
+      x?: AxisAlign;
+      y?: AxisAlign;
+      z?: AxisAlign;
+      offset?: Vec3Expr;
+    }
+  | {
+      op: "stack";
+      id: string;
+      target: string;
+      on: string;
+      side: StackSide;
+      offset?: NumExpr;
+      align?: "center" | "min" | "max" | "keep";
+    }
+  | {
       op: "patternLinear";
       id: string;
       target: string;
@@ -628,6 +651,10 @@ function stepDependencies(step: RecipeStep): string[] {
       return [step.target, ...(Array.isArray(step.tool) ? step.tool : [step.tool])];
     case "intersect":
       return [step.a, step.b];
+    case "align":
+      return [step.target, step.to];
+    case "stack":
+      return [step.target, step.on];
     case "fillet":
     case "chamfer":
     case "split":
@@ -708,6 +735,26 @@ function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec 
         kind: "polygon",
         points: spec.points.map((pt) => evalVec2(pt, p)),
       };
+    case "path": {
+      const defaultRadius = spec.fillet !== undefined ? evalNumber(spec.fillet, p) : 0;
+      const pts = spec.points.map((pt) => {
+        if (Array.isArray(pt)) {
+          const [x, y] = evalVec2(pt as Vec2Expr, p);
+          return { x, y };
+        }
+        const obj = pt as { at: Vec2Expr; fillet?: NumExpr };
+        const [x, y] = evalVec2(obj.at, p);
+        return {
+          x,
+          y,
+          fillet: obj.fillet !== undefined ? evalNumber(obj.fillet, p) : undefined,
+        };
+      });
+      return {
+        kind: "segments",
+        segments: buildFilletedPolygonSegments(pts, defaultRadius),
+      };
+    }
   }
 }
 
@@ -1066,50 +1113,37 @@ export function runRecipe(
             );
             break;
           }
+          case "align": {
+            result = getSolid(step.target, step.id).alignTo(getSolid(step.to, step.id), {
+              x: step.x,
+              y: step.y,
+              z: step.z,
+              offset: step.offset ? evalVec3(step.offset, params) : undefined,
+            });
+            break;
+          }
+          case "stack": {
+            result = getSolid(step.target, step.id).stackOn(getSolid(step.on, step.id), step.side, {
+              offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
+              align: step.align,
+            });
+            break;
+          }
           case "patternLinear": {
             const base = getSolid(step.target, step.id);
-            const n1 = Math.max(1, Math.round(evalNumber(step.count, params)));
-            const s1 = evalVec3(step.step, params);
-            const n2 =
-              step.count2 !== undefined
-                ? Math.max(1, Math.round(evalNumber(step.count2, params)))
-                : 1;
-            const s2 = step.step2 ? evalVec3(step.step2, params) : ([0, 0, 0] as const);
-            const copies: Solid[] = [];
-            try {
-              for (let i = 0; i < n1; i++) {
-                for (let j = 0; j < n2; j++) {
-                  copies.push(
-                    base.translate(
-                      i * s1[0] + j * s2[0],
-                      i * s1[1] + j * s2[1],
-                      i * s1[2] + j * s2[2],
-                    ),
-                  );
-                }
-              }
-              result = Solid.unionAll(copies);
-            } finally {
-              for (const c of copies) c.dispose();
-            }
+            result = base.patternLinear(evalNumber(step.count, params), evalVec3(step.step, params), {
+              count2: step.count2 !== undefined ? evalNumber(step.count2, params) : undefined,
+              step2: step.step2 ? evalVec3(step.step2, params) : undefined,
+            });
             break;
           }
           case "patternCircular": {
             const base = getSolid(step.target, step.id);
-            const count = Math.max(1, Math.round(evalNumber(step.count, params)));
-            const axis = step.axis ? evalVec3(step.axis, params) : ([0, 0, 1] as const);
-            const origin = step.origin ? evalVec3(step.origin, params) : ([0, 0, 0] as const);
-            const span = step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : 360;
-            const copies: Solid[] = [];
-            try {
-              for (let i = 0; i < count; i++) {
-                const deg = (span * i) / count;
-                copies.push(deg === 0 ? base.clone() : base.rotate(axis, deg, origin));
-              }
-              result = Solid.unionAll(copies);
-            } finally {
-              for (const c of copies) c.dispose();
-            }
+            result = base.patternCircular(evalNumber(step.count, params), {
+              axis: step.axis ? evalVec3(step.axis, params) : undefined,
+              origin: step.origin ? evalVec3(step.origin, params) : undefined,
+              angleDeg: step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : undefined,
+            });
             break;
           }
           case "style": {

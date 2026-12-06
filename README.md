@@ -23,7 +23,10 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
   - Indexed `MeshData` (`Float32Array` positions/normals, `Uint32Array` indices/faceIds, B-Rep edge polylines) + `toFlatTriangles()` helper
 - **Drop-in Web Worker adapter** (`formcad/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, structured typed error transport, and automatic worker restart on WASM traps.
 - **Typed error hierarchy & memory safety:** `FormCadError` subclasses (`ValidationError`, `TopologySelectorError`, `GeometryError`, `IoError`, `DisposedSolidError`, `NotInitializedError`, `WasmTrapError`), `Symbol.dispose` (`using`), `withScope()`, `FinalizationRegistry` GC fallback, and `liveSolidCount()`.
-- **CLI** (`formcad build | inspect | validate | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, parameter overrides, and CI pipelines.
+- **Relative placement & patterns:** `solid.alignTo(target, { x: "center", z: "after" })`, `solid.stackOn(target, "top", { offset: -0.5 })`, `solid.patternLinear()`, and `solid.patternCircular()` (plus declarative `align`, `stack`, and filleted `path` loops in `CadRecipe`).
+- **DFM printability & assembly collision checks:** `analyzePrintability(solid)` (bed contact area, overhang % with exact B-Rep face IDs, floating-island detection, build-plate fit, solid mass estimate), `checkInterference(a, b)`, and `analyzeAssembly(solids)`.
+- **Built-in MCP server (`formcad mcp`):** zero-dependency stdio MCP server exposing `get_recipe_schema`, `validate_recipe`, `build_recipe`, `render_drawing_svg`, `export_model`, and `inspect_step` for AI coding agents.
+- **CLI** (`formcad build | inspect | validate | mcp | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, parameter overrides, MCP hosting, and CI pipelines.
 
 ## Quick Start
 
@@ -87,6 +90,7 @@ formcad validate part.cad.json
 formcad build part.cad.json -o part.step --param size=80
 formcad build part.cad.json -o drawing.svg
 formcad inspect part.step --json
+formcad mcp                                 # start stdio MCP server for AI agents
 formcad schema > cad-recipe.schema.json
 ```
 

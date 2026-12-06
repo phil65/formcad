@@ -1,4 +1,13 @@
 export {
+  analyzeAssembly,
+  analyzePrintability,
+  type AssemblyReport,
+  checkInterference,
+  type InterferenceReport,
+  type PrintabilityOptions,
+  type PrintabilityReport,
+} from "./analyze.js";
+export {
   type OrthographicView,
   type ProjectedSvg,
   type ProjectSvgOptions,
@@ -37,6 +46,7 @@ export {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeLoopSpec,
+  type RecipePathPointSpec,
   type RecipePlaneSpec,
   type RecipeProfileSpec,
   type RecipeResult,
@@ -63,6 +73,8 @@ export {
   resolveFaceIndices,
 } from "./selectors.js";
 export {
+  type AlignOptions,
+  type AxisAlign,
   type BoxOptions,
   type CylinderOptions,
   export3mfAssembly,
@@ -75,6 +87,8 @@ export {
   parseColor,
   Sketch,
   Solid,
+  type StackOptions,
+  type StackSide,
   version,
   type WasmSource,
 } from "./solid.js";

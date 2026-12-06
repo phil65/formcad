@@ -69,6 +69,8 @@ export const CAD_RECIPE_SCHEMA = {
       items: { type: "number" },
     },
     axisName: { type: "string", enum: ["x", "y", "z", "X", "Y", "Z"] },
+    axisAlign: { type: "string", enum: ["min", "center", "max", "before", "after"] },
+    stackSide: { type: "string", enum: ["top", "bottom", "left", "right", "front", "back"] },
     metricSize: { type: "string", enum: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"] },
     holeFit: { type: "string", enum: ["close", "normal", "loose", "tap"] },
     colorSpec: {
@@ -150,6 +152,33 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             kind: { const: "polygon" },
             points: { type: "array", minItems: 3, items: { $ref: "#/definitions/vec2Expr" } },
+          },
+        },
+        {
+          type: "object",
+          required: ["kind", "points"],
+          additionalProperties: false,
+          properties: {
+            kind: { const: "path" },
+            fillet: { $ref: "#/definitions/numExpr" },
+            points: {
+              type: "array",
+              minItems: 3,
+              items: {
+                oneOf: [
+                  { $ref: "#/definitions/vec2Expr" },
+                  {
+                    type: "object",
+                    required: ["at"],
+                    additionalProperties: false,
+                    properties: {
+                      at: { $ref: "#/definitions/vec2Expr" },
+                      fillet: { $ref: "#/definitions/numExpr" },
+                    },
+                  },
+                ],
+              },
+            },
           },
         },
       ],
@@ -745,6 +774,35 @@ export const CAD_RECIPE_SCHEMA = {
         },
         {
           type: "object",
+          required: ["op", "id", "target", "to"],
+          additionalProperties: false,
+          properties: {
+            op: { const: "align" },
+            id: { type: "string", minLength: 1 },
+            target: { type: "string", minLength: 1 },
+            to: { type: "string", minLength: 1 },
+            x: { $ref: "#/definitions/axisAlign" },
+            y: { $ref: "#/definitions/axisAlign" },
+            z: { $ref: "#/definitions/axisAlign" },
+            offset: { $ref: "#/definitions/vec3Expr" },
+          },
+        },
+        {
+          type: "object",
+          required: ["op", "id", "target", "on", "side"],
+          additionalProperties: false,
+          properties: {
+            op: { const: "stack" },
+            id: { type: "string", minLength: 1 },
+            target: { type: "string", minLength: 1 },
+            on: { type: "string", minLength: 1 },
+            side: { $ref: "#/definitions/stackSide" },
+            offset: { $ref: "#/definitions/numExpr" },
+            align: { type: "string", enum: ["center", "min", "max", "keep"] },
+          },
+        },
+        {
+          type: "object",
           required: ["op", "id", "target", "count", "step"],
           additionalProperties: false,
           properties: {
@@ -990,6 +1048,18 @@ function collectStepRefs(step: Record<string, unknown>): string[] {
     const refs: string[] = [];
     if (typeof step.a === "string") refs.push(step.a);
     if (typeof step.b === "string") refs.push(step.b);
+    return refs;
+  }
+  if (op === "align") {
+    const refs: string[] = [];
+    if (typeof step.target === "string") refs.push(step.target);
+    if (typeof step.to === "string") refs.push(step.to);
+    return refs;
+  }
+  if (op === "stack") {
+    const refs: string[] = [];
+    if (typeof step.target === "string") refs.push(step.target);
+    if (typeof step.on === "string") refs.push(step.on);
     return refs;
   }
   if (typeof step.target === "string") return [step.target];

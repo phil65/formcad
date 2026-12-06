@@ -2,6 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+  analyzeAssembly,
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,
   export3mfAssembly,
@@ -15,6 +16,7 @@ import {
   summarizeScene,
   validateRecipe,
 } from "./index.js";
+import { startMcpStdioServer } from "./mcp.js";
 
 function usage(): string {
   return [
@@ -22,6 +24,7 @@ function usage(): string {
     "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  formcad validate <recipe.json>",
+    "  formcad mcp",
     "  formcad schema",
   ].join("\n");
 }
@@ -124,6 +127,11 @@ async function main() {
     return;
   }
 
+  if (cmd === "mcp") {
+    await startMcpStdioServer();
+    return;
+  }
+
   const { positional, params, outPath, inspect, asJson } = parseFlags(rest);
   const inputPath = positional[0];
   if (!inputPath) {
@@ -147,16 +155,18 @@ async function main() {
   const loaded = await loadInput(inputPath, params);
   try {
     if (cmd === "inspect") {
+      const analysis = analyzeAssembly(loaded.solids);
       if (asJson) {
-        const report = loaded.solids.map((s) => ({
+        const report = loaded.solids.map((s, idx) => ({
           name: s.name,
           measure: s.measure(),
           check: s.check("geometry"),
+          printability: analysis.bodies[idx],
           topology: s.topology(),
         }));
         console.log(JSON.stringify(report, null, 2));
       } else {
-        console.log(loaded.summary);
+        console.log(`${loaded.summary}\n\n${analysis.summary}`);
       }
       return;
     }

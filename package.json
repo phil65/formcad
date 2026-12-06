@@ -1,6 +1,6 @@
 {
   "name": "formcad",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "repository": {
@@ -33,6 +33,10 @@
     "./schema": {
       "types": "./dist/schema.d.ts",
       "import": "./dist/schema.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "import": "./dist/mcp.js"
     },
     "./wasm": "./pkg/formcad_bg.wasm",
     "./pkg/formcad.js": "./pkg/formcad.js",

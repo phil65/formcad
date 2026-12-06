@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.7.3] - 2026-12-06
+
+### Changed
+- Playground bridge mode uses the bridge's working directory (reported on `/health` by acp-web >= 0.4.1) as the ACP session `cwd` instead of `/`, and shows it in the bridge status; acp-web 0.4.1.
+
 ## [0.7.2] - 2026-12-06
 
 ### Added

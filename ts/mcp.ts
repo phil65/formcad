@@ -49,7 +49,17 @@ type McpContentBlock =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: "image/png" };
 
-const MCP_PROTOCOL_VERSION = "2025-03-26";
+/**
+ * MCP 2026-07-28 (stateless: `server/discover` instead of `initialize`, the protocol version travels in
+ * each request's `_meta`). This is the revision MCP over ACP uses (e.g. claude-agent-acp's bridge).
+ */
+export const MCP_PROTOCOL_VERSION = "2026-07-28";
+/** Older revisions answered through the `initialize` handshake (newest first). */
+export const MCP_LEGACY_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
+const MCP_META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+const MCP_META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+/** MCP error code for a request naming a protocol version this server does not speak. */
+const MCP_UNSUPPORTED_PROTOCOL_VERSION = -32022;
 
 const AGENT_CHEATSHEET = [
   "FormCAD Agent Modeling Quick-Start:",
@@ -842,14 +852,56 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       return null;
     }
 
+    // MCP 2026-07-28: every request names its protocol version in `_meta`.
+    const requestedVersion = (req.params?._meta as Record<string, unknown> | undefined)?.[
+      MCP_META_PROTOCOL_VERSION
+    ];
+    if (
+      typeof requestedVersion === "string" &&
+      requestedVersion !== MCP_PROTOCOL_VERSION &&
+      !(MCP_LEGACY_PROTOCOL_VERSIONS as readonly string[]).includes(requestedVersion)
+    ) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: MCP_UNSUPPORTED_PROTOCOL_VERSION,
+          message: "Unsupported protocol version",
+          data: {
+            supported: [MCP_PROTOCOL_VERSION, ...MCP_LEGACY_PROTOCOL_VERSIONS],
+            requested: requestedVersion,
+          },
+        },
+      };
+    }
+
     switch (req.method) {
-      case "initialize": {
+      case "server/discover": {
         await init();
         return {
           jsonrpc: "2.0",
           id,
           result: {
-            protocolVersion: MCP_PROTOCOL_VERSION,
+            supportedVersions: [MCP_PROTOCOL_VERSION],
+            capabilities: { tools: {} },
+            instructions: AGENT_CHEATSHEET,
+            _meta: { [MCP_META_SERVER_INFO]: { name: "formcad", version: version() } },
+          },
+        };
+      }
+      case "initialize": {
+        await init();
+        // Legacy handshake: echo the client's revision when we know it, else our newest legacy one.
+        const asked = req.params?.protocolVersion;
+        const protocolVersion =
+          typeof asked === "string" && (MCP_LEGACY_PROTOCOL_VERSIONS as readonly string[]).includes(asked)
+            ? asked
+            : MCP_LEGACY_PROTOCOL_VERSIONS[0];
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "formcad", version: version() },
             instructions: AGENT_CHEATSHEET,

@@ -110,3 +110,53 @@ describe("follow-up hardening", () => {
     await import("node:fs/promises").then((fs) => fs.rm(file));
   });
 });
+
+describe("MCP 2026-07-28 handshake", () => {
+  const META = "io.modelcontextprotocol/protocolVersion";
+
+  test("server/discover lists 2026-07-28 with capabilities, instructions and server info", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const resp = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "server/discover",
+      params: { _meta: { [META]: "2026-07-28" } },
+    });
+    const result = resp?.result as Record<string, unknown>;
+    expect(result.supportedVersions).toEqual(["2026-07-28"]);
+    expect(result.capabilities).toEqual({ tools: {} });
+    expect(typeof result.instructions).toBe("string");
+    expect((result._meta as Record<string, { name: string }>)["io.modelcontextprotocol/serverInfo"].name).toBe(
+      "formcad",
+    );
+  });
+
+  test("stateless tools/list works without a handshake; unknown versions are refused", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const list = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+      params: { _meta: { [META]: "2026-07-28" } },
+    });
+    expect((list?.result as { tools: unknown[] }).tools.length).toBeGreaterThan(0);
+    const bad = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/list",
+      params: { _meta: { [META]: "1999-01-01" } },
+    });
+    expect(bad?.error?.code).toBe(-32022);
+  });
+
+  test("legacy initialize echoes a known revision, else answers the newest legacy one", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const init = (v?: string) =>
+      mcp.handleRequest({ jsonrpc: "2.0", id: 4, method: "initialize", params: v ? { protocolVersion: v } : {} });
+    expect(((await init("2025-06-18"))?.result as { protocolVersion: string }).protocolVersion).toBe("2025-06-18");
+    expect(((await init("2024-11-05"))?.result as { protocolVersion: string }).protocolVersion).toBe("2025-11-25");
+  });
+});

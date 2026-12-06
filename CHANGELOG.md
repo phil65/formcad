@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.7.1] - 2026-12-06
 
 ### Fixed
 - MCP stdio server no longer crashes on a non-object request line, and a failing request no longer stalls all later requests.
@@ -15,7 +15,7 @@ All notable changes to **FormCAD** are documented in this file.
 - `withScope()` rejects async callbacks with `ValidationError`.
 - CLI: `--param` with a key the recipe does not declare (or on a STEP input) is an error.
 - CLI and MCP share one export encoder (`ts/export-file.ts`).
-- CI: read-only token by default; release moved to its own job with `contents: write`.
+- CI: read-only token by default; release moved to its own job with `contents: write`, which now publishes to npm via OIDC Trusted Publishing.
 
 ## [0.6.0] - 2026-12-06
 

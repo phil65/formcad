@@ -487,7 +487,7 @@ export function mountAiDrawer({
     }
 
     client = new AcpClient(transport, {
-      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.0" },
+      clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.1" },
       mcpHandlers: { formcad: mcp },
     });
 

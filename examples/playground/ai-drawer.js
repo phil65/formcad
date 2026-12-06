@@ -1,13 +1,25 @@
 import {
   AcpClient,
+  approveAllPermissions,
   createByokTransport,
   createHttpSseTransport,
   createWebSocketTransport,
+  rejectAllPermissions,
 } from "acp-web";
 import { init } from "./dist/index.js";
 import { createMcpHandler } from "./dist/mcp.js";
 
 const STORAGE_KEY = "formcad:acp-web:settings:v1";
+
+/** Shows the agent's permission request (`session/request_permission`) to the user. */
+async function askPermission(params) {
+  const call = params.toolCall ?? {};
+  const what = call.title || call.kind || "an action";
+  const input = call.rawInput !== undefined ? `\n\n${JSON.stringify(call.rawInput, null, 2).slice(0, 600)}` : "";
+  return window.confirm(`The agent wants to run: ${what}${input}\n\nAllow this once?`)
+    ? approveAllPermissions(params)
+    : rejectAllPermissions(params);
+}
 
 const PROVIDER_PRESETS = {
   openrouter: {
@@ -489,6 +501,8 @@ export function mountAiDrawer({
     client = new AcpClient(transport, {
       clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.1" },
       mcpHandlers: { formcad: mcp },
+      // A local or remote agent asks before it runs commands or edits files: let the user decide.
+      onPermissionRequest: askPermission,
     });
 
     await client.initialize();

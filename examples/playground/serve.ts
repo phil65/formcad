@@ -39,4 +39,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`solidcraft-wasm playground: http://localhost:${server.port}`);
+console.log(`formcad playground: http://localhost:${server.port}`);

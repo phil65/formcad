@@ -1,13 +1,13 @@
 {
-  "name": "solidcraft-wasm",
-  "version": "0.2.0",
-  "description": "WebAssembly + TypeScript B-Rep CAD engine powered by SolidCraft's solidcore kernel",
+  "name": "formcad",
+  "version": "0.2.1",
+  "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "solidcraft-wasm": "./dist/cli.js"
+    "formcad": "./dist/cli.js"
   },
   "exports": {
     ".": {
@@ -22,15 +22,16 @@
       "types": "./dist/schema.d.ts",
       "import": "./dist/schema.js"
     },
-    "./pkg/solidcraft_wasm.js": "./pkg/solidcraft_wasm.js",
-    "./pkg/solidcraft_wasm_bg.wasm": "./pkg/solidcraft_wasm_bg.wasm"
+    "./pkg/formcad.js": "./pkg/formcad.js",
+    "./pkg/formcad_bg.wasm": "./pkg/formcad_bg.wasm"
   },
   "files": [
     "pkg",
     "ts",
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "scripts": {
     "build:wasm": "bash scripts/build-wasm.sh",
@@ -48,7 +49,7 @@
     "cad",
     "brep",
     "solidcore",
-    "solidcraft",
+    "formcad",
     "wasm",
     "step",
     "stl",

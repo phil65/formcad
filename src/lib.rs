@@ -108,7 +108,7 @@ struct SweepOptions {
     up: Option<[f64; 3]>,
 }
 
-/// An exact B-Rep solid backed by SolidCraft's `solidcore` kernel.
+/// An exact B-Rep solid backed by the `solidcore` kernel.
 ///
 /// Every modeling operation returns a new `WasmSolid` without mutating `self`.
 #[wasm_bindgen]

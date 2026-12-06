@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "==> Building solidcraft-wasm (wasm32-unknown-unknown, release)"
+echo "==> Building formcad (wasm32-unknown-unknown, release)"
 cargo build --release --target wasm32-unknown-unknown
 
-RAW_WASM="$ROOT/target/wasm32-unknown-unknown/release/solidcraft_wasm.wasm"
+RAW_WASM="$ROOT/target/wasm32-unknown-unknown/release/formcad.wasm"
 OUT_DIR="$ROOT/pkg"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
@@ -16,7 +16,7 @@ echo "==> Running wasm-bindgen (--target web)"
 wasm-bindgen "$RAW_WASM" \
   --target web \
   --out-dir "$OUT_DIR" \
-  --out-name solidcraft_wasm
+  --out-name formcad
 
 # Rust's release profile (opt-level="s", thin LTO, stripped) already produces a ~7.2 MB Brotli /
 # ~11.8 MB gzip WASM binary in seconds. Pass WASM_OPT=1 to additionally run `wasm-opt -Oz`
@@ -25,12 +25,12 @@ if [ "${WASM_OPT:-0}" = "1" ] && command -v wasm-opt >/dev/null 2>&1; then
   OPT_LEVEL="${WASM_OPT_LEVEL:--Oz}"
   echo "==> Running wasm-opt $OPT_LEVEL"
   wasm-opt "$OPT_LEVEL" --enable-bulk-memory --enable-nontrapping-float-to-int \
-    "$OUT_DIR/solidcraft_wasm_bg.wasm" \
-    -o "$OUT_DIR/solidcraft_wasm_bg.wasm.opt"
-  mv "$OUT_DIR/solidcraft_wasm_bg.wasm.opt" "$OUT_DIR/solidcraft_wasm_bg.wasm"
+    "$OUT_DIR/formcad_bg.wasm" \
+    -o "$OUT_DIR/formcad_bg.wasm.opt"
+  mv "$OUT_DIR/formcad_bg.wasm.opt" "$OUT_DIR/formcad_bg.wasm"
 fi
 
-WASM_FILE="$OUT_DIR/solidcraft_wasm_bg.wasm"
+WASM_FILE="$OUT_DIR/formcad_bg.wasm"
 RAW_BYTES=$(stat -c%s "$WASM_FILE")
 GZIP_BYTES=$(gzip -9 -c "$WASM_FILE" | wc -c)
 LC_ALL=C printf "==> Output: %s\n" "$WASM_FILE"

@@ -49,7 +49,7 @@ pub fn export_step_single(
     };
     let header = Header {
         file_name: format!("{}.step", body.name),
-        originating_system: format!("solidcraft-wasm {}", env!("CARGO_PKG_VERSION")),
+        originating_system: format!("formcad {}", env!("CARGO_PKG_VERSION")),
         preprocessor_version: "solidcore".to_string(),
         ..Header::default()
     };
@@ -86,7 +86,7 @@ pub fn export_step_multi(
         } else {
             file_name.to_string()
         },
-        originating_system: format!("solidcraft-wasm {}", env!("CARGO_PKG_VERSION")),
+        originating_system: format!("formcad {}", env!("CARGO_PKG_VERSION")),
         preprocessor_version: "solidcore".to_string(),
         ..Header::default()
     };
@@ -129,7 +129,7 @@ pub fn write_binary_stl(mesh: &Mesh) -> Vec<u8> {
     let tri_count = mesh.triangles.len();
     let mut out = Vec::with_capacity(84 + tri_count * 50);
     let mut header = [0u8; 80];
-    let tag = b"solidcraft-wasm binary STL";
+    let tag = b"formcad binary STL";
     header[..tag.len()].copy_from_slice(tag);
     out.extend_from_slice(&header);
     out.extend_from_slice(&(tri_count as u32).to_le_bytes());

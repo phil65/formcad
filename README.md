@@ -1,10 +1,10 @@
-# solidcraft-wasm
+# FormCAD
 
-A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by SolidCraft's pure-Rust [`solidcore`](https://github.com/tangency-labs/solidcore) geometry kernel (NVIDIA SMLib port, Apache-2.0).
+A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by the pure-Rust [`solidcore`](https://github.com/tangency-labs/solidcore) geometry kernel (Apache-2.0, derived from NVIDIA's SMLib / USD BRep).
 
-Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, binary STL, multi-color 3MF, and GLB** export.
+Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, 2D HLR SVG, binary STL, multi-color 3MF, and GLB** export.
 
-**Live Browser Playground:** https://phil65.github.io/solidcraft-wasm/ (interactive Three.js viewport, click-to-pick B-Rep face inspector, live parameter sliders, drag-and-drop `.step` import, and 1-click STEP/3MF/STL/GLB export).
+**Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, click-to-pick B-Rep face inspector, live parameter sliders, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
 
 ## Features
 
@@ -21,15 +21,15 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
   - **2D Engineering Drawing SVG** (exact hidden-line removal)
   - **Binary STL**, **multi-color 3MF**, and **binary glTF 2.0 (GLB)** export
   - Indexed `MeshData` (`Float32Array` positions/normals, `Uint32Array` indices/faceIds, B-Rep edge polylines) + `toFlatTriangles()` helper
-- **Drop-in Web Worker adapter** (`solidcraft-wasm/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, `runRecipe`, and `importStep`.
-- **CLI** (`solidcraft-wasm build | inspect | schema`) for headless builds (`step|3mf|stl|glb|svg`), parameter overrides, and CI pipelines.
+- **Drop-in Web Worker adapter** (`formcad/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, `runRecipe`, and `importStep`.
+- **CLI** (`formcad build | inspect | schema`) for headless builds (`step|3mf|stl|glb|svg`), parameter overrides, and CI pipelines.
 
 ## Quick Start
 
 ### Imperative TypeScript API (`withScope` + `Workplane` + `hole`)
 
 ```ts
-import { init, Solid, withScope, projectFourViewSvg } from "solidcraft-wasm";
+import { init, Solid, withScope, projectFourViewSvg } from "formcad";
 
 await init();
 
@@ -49,10 +49,10 @@ const mount = withScope(() =>
     .withColor("#2563eb"),
 );
 
-console.log(mount.measure());            // exact volume, area, bounds, manifold check
-const stepText = mount.toStep();         // ISO 10303-21 AP242 STEP
+console.log(mount.measure());                 // exact volume, area, bounds, manifold check
+const stepText = mount.toStep();              // ISO 10303-21 AP242 STEP
 const drawingSvg = projectFourViewSvg(mount); // 4-view HLR engineering drawing SVG
-const threemf = mount.to3mf();           // multi-color 3MF bytes
+const threemf = mount.to3mf();                // multi-color 3MF bytes
 
 mount.dispose();
 ```
@@ -60,7 +60,7 @@ mount.dispose();
 ### Declarative JSON Recipe API
 
 ```ts
-import { init, runRecipe } from "solidcraft-wasm";
+import { init, runRecipe } from "formcad";
 
 await init();
 
@@ -82,27 +82,28 @@ res.dispose();
 ### CLI
 
 ```sh
-solidcraft-wasm build part.cad.json -o part.step --param size=80
-solidcraft-wasm inspect part.step --json
-solidcraft-wasm schema > cad-recipe.schema.json
+formcad build part.cad.json -o part.step --param size=80
+formcad build part.cad.json -o drawing.svg
+formcad inspect part.step --json
+formcad schema > cad-recipe.schema.json
 ```
 
 ### Browser Web Worker
 
 ```ts
 // worker.ts
-import { startCadWorker } from "solidcraft-wasm/worker";
-startCadWorker(new URL("./pkg/solidcraft_wasm_bg.wasm", import.meta.url));
+import { startCadWorker } from "formcad/worker";
+startCadWorker(new URL("./pkg/formcad_bg.wasm", import.meta.url));
 
 // main.ts
-import { createCadWorkerClient } from "solidcraft-wasm/worker";
+import { createCadWorkerClient } from "formcad/worker";
 const cad = createCadWorkerClient(new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
 const result = await cad.runRecipe(recipe, { includeTopology: true, exportFormat: "step" });
 ```
 
 ## Building from Source
 
-Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.129`), optional `wasm-opt` (Binaryen), and Bun:
+Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.129`), and Bun:
 
 ```sh
 bun install
@@ -112,6 +113,8 @@ bun test
 bun run playground   # opens interactive 3D playground at http://localhost:4173
 ```
 
-## License
+## License & Attribution
 
-Apache-2.0 (matching upstream [`tangency-labs/solidcore`](https://github.com/tangency-labs/solidcore)).
+Licensed under the **Apache License, Version 2.0** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+
+FormCAD is an independent project. It is powered by [`solidcore`](https://github.com/tangency-labs/solidcore) (Apache-2.0, Copyright © 2026 The solidcore contributors), a Rust port of NVIDIA's SMLib from [USD BRep](https://github.com/NVIDIA-Omniverse/usd-brep) (Apache-2.0, Copyright © 2020–2026 NVIDIA CORPORATION & AFFILIATES). FormCAD is not affiliated with or endorsed by Tangency Labs, SolidCraft, or NVIDIA Corporation.

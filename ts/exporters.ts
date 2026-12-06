@@ -347,7 +347,7 @@ export function exportGlb(
   }
 
   const gltf = {
-    asset: { version: "2.0", generator: "solidcraft-wasm" },
+    asset: { version: "2.0", generator: "formcad" },
     scene: 0,
     scenes: [{ nodes: nodes.map((_, i) => i) }],
     nodes,

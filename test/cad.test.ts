@@ -17,9 +17,9 @@ beforeAll(async () => {
   await init();
 });
 
-describe("solidcraft-wasm core B-Rep operations", () => {
+describe("formcad core B-Rep operations", () => {
   test("initializes and reports version", () => {
-    expect(version()).toBe("0.2.0");
+    expect(version()).toBe("0.2.1");
   });
 
   test("builds primitives with exact analytical volume and bounds", () => {

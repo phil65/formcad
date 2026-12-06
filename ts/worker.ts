@@ -107,7 +107,7 @@ function packSolids(
 }
 
 /**
- * Installs the `solidcraft-wasm` Web Worker message loop inside a browser/dedicated Worker.
+ * Installs the `formcad` Web Worker message loop inside a browser/dedicated Worker.
  * Automatically transfers typed-array buffers with zero copy.
  */
 export function startCadWorker(wasmUrl?: string | URL): void {

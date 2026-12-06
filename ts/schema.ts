@@ -4,8 +4,8 @@
  */
 export const CAD_RECIPE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
-  $id: "https://github.com/phil65/solidcraft-wasm/schema/cad-recipe.schema.json",
-  title: "SolidCraft WASM CAD Recipe",
+  $id: "https://github.com/phil65/formcad/schema/cad-recipe.schema.json",
+  title: "FormCAD Recipe",
   type: "object",
   required: ["steps"],
   additionalProperties: false,

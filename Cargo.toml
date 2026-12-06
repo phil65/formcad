@@ -1,10 +1,10 @@
 [package]
-name = "solidcraft-wasm"
-version = "0.2.0"
+name = "formcad"
+version = "0.2.1"
 edition = "2024"
 license = "Apache-2.0"
-description = "WebAssembly + TypeScript B-Rep CAD engine powered by SolidCraft's solidcore kernel"
-repository = "https://github.com/phil65/solidcraft-wasm"
+description = "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore"
+repository = "https://github.com/phil65/formcad"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

@@ -86,8 +86,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            solidcraft-wasm-*.tgz
-            pkg/solidcraft_wasm_bg.wasm
+            formcad-*.tgz
+            pkg/formcad_bg.wasm
 
   deploy-pages:
     if: github.ref == 'refs/heads/main'

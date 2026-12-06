@@ -4,7 +4,7 @@ import wasmInit, {
   importStep as wasmImportStep,
   version as wasmVersion,
   WasmSolid,
-} from "../pkg/solidcraft_wasm.js";
+} from "../pkg/formcad.js";
 import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.ts";
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.ts";
@@ -41,12 +41,12 @@ let initialized = false;
 export type WasmSource = string | URL | Response | BufferSource | WebAssembly.Module;
 
 /**
- * Initializes the `solidcraft-wasm` WebAssembly module.
+ * Initializes the `formcad` WebAssembly module.
  * Safe to call multiple times; subsequent calls resolve immediately.
  *
  * Works with zero arguments in Browser, Web Worker, Node 20+, and Bun.
  * Pass an explicit URL, `Response`, `ArrayBuffer`/`Uint8Array`, or `WebAssembly.Module`
- * if hosting `solidcraft_wasm_bg.wasm` at a custom path.
+ * if hosting `formcad_bg.wasm` at a custom path.
  */
 export async function init(source?: WasmSource): Promise<void> {
   if (initialized) return;
@@ -55,7 +55,7 @@ export async function init(source?: WasmSource): Promise<void> {
       if (source !== undefined) {
         await wasmInit({ module_or_path: source });
       } else {
-        const wasmUrl = new URL("../pkg/solidcraft_wasm_bg.wasm", import.meta.url);
+        const wasmUrl = new URL("../pkg/formcad_bg.wasm", import.meta.url);
         if (wasmUrl.protocol === "file:") {
           // Node / Bun local file loading without requiring fetch(file://)
           const fs = await import("node:fs/promises");
@@ -76,7 +76,7 @@ export async function init(source?: WasmSource): Promise<void> {
 
 function ensureInit(): void {
   if (!initialized) {
-    throw new Error("solidcraft-wasm is not initialized. Call `await init()` first.");
+    throw new Error("formcad is not initialized. Call `await init()` first.");
   }
 }
 
@@ -120,14 +120,14 @@ export function parseColor(color: Rgb | string): Rgb {
   throw new Error(`Invalid hex color: "${color}"`);
 }
 
-/** Returns the `solidcraft-wasm` version string. */
+/** Returns the `formcad` version string. */
 export function version(): string {
   ensureInit();
   return wasmVersion();
 }
 
 /**
- * Immutable value-semantic B-Rep solid backed by SolidCraft's `solidcore` WASM kernel.
+ * Immutable value-semantic B-Rep solid backed by the `solidcore` WASM kernel.
  *
  * Every modeling operation returns a new `Solid` without mutating `this`.
  * Call `.dispose()` when finished with intermediate/final solids in long-lived sessions

@@ -18,9 +18,9 @@ import {
 function usage(): string {
   return [
     "Usage:",
-    "  solidcraft-wasm build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
-    "  solidcraft-wasm inspect <recipe.json|model.step> [--param k=v] [--json]",
-    "  solidcraft-wasm schema",
+    "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
+    "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
+    "  formcad schema",
   ].join("\n");
 }
 

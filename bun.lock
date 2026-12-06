@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "solidcraft-wasm",
+      "name": "formcad",
       "devDependencies": {
         "@types/bun": "^1.3.0",
         "typescript": "^5.8.0",

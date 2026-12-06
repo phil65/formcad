@@ -27,11 +27,27 @@ impl PlaneSpec {
             PlaneSpec::Named(name) => {
                 Plane::named(name).ok_or_else(|| format!("unknown plane '{name}' (use XY, XZ, YZ)"))
             }
-            PlaneSpec::Custom { origin, x, y } => Ok(Plane {
-                origin: Vec3::new(origin[0], origin[1], origin[2]),
-                x: Vec3::new(x[0], x[1], x[2]),
-                y: Vec3::new(y[0], y[1], y[2]),
-            }),
+            PlaneSpec::Custom { origin, x, y } => {
+                if origin.iter().chain(x.iter()).chain(y.iter()).any(|v| !v.is_finite()) {
+                    return Err("custom plane coordinates must be finite".into());
+                }
+                let xl = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+                let yl = (y[0] * y[0] + y[1] * y[1] + y[2] * y[2]).sqrt();
+                if xl <= 1e-12 || yl <= 1e-12 {
+                    return Err("custom plane x and y axes must be non-zero".into());
+                }
+                let nx = x[1] * y[2] - x[2] * y[1];
+                let ny = x[2] * y[0] - x[0] * y[2];
+                let nz = x[0] * y[1] - x[1] * y[0];
+                if (nx * nx + ny * ny + nz * nz).sqrt() <= 1e-12 {
+                    return Err("custom plane x and y axes must not be collinear".into());
+                }
+                Ok(Plane {
+                    origin: Vec3::new(origin[0], origin[1], origin[2]),
+                    x: Vec3::new(x[0], x[1], x[2]),
+                    y: Vec3::new(y[0], y[1], y[2]),
+                })
+            }
         }
     }
 }

@@ -1,9 +1,13 @@
+/** 2D point or vector `[u, v]` in millimetres (mm). */
 export type Vec2 = readonly [number, number];
+/** 3D point or vector `[x, y, z]` in millimetres (mm), right-handed Z-up. */
 export type Vec3 = readonly [number, number, number];
+/** RGB color tuple `[r, g, b]` with channel values in `0..255`. */
 export type Rgb = readonly [number, number, number];
 
 export type NamedPlane = "XY" | "XZ" | "YZ" | "TOP" | "FRONT" | "RIGHT";
 
+/** Right-handed 2D sketch plane: a named standard plane or `{ origin, x, y }` frame (normal = `x × y`). */
 export type PlaneSpec =
   | NamedPlane
   | {
@@ -12,9 +16,22 @@ export type PlaneSpec =
       y: Vec3;
     };
 
+/**
+ * Low-level 2D curve segment for `LoopSpec` (`kind: "segments"`).
+ * Lengths are in **mm**; `arc` angles (`start`, `sweep`) are in **radians**.
+ */
 export type Seg2Spec =
   | { kind: "line"; a: Vec2; b: Vec2 }
-  | { kind: "arc"; center: Vec2; radius: number; start: number; sweep: number }
+  | {
+      kind: "arc";
+      center: Vec2;
+      /** Radius in mm. */
+      radius: number;
+      /** Start angle in **radians** (CCW from +U). */
+      start: number;
+      /** Signed sweep angle in **radians** (positive = CCW). */
+      sweep: number;
+    }
   | { kind: "cubic"; p0: Vec2; p1: Vec2; p2: Vec2; p3: Vec2 };
 
 export type LoopSpec =
@@ -31,6 +48,10 @@ export interface ProfileSpec {
   holes?: LoopSpec[];
 }
 
+/**
+ * Low-level 3D spine curve for `Solid.sweep()`.
+ * Lengths are in **mm**; `arc` angles (`start`, `end`) are in **radians**.
+ */
 export type Curve3Spec =
   | { kind: "line"; start: Vec3; end: Vec3 }
   | {
@@ -38,8 +59,11 @@ export type Curve3Spec =
       center: Vec3;
       axis: Vec3;
       reference: Vec3;
+      /** Radius in mm. */
       radius: number;
+      /** Start angle in **radians** from `reference` around `axis`. */
       start: number;
+      /** End angle in **radians** from `reference` around `axis`. */
       end: number;
     }
   | {
@@ -50,10 +74,13 @@ export type Curve3Spec =
     };
 
 export interface ExtrudeOptions {
+  /** Explicit extrusion start offset along plane normal (mm). Must be paired with `end`. */
   start?: number;
+  /** Explicit extrusion end offset along plane normal (mm). Must be paired with `start`. */
   end?: number;
+  /** Extrude symmetrically `[-distance/2, +distance/2]` along plane normal. */
   symmetric?: boolean;
-  /** Draft angle in degrees (positive tapers inward along extrude direction). */
+  /** Draft angle in **degrees** (positive tapers inward along extrude direction). */
   draftDeg?: number;
 }
 

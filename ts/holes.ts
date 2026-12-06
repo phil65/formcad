@@ -1,3 +1,4 @@
+import { ValidationError } from "./errors.ts";
 import type { Vec3 } from "./types.ts";
 
 export type MetricSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8";
@@ -63,27 +64,67 @@ export function resolveHoleDimensions(opts: HoleOptions): {
   countersink?: { diameter: number; angleDeg: number };
 } {
   const spec = opts.size ? METRIC_HOLES[opts.size] : undefined;
+  if (opts.size && !spec) {
+    throw new ValidationError(`hole: unknown metric size "${String(opts.size)}"`, { op: "hole" });
+  }
   const diameter = opts.diameter ?? (spec ? spec[opts.fit ?? "normal"] : undefined);
-  if (diameter === undefined || diameter <= 0) {
-    throw new Error("hole: specify a positive `diameter` or standard metric `size` (e.g. 'M3')");
+  if (diameter === undefined || !Number.isFinite(diameter) || diameter <= 0) {
+    throw new ValidationError(
+      "hole: specify a positive `diameter` or standard metric `size` (e.g. 'M3')",
+      { op: "hole" },
+    );
+  }
+  if (opts.depth !== undefined && (!Number.isFinite(opts.depth) || opts.depth <= 0)) {
+    throw new ValidationError(`hole: depth must be > 0 (got ${opts.depth})`, { op: "hole" });
   }
 
   let counterbore: CounterboreSpec | undefined;
   if (opts.counterbore === true) {
-    if (!spec) throw new Error("hole: `counterbore: true` requires a metric `size`");
+    if (!spec) {
+      throw new ValidationError("hole: `counterbore: true` requires a metric `size`", {
+        op: "hole",
+      });
+    }
     counterbore = { diameter: spec.cboreDiameter, depth: spec.cboreDepth };
   } else if (opts.counterbore) {
+    if (
+      !Number.isFinite(opts.counterbore.diameter) ||
+      opts.counterbore.diameter <= 0 ||
+      !Number.isFinite(opts.counterbore.depth) ||
+      opts.counterbore.depth <= 0
+    ) {
+      throw new ValidationError("hole: counterbore diameter and depth must be > 0", {
+        op: "hole",
+      });
+    }
     counterbore = opts.counterbore;
   }
 
   let countersink: { diameter: number; angleDeg: number } | undefined;
   if (opts.countersink === true) {
-    if (!spec) throw new Error("hole: `countersink: true` requires a metric `size`");
+    if (!spec) {
+      throw new ValidationError("hole: `countersink: true` requires a metric `size`", {
+        op: "hole",
+      });
+    }
     countersink = { diameter: spec.csinkDiameter, angleDeg: 90 };
   } else if (opts.countersink) {
+    const angleDeg = opts.countersink.angleDeg ?? 90;
+    if (
+      !Number.isFinite(opts.countersink.diameter) ||
+      opts.countersink.diameter <= 0 ||
+      !Number.isFinite(angleDeg) ||
+      angleDeg <= 0 ||
+      angleDeg >= 180
+    ) {
+      throw new ValidationError(
+        "hole: countersink diameter must be > 0 and angleDeg must be in (0, 180)",
+        { op: "hole" },
+      );
+    }
     countersink = {
       diameter: opts.countersink.diameter,
-      angleDeg: opts.countersink.angleDeg ?? 90,
+      angleDeg,
     };
   }
 
@@ -95,7 +136,9 @@ export function resolveHoleDimensions(opts: HoleOptions): {
  */
 export function rotationFromZTo(target: Vec3): { axis: Vec3; angleDeg: number } | null {
   const len = Math.hypot(target[0], target[1], target[2]);
-  if (len <= 1e-12) throw new Error("Direction vector must be non-zero");
+  if (!Number.isFinite(len) || len <= 1e-12) {
+    throw new ValidationError("Direction vector must be finite and non-zero", { op: "hole" });
+  }
   const dx = target[0] / len;
   const dy = target[1] / len;
   const dz = target[2] / len;

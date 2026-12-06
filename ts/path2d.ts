@@ -1,3 +1,4 @@
+import { ValidationError } from "./errors.ts";
 import type { LoopSpec, PlaneSpec, Seg2Spec, Vec2 } from "./types.ts";
 
 interface CornerPoint {
@@ -29,7 +30,12 @@ export function buildFilletedPolygonSegments(
   defaultRadius = 0,
 ): Seg2Spec[] {
   if (points.length < 3) {
-    throw new Error("Closed 2D path requires at least 3 vertices");
+    throw new ValidationError("Closed 2D path requires at least 3 vertices", { op: "path2d" });
+  }
+  if (!Number.isFinite(defaultRadius) || defaultRadius < 0) {
+    throw new ValidationError(`Corner fillet radius must be >= 0 (got ${defaultRadius})`, {
+      op: "path2d",
+    });
   }
   // Ensure CCW winding
   const pts = [...points];
@@ -192,7 +198,14 @@ export class Path2DBuilder {
     );
   }
 
+  /**
+   * Appends a circular arc centered at `(cx, cy)` with `startRad` and `sweepRad` in **radians**.
+   * For degrees, use `.arcDeg(cx, cy, radius, startDeg, sweepDeg)`.
+   */
   arc(cx: number, cy: number, radius: number, startRad: number, sweepRad: number): this {
+    if (!Number.isFinite(radius) || radius <= 0) {
+      throw new ValidationError(`Arc radius must be > 0 (got ${radius})`, { op: "path2d.arc" });
+    }
     this.#purePolygon = false;
     const startPt: Vec2 = [cx + radius * Math.cos(startRad), cy + radius * Math.sin(startRad)];
     if (!this.#start) this.#start = startPt;
@@ -202,6 +215,12 @@ export class Path2DBuilder {
       cy + radius * Math.sin(startRad + sweepRad),
     ];
     return this;
+  }
+
+  /** Appends a circular arc centered at `(cx, cy)` with `startDeg` and `sweepDeg` in **degrees**. */
+  arcDeg(cx: number, cy: number, radius: number, startDeg: number, sweepDeg: number): this {
+    const k = Math.PI / 180;
+    return this.arc(cx, cy, radius, startDeg * k, sweepDeg * k);
   }
 
   /** Circular arc from the current point to `(x, y)` with given radius. */
@@ -254,13 +273,20 @@ export class Path2DBuilder {
 
   /** Applies a tangent fillet of `radius` mm to all line-to-line corners when closed. */
   filletCorners(radius: number): this {
+    if (!Number.isFinite(radius) || radius < 0) {
+      throw new ValidationError(`filletCorners radius must be >= 0 (got ${radius})`, {
+        op: "path2d.filletCorners",
+      });
+    }
     this.#cornerFillet = radius;
     return this;
   }
 
   /** Closes the path and returns a `LoopSpec` suitable for `Sketch` or `Solid.extrude`. */
   toLoop(): LoopSpec {
-    if (!this.#start) throw new Error("Cannot close an empty Path2DBuilder");
+    if (!this.#start) {
+      throw new ValidationError("Cannot close an empty Path2DBuilder", { op: "path2d.toLoop" });
+    }
     if (
       this.#purePolygon &&
       (this.#cornerFillet > 0 || this.#polyPoints.some((p) => (p.fillet ?? 0) > 0))

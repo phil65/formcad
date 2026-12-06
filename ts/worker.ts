@@ -1,5 +1,11 @@
 import { projectFourViewSvg } from "./drawing.ts";
 import {
+  deserializeError,
+  type SerializedFormCadError,
+  serializeError,
+  WasmTrapError,
+} from "./errors.ts";
+import {
   export3mfAssembly,
   exportGlbAssembly,
   exportStepAssembly,
@@ -55,6 +61,7 @@ export type WorkerResponse =
       id: number;
       ok: false;
       error: string;
+      errorDetail?: SerializedFormCadError;
     };
 
 function packSolids(
@@ -164,38 +171,109 @@ export function startCadWorker(wasmUrl?: string | URL): void {
         }
       }
     } catch (err) {
+      const detail = serializeError(err);
       const reply: WorkerResponse = {
         id: req.id,
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: detail.message,
+        errorDetail: detail,
       };
       scope.postMessage(reply);
     }
   };
 }
 
+/** Minimal Worker interface accepted by `createCadWorkerClient` (compatible with DOM & Node/Bun Workers). */
+export interface CadWorkerLike {
+  onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null;
+  onerror: ((event: { message?: string; error?: unknown }) => void) | null;
+  postMessage(message: WorkerRequest): void;
+  terminate(): void;
+}
+
 /**
  * Main-thread typed client for a Worker running `startCadWorker()`.
+ *
+ * Pass a factory `() => new Worker(...)` instead of a bare `Worker` instance to enable
+ * automatic worker recycling if the WASM module ever hits a `WasmTrapError` or worker crash.
  */
-export function createCadWorkerClient(worker: Worker) {
+export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => CadWorkerLike)) {
+  const factory = typeof workerOrFactory === "function" ? workerOrFactory : null;
+  let activeWorker: CadWorkerLike | null =
+    typeof workerOrFactory === "function" ? null : workerOrFactory;
   let nextId = 1;
+  let restarts = 0;
+  let terminated = false;
+
   const pending = new Map<
     number,
     { resolve: (res: Extract<WorkerResponse, { ok: true }>) => void; reject: (err: Error) => void }
   >();
 
-  worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-    const msg = event.data;
-    const entry = pending.get(msg.id);
-    if (!entry) return;
-    pending.delete(msg.id);
-    if (msg.ok) entry.resolve(msg);
-    else entry.reject(new Error(msg.error));
-  };
+  function recycleWorker(reason: Error): void {
+    const prev = activeWorker;
+    activeWorker = null;
+    if (prev && factory) {
+      prev.onmessage = null;
+      prev.onerror = null;
+      prev.terminate();
+      restarts++;
+    }
+    for (const { reject } of pending.values()) {
+      reject(reason);
+    }
+    pending.clear();
+  }
+
+  function attachWorker(w: CadWorkerLike): CadWorkerLike {
+    w.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const msg = event.data;
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.ok) {
+        entry.resolve(msg);
+      } else {
+        const err = deserializeError(msg.errorDetail ?? msg.error);
+        entry.reject(err);
+        if (err instanceof WasmTrapError && factory) {
+          recycleWorker(err);
+        }
+      }
+    };
+    w.onerror = (event) => {
+      const msg = event?.message || "CAD worker crashed unexpectedly";
+      recycleWorker(new WasmTrapError(msg, { op: "worker", cause: event?.error }));
+    };
+    return w;
+  }
+
+  if (activeWorker) {
+    attachWorker(activeWorker);
+  }
+
+  function ensureWorker(): CadWorkerLike {
+    if (terminated) {
+      throw new WasmTrapError("CAD worker client has been terminated", { op: "worker" });
+    }
+    if (!activeWorker) {
+      if (!factory) {
+        throw new WasmTrapError(
+          "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
+          { op: "worker" },
+        );
+      }
+      activeWorker = attachWorker(factory());
+    }
+    return activeWorker;
+  }
 
   function send(
-    req: Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id"> | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">,
+    req:
+      | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
+      | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">,
   ): Promise<Extract<WorkerResponse, { ok: true }>> {
+    const worker = ensureWorker();
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
@@ -203,7 +281,24 @@ export function createCadWorkerClient(worker: Worker) {
     });
   }
 
+  const terminate = () => {
+    terminated = true;
+    for (const { reject } of pending.values()) {
+      reject(new Error("CAD worker terminated"));
+    }
+    pending.clear();
+    if (activeWorker) {
+      activeWorker.onmessage = null;
+      activeWorker.onerror = null;
+      activeWorker.terminate();
+      activeWorker = null;
+    }
+  };
+
   return {
+    get restartCount(): number {
+      return restarts;
+    },
     runRecipe(
       recipe: CadRecipe,
       options: {
@@ -226,12 +321,7 @@ export function createCadWorkerClient(worker: Worker) {
     ) {
       return send({ kind: "importStep", stepText, ...options });
     },
-    terminate() {
-      for (const { reject } of pending.values()) {
-        reject(new Error("CAD worker terminated"));
-      }
-      pending.clear();
-      worker.terminate();
-    },
+    terminate,
+    [Symbol.dispose]: terminate,
   };
 }

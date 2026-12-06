@@ -1,0 +1,261 @@
+export type FormCadErrorCode =
+  | "NOT_INITIALIZED"
+  | "DISPOSED_SOLID"
+  | "VALIDATION_ERROR"
+  | "TOPOLOGY_SELECTOR_ERROR"
+  | "GEOMETRY_ERROR"
+  | "IO_ERROR"
+  | "WASM_TRAP";
+
+export interface FormCadErrorOptions {
+  code: FormCadErrorCode;
+  op?: string;
+  stepId?: string;
+  hint?: string;
+  cause?: unknown;
+}
+
+export interface SerializedFormCadError {
+  code: FormCadErrorCode;
+  message: string;
+  op?: string;
+  stepId?: string;
+  hint?: string;
+  entity?: "edge" | "face";
+}
+
+/**
+ * Base class for all errors thrown by `formcad`.
+ * Provides machine-readable `code`, `op`, optional `stepId` (from `runRecipe`), and `hint`.
+ */
+export class FormCadError extends Error {
+  readonly code: FormCadErrorCode;
+  readonly op?: string;
+  readonly stepId?: string;
+  readonly hint?: string;
+
+  constructor(message: string, opts: FormCadErrorOptions) {
+    super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
+    this.name = new.target.name;
+    this.code = opts.code;
+    this.op = opts.op;
+    this.stepId = opts.stepId;
+    this.hint = opts.hint;
+  }
+
+  toJSON(): SerializedFormCadError {
+    return {
+      code: this.code,
+      message: this.message,
+      ...(this.op ? { op: this.op } : {}),
+      ...(this.stepId ? { stepId: this.stepId } : {}),
+      ...(this.hint ? { hint: this.hint } : {}),
+    };
+  }
+}
+
+/** Thrown when calling a `formcad` API before `await init()` has completed. */
+export class NotInitializedError extends FormCadError {
+  constructor(op?: string) {
+    super("formcad is not initialized. Call `await init()` first.", {
+      code: "NOT_INITIALIZED",
+      op,
+      hint: "Await `init()` once before constructing solids or running recipes.",
+    });
+  }
+}
+
+/** Thrown when calling a method on a `Solid` whose WASM handle was already disposed. */
+export class DisposedSolidError extends FormCadError {
+  constructor(op?: string, stepId?: string) {
+    super("Solid has been disposed and can no longer be used.", {
+      code: "DISPOSED_SOLID",
+      op,
+      stepId,
+      hint: "Keep the Solid alive (or call `.clone()` / `scope.keep(solid)`) before exiting `withScope()` or calling `.dispose()`.",
+    });
+  }
+}
+
+/** Thrown for invalid arguments, non-finite numbers, invalid colors, or malformed recipe inputs. */
+export class ValidationError extends FormCadError {
+  constructor(
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, { ...opts, code: "VALIDATION_ERROR" });
+  }
+}
+
+/** Thrown when an edge or face selector matches zero (or incompatible) B-Rep entities. */
+export class TopologySelectorError extends FormCadError {
+  readonly entity: "edge" | "face";
+
+  constructor(
+    entity: "edge" | "face",
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, {
+      ...opts,
+      code: "TOPOLOGY_SELECTOR_ERROR",
+      hint:
+        opts.hint ??
+        `Inspect \`solid.topology().${entity}s\` to check available ${entity} positions, kinds, and normals.`,
+    });
+    this.entity = entity;
+  }
+
+  override toJSON(): SerializedFormCadError {
+    return { ...super.toJSON(), entity: this.entity };
+  }
+}
+
+/** Thrown when the underlying B-Rep kernel cannot construct or modify the requested geometry. */
+export class GeometryError extends FormCadError {
+  constructor(
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, { ...opts, code: "GEOMETRY_ERROR" });
+  }
+}
+
+/** Thrown for STEP / STL / 3MF / GLB / B-Rep JSON import or export failures. */
+export class IoError extends FormCadError {
+  constructor(
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, { ...opts, code: "IO_ERROR" });
+  }
+}
+
+/**
+ * Thrown when the WebAssembly module hits an unrecoverable runtime trap (e.g. Rust panic or OOM).
+ * In a Web Worker, `createCadWorkerClient` automatically recycles the worker after a `WasmTrapError`.
+ */
+export class WasmTrapError extends FormCadError {
+  constructor(
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, {
+      ...opts,
+      code: "WASM_TRAP",
+      hint:
+        opts.hint ??
+        "The WASM instance trapped (Rust panic or out-of-memory). Restart the Worker or reload the WASM instance before continuing.",
+    });
+  }
+}
+
+const TAGGED_ERR_RE = /^\[(VALIDATION_ERROR|GEOMETRY_ERROR|IO_ERROR)\]\s*(?:([A-Za-z0-9_]+):\s*)?([\s\S]*)$/;
+
+function isWasmTrap(err: unknown): boolean {
+  if (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) {
+    return true;
+  }
+  if (err instanceof Error) {
+    const m = err.message;
+    return (
+      m.includes("unreachable") ||
+      m.includes("memory access out of bounds") ||
+      m.includes("recursive use of an object") ||
+      m.includes("Out of memory")
+    );
+  }
+  return false;
+}
+
+/**
+ * Converts a raw WASM/Rust error into a typed `FormCadError` subclass.
+ * @internal
+ */
+export function classifyWasmError(op: string, err: unknown): FormCadError {
+  if (err instanceof FormCadError) return err;
+  if (isWasmTrap(err)) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return new WasmTrapError(`${op}: WASM trap (${msg})`, { op, cause: err });
+  }
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const match = TAGGED_ERR_RE.exec(rawMsg);
+  if (match) {
+    const [, tag, taggedOp, detail] = match;
+    const resolvedOp = taggedOp || op;
+    const cleanMsg = `${resolvedOp}: ${detail}`;
+    if (tag === "VALIDATION_ERROR") {
+      return new ValidationError(cleanMsg, { op: resolvedOp, cause: err });
+    }
+    if (tag === "IO_ERROR") {
+      return new IoError(cleanMsg, { op: resolvedOp, cause: err });
+    }
+    return new GeometryError(cleanMsg, { op: resolvedOp, cause: err });
+  }
+  return new GeometryError(`${op}: ${rawMsg}`, { op, cause: err });
+}
+
+/** Executes a WASM operation and maps Rust / WebAssembly errors into typed `FormCadError`s. */
+export function wrapWasmCall<T>(op: string, fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    throw classifyWasmError(op, err);
+  }
+}
+
+/** Enriches a thrown error with declarative recipe `stepId` and `op` metadata. */
+export function attachStepContext(err: unknown, stepId: string, op: string): FormCadError {
+  const base = err instanceof FormCadError ? err : classifyWasmError(op, err);
+  const prefix = `Step "${stepId}" (${op}): `;
+  const msg = base.message.startsWith(prefix) ? base.message : `${prefix}${base.message}`;
+  const opts = { op: base.op ?? op, stepId, hint: base.hint, cause: base };
+  if (base instanceof NotInitializedError) return new NotInitializedError(opts.op);
+  if (base instanceof DisposedSolidError) return new DisposedSolidError(opts.op, stepId);
+  if (base instanceof ValidationError) return new ValidationError(msg, opts);
+  if (base instanceof TopologySelectorError) {
+    return new TopologySelectorError(base.entity, msg, opts);
+  }
+  if (base instanceof IoError) return new IoError(msg, opts);
+  if (base instanceof WasmTrapError) return new WasmTrapError(msg, opts);
+  if (base instanceof GeometryError) return new GeometryError(msg, opts);
+  return new FormCadError(msg, { ...opts, code: base.code });
+}
+
+/** Serializes any error for structured postMessage transport across Web Workers. */
+export function serializeError(err: unknown): SerializedFormCadError {
+  if (err instanceof FormCadError) return err.toJSON();
+  if (isWasmTrap(err)) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return new WasmTrapError(msg).toJSON();
+  }
+  return {
+    code: "GEOMETRY_ERROR",
+    message: err instanceof Error ? err.message : String(err),
+  };
+}
+
+/** Reconstructs the matching `FormCadError` subclass from a serialized Worker error payload. */
+export function deserializeError(payload: SerializedFormCadError | string): FormCadError {
+  if (typeof payload === "string") {
+    return new GeometryError(payload);
+  }
+  const opts = { op: payload.op, stepId: payload.stepId, hint: payload.hint };
+  switch (payload.code) {
+    case "NOT_INITIALIZED":
+      return new NotInitializedError(payload.op);
+    case "DISPOSED_SOLID":
+      return new DisposedSolidError(payload.op, payload.stepId);
+    case "VALIDATION_ERROR":
+      return new ValidationError(payload.message, opts);
+    case "TOPOLOGY_SELECTOR_ERROR":
+      return new TopologySelectorError(payload.entity ?? "edge", payload.message, opts);
+    case "IO_ERROR":
+      return new IoError(payload.message, opts);
+    case "WASM_TRAP":
+      return new WasmTrapError(payload.message, opts);
+    case "GEOMETRY_ERROR":
+    default:
+      return new GeometryError(payload.message, opts);
+  }
+}

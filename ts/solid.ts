@@ -2,10 +2,18 @@ import wasmInit, {
   booleanProfilesJson as wasmBooleanProfilesJson,
   exportStepAssembly as wasmExportStepAssembly,
   importStep as wasmImportStep,
+  liveSolidCount as wasmLiveSolidCount,
   version as wasmVersion,
   WasmSolid,
 } from "../pkg/formcad.js";
 import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.ts";
+import {
+  DisposedSolidError,
+  NotInitializedError,
+  TopologySelectorError,
+  ValidationError,
+  wrapWasmCall,
+} from "./errors.ts";
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.ts";
 import { Path2DBuilder } from "./path2d.ts";
@@ -74,35 +82,66 @@ export async function init(source?: WasmSource): Promise<void> {
   await initPromise;
 }
 
-function ensureInit(): void {
+/** Returns `true` if `init()` has completed and the WASM kernel is ready. */
+export function isInitialized(): boolean {
+  return initialized;
+}
+
+function ensureInit(op?: string): void {
   if (!initialized) {
-    throw new Error("formcad is not initialized. Call `await init()` first.");
+    throw new NotInitializedError(op);
   }
 }
 
+/**
+ * Returns the exact number of live `Solid` B-Rep handles currently allocated in WASM memory.
+ * Useful for memory telemetry and leak-checking tests.
+ */
+export function liveSolidCount(): number {
+  ensureInit("liveSolidCount");
+  return wasmLiveSolidCount();
+}
+
 const DEG_TO_RAD = Math.PI / 180;
+const HEX_COLOR_RE = /^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export interface BoxOptions {
-  /** Center on all axes (`true`), or per-axis `[cx, cy, cz]`. Default: false (origin at [0,0,0]). */
+  /** Center on all axes (`true`), or per-axis `[cx, cy, cz]`. Default: false (origin at `[0, 0, 0]`). */
   center?: boolean | readonly [boolean, boolean, boolean];
+  /** Box corner (or center when centered) in mm. Default: `[0, 0, 0]`. */
   origin?: Vec3;
 }
 
 export interface CylinderOptions {
-  /** Center along Z (`true`). Default: false (base at z = 0). */
+  /** Center along Z (`true`). Default: false (base at `z = 0`). */
   center?: boolean;
+  /** Cylinder base center (or midpoint when `center: true`) in mm. Default: `[0, 0, 0]`. */
   origin?: Vec3;
 }
 
-export interface ColorInput {
-  r: number;
-  g: number;
-  b: number;
-}
-
+/**
+ * Parses an RGB tuple `[r, g, b]` (`0..255`) or hex string (`"#rgb"` / `"#rrggbb"`).
+ * Throws `ValidationError` for malformed hex strings or out-of-range channel values.
+ */
 export function parseColor(color: Rgb | string): Rgb {
-  if (typeof color !== "string") return color;
+  if (typeof color !== "string") {
+    if (
+      !Array.isArray(color) ||
+      color.length !== 3 ||
+      color.some((c) => typeof c !== "number" || !Number.isFinite(c) || c < 0 || c > 255)
+    ) {
+      throw new ValidationError(`Invalid RGB color: ${JSON.stringify(color)} (expected 3 channels in 0..255)`, {
+        op: "parseColor",
+      });
+    }
+    return [Math.round(color[0]), Math.round(color[1]), Math.round(color[2])];
+  }
   const hex = color.trim().replace(/^#/, "");
+  if (!HEX_COLOR_RE.test(hex)) {
+    throw new ValidationError(`Invalid hex color: "${color}" (expected "#rgb" or "#rrggbb")`, {
+      op: "parseColor",
+    });
+  }
   if (hex.length === 3) {
     return [
       parseInt(hex[0] + hex[0], 16),
@@ -110,28 +149,32 @@ export function parseColor(color: Rgb | string): Rgb {
       parseInt(hex[2] + hex[2], 16),
     ];
   }
-  if (hex.length === 6) {
-    return [
-      parseInt(hex.slice(0, 2), 16),
-      parseInt(hex.slice(2, 4), 16),
-      parseInt(hex.slice(4, 6), 16),
-    ];
-  }
-  throw new Error(`Invalid hex color: "${color}"`);
+  return [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
 }
 
 /** Returns the `formcad` version string. */
 export function version(): string {
-  ensureInit();
+  ensureInit("version");
   return wasmVersion();
 }
 
 /**
  * Immutable value-semantic B-Rep solid backed by the `solidcore` WASM kernel.
  *
- * Every modeling operation returns a new `Solid` without mutating `this`.
- * Call `.dispose()` when finished with intermediate/final solids in long-lived sessions
- * to immediately release WASM heap memory.
+ * Conventions:
+ * - Lengths & coordinates are in **millimetres (mm)** in a **right-handed Z-up** frame.
+ * - High-level angles (`rotate`, `revolve`, `draft`, `tangentChain`, `chamferAsymmetric`) are in **degrees**.
+ * - Every modeling operation returns a new `Solid` without mutating `this`.
+ *
+ * Memory management:
+ * - Supports explicit `.dispose()`, TC39 `using solid = Solid.box(...)` (`Symbol.dispose`),
+ *   and synchronous scopes via `withScope()`.
+ * - Unreferenced solids are also freed automatically on garbage collection via `FinalizationRegistry`,
+ *   though explicit disposal or `withScope()` is recommended for tight loops and large models.
  */
 export class Solid {
   readonly #raw: WasmSolid;
@@ -148,7 +191,7 @@ export class Solid {
   /** @internal */
   get _raw(): WasmSolid {
     if (this.#disposed) {
-      throw new Error("Solid has been disposed");
+      throw new DisposedSolidError();
     }
     return this.#raw;
   }
@@ -157,10 +200,12 @@ export class Solid {
     return this.#disposed;
   }
 
-  /** Releases underlying WASM memory immediately. */
+  /** Releases underlying WASM memory immediately (idempotent). */
   dispose(): void {
     if (!this.#disposed) {
       this.#disposed = true;
+      this.#topoCache = null;
+      this.#measureCache = null;
       this.#raw.free();
     }
   }
@@ -174,7 +219,7 @@ export class Solid {
   // ---------------------------------------------------------------------------
 
   static box(dx: number, dy: number, dz: number, opts: BoxOptions = {}): Solid {
-    ensureInit();
+    ensureInit("box");
     const c = opts.center;
     const cx = Array.isArray(c) ? c[0] : c === true;
     const cy = Array.isArray(c) ? c[1] : c === true;
@@ -183,14 +228,16 @@ export class Solid {
     const ox = base[0] - (cx ? dx / 2 : 0);
     const oy = base[1] - (cy ? dy / 2 : 0);
     const oz = base[2] - (cz ? dz / 2 : 0);
-    return new Solid(WasmSolid.makeBox(ox, oy, oz, dx, dy, dz));
+    return new Solid(wrapWasmCall("box", () => WasmSolid.makeBox(ox, oy, oz, dx, dy, dz)));
   }
 
   static cylinder(radius: number, height: number, opts: CylinderOptions = {}): Solid {
-    ensureInit();
+    ensureInit("cylinder");
     const base = opts.origin ?? [0, 0, 0];
     const oz = base[2] - (opts.center ? height / 2 : 0);
-    return new Solid(WasmSolid.makeCylinder(base[0], base[1], oz, radius, height));
+    return new Solid(
+      wrapWasmCall("cylinder", () => WasmSolid.makeCylinder(base[0], base[1], oz, radius, height)),
+    );
   }
 
   static cone(
@@ -199,26 +246,34 @@ export class Solid {
     height: number,
     opts: CylinderOptions = {},
   ): Solid {
-    ensureInit();
+    ensureInit("cone");
     const base = opts.origin ?? [0, 0, 0];
     const oz = base[2] - (opts.center ? height / 2 : 0);
-    return new Solid(WasmSolid.makeCone(base[0], base[1], oz, baseRadius, topRadius, height));
+    return new Solid(
+      wrapWasmCall("cone", () =>
+        WasmSolid.makeCone(base[0], base[1], oz, baseRadius, topRadius, height),
+      ),
+    );
   }
 
   static sphere(radius: number, center: Vec3 = [0, 0, 0]): Solid {
-    ensureInit();
-    return new Solid(WasmSolid.makeSphere(center[0], center[1], center[2], radius));
+    ensureInit("sphere");
+    return new Solid(
+      wrapWasmCall("sphere", () => WasmSolid.makeSphere(center[0], center[1], center[2], radius)),
+    );
   }
 
   static torus(majorRadius: number, minorRadius: number, center: Vec3 = [0, 0, 0]): Solid {
-    ensureInit();
+    ensureInit("torus");
     return new Solid(
-      WasmSolid.makeTorus(center[0], center[1], center[2], majorRadius, minorRadius),
+      wrapWasmCall("torus", () =>
+        WasmSolid.makeTorus(center[0], center[1], center[2], majorRadius, minorRadius),
+      ),
     );
   }
 
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
-    ensureInit();
+    ensureInit("extrude");
     const payload = {
       start: opts.start,
       end: opts.end,
@@ -226,7 +281,9 @@ export class Solid {
       draftRad: (opts.draftDeg ?? 0) * DEG_TO_RAD,
     };
     return new Solid(
-      WasmSolid.extrudeProfile(JSON.stringify(profile), distance, JSON.stringify(payload)),
+      wrapWasmCall("extrude", () =>
+        WasmSolid.extrudeProfile(JSON.stringify(profile), distance, JSON.stringify(payload)),
+      ),
     );
   }
 
@@ -236,17 +293,19 @@ export class Solid {
     angleDeg = 360,
     origin: Vec3 = [0, 0, 0],
   ): Solid {
-    ensureInit();
+    ensureInit("revolve");
     return new Solid(
-      WasmSolid.revolveProfile(
-        JSON.stringify(profile),
-        origin[0],
-        origin[1],
-        origin[2],
-        axis[0],
-        axis[1],
-        axis[2],
-        angleDeg * DEG_TO_RAD,
+      wrapWasmCall("revolve", () =>
+        WasmSolid.revolveProfile(
+          JSON.stringify(profile),
+          origin[0],
+          origin[1],
+          origin[2],
+          axis[0],
+          axis[1],
+          axis[2],
+          angleDeg * DEG_TO_RAD,
+        ),
       ),
     );
   }
@@ -256,19 +315,19 @@ export class Solid {
     path: readonly Curve3Spec[],
     opts: SweepOptions = {},
   ): Solid {
-    ensureInit();
+    ensureInit("sweep");
     return new Solid(
-      WasmSolid.sweepProfile(
-        JSON.stringify(profile),
-        JSON.stringify(path),
-        JSON.stringify(opts),
+      wrapWasmCall("sweep", () =>
+        WasmSolid.sweepProfile(JSON.stringify(profile), JSON.stringify(path), JSON.stringify(opts)),
       ),
     );
   }
 
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
-    ensureInit();
-    return new Solid(WasmSolid.loftProfiles(JSON.stringify(sections), degree));
+    ensureInit("loft");
+    return new Solid(
+      wrapWasmCall("loft", () => WasmSolid.loftProfiles(JSON.stringify(sections), degree)),
+    );
   }
 
   /** Sweeps a 2D profile along a helical screw path around `(origin, axis)`. */
@@ -278,41 +337,48 @@ export class Solid {
     turns: number,
     opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
   ): Solid {
-    ensureInit();
+    ensureInit("screwSweep");
     const o = opts.origin ?? [0, 0, 0];
     const a = opts.axis ?? [0, 0, 1];
     return new Solid(
-      WasmSolid.screwSweep(
-        JSON.stringify(profile),
-        o[0],
-        o[1],
-        o[2],
-        a[0],
-        a[1],
-        a[2],
-        pitch,
-        turns,
-        opts.tolerance,
+      wrapWasmCall("screwSweep", () =>
+        WasmSolid.screwSweep(
+          JSON.stringify(profile),
+          o[0],
+          o[1],
+          o[2],
+          a[0],
+          a[1],
+          a[2],
+          pitch,
+          turns,
+          opts.tolerance,
+        ),
       ),
     );
   }
 
   static unionAll(solids: readonly Solid[]): Solid {
     if (solids.length === 0) {
-      throw new Error("unionAll requires at least one solid");
+      throw new ValidationError("unionAll requires at least one solid", { op: "unionAll" });
     }
     let acc = solids[0].clone();
-    for (let i = 1; i < solids.length; i++) {
-      const next = acc.union(solids[i]);
+    try {
+      for (let i = 1; i < solids.length; i++) {
+        const next = acc.union(solids[i]);
+        acc.dispose();
+        acc = next;
+      }
+      return acc;
+    } catch (err) {
       acc.dispose();
-      acc = next;
+      throw err;
     }
-    return acc;
   }
 
   static fromBrepJson(json: string): Solid {
-    ensureInit();
-    return new Solid(WasmSolid.fromBrepJson(json));
+    ensureInit("fromBrepJson");
+    return new Solid(wrapWasmCall("fromBrepJson", () => WasmSolid.fromBrepJson(json)));
   }
 
   // ---------------------------------------------------------------------------
@@ -329,16 +395,16 @@ export class Solid {
   }
 
   withName(name: string): Solid {
-    return new Solid(this._raw.withName(name));
+    return new Solid(wrapWasmCall("withName", () => this._raw.withName(name)));
   }
 
   withColor(color: Rgb | string): Solid {
     const [r, g, b] = parseColor(color);
-    return new Solid(this._raw.withColor(r, g, b));
+    return new Solid(wrapWasmCall("withColor", () => this._raw.withColor(r, g, b)));
   }
 
   clone(): Solid {
-    return new Solid(this._raw.clone_solid());
+    return new Solid(wrapWasmCall("clone", () => this._raw.clone_solid()));
   }
 
   // ---------------------------------------------------------------------------
@@ -346,26 +412,28 @@ export class Solid {
   // ---------------------------------------------------------------------------
 
   union(other: Solid): Solid {
-    return new Solid(this._raw.union(other._raw));
+    return new Solid(wrapWasmCall("union", () => this._raw.union(other._raw)));
   }
 
   subtract(other: Solid): Solid {
-    return new Solid(this._raw.subtract(other._raw));
+    return new Solid(wrapWasmCall("subtract", () => this._raw.subtract(other._raw)));
   }
 
   intersect(other: Solid): Solid {
-    return new Solid(this._raw.intersect(other._raw));
+    return new Solid(wrapWasmCall("intersect", () => this._raw.intersect(other._raw)));
   }
 
   // ---------------------------------------------------------------------------
   // B-Rep Local Operations
   // ---------------------------------------------------------------------------
 
-  /** Follows smooth tangent edge chains starting from the selected edges. */
+  /** Follows smooth tangent edge chains starting from the selected edges (tolerance in degrees). */
   tangentChain(edges: number[] | EdgeSelectorFn, angleDeg = 2.9): number[] {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) return [];
-    return Array.from(this._raw.tangentChain(new Uint32Array(indices), angleDeg * DEG_TO_RAD));
+    return wrapWasmCall("tangentChain", () =>
+      Array.from(this._raw.tangentChain(new Uint32Array(indices), angleDeg * DEG_TO_RAD)),
+    );
   }
 
   fillet(
@@ -375,15 +443,21 @@ export class Solid {
   ): Solid {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) {
-      throw new Error("fillet: selector matched 0 edges");
+      throw new TopologySelectorError("edge", "fillet: selector matched 0 edges", { op: "fillet" });
     }
     return new Solid(
-      this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false),
+      wrapWasmCall("fillet", () =>
+        this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false),
+      ),
     );
   }
 
   filletByPoints(points: readonly Vec3[], radius: number, tolerance = 1.0): Solid {
-    return new Solid(this._raw.filletByPoints(JSON.stringify(points), radius, tolerance));
+    return new Solid(
+      wrapWasmCall("filletByPoints", () =>
+        this._raw.filletByPoints(JSON.stringify(points), radius, tolerance),
+      ),
+    );
   }
 
   chamfer(
@@ -393,10 +467,14 @@ export class Solid {
   ): Solid {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) {
-      throw new Error("chamfer: selector matched 0 edges");
+      throw new TopologySelectorError("edge", "chamfer: selector matched 0 edges", {
+        op: "chamfer",
+      });
     }
     return new Solid(
-      this._raw.chamferEdges(new Uint32Array(indices), distance, options.followTangent ?? false),
+      wrapWasmCall("chamfer", () =>
+        this._raw.chamferEdges(new Uint32Array(indices), distance, options.followTangent ?? false),
+      ),
     );
   }
 
@@ -414,29 +492,44 @@ export class Solid {
     const topo = this.topology();
     const edgeIdx = resolveEdgeIndices(topo, edges);
     if (edgeIdx.length === 0) {
-      throw new Error("chamferAsymmetric: selector matched 0 edges");
+      throw new TopologySelectorError("edge", "chamferAsymmetric: selector matched 0 edges", {
+        op: "chamferAsymmetric",
+      });
     }
     const mode = options.mode ?? "distance";
     let alongIdx: number[] = [];
     if (options.alongFaces !== undefined) {
       const pickedFaces = new Set(resolveFaceIndices(topo, options.alongFaces));
+      if (pickedFaces.size === 0) {
+        throw new TopologySelectorError(
+          "face",
+          "chamferAsymmetric: alongFaces selector matched 0 faces",
+          { op: "chamferAsymmetric" },
+        );
+      }
       alongIdx = edgeIdx.map((ei) => {
         const edge = topo.edges[ei];
         const match = edge?.faces.find((fi) => pickedFaces.has(fi));
         if (match === undefined) {
-          throw new Error(`chamferAsymmetric: edge ${ei} is not adjacent to any selected alongFace`);
+          throw new TopologySelectorError(
+            "face",
+            `chamferAsymmetric: edge ${ei} is not adjacent to any selected alongFace`,
+            { op: "chamferAsymmetric" },
+          );
         }
         return match;
       });
     }
     const secondVal = mode === "angle" ? second * DEG_TO_RAD : second;
     return new Solid(
-      this._raw.chamferAsymmetric(
-        new Uint32Array(edgeIdx),
-        new Uint32Array(alongIdx),
-        distance,
-        secondVal,
-        mode,
+      wrapWasmCall("chamferAsymmetric", () =>
+        this._raw.chamferAsymmetric(
+          new Uint32Array(edgeIdx),
+          new Uint32Array(alongIdx),
+          distance,
+          secondVal,
+          mode,
+        ),
       ),
     );
   }
@@ -446,19 +539,19 @@ export class Solid {
    * Returns `[behind, inFront]` (`-normal` half, `+normal` half).
    */
   split(origin: Vec3, normal: Vec3): [Solid, Solid] {
-    const halves = this._raw.splitByPlane(
-      origin[0],
-      origin[1],
-      origin[2],
-      normal[0],
-      normal[1],
-      normal[2],
+    const halves = wrapWasmCall("split", () =>
+      this._raw.splitByPlane(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
     );
     return [new Solid(halves[0]), new Solid(halves[1])];
   }
 
   /** Splits this solid by a plane and keeps only the `"positive"` (`+normal`) or `"negative"` (`-normal`) half. */
   splitKeep(origin: Vec3, normal: Vec3, keep: "positive" | "negative"): Solid {
+    if (keep !== "positive" && keep !== "negative") {
+      throw new ValidationError(`splitKeep: invalid keep="${String(keep)}" (use "positive" or "negative")`, {
+        op: "splitKeep",
+      });
+    }
     const [behind, inFront] = this.split(origin, normal);
     if (keep === "positive") {
       behind.dispose();
@@ -476,11 +569,17 @@ export class Solid {
     const topo = this.topology();
     const indices = resolveFaceIndices(topo, faceSelector);
     if (indices.length === 0) {
-      throw new Error("workplane: selector matched 0 faces");
+      throw new TopologySelectorError("face", "workplane: selector matched 0 faces", {
+        op: "workplane",
+      });
     }
     const face = topo.faces[indices[0]];
     if (!face?.normal) {
-      throw new Error(`workplane: face F${indices[0]} has no outward normal`);
+      throw new TopologySelectorError(
+        "face",
+        `workplane: face F${indices[0]} (${face?.kind ?? "unknown"}) has no planar outward normal`,
+        { op: "workplane", hint: "Select a planar face (e.g. `f => f.planar().top()`)." },
+      );
     }
     return Workplane.fromOriginNormal(face.center, face.normal, this);
   }
@@ -552,7 +651,11 @@ export class Solid {
   }
 
   chamferByPoints(points: readonly Vec3[], distance: number, tolerance = 1.0): Solid {
-    return new Solid(this._raw.chamferByPoints(JSON.stringify(points), distance, tolerance));
+    return new Solid(
+      wrapWasmCall("chamferByPoints", () =>
+        this._raw.chamferByPoints(JSON.stringify(points), distance, tolerance),
+      ),
+    );
   }
 
   /**
@@ -561,19 +664,25 @@ export class Solid {
    */
   shell(openFaces: number[] | FaceSelectorFn, thickness: number): Solid {
     const indices = resolveFaceIndices(this.topology(), openFaces);
-    return new Solid(this._raw.shellFaces(new Uint32Array(indices), thickness));
+    return new Solid(
+      wrapWasmCall("shell", () => this._raw.shellFaces(new Uint32Array(indices), thickness)),
+    );
   }
 
   offsetFaces(faces: number[] | FaceSelectorFn, distance: number): Solid {
     const indices = resolveFaceIndices(this.topology(), faces);
     if (indices.length === 0) {
-      throw new Error("offsetFaces: selector matched 0 faces");
+      throw new TopologySelectorError("face", "offsetFaces: selector matched 0 faces", {
+        op: "offsetFaces",
+      });
     }
-    return new Solid(this._raw.offsetFaces(new Uint32Array(indices), distance));
+    return new Solid(
+      wrapWasmCall("offsetFaces", () => this._raw.offsetFaces(new Uint32Array(indices), distance)),
+    );
   }
 
   offsetSolid(distance: number, round = true): Solid {
-    return new Solid(this._raw.offsetSolid(distance, round));
+    return new Solid(wrapWasmCall("offsetSolid", () => this._raw.offsetSolid(distance, round)));
   }
 
   draft(
@@ -583,24 +692,26 @@ export class Solid {
   ): Solid {
     const indices = resolveFaceIndices(this.topology(), faces);
     if (indices.length === 0) {
-      throw new Error("draft: selector matched 0 faces");
+      throw new TopologySelectorError("face", "draft: selector matched 0 faces", { op: "draft" });
     }
     const o = options.neutralOrigin ?? [0, 0, 0];
     const n = options.neutralNormal ?? [0, 0, 1];
     const p = options.pull ?? [0, 0, 1];
     return new Solid(
-      this._raw.draftFaces(
-        new Uint32Array(indices),
-        o[0],
-        o[1],
-        o[2],
-        n[0],
-        n[1],
-        n[2],
-        p[0],
-        p[1],
-        p[2],
-        angleDeg * DEG_TO_RAD,
+      wrapWasmCall("draft", () =>
+        this._raw.draftFaces(
+          new Uint32Array(indices),
+          o[0],
+          o[1],
+          o[2],
+          n[0],
+          n[1],
+          n[2],
+          p[0],
+          p[1],
+          p[2],
+          angleDeg * DEG_TO_RAD,
+        ),
       ),
     );
   }
@@ -610,19 +721,21 @@ export class Solid {
   // ---------------------------------------------------------------------------
 
   translate(dx: number, dy: number, dz: number): Solid {
-    return new Solid(this._raw.translate(dx, dy, dz));
+    return new Solid(wrapWasmCall("translate", () => this._raw.translate(dx, dy, dz)));
   }
 
   rotate(axis: Vec3, angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
     return new Solid(
-      this._raw.rotate(
-        origin[0],
-        origin[1],
-        origin[2],
-        axis[0],
-        axis[1],
-        axis[2],
-        angleDeg * DEG_TO_RAD,
+      wrapWasmCall("rotate", () =>
+        this._raw.rotate(
+          origin[0],
+          origin[1],
+          origin[2],
+          axis[0],
+          axis[1],
+          axis[2],
+          angleDeg * DEG_TO_RAD,
+        ),
       ),
     );
   }
@@ -640,16 +753,20 @@ export class Solid {
   }
 
   scale(factor: number, center: Vec3 = [0, 0, 0]): Solid {
-    return new Solid(this._raw.scale(center[0], center[1], center[2], factor));
+    return new Solid(
+      wrapWasmCall("scale", () => this._raw.scale(center[0], center[1], center[2], factor)),
+    );
   }
 
   scaleXYZ(sx: number, sy: number, sz: number): Solid {
-    return new Solid(this._raw.scaleXYZ(sx, sy, sz));
+    return new Solid(wrapWasmCall("scaleXYZ", () => this._raw.scaleXYZ(sx, sy, sz)));
   }
 
   mirror(normal: Vec3, origin: Vec3 = [0, 0, 0]): Solid {
     return new Solid(
-      this._raw.mirror(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
+      wrapWasmCall("mirror", () =>
+        this._raw.mirror(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
+      ),
     );
   }
 
@@ -659,32 +776,35 @@ export class Solid {
 
   measure(): MeasureInfo {
     if (!this.#measureCache) {
-      this.#measureCache = JSON.parse(this._raw.measureJson()) as MeasureInfo;
+      this.#measureCache = JSON.parse(
+        wrapWasmCall("measure", () => this._raw.measureJson()),
+      ) as MeasureInfo;
     }
     return this.#measureCache;
   }
 
   topology(): TopologyInfo {
     if (!this.#topoCache) {
-      this.#topoCache = JSON.parse(this._raw.topologyJson()) as TopologyInfo;
+      this.#topoCache = JSON.parse(
+        wrapWasmCall("topology", () => this._raw.topologyJson()),
+      ) as TopologyInfo;
     }
     return this.#topoCache;
   }
 
   classifyPoint(point: Vec3): "inside" | "outside" | "on_boundary" {
-    return this._raw.classifyPoint(point[0], point[1], point[2]) as
-      | "inside"
-      | "outside"
-      | "on_boundary";
+    return wrapWasmCall("classifyPoint", () =>
+      this._raw.classifyPoint(point[0], point[1], point[2]),
+    ) as "inside" | "outside" | "on_boundary";
   }
 
   /** Runs `solidcore` geometry & topology health checks. */
   check(level: "basic" | "geometry" | "all" = "geometry"): CheckInfo {
-    return JSON.parse(this._raw.checkJson(level)) as CheckInfo;
+    return JSON.parse(wrapWasmCall("check", () => this._raw.checkJson(level))) as CheckInfo;
   }
 
   tessellate(chordTolerance?: number): MeshData {
-    const rawMesh = this._raw.tessellate(chordTolerance);
+    const rawMesh = wrapWasmCall("tessellate", () => this._raw.tessellate(chordTolerance));
     try {
       return {
         positions: rawMesh.positions,
@@ -710,12 +830,12 @@ export class Solid {
 
   /** Exports exact ISO 10303-21 AP242 B-Rep STEP text. */
   toStep(name?: string): string {
-    return this._raw.exportStep(name);
+    return wrapWasmCall("exportStep", () => this._raw.exportStep(name));
   }
 
   /** Exports binary STL bytes. */
   toStl(chordTolerance?: number): Uint8Array {
-    return this._raw.exportStlBinary(chordTolerance);
+    return wrapWasmCall("exportStl", () => this._raw.exportStlBinary(chordTolerance));
   }
 
   /** Exports a 3MF archive (preserving name and color). */
@@ -746,7 +866,7 @@ export class Solid {
   }
 
   toBrepJson(): string {
-    return this._raw.toBrepJson();
+    return wrapWasmCall("toBrepJson", () => this._raw.toBrepJson());
   }
 
   /**
@@ -759,7 +879,9 @@ export class Solid {
     const dirJson = options.direction ? JSON.stringify(options.direction) : undefined;
     const upJson = options.up ? JSON.stringify(options.up) : undefined;
     return JSON.parse(
-      this._raw.projectSvgJson(view, dirJson, upJson, options.showHidden ?? true),
+      wrapWasmCall("projectSvg", () =>
+        this._raw.projectSvgJson(view, dirJson, upJson, options.showHidden ?? true),
+      ),
     ) as ProjectedSvg;
   }
 }
@@ -768,13 +890,15 @@ bindWorkplaneSolidCtor(Solid);
 
 /** Exports multiple named/colored `Solid`s into a single AP242 STEP file. */
 export function exportStepAssembly(solids: readonly Solid[], fileName = "assembly.step"): string {
-  ensureInit();
+  ensureInit("exportStepAssembly");
   const entries = solids.map((s, idx) => ({
     name: s.name || `Body${idx + 1}`,
     brepJson: s.toBrepJson(),
     color: s.color,
   }));
-  return wasmExportStepAssembly(JSON.stringify(entries), fileName);
+  return wrapWasmCall("exportStepAssembly", () =>
+    wasmExportStepAssembly(JSON.stringify(entries), fileName),
+  );
 }
 
 /** Exports multiple named/colored `Solid`s into a single multi-color 3MF archive. */
@@ -802,8 +926,8 @@ export function exportGlbAssembly(
 
 /** Imports an ISO 10303-21 STEP file into exact B-Rep `Solid` handles. */
 export function importStep(stepText: string): Solid[] {
-  ensureInit();
-  return wasmImportStep(stepText).map((raw) => new Solid(raw));
+  ensureInit("importStep");
+  return wrapWasmCall("importStep", () => wasmImportStep(stepText)).map((raw) => new Solid(raw));
 }
 
 // -----------------------------------------------------------------------------
@@ -889,12 +1013,14 @@ export class Sketch {
   }
 
   #boolean2d(other: Sketch, op: "union" | "subtract" | "intersect"): Sketch[] {
-    ensureInit();
+    ensureInit("boolean2d");
     const raw = JSON.parse(
-      wasmBooleanProfilesJson(
-        JSON.stringify(this.toProfile()),
-        JSON.stringify(other.toProfile()),
-        op,
+      wrapWasmCall("boolean2d", () =>
+        wasmBooleanProfilesJson(
+          JSON.stringify(this.toProfile()),
+          JSON.stringify(other.toProfile()),
+          op,
+        ),
       ),
     ) as { outer: LoopSpec; holes: LoopSpec[] }[];
     return raw.map((r) => new Sketch(r.outer, this.#plane, r.holes));

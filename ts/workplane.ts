@@ -1,3 +1,4 @@
+import { ValidationError } from "./errors.ts";
 import type { CounterboreSpec, CountersinkSpec, HoleFit, MetricSize } from "./holes.ts";
 import { Path2DBuilder } from "./path2d.ts";
 import type { Sketch, Solid } from "./solid.ts";
@@ -5,7 +6,9 @@ import type { ExtrudeOptions, LoopSpec, PlaneSpec, Vec2, Vec3 } from "./types.ts
 
 function normalize3(v: Vec3): [number, number, number] {
   const l = Math.hypot(v[0], v[1], v[2]);
-  if (l <= 1e-12) throw new Error("Plane normal must be non-zero");
+  if (!Number.isFinite(l) || l <= 1e-12) {
+    throw new ValidationError("Plane normal must be finite and non-zero", { op: "workplane" });
+  }
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
@@ -226,7 +229,10 @@ export class Workplane {
 
   #requireLoop(): LoopSpec {
     if (!this.#pendingLoop) {
-      throw new Error("Workplane has no active 2D profile; call .rect(), .circle(), .slot(), .polygon(), or .path() first");
+      throw new ValidationError(
+        "Workplane has no active 2D profile; call .rect(), .circle(), .slot(), .polygon(), or .path() first",
+        { op: "workplane" },
+      );
     }
     return this.#pendingLoop;
   }
@@ -249,9 +255,11 @@ export class Workplane {
       { ...opts, start, end },
     );
     if (!combine || !this.#base) return feature;
-    const combined = this.#base.union(feature);
-    feature.dispose();
-    return combined;
+    try {
+      return this.#base.union(feature);
+    } finally {
+      feature.dispose();
+    }
   }
 
   /**
@@ -260,7 +268,15 @@ export class Workplane {
    */
   cut(depth: number, opts: { draftDeg?: number } = {}): Solid {
     if (!this.#base) {
-      throw new Error("Workplane.cut() requires a parent Solid (create via solid.workplane(...))");
+      throw new ValidationError(
+        "Workplane.cut() requires a parent Solid (create via solid.workplane(...))",
+        { op: "workplane.cut" },
+      );
+    }
+    if (!Number.isFinite(depth) || depth <= 0) {
+      throw new ValidationError(`Workplane.cut() depth must be > 0 (got ${depth})`, {
+        op: "workplane.cut",
+      });
     }
     const outer = this.#requireLoop();
     const SolidCtor = getSolidCtor();
@@ -269,15 +285,19 @@ export class Workplane {
       -(depth + 0.5),
       { start: -depth, end: 0.5, draftDeg: opts.draftDeg },
     );
-    const result = this.#base.subtract(tool);
-    tool.dispose();
-    return result;
+    try {
+      return this.#base.subtract(tool);
+    } finally {
+      tool.dispose();
+    }
   }
 
   /** Cuts all the way through the parent solid along `-normal`. */
   cutThruAll(): Solid {
     if (!this.#base) {
-      throw new Error("Workplane.cutThruAll() requires a parent Solid");
+      throw new ValidationError("Workplane.cutThruAll() requires a parent Solid", {
+        op: "workplane.cutThruAll",
+      });
     }
     const sz = this.#base.measure().bounds.size;
     const span = Math.hypot(sz[0], sz[1], sz[2]) + 10;
@@ -289,33 +309,45 @@ export class Workplane {
    */
   hole(opts: WorkplaneHoleOptions): Solid {
     if (!this.#base) {
-      throw new Error("Workplane.hole() requires a parent Solid");
+      throw new ValidationError("Workplane.hole() requires a parent Solid", {
+        op: "workplane.hole",
+      });
     }
     const rawAt = opts.at ?? ([0, 0] as Vec2);
     const positions: readonly Vec2[] =
       Array.isArray(rawAt) && typeof rawAt[0] === "number"
         ? [rawAt as unknown as Vec2]
         : (rawAt as readonly Vec2[]);
+    if (positions.length === 0) {
+      throw new ValidationError("Workplane.hole() requires at least one 2D position in `at`", {
+        op: "workplane.hole",
+      });
+    }
     const dir: Vec3 = [-this.#normal[0], -this.#normal[1], -this.#normal[2]];
 
     let current = this.#base;
     let ownsCurrent = false;
-    for (const pt of positions) {
-      const next = current.hole({
-        at: this.toWorld(pt),
-        direction: dir,
-        diameter: opts.diameter,
-        size: opts.size,
-        fit: opts.fit,
-        depth: opts.depth,
-        counterbore: opts.counterbore,
-        countersink: opts.countersink,
-      });
+    try {
+      for (const pt of positions) {
+        const next = current.hole({
+          at: this.toWorld(pt),
+          direction: dir,
+          diameter: opts.diameter,
+          size: opts.size,
+          fit: opts.fit,
+          depth: opts.depth,
+          counterbore: opts.counterbore,
+          countersink: opts.countersink,
+        });
+        if (ownsCurrent) current.dispose();
+        current = next;
+        ownsCurrent = true;
+      }
+      return current;
+    } catch (err) {
       if (ownsCurrent) current.dispose();
-      current = next;
-      ownsCurrent = true;
+      throw err;
     }
-    return current;
   }
 }
 

@@ -4,6 +4,19 @@ export {
   type ProjectSvgOptions,
   projectFourViewSvg,
 } from "./drawing.ts";
+export {
+  DisposedSolidError,
+  FormCadError,
+  type FormCadErrorCode,
+  type FormCadErrorOptions,
+  GeometryError,
+  IoError,
+  NotInitializedError,
+  type SerializedFormCadError,
+  TopologySelectorError,
+  ValidationError,
+  WasmTrapError,
+} from "./errors.ts";
 export { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
 export {
   type CounterboreSpec,
@@ -49,6 +62,8 @@ export {
   exportStepAssembly,
   importStep,
   init,
+  isInitialized,
+  liveSolidCount,
   parseColor,
   Sketch,
   Solid,

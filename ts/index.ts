@@ -39,6 +39,7 @@ export {
 } from "./holes.js";
 export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.js";
 export {
+  applyRecipePatches,
   type CadRecipe,
   type EdgeSelectorSpec,
   evalNumber,
@@ -47,6 +48,7 @@ export {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeLoopSpec,
+  type RecipePatch,
   type RecipePathPointSpec,
   type RecipePlaneSpec,
   type RecipeProfileSpec,
@@ -55,6 +57,18 @@ export {
   type RunRecipeOptions,
   runRecipe,
 } from "./recipe.js";
+export {
+  encodeApngRgb,
+  encodePngRgb,
+  type RenderCameraSpec,
+  type RenderPreviewOptions,
+  renderPreviewPng,
+  renderTurntableApng,
+  renderVariantSheetPng,
+  type RenderViewName,
+  type SectionPlaneSpec,
+  type TurntableApngOptions,
+} from "./render.js";
 export {
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,

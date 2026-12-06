@@ -1,0 +1,281 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  applyRecipePatches,
+  type CadRecipe,
+  init,
+  liveSolidCount,
+  renderPreviewPng,
+  renderTurntableApng,
+  renderVariantSheetPng,
+  runRecipe,
+  Solid,
+  withScope,
+} from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
+
+beforeAll(async () => {
+  await init();
+});
+
+const PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
+
+function assertValidPng(bytes: Uint8Array, expectedW: number, expectedH: number) {
+  expect(Array.from(bytes.slice(0, 8))).toEqual(PNG_MAGIC);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ihdrType = new TextDecoder().decode(bytes.slice(12, 16));
+  expect(ihdrType).toBe("IHDR");
+  expect(dv.getUint32(16, false)).toBe(expectedW);
+  expect(dv.getUint32(20, false)).toBe(expectedH);
+  const iend = new TextDecoder().decode(bytes.slice(bytes.length - 8, bytes.length - 4));
+  expect(iend).toBe("IEND");
+}
+
+describe("Zero-dependency headless 3D software rasterizer & PNG/APNG", () => {
+  test("renderPreviewPng renders single, four-view, six-view, face-labeled, overhang, and cutaway PNGs with 0 leaks", () => {
+    const before = liveSolidCount();
+    using part = withScope(() =>
+      Solid.box(50, 35, 18, { center: [true, true, false] })
+        .fillet((e) => e.vertical(), 4)
+        .shell((f) => f.top(), -2.5)
+        .workplane((f) => f.bottom())
+        .hole({ at: [[-15, 0], [15, 0]], size: "M3" })
+        .withName("Enclosure")
+        .withColor("#3b82f6"),
+    );
+
+    const fourView = renderPreviewPng(part, {
+      layout: "four-view",
+      width: 640,
+      height: 480,
+      labelFaces: true,
+    });
+    assertValidPng(fourView, 640, 480);
+    expect(fourView.byteLength).toBeGreaterThan(2000);
+    // Compressed via node:zlib should be far smaller than raw 640*480*3 = 921 KB
+    expect(fourView.byteLength).toBeLessThan(150_000);
+
+    const sixView = renderPreviewPng(part, { layout: "six-view", width: 600, height: 400 });
+    assertValidPng(sixView, 600, 400);
+
+    const cutaway = renderPreviewPng(part, {
+      layout: "single",
+      view: { azimuthDeg: -35, elevationDeg: 25 },
+      width: 400,
+      height: 300,
+      highlightOverhangs: true,
+      sectionPlane: { origin: [0, 0, 0], normal: [0, 1, 0], keep: "negative" },
+    });
+    assertValidPng(cutaway, 400, 300);
+
+    part.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("renderTurntableApng encodes a valid multi-frame APNG with acTL, fcTL, and fdAT chunks", () => {
+    const before = liveSolidCount();
+    using box = withScope(() =>
+      Solid.box(30, 20, 15, { center: [true, true, false] }).withColor("#10b981"),
+    );
+
+    const apng = renderTurntableApng(box, { frames: 6, width: 160, height: 120, delayMs: 90 });
+    assertValidPng(apng, 160, 120);
+    const ascii = new TextDecoder("latin1").decode(apng);
+    expect(ascii).toContain("acTL");
+    expect(ascii).toContain("fcTL");
+    expect(ascii).toContain("fdAT");
+
+    box.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("renderVariantSheetPng renders side-by-side comparison sheet", () => {
+    const before = liveSolidCount();
+    using a = withScope(() => Solid.box(20, 20, 10).withColor("#3b82f6"));
+    using b = withScope(() => Solid.box(30, 20, 15).withColor("#f59e0b"));
+    const sheet = renderVariantSheetPng(
+      [
+        { label: "SMALL", solids: [a] },
+        { label: "LARGE", solids: [b] },
+      ],
+      { cellWidth: 200, cellHeight: 160 },
+    );
+    assertValidPng(sheet, 400, 160);
+
+    b.dispose();
+    a.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+});
+
+describe("Incremental recipe patching & multi-op MCP v2", () => {
+  test("applyRecipePatches mutates nothing and supports setParams, upsertStep, removeStep, setOutputs", () => {
+    const base: CadRecipe = {
+      schemaVersion: 1,
+      name: "plate",
+      params: { w: 40, h: 30 },
+      steps: [
+        { op: "box", id: "blank", size: ["w", "h", 6], center: [true, true, false] },
+        { op: "fillet", id: "round", target: "blank", edges: "vertical", radius: 3 },
+      ],
+      outputs: ["round"],
+    };
+
+    const patched = applyRecipePatches(base, [
+      { kind: "setParams", params: { w: 60 } },
+      {
+        kind: "upsertStep",
+        step: { op: "fillet", id: "round", target: "blank", edges: "vertical", radius: 5 },
+      },
+      {
+        kind: "upsertStep",
+        step: { op: "hole", id: "bore", target: "round", at: [0, 0, 6], diameter: 10 },
+        afterStepId: "round",
+      },
+      { kind: "setOutputs", outputs: ["bore"] },
+    ]);
+
+    expect(base.params?.w).toBe(40);
+    expect(base.steps).toHaveLength(2);
+    expect(patched.params?.w).toBe(60);
+    expect(patched.steps).toHaveLength(3);
+    expect(patched.outputs).toEqual(["bore"]);
+
+    const before = liveSolidCount();
+    using res = runRecipe(patched);
+    expect(res.outputs[0].measure().bounds.size[0]).toBeCloseTo(60, 1);
+    res.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("MCP v2 stateful modelId + patches + inline PNG preview + exports + measurements in ONE call + compare_variants", async () => {
+    const before = liveSolidCount();
+    using mcp = createMcpHandler();
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-mcp-v2-"));
+
+    try {
+      const baseRecipe = {
+        schemaVersion: 1,
+        name: "bracket-v2",
+        params: { w: 40, h: 30, t: 8 },
+        steps: [
+          { op: "box", id: "b", size: ["w", "h", "t"], center: [true, true, false] },
+          { op: "fillet", id: "f", target: "b", edges: "vertical", radius: 3 },
+        ],
+        outputs: ["f"],
+      };
+
+      const stepOut = path.join(tmpDir, "part.step");
+      const pngOut = path.join(tmpDir, "part.png");
+
+      // Call 1: Create stateful modelId + build + inline shaded PNG + 2D SVG + multi-file exports in ONE call!
+      const r1 = await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "build_recipe",
+          arguments: {
+            modelId: "my-bracket",
+            recipe: baseRecipe,
+            preview: { layout: "four-view", width: 480, height: 360, labelFaces: true },
+            drawing: true,
+            exports: [{ path: stepOut }, { path: pngOut }],
+          },
+        },
+      });
+      const content1 = (r1?.result as { content: { type: string; text?: string; data?: string; mimeType?: string }[] })
+        .content;
+      expect(content1.some((c) => c.type === "text" && c.text?.includes("PRINTABLE"))).toBe(true);
+      expect(content1.some((c) => c.type === "text" && c.text?.includes("<svg"))).toBe(true);
+      const imgBlock = content1.find((c) => c.type === "image");
+      expect(imgBlock?.mimeType).toBe("image/png");
+      expect((imgBlock?.data?.length ?? 0) > 500).toBe(true);
+
+      const stepStat = await fs.stat(stepOut);
+      const pngStat = await fs.stat(pngOut);
+      expect(stepStat.size).toBeGreaterThan(1000);
+      expect(pngStat.size).toBeGreaterThan(1000);
+
+      // Call 2: Patch the stateful modelId WITHOUT resending the full recipe!
+      const r2 = await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "build_recipe",
+          arguments: {
+            modelId: "my-bracket",
+            patches: [
+              { kind: "setParams", params: { t: 12 } },
+              {
+                kind: "upsertStep",
+                step: { op: "hole", id: "h", target: "f", at: [0, 0, 12], size: "M4" },
+              },
+              { kind: "setOutputs", outputs: ["h"] },
+            ],
+            preview: true,
+          },
+        },
+      });
+      const content2 = (r2?.result as { content: { type: string; text?: string }[] }).content;
+      expect(content2[0].text).toContain("40 × 30 × 12 mm");
+      expect(content2.some((c) => c.type === "image")).toBe(true);
+
+      // Call 3: compare_variants in ONE call with side-by-side contact sheet PNG
+      const r3 = await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "compare_variants",
+          arguments: {
+            modelId: "my-bracket",
+            variants: [
+              { label: "THIN", params: { t: 6 } },
+              { label: "STD", params: { t: 12 } },
+              { label: "THICK", params: { t: 18 } },
+            ],
+            preview: true,
+          },
+        },
+      });
+      const content3 = (r3?.result as { content: { type: string; text?: string }[] }).content;
+      expect(content3[0].text).toContain('"label": "THIN"');
+      expect(content3[0].text).toContain('"label": "THICK"');
+      expect(content3.some((c) => c.type === "image")).toBe(true);
+
+      // Call 4: render_preview_png with cutaway sectionPlane + APNG turntable save
+      const apngOut = path.join(tmpDir, "spin.apng");
+      const r4 = await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "render_preview_png",
+          arguments: {
+            modelId: "my-bracket",
+            layout: "single",
+            width: 240,
+            height: 180,
+            sectionPlane: { origin: [0, 0, 0], normal: [0, 1, 0] },
+            turntable: true,
+            frames: 6,
+            outputPath: apngOut,
+          },
+        },
+      });
+      const content4 = (r4?.result as { content: { type: string }[] }).content;
+      expect(content4.some((c) => c.type === "image")).toBe(true);
+      const apngStat = await fs.stat(apngOut);
+      expect(apngStat.size).toBeGreaterThan(2000);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+
+    mcp.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+});

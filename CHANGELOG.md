@@ -2,6 +2,20 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.6.0] - 2026-12-06
+
+### Added
+- **Zero-dependency headless 3D software renderer (`ts/render.ts`, `formcad/render`)**: Z-buffered shaded rasterizer with 3-point studio lighting, crisp Z-tested B-Rep edge overlays, and pure-TS PNG/APNG encoding (auto-using `node:zlib` in Node/Bun with browser stored-block fallback).
+  - `renderPreviewPng()`: single view, 2×2 `four-view`, and 3×2 `six-view` contact sheets with optional `labelFaces` (`F0`, `F1`… pills), `highlightOverhangs` heatmap, and `sectionPlane` cutaways.
+  - `renderTurntableApng()`: 360° orbital 24-bit looping APNG animations.
+  - `renderVariantSheetPng()`: side-by-side comparison contact sheets.
+- **Incremental recipe patching (`applyRecipePatches`)**: non-mutating `setParams`, `upsertStep`, `removeStep`, `setOutputs`, and `setName` patches so agents can iterate without re-emitting full JSON documents.
+- **All-in-one multi-op MCP v2 (`ts/mcp.ts`, 8 tools)**:
+  - Stateful `modelId` workbench + `patches` support across tools.
+  - `build_recipe` now supports `preview` (inline native MCP `image/png`), `drawing`, `measurements` (exact caliper checks), and multi-file `exports[]` in a single call.
+  - Added `render_preview_png` and `compare_variants` parameter-sweep tools.
+- **CLI PNG & APNG export**: `formcad build part.json -o preview.png` and `-o spin.apng`.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

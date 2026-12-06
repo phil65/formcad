@@ -11,6 +11,8 @@ import {
   importStep,
   init,
   projectFourViewSvg,
+  renderPreviewPng,
+  renderTurntableApng,
   runRecipe,
   type Solid,
   summarizeScene,
@@ -21,7 +23,7 @@ import { startMcpStdioServer } from "./mcp.js";
 function usage(): string {
   return [
     "Usage:",
-    "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
+    "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg|png|apng>] [--param k=v] [--inspect]",
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  formcad validate <recipe.json>",
     "  formcad mcp",
@@ -103,6 +105,12 @@ async function writeExport(solids: readonly Solid[], outPath: string): Promise<n
       if (solids.length === 0) throw new Error("SVG export requires at least 1 output body");
       data = projectFourViewSvg(solids[0], { title: path.basename(outPath, ext) });
       break;
+    case ".png":
+      data = renderPreviewPng(solids);
+      break;
+    case ".apng":
+      data = renderTurntableApng(solids);
+      break;
     case ".stl":
       if (solids.length !== 1) {
         throw new Error(`STL export requires exactly 1 output body (got ${solids.length}); use .3mf or .step for assemblies`);
@@ -110,7 +118,7 @@ async function writeExport(solids: readonly Solid[], outPath: string): Promise<n
       data = solids[0].toStl();
       break;
     default:
-      throw new Error(`Unsupported export extension "${ext}" (use .step, .3mf, .stl, or .glb)`);
+      throw new Error(`Unsupported export extension "${ext}" (use .step, .3mf, .stl, .glb, .svg, .png, or .apng)`);
   }
   await fs.writeFile(outPath, data);
   return typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;

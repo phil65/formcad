@@ -570,6 +570,77 @@ export interface CadRecipe {
   outputs?: string[];
 }
 
+export type RecipePatch =
+  | { kind: "setParams"; params: Record<string, NumExpr> }
+  | { kind: "upsertStep"; step: RecipeStep; afterStepId?: string }
+  | { kind: "removeStep"; stepId: string }
+  | { kind: "setOutputs"; outputs: string[] }
+  | { kind: "setName"; name: string };
+
+/**
+ * Applies a sequence of incremental edits (`RecipePatch[]`) to a `CadRecipe` without mutating the original.
+ * Ideal for AI agents iterating on an existing model without re-emitting the entire JSON document.
+ */
+export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePatch[]): CadRecipe {
+  let next: CadRecipe = {
+    ...recipe,
+    params: recipe.params ? { ...recipe.params } : undefined,
+    steps: [...recipe.steps],
+    outputs: recipe.outputs ? [...recipe.outputs] : undefined,
+  };
+
+  for (const patch of patches) {
+    switch (patch.kind) {
+      case "setName":
+        next.name = patch.name;
+        break;
+      case "setParams":
+        next.params = { ...(next.params ?? {}), ...patch.params };
+        break;
+      case "upsertStep": {
+        const idx = next.steps.findIndex((s) => s.id === patch.step.id);
+        if (idx >= 0) {
+          next.steps[idx] = patch.step;
+        } else if (patch.afterStepId) {
+          const afterIdx = next.steps.findIndex((s) => s.id === patch.afterStepId);
+          if (afterIdx < 0) {
+            throw new ValidationError(
+              `upsertStep: afterStepId "${patch.afterStepId}" does not exist in recipe`,
+              { op: "applyRecipePatches" },
+            );
+          }
+          next.steps.splice(afterIdx + 1, 0, patch.step);
+        } else {
+          next.steps.push(patch.step);
+        }
+        break;
+      }
+      case "removeStep": {
+        const idx = next.steps.findIndex((s) => s.id === patch.stepId);
+        if (idx < 0) {
+          throw new ValidationError(`removeStep: step "${patch.stepId}" does not exist in recipe`, {
+            op: "applyRecipePatches",
+          });
+        }
+        next.steps.splice(idx, 1);
+        if (next.outputs) {
+          next.outputs = next.outputs.filter((id) => id !== patch.stepId);
+        }
+        break;
+      }
+      case "setOutputs":
+        next.outputs = [...patch.outputs];
+        break;
+      default:
+        throw new ValidationError(
+          `Unknown recipe patch kind "${String((patch as { kind?: unknown }).kind)}"`,
+          { op: "applyRecipePatches" },
+        );
+    }
+  }
+  return next;
+}
+
 export interface RecipeCacheStats {
   hits: number;
   misses: number;

@@ -242,6 +242,8 @@ describe("Built-in FormCAD MCP Server", () => {
       "get_recipe_schema",
       "validate_recipe",
       "build_recipe",
+      "render_preview_png",
+      "compare_variants",
       "render_drawing_svg",
       "export_model",
       "inspect_step",

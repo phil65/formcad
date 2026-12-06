@@ -18,6 +18,7 @@ import {
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import { Path2DBuilder } from "./path2d.js";
+import { registerZlibDeflateSync } from "./render.js";
 import { registerScopedSolid } from "./scope.js";
 import {
   type EdgeSelectorFn,
@@ -80,6 +81,17 @@ export async function init(source?: WasmSource): Promise<void> {
           await wasmInit({ module_or_path: bytes });
         } else {
           await wasmInit({ module_or_path: wasmUrl });
+        }
+      }
+      if (typeof process !== "undefined" && typeof process.versions?.node === "string") {
+        try {
+          const nodeZlibSpec = "node:zlib";
+          const zlib = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeZlibSpec)) as {
+            deflateSync(data: Uint8Array): Uint8Array;
+          };
+          registerZlibDeflateSync(zlib.deflateSync);
+        } catch {
+          // Fallback stored-block zlib remains active
         }
       }
       initialized = true;

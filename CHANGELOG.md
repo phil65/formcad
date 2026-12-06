@@ -2,6 +2,14 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.7.2] - 2026-12-06
+
+### Added
+- MCP server answers the MCP 2026-07-28 handshake (`server/discover`, protocol version per request in `_meta`, `-32022` for unknown revisions), the revision MCP over ACP uses. The legacy `initialize` now echoes a known 2025 revision instead of always answering 2025-03-26.
+
+### Changed
+- Playground AI drawer on acp-web 0.4.0 (ACP v2): the formcad tools plus `get_active_recipe` are one MCP server, served to the in-browser BYOK agent and, over ACP (`mcp/message`), to local bridge or remote agents, so an agent like Claude Code edits the model in the viewport. The CAD instructions go to every agent as a v2 system prompt; Claude Code gets only the playground's tools (`strictMcpConfig`). Permission dialog reads v2 requests (title, tool call or command); streamed tool renders show in the tool cards.
+
 ## [0.7.1] - 2026-12-06
 
 ### Fixed

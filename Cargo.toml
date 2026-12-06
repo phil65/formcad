@@ -1,6 +1,6 @@
 [package]
 name = "formcad"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 license = "Apache-2.0"
 description = "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore"

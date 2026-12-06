@@ -18,8 +18,9 @@ beforeAll(async () => {
 });
 
 describe("formcad core B-Rep operations", () => {
-  test("initializes and reports version", () => {
-    expect(version()).toBe("0.2.1");
+  test("initializes and reports version", async () => {
+    const pkg = await Bun.file(new URL("../package.json", import.meta.url)).json();
+    expect(version()).toBe(pkg.version);
   });
 
   test("builds primitives with exact analytical volume and bounds", () => {

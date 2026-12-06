@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-06
 
 ### Added
 - **Typed error hierarchy** (`ts/errors.ts`): `FormCadError`, `NotInitializedError`, `DisposedSolidError`, `ValidationError`, `TopologySelectorError`, `GeometryError`, `IoError`, and `WasmTrapError`, with `stepId`, `op`, and `hint` metadata across `runRecipe()` and Web Workers.

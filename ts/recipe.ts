@@ -15,6 +15,7 @@ import {
 } from "./parts.js";
 import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.js";
+import { releaseFromScopes } from "./scope.js";
 import { type AxisAlign, Solid, type StackSide } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import type {
@@ -152,7 +153,7 @@ export function evalNumber(expr: NumExpr, params: Record<string, number>): numbe
       pos += name.length;
       skipWs();
       if (src[pos] === "(") {
-        const fn = MATH_FUNCS[name];
+        const fn = Object.hasOwn(MATH_FUNCS, name) ? MATH_FUNCS[name] : undefined;
         if (!fn) {
           throw new ValidationError(`Unknown function "${name}" in expression "${expr}"`, {
             op: "evalNumber",
@@ -287,6 +288,9 @@ function resolveEdgeSpec(
         return all.circles();
     }
   }
+  if (typeof spec !== "object" || spec === null) {
+    throw new ValidationError(`Invalid edge selector: ${JSON.stringify(spec)}`, { op: "selector" });
+  }
   if ("axis" in spec) return all.parallel(spec.axis);
   if ("perp" in spec) return all.perpendicular(spec.perp);
   if ("max" in spec) return all.max(spec.max);
@@ -352,6 +356,9 @@ function resolveFaceSpec(
       case "smallest":
         return all.smallest();
     }
+  }
+  if (typeof spec !== "object" || spec === null) {
+    throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
   }
   if ("normal" in spec) return all.normal(evalVec3(spec.normal, params), spec.tol);
   if ("max" in spec) return all.max(spec.max);
@@ -737,6 +744,10 @@ export class RecipeCache {
   get(key: string): Solid | undefined {
     const val = this.#entries.get(key);
     if (!val) return undefined;
+    if (val.isDisposed) {
+      this.#entries.delete(key);
+      return undefined;
+    }
     // Refresh LRU order
     this.#entries.delete(key);
     this.#entries.set(key, val);
@@ -744,6 +755,8 @@ export class RecipeCache {
   }
 
   set(key: string, solid: Solid): void {
+    // The cache owns its entries: an enclosing `withScope()` must not dispose them on exit.
+    releaseFromScopes(solid);
     const existing = this.#entries.get(key);
     if (existing) {
       existing.dispose();
@@ -957,7 +970,7 @@ export function runRecipe(
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
 
   const getSolid = (id: string, stepId: string): Solid => {
-    const s = solids[id];
+    const s = Object.hasOwn(solids, id) ? solids[id] : undefined;
     if (!s) {
       throw new ValidationError(`Step "${stepId}" references unknown body "${id}"`, {
         op: "runRecipe",

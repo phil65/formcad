@@ -975,8 +975,27 @@ export async function startMcpStdioServer(): Promise<void> {
         });
         return;
       }
-      const resp = await handler.handleRequest(req);
-      if (resp) writeResponse(resp);
+      if (typeof req !== "object" || req === null || Array.isArray(req)) {
+        writeResponse({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: "Invalid Request" },
+        });
+        return;
+      }
+      try {
+        const resp = await handler.handleRequest(req);
+        if (resp) writeResponse(resp);
+      } catch (err) {
+        // A failed request must not reject `queue`: that would silently drop every later request.
+        if (req.id !== undefined) {
+          writeResponse({
+            jsonrpc: "2.0",
+            id: req.id,
+            error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
+          });
+        }
+      }
     });
   };
 

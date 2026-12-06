@@ -11,19 +11,33 @@ export function registerScopedSolid(solid: DisposableSolid): void {
   if (current) current.add(solid);
 }
 
+/**
+ * @internal Detaches `solid` from every active scope so no scope exit disposes it
+ * (for long-lived owners such as `RecipeCache`).
+ */
+export function releaseFromScopes(solid: DisposableSolid): void {
+  for (const scope of activeScopes) scope.delete(solid);
+}
+
 export class CadScope {
   readonly #tracked: Set<DisposableSolid>;
+  readonly #parent: Set<DisposableSolid> | undefined;
 
   /** @internal */
-  constructor(tracked: Set<DisposableSolid>) {
+  constructor(tracked: Set<DisposableSolid>, parent: Set<DisposableSolid> | undefined) {
     this.#tracked = tracked;
+    this.#parent = parent;
   }
 
   /** Marks a solid to survive when this scope exits (moves ownership to parent scope or caller). */
   keep<T extends DisposableSolid>(solid: T): T {
+    // Also detach from nested scopes opened after this one (`keep` called from an inner scope).
+    const own = activeScopes.indexOf(this.#tracked);
+    if (own >= 0) {
+      for (let i = own + 1; i < activeScopes.length; i++) activeScopes[i].delete(solid);
+    }
     this.#tracked.delete(solid);
-    const parent = activeScopes[activeScopes.length - 2];
-    if (parent) parent.add(solid);
+    this.#parent?.add(solid);
     return solid;
   }
 }
@@ -45,8 +59,8 @@ function isDisposableSolid(val: unknown): val is DisposableSolid {
  */
 export function withScope<T>(fn: (scope: CadScope) => T): T {
   const tracked = new Set<DisposableSolid>();
+  const scope = new CadScope(tracked, activeScopes[activeScopes.length - 1]);
   activeScopes.push(tracked);
-  const scope = new CadScope(tracked);
   try {
     const result = fn(scope);
     if (isDisposableSolid(result)) {

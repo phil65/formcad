@@ -45,24 +45,22 @@ jobs:
       - name: Build WASM & TypeScript
         run: bun run build
 
-      - name: Typecheck & Bun tests
+      - name: Typecheck & Bun test suite
         run: |
           bun run typecheck
           bun test
 
-      - name: Node.js ESM & CLI smoke test
-        run: |
-          node --input-type=module -e '
-            import { init, Solid } from "./dist/index.js";
-            await init();
-            const b = Solid.box(30, 20, 10).fillet(e => e.vertical(), 3);
-            const m = b.measure();
-            const step = b.toStep("CITest");
-            b.dispose();
-            if (!m.isManifold || !step.includes("MANIFOLD_SOLID_BREP")) process.exit(1);
-            console.log("Node ESM OK:", m.volume.toFixed(2), "mm^3");
-          '
-          node dist/cli.js schema > /dev/null
+      - name: Node.js 22 native test suite & CLI checks
+        run: bun run test:node
+
+      - name: Upload built artifacts for Node 20 verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: formcad-build
+          path: |
+            dist/
+            pkg/
+          retention-days: 1
 
       - name: Stage GitHub Pages playground artifact
         if: github.ref == 'refs/heads/main'
@@ -88,6 +86,20 @@ jobs:
           files: |
             formcad-*.tgz
             pkg/formcad_bg.wasm
+
+  test-node-20:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: formcad-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run Node.js 20 native test suite
+        run: node --test test/node-smoke.mjs
 
   deploy-pages:
     if: github.ref == 'refs/heads/main'

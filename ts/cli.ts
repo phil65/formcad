@@ -2,7 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  type CadRecipe,
+  assertValidRecipe,
   CAD_RECIPE_SCHEMA,
   export3mfAssembly,
   exportGlbAssembly,
@@ -13,6 +13,7 @@ import {
   runRecipe,
   type Solid,
   summarizeScene,
+  validateRecipe,
 } from "./index.ts";
 
 function usage(): string {
@@ -20,6 +21,7 @@ function usage(): string {
     "Usage:",
     "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg>] [--param k=v] [--inspect]",
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
+    "  formcad validate <recipe.json>",
     "  formcad schema",
   ].join("\n");
 }
@@ -70,8 +72,9 @@ async function loadInput(filePath: string, params: Record<string, number>) {
       },
     };
   }
-  const recipe = JSON.parse(text) as CadRecipe;
-  const res = runRecipe(recipe, params);
+  const raw: unknown = JSON.parse(text);
+  assertValidRecipe(raw);
+  const res = runRecipe(raw, params);
   return {
     solids: res.outputs,
     summary: res.summary,
@@ -125,6 +128,19 @@ async function main() {
   const inputPath = positional[0];
   if (!inputPath) {
     throw new Error(`Missing input file.\n${usage()}`);
+  }
+
+  if (cmd === "validate") {
+    const text = await fs.readFile(inputPath, "utf8");
+    const result = validateRecipe(JSON.parse(text));
+    if (!result.valid) {
+      for (const issue of result.errors) {
+        console.error(`${issue.path}: ${issue.message}`);
+      }
+      process.exit(1);
+    }
+    console.log(`Valid FormCAD recipe: ${inputPath}`);
+    return;
   }
 
   await init();

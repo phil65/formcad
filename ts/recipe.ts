@@ -7,6 +7,7 @@ import type {
   Curve3Spec,
   ExtrudeOptions,
   LoopSpec,
+  NamedPlane,
   PlaneSpec,
   ProfileSpec,
   Rgb,
@@ -378,8 +379,16 @@ export type RecipeLoopSpec =
   | { kind: "slot"; length: NumExpr; width: NumExpr; center?: Vec2Expr }
   | { kind: "polygon"; points: Vec2Expr[] };
 
+export type RecipePlaneSpec =
+  | NamedPlane
+  | {
+      origin: Vec3Expr;
+      x: Vec3Expr;
+      y: Vec3Expr;
+    };
+
 export interface RecipeProfileSpec {
-  plane?: PlaneSpec;
+  plane?: RecipePlaneSpec;
   outer: RecipeLoopSpec;
   holes?: RecipeLoopSpec[];
 }
@@ -525,6 +534,8 @@ export type RecipeStep =
   | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string };
 
 export interface CadRecipe {
+  /** Recipe schema version (currently `1`; omitted defaults to `1`). */
+  schemaVersion?: 1;
   /** Optional model title / name. */
   name?: string;
   /** Named numeric parameters (can reference earlier parameters via expressions). */
@@ -699,9 +710,18 @@ function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec 
   }
 }
 
+function resolvePlane(plane: RecipePlaneSpec | undefined, p: Record<string, number>): PlaneSpec {
+  if (!plane || typeof plane === "string") return plane ?? "XY";
+  return {
+    origin: evalVec3(plane.origin, p),
+    x: evalVec3(plane.x, p),
+    y: evalVec3(plane.y, p),
+  };
+}
+
 function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): ProfileSpec {
   return {
-    plane: spec.plane ?? "XY",
+    plane: resolvePlane(spec.plane, p),
     outer: resolveLoop(spec.outer, p),
     holes: spec.holes?.map((h) => resolveLoop(h, p)),
   };
@@ -722,6 +742,18 @@ export function runRecipe(
   recipe: CadRecipe,
   paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {},
 ): RecipeResult {
+  if (!recipe || typeof recipe !== "object") {
+    throw new ValidationError("Recipe must be an object", { op: "runRecipe" });
+  }
+  if (recipe.schemaVersion !== undefined && recipe.schemaVersion !== 1) {
+    throw new ValidationError(
+      `Unsupported recipe schemaVersion: ${String(recipe.schemaVersion)} (supported: 1)`,
+      { op: "runRecipe" },
+    );
+  }
+  if (!Array.isArray(recipe.steps) || recipe.steps.length === 0) {
+    throw new ValidationError("Recipe must include at least one step", { op: "runRecipe" });
+  }
   const opts: RunRecipeOptions =
     "paramOverrides" in paramOverridesOrOpts || "cache" in paramOverridesOrOpts
       ? (paramOverridesOrOpts as RunRecipeOptions)

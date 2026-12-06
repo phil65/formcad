@@ -37,13 +37,21 @@ export {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeLoopSpec,
+  type RecipePlaneSpec,
   type RecipeProfileSpec,
   type RecipeResult,
   type RecipeStep,
   type RunRecipeOptions,
   runRecipe,
 } from "./recipe.ts";
-export { CAD_RECIPE_SCHEMA } from "./schema.ts";
+export {
+  assertValidRecipe,
+  CAD_RECIPE_SCHEMA,
+  CAD_RECIPE_SCHEMA_VERSION,
+  type RecipeValidationIssue,
+  type RecipeValidationResult,
+  validateRecipe,
+} from "./schema.ts";
 export { CadScope, withScope } from "./scope.ts";
 export {
   type AxisName,

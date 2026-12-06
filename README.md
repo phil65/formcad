@@ -21,8 +21,9 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
   - **2D Engineering Drawing SVG** (exact hidden-line removal)
   - **Binary STL**, **multi-color 3MF**, and **binary glTF 2.0 (GLB)** export
   - Indexed `MeshData` (`Float32Array` positions/normals, `Uint32Array` indices/faceIds, B-Rep edge polylines) + `toFlatTriangles()` helper
-- **Drop-in Web Worker adapter** (`formcad/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, `runRecipe`, and `importStep`.
-- **CLI** (`formcad build | inspect | schema`) for headless builds (`step|3mf|stl|glb|svg`), parameter overrides, and CI pipelines.
+- **Drop-in Web Worker adapter** (`formcad/worker`) with zero-copy `Transferable` buffers, built-in `RecipeCache`, structured typed error transport, and automatic worker restart on WASM traps.
+- **Typed error hierarchy & memory safety:** `FormCadError` subclasses (`ValidationError`, `TopologySelectorError`, `GeometryError`, `IoError`, `DisposedSolidError`, `NotInitializedError`, `WasmTrapError`), `Symbol.dispose` (`using`), `withScope()`, `FinalizationRegistry` GC fallback, and `liveSolidCount()`.
+- **CLI** (`formcad build | inspect | validate | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, parameter overrides, and CI pipelines.
 
 ## Quick Start
 
@@ -82,24 +83,50 @@ res.dispose();
 ### CLI
 
 ```sh
+formcad validate part.cad.json
 formcad build part.cad.json -o part.step --param size=80
 formcad build part.cad.json -o drawing.svg
 formcad inspect part.step --json
 formcad schema > cad-recipe.schema.json
 ```
 
-### Browser Web Worker
+### Bundlers (Vite, Next.js) & Custom WASM Hosting
+
+`formcad` ships a single self-contained npm package (`dist/` + `pkg/formcad_bg.wasm`, ~8.8 MB Brotli / ~11.8 MB gzip) with zero runtime dependencies and `"sideEffects": false`.
+
+- **Node.js 20+ & Bun:** `await init()` loads `formcad_bg.wasm` from disk automatically.
+- **Vite:**
+  ```ts
+  import { init, Solid } from "formcad";
+  import wasmUrl from "formcad/wasm?url";
+
+  await init(wasmUrl);
+  ```
+  *(In Vite dev mode, if calling `init()` without arguments, add `optimizeDeps: { exclude: ["formcad"] }` in `vite.config.ts`.)*
+- **Next.js / Custom CDN / Self-hosted:** copy `node_modules/formcad/pkg/formcad_bg.wasm` to `public/` or a CDN (serving with `Content-Type: application/wasm` + Brotli) and call `await init("/formcad_bg.wasm")`.
+
+### Browser Web Worker (with Trap Recovery)
 
 ```ts
 // worker.ts
 import { startCadWorker } from "formcad/worker";
-startCadWorker(new URL("./pkg/formcad_bg.wasm", import.meta.url));
+import wasmUrl from "formcad/wasm?url";
+startCadWorker(wasmUrl);
 
 // main.ts
 import { createCadWorkerClient } from "formcad/worker";
-const cad = createCadWorkerClient(new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
+// Passing a factory enables automatic worker recycling on WASM traps/crashes
+const cad = createCadWorkerClient(
+  () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
+);
 const result = await cad.runRecipe(recipe, { includeTopology: true, exportFormat: "step" });
 ```
+
+### Memory Management & Typed Errors
+
+- **Units & coordinates:** All lengths are in **millimetres (mm)** in a **right-handed Z-up** frame; high-level angles (`rotate`, `revolve`, `draft`, `tangentChain`, `Path2DBuilder.arcDeg`) are in **degrees** (low-level `Seg2Spec` / `Curve3Spec` arc angles are in radians).
+- **Memory:** Use `withScope(() => ...)` for synchronous chains, `using s = Solid.box(...)` (`Symbol.dispose`), or explicit `.dispose()`. Unreferenced handles are also collected via `FinalizationRegistry`; use `liveSolidCount()` in tests to assert zero leaks.
+- **Typed errors:** Catch `ValidationError`, `TopologySelectorError` (includes `entity` and `hint`), `GeometryError`, `IoError`, `DisposedSolidError`, `NotInitializedError`, or `WasmTrapError`. Recipe errors also carry `err.stepId` and `err.op`.
 
 ## Building from Source
 
@@ -109,7 +136,7 @@ Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.129`),
 bun install
 bun run build        # builds pkg/ (WASM) + dist/ (TypeScript)
 bun run typecheck
-bun test
+bun run test:all     # runs Bun unit/golden tests + Node native tests + external npm pack smoke check
 bun run playground   # opens interactive 3D playground at http://localhost:4173
 ```
 

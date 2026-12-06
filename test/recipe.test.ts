@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, evalNumber, init, runRecipe } from "../ts/index.ts";
+import { type CadRecipe, evalNumber, init, runRecipe } from "../ts/index.js";
 
 beforeAll(async () => {
   await init();

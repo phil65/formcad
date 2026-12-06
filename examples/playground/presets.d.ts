@@ -1,4 +1,4 @@
-import type { CadRecipe } from "../../ts/recipe.ts";
+import type { CadRecipe } from "../../ts/recipe.js";
 
 export interface PlaygroundPreset {
   id: string;

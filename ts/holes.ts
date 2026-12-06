@@ -1,5 +1,5 @@
-import { ValidationError } from "./errors.ts";
-import type { Vec3 } from "./types.ts";
+import { ValidationError } from "./errors.js";
+import type { Vec3 } from "./types.js";
 
 export type MetricSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8";
 export type HoleFit = "close" | "normal" | "loose" | "tap";

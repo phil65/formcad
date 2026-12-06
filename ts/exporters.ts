@@ -1,4 +1,4 @@
-import type { ExportMeshEntry, MeshData, Rgb } from "./types.ts";
+import type { ExportMeshEntry, MeshData, Rgb } from "./types.js";
 
 const textEncoder = new TextEncoder();
 

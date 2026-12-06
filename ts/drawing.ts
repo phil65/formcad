@@ -1,5 +1,5 @@
-import type { Solid } from "./solid.ts";
-import type { Vec3 } from "./types.ts";
+import type { Solid } from "./solid.js";
+import type { Vec3 } from "./types.js";
 
 export type OrthographicView = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso";
 

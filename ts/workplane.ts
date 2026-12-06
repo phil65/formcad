@@ -1,8 +1,8 @@
-import { ValidationError } from "./errors.ts";
-import type { CounterboreSpec, CountersinkSpec, HoleFit, MetricSize } from "./holes.ts";
-import { Path2DBuilder } from "./path2d.ts";
-import type { Sketch, Solid } from "./solid.ts";
-import type { ExtrudeOptions, LoopSpec, PlaneSpec, Vec2, Vec3 } from "./types.ts";
+import { ValidationError } from "./errors.js";
+import type { CounterboreSpec, CountersinkSpec, HoleFit, MetricSize } from "./holes.js";
+import { Path2DBuilder } from "./path2d.js";
+import type { Sketch, Solid } from "./solid.js";
+import type { ExtrudeOptions, LoopSpec, PlaneSpec, Vec2, Vec3 } from "./types.js";
 
 function normalize3(v: Vec3): [number, number, number] {
   const l = Math.hypot(v[0], v[1], v[2]);

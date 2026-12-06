@@ -3,7 +3,7 @@ export {
   type ProjectedSvg,
   type ProjectSvgOptions,
   projectFourViewSvg,
-} from "./drawing.ts";
+} from "./drawing.js";
 export {
   DisposedSolidError,
   FormCadError,
@@ -16,8 +16,8 @@ export {
   TopologySelectorError,
   ValidationError,
   WasmTrapError,
-} from "./errors.ts";
-export { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
+} from "./errors.js";
+export { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 export {
   type CounterboreSpec,
   type CountersinkSpec,
@@ -26,8 +26,8 @@ export {
   METRIC_HOLES,
   type MetricFastenerSpec,
   type MetricSize,
-} from "./holes.ts";
-export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.ts";
+} from "./holes.js";
+export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.js";
 export {
   type CadRecipe,
   type EdgeSelectorSpec,
@@ -43,7 +43,7 @@ export {
   type RecipeStep,
   type RunRecipeOptions,
   runRecipe,
-} from "./recipe.ts";
+} from "./recipe.js";
 export {
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,
@@ -51,8 +51,8 @@ export {
   type RecipeValidationIssue,
   type RecipeValidationResult,
   validateRecipe,
-} from "./schema.ts";
-export { CadScope, withScope } from "./scope.ts";
+} from "./schema.js";
+export { CadScope, withScope } from "./scope.js";
 export {
   type AxisName,
   EdgeQuery,
@@ -61,7 +61,7 @@ export {
   type FaceSelectorFn,
   resolveEdgeIndices,
   resolveFaceIndices,
-} from "./selectors.ts";
+} from "./selectors.js";
 export {
   type BoxOptions,
   type CylinderOptions,
@@ -77,9 +77,9 @@ export {
   Solid,
   version,
   type WasmSource,
-} from "./solid.ts";
-export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.ts";
-export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.ts";
+} from "./solid.js";
+export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
+export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.js";
 export type {
   BoundsInfo,
   CheckInfo,
@@ -103,4 +103,4 @@ export type {
   TopologyInfo,
   Vec2,
   Vec3,
-} from "./types.ts";
+} from "./types.js";

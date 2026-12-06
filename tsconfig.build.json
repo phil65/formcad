@@ -4,8 +4,7 @@
     "noEmit": false,
     "declaration": true,
     "outDir": "./dist",
-    "rootDir": "./ts",
-    "rewriteRelativeImportExtensions": true
+    "rootDir": "./ts"
   },
   "include": ["ts/**/*.ts"]
 }

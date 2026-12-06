@@ -1,3 +1,4 @@
+/// <reference lib="esnext.disposable" preserve="true" />
 import wasmInit, {
   booleanProfilesJson as wasmBooleanProfilesJson,
   exportStepAssembly as wasmExportStepAssembly,
@@ -6,24 +7,24 @@ import wasmInit, {
   version as wasmVersion,
   WasmSolid,
 } from "../pkg/formcad.js";
-import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.ts";
+import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.js";
 import {
   DisposedSolidError,
   NotInitializedError,
   TopologySelectorError,
   ValidationError,
   wrapWasmCall,
-} from "./errors.ts";
-import { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
-import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.ts";
-import { Path2DBuilder } from "./path2d.ts";
-import { registerScopedSolid } from "./scope.ts";
+} from "./errors.js";
+import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
+import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
+import { Path2DBuilder } from "./path2d.js";
+import { registerScopedSolid } from "./scope.js";
 import {
   type EdgeSelectorFn,
   type FaceSelectorFn,
   resolveEdgeIndices,
   resolveFaceIndices,
-} from "./selectors.ts";
+} from "./selectors.js";
 import type {
   CheckInfo,
   Curve3Spec,
@@ -40,8 +41,8 @@ import type {
   TopologyInfo,
   Vec2,
   Vec3,
-} from "./types.ts";
-import { bindWorkplaneSolidCtor, Workplane } from "./workplane.ts";
+} from "./types.js";
+import { bindWorkplaneSolidCtor, Workplane } from "./workplane.js";
 
 let initPromise: Promise<void> | null = null;
 let initialized = false;
@@ -64,9 +65,17 @@ export async function init(source?: WasmSource): Promise<void> {
         await wasmInit({ module_or_path: source });
       } else {
         const wasmUrl = new URL("../pkg/formcad_bg.wasm", import.meta.url);
-        if (wasmUrl.protocol === "file:") {
-          // Node / Bun local file loading without requiring fetch(file://)
-          const fs = await import("node:fs/promises");
+        if (
+          wasmUrl.protocol === "file:" &&
+          typeof process !== "undefined" &&
+          typeof process.versions?.node === "string"
+        ) {
+          // Node / Bun local file loading without fetch(file://).
+          // Indirect specifier prevents browser bundlers (Vite/Webpack/Next.js) from resolving node:fs.
+          const nodeFsSpec = "node:fs/promises";
+          const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
+            readFile(url: URL): Promise<Uint8Array>;
+          };
           const bytes = await fs.readFile(wasmUrl);
           await wasmInit({ module_or_path: bytes });
         } else {

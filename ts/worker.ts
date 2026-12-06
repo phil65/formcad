@@ -1,10 +1,11 @@
-import { projectFourViewSvg } from "./drawing.ts";
+/// <reference lib="esnext.disposable" preserve="true" />
+import { projectFourViewSvg } from "./drawing.js";
 import {
   deserializeError,
   type SerializedFormCadError,
   serializeError,
   WasmTrapError,
-} from "./errors.ts";
+} from "./errors.js";
 import {
   export3mfAssembly,
   exportGlbAssembly,
@@ -12,10 +13,10 @@ import {
   importStep,
   init,
   type Solid,
-} from "./solid.ts";
-import { type CadRecipe, RecipeCache, type RecipeCacheStats, runRecipe } from "./recipe.ts";
-import { summarizeScene } from "./summary.ts";
-import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.ts";
+} from "./solid.js";
+import { type CadRecipe, RecipeCache, type RecipeCacheStats, runRecipe } from "./recipe.js";
+import { summarizeScene } from "./summary.js";
+import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.js";
 
 export type ExportFormat = "step" | "stl" | "3mf" | "glb" | "svg";
 

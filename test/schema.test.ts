@@ -10,7 +10,7 @@ import {
   runRecipe,
   validateRecipe,
   ValidationError,
-} from "../ts/index.ts";
+} from "../ts/index.js";
 
 beforeAll(async () => {
   await init();

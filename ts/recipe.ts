@@ -1,8 +1,9 @@
-import { attachStepContext, ValidationError } from "./errors.ts";
-import type { HoleFit, MetricSize } from "./holes.ts";
-import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.ts";
-import { Solid } from "./solid.ts";
-import { summarizeScene } from "./summary.ts";
+/// <reference lib="esnext.disposable" preserve="true" />
+import { attachStepContext, ValidationError } from "./errors.js";
+import type { HoleFit, MetricSize } from "./holes.js";
+import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.js";
+import { Solid } from "./solid.js";
+import { summarizeScene } from "./summary.js";
 import type {
   Curve3Spec,
   ExtrudeOptions,
@@ -15,7 +16,7 @@ import type {
   TopologyInfo,
   Vec2,
   Vec3,
-} from "./types.ts";
+} from "./types.js";
 
 // -----------------------------------------------------------------------------
 // Safe arithmetic expression evaluator (for parametric JSON recipes)

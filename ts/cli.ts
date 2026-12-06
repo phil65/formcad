@@ -14,7 +14,7 @@ import {
   type Solid,
   summarizeScene,
   validateRecipe,
-} from "./index.ts";
+} from "./index.js";
 
 function usage(): string {
   return [

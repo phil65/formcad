@@ -1,5 +1,5 @@
-import { ValidationError } from "./errors.ts";
-import type { CadRecipe } from "./recipe.ts";
+import { ValidationError } from "./errors.js";
+import type { CadRecipe } from "./recipe.js";
 
 /** Current `CadRecipe` schema version. */
 export const CAD_RECIPE_SCHEMA_VERSION = 1 as const;

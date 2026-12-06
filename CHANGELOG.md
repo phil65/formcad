@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **FormCAD** are documented in this file.
+
+## [Unreleased]
+
+### Added
+- **Typed error hierarchy** (`ts/errors.ts`): `FormCadError`, `NotInitializedError`, `DisposedSolidError`, `ValidationError`, `TopologySelectorError`, `GeometryError`, `IoError`, and `WasmTrapError`, with `stepId`, `op`, and `hint` metadata across `runRecipe()` and Web Workers.
+- **Rust panic hook & live handle telemetry**: automatic `#[wasm_bindgen(start)]` panic hook logging to `console.error`, `liveSolidCount()`, `isInitialized()`, and upfront input validation across all WASM bindings.
+- **Memory lifecycle hardening**: `[Symbol.dispose]()` (`using`) on `RecipeResult`, `RecipeCache`, and `createCadWorkerClient`, plus exception-path leak fixes in `Solid.unionAll`, `Workplane`, and `runRecipe`.
+- **Web Worker trap recovery**: `createCadWorkerClient(() => new Worker(...))` accepts a worker factory and automatically recycles poisoned workers on `WasmTrapError` or `onerror`.
+- **Strict recipe contract & validator**: `CAD_RECIPE_SCHEMA_VERSION = 1`, optional `schemaVersion?: 1` on `CadRecipe`, strict per-op JSON Schema covering all 28 recipe ops, zero-dependency `validateRecipe()` / `assertValidRecipe()`, and `formcad validate <recipe.json>`.
+- **Unit convenience**: `Path2DBuilder.arcDeg()` alongside radian `arc()`, strict `parseColor()` validation, and documented units across `types.ts`.
+- **Packaging & multi-runtime CI**: `./wasm` export, `"sideEffects": false`, bundler-safe `node:fs/promises` loading, `/// <reference lib="esnext.disposable" preserve="true" />`, 10-part golden mechanical test suite, Node 20 + Node 22 native test matrix, and external `npm pack` + TypeScript (`NodeNext` / `Bundler`, `skipLibCheck: false`) + browser bundle smoke verification.
+
+### Fixed
+- `splitByPlane` now rejects non-intersecting planes with `GeometryError` instead of returning two unsplit copies of the body.
+- `runRecipe` now evaluates `Vec3Expr` parameter expressions inside custom `RecipePlaneSpec` frames (fixing the `coil` playground preset).
+- Emitted `dist/*.d.ts` files now use standard `.js` relative import specifiers so external TypeScript consumers resolve cleanly under both `NodeNext` and `Bundler`.
+
+## [0.2.1] - 2026-12-06
+
+### Changed
+- Renamed project, crate, npm package, CLI, and repository to **`formcad`**.
+- Added full verbatim Apache-2.0 `LICENSE` and upstream `NOTICE` attributing `solidcore` contributors and NVIDIA USD BRep / SMLib v1.0.1.
+
+## [0.2.0] - 2026-12-06
+
+### Added
+- Automatic WASM memory arena (`withScope`), face-relative `Workplane`, ISO 273 metric `hole()` presets, `Path2DBuilder` with `.filletCorners()`, exact 2D `Sketch` booleans, 2D HLR SVG projection (`projectSvg` / `projectFourViewSvg`), `RecipeCache` step-level LRU memoization, and interactive Three.js playground.
+
+## [0.1.0] - 2026-12-06
+
+### Added
+- Initial WebAssembly + TypeScript B-Rep CAD engine wrapping `tangency-labs/solidcore` with primitives, sketches, extrude/revolve/sweep/loft/screwSweep, booleans, fillets/chamfers, shell/offset/draft, fluent selectors, declarative JSON recipes, STEP AP242 import/export, STL/3MF/GLB export, Web Worker adapter, and CLI.

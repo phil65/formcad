@@ -19,14 +19,14 @@ import {
   WasmTrapError,
   withScope,
   Workplane,
-} from "../ts/index.ts";
-import { deserializeError, serializeError } from "../ts/errors.ts";
+} from "../ts/index.js";
+import { deserializeError, serializeError } from "../ts/errors.js";
 import {
   type CadWorkerLike,
   createCadWorkerClient,
   type WorkerRequest,
   type WorkerResponse,
-} from "../ts/worker.ts";
+} from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();

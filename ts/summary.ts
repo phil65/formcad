@@ -1,5 +1,5 @@
-import type { Solid } from "./solid.ts";
-import type { EdgeInfo, FaceInfo } from "./types.ts";
+import type { Solid } from "./solid.js";
+import type { EdgeInfo, FaceInfo } from "./types.js";
 
 function fmt(n: number, digits = 2): string {
   const rounded = Math.abs(n) < 1e-9 ? 0 : n;

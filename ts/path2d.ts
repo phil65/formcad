@@ -1,5 +1,5 @@
-import { ValidationError } from "./errors.ts";
-import type { LoopSpec, PlaneSpec, Seg2Spec, Vec2 } from "./types.ts";
+import { ValidationError } from "./errors.js";
+import type { LoopSpec, PlaneSpec, Seg2Spec, Vec2 } from "./types.js";
 
 interface CornerPoint {
   x: number;

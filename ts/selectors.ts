@@ -1,4 +1,4 @@
-import type { EdgeInfo, FaceInfo, TopologyInfo, Vec3 } from "./types.ts";
+import type { EdgeInfo, FaceInfo, TopologyInfo, Vec3 } from "./types.js";
 
 export type AxisName = "x" | "y" | "z" | "X" | "Y" | "Z";
 

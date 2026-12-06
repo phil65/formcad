@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
+  CAD_RECIPE_SCHEMA,
   export3mfAssembly,
   exportGlbAssembly,
   exportStepAssembly,
@@ -252,5 +253,71 @@ describe("solidcraft-wasm core B-Rep operations", () => {
     expect(text).toContain("6 faces, 12 edges, 8 vertices");
     expect(text).toContain("F0 plane");
     expect(text).toContain("E0 line");
+  });
+
+  test("follows tangent edge chains on rounded outlines", () => {
+    using plate = Sketch.roundedRect(50, 30, 6).extrude(10);
+    // Pick a single top line edge — tangentChain should expand to all 8 edges around the top perimeter
+    const topLines = plate.topology().edges.filter((e) => e.kind === "line" && Math.abs(e.midpoint[2] - 10) < 1e-3);
+    expect(topLines.length).toBe(4);
+    const chain = plate.tangentChain([topLines[0].index]);
+    expect(chain.length).toBe(8);
+
+    // Fillet the entire top loop by naming just ONE edge + followTangent: true
+    using filleted = plate.fillet([topLines[0].index], 1.5, { followTangent: true });
+    expect(filleted.measure().isManifold).toBe(true);
+    expect(filleted.measure().volume).toBeLessThan(plate.measure().volume);
+  });
+
+  test("applies asymmetric chamfers (two distances and distance+angle)", () => {
+    using box = Solid.box(30, 30, 12, { center: [true, true, false] });
+    using asymDist = box.chamferAsymmetric((e) => e.top().atY(15), 2, 4, {
+      mode: "distance",
+      alongFaces: (f) => f.top(),
+    });
+    // Removing a triangular prism of legs 2 and 4 along length 30 => volume delta = 0.5*2*4*30 = 120
+    expect(asymDist.measure().volume).toBeCloseTo(30 * 30 * 12 - 120, 1);
+    expect(asymDist.measure().isManifold).toBe(true);
+
+    using asymAngle = box.chamferAsymmetric((e) => e.top().atY(15), 2, 45, {
+      mode: "angle",
+      alongFaces: (f) => f.top(),
+    });
+    // 45° chamfer of distance 2 along length 30 => delta = 0.5*2*2*30 = 60
+    expect(asymAngle.measure().volume).toBeCloseTo(30 * 30 * 12 - 60, 1);
+    expect(asymAngle.measure().isManifold).toBe(true);
+  });
+
+  test("splits a solid cleanly by plane into two exact manifold halves", () => {
+    using box = Solid.box(40, 20, 10, { center: [true, true, false] });
+    const [negHalf, posHalf] = box.split([5, 0, 0], [1, 0, 0]);
+    try {
+      // Split at x=5 of [-20..20]: negHalf is 25x20x10=5000, posHalf is 15x20x10=3000
+      expect(negHalf.measure().volume).toBeCloseTo(5000, 1);
+      expect(posHalf.measure().volume).toBeCloseTo(3000, 1);
+      expect(negHalf.measure().isManifold).toBe(true);
+      expect(posHalf.measure().isManifold).toBe(true);
+    } finally {
+      negHalf.dispose();
+      posHalf.dispose();
+    }
+
+    using kept = box.splitKeep([0, 0, 4], [0, 0, 1], "positive");
+    expect(kept.measure().volume).toBeCloseTo(40 * 20 * 6, 1);
+  });
+
+  test("sweeps a helical coil with screwSweep and passes solidcore check()", () => {
+    using coil = Sketch.circle(2, {
+      plane: { origin: [12, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
+    }).screwSweep(8, 2.5);
+    const m = coil.measure();
+    expect(m.isManifold).toBe(true);
+    expect(m.volume).toBeGreaterThan(2000);
+    expect(m.bounds.size[2]).toBeGreaterThan(20);
+
+    const report = coil.check("geometry");
+    expect(report.valid).toBe(true);
+    expect(report.failures).toBe(0);
+    expect(CAD_RECIPE_SCHEMA.properties.steps.items.$ref).toBe("#/definitions/step");
   });
 });

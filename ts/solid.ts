@@ -12,6 +12,7 @@ import {
   resolveFaceIndices,
 } from "./selectors.ts";
 import type {
+  CheckInfo,
   Curve3Spec,
   ExportMeshEntry,
   ExtrudeOptions,
@@ -263,6 +264,32 @@ export class Solid {
     return new Solid(WasmSolid.loftProfiles(JSON.stringify(sections), degree));
   }
 
+  /** Sweeps a 2D profile along a helical screw path around `(origin, axis)`. */
+  static screwSweep(
+    profile: ProfileSpec,
+    pitch: number,
+    turns: number,
+    opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
+  ): Solid {
+    ensureInit();
+    const o = opts.origin ?? [0, 0, 0];
+    const a = opts.axis ?? [0, 0, 1];
+    return new Solid(
+      WasmSolid.screwSweep(
+        JSON.stringify(profile),
+        o[0],
+        o[1],
+        o[2],
+        a[0],
+        a[1],
+        a[2],
+        pitch,
+        turns,
+        opts.tolerance,
+      ),
+    );
+  }
+
   static unionAll(solids: readonly Solid[]): Solid {
     if (solids.length === 0) {
       throw new Error("unionAll requires at least one solid");
@@ -327,24 +354,111 @@ export class Solid {
   // B-Rep Local Operations
   // ---------------------------------------------------------------------------
 
-  fillet(edges: number[] | EdgeSelectorFn, radius: number): Solid {
+  /** Follows smooth tangent edge chains starting from the selected edges. */
+  tangentChain(edges: number[] | EdgeSelectorFn, angleDeg = 2.9): number[] {
+    const indices = resolveEdgeIndices(this.topology(), edges);
+    if (indices.length === 0) return [];
+    return Array.from(this._raw.tangentChain(new Uint32Array(indices), angleDeg * DEG_TO_RAD));
+  }
+
+  fillet(
+    edges: number[] | EdgeSelectorFn,
+    radius: number,
+    options: { followTangent?: boolean } = {},
+  ): Solid {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) {
       throw new Error("fillet: selector matched 0 edges");
     }
-    return new Solid(this._raw.filletEdges(new Uint32Array(indices), radius));
+    return new Solid(
+      this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false),
+    );
   }
 
   filletByPoints(points: readonly Vec3[], radius: number, tolerance = 1.0): Solid {
     return new Solid(this._raw.filletByPoints(JSON.stringify(points), radius, tolerance));
   }
 
-  chamfer(edges: number[] | EdgeSelectorFn, distance: number): Solid {
+  chamfer(
+    edges: number[] | EdgeSelectorFn,
+    distance: number,
+    options: { followTangent?: boolean } = {},
+  ): Solid {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) {
       throw new Error("chamfer: selector matched 0 edges");
     }
-    return new Solid(this._raw.chamferEdges(new Uint32Array(indices), distance));
+    return new Solid(
+      this._raw.chamferEdges(new Uint32Array(indices), distance, options.followTangent ?? false),
+    );
+  }
+
+  /**
+   * Asymmetric chamfer along selected edges.
+   * - `mode: "distance"` (default): two chamfer leg distances `(distance, second)` in mm.
+   * - `mode: "angle"`: `distance` in mm along the reference face and `second` angle in degrees.
+   */
+  chamferAsymmetric(
+    edges: number[] | EdgeSelectorFn,
+    distance: number,
+    second: number,
+    options: { mode?: "distance" | "angle"; alongFaces?: number[] | FaceSelectorFn } = {},
+  ): Solid {
+    const topo = this.topology();
+    const edgeIdx = resolveEdgeIndices(topo, edges);
+    if (edgeIdx.length === 0) {
+      throw new Error("chamferAsymmetric: selector matched 0 edges");
+    }
+    const mode = options.mode ?? "distance";
+    let alongIdx: number[] = [];
+    if (options.alongFaces !== undefined) {
+      const pickedFaces = new Set(resolveFaceIndices(topo, options.alongFaces));
+      alongIdx = edgeIdx.map((ei) => {
+        const edge = topo.edges[ei];
+        const match = edge?.faces.find((fi) => pickedFaces.has(fi));
+        if (match === undefined) {
+          throw new Error(`chamferAsymmetric: edge ${ei} is not adjacent to any selected alongFace`);
+        }
+        return match;
+      });
+    }
+    const secondVal = mode === "angle" ? second * DEG_TO_RAD : second;
+    return new Solid(
+      this._raw.chamferAsymmetric(
+        new Uint32Array(edgeIdx),
+        new Uint32Array(alongIdx),
+        distance,
+        secondVal,
+        mode,
+      ),
+    );
+  }
+
+  /**
+   * Splits this solid by an infinite plane `(origin, normal)`.
+   * Returns `[behind, inFront]` (`-normal` half, `+normal` half).
+   */
+  split(origin: Vec3, normal: Vec3): [Solid, Solid] {
+    const halves = this._raw.splitByPlane(
+      origin[0],
+      origin[1],
+      origin[2],
+      normal[0],
+      normal[1],
+      normal[2],
+    );
+    return [new Solid(halves[0]), new Solid(halves[1])];
+  }
+
+  /** Splits this solid by a plane and keeps only the `"positive"` (`+normal`) or `"negative"` (`-normal`) half. */
+  splitKeep(origin: Vec3, normal: Vec3, keep: "positive" | "negative"): Solid {
+    const [behind, inFront] = this.split(origin, normal);
+    if (keep === "positive") {
+      behind.dispose();
+      return inFront;
+    }
+    inFront.dispose();
+    return behind;
   }
 
   chamferByPoints(points: readonly Vec3[], distance: number, tolerance = 1.0): Solid {
@@ -472,6 +586,11 @@ export class Solid {
       | "inside"
       | "outside"
       | "on_boundary";
+  }
+
+  /** Runs `solidcore` geometry & topology health checks. */
+  check(level: "basic" | "geometry" | "all" = "geometry"): CheckInfo {
+    return JSON.parse(this._raw.checkJson(level)) as CheckInfo;
   }
 
   tessellate(chordTolerance?: number): MeshData {
@@ -686,5 +805,13 @@ export class Sketch {
 
   sweep(path: readonly Curve3Spec[], opts: SweepOptions = {}): Solid {
     return Solid.sweep(this.toProfile(), path, opts);
+  }
+
+  screwSweep(
+    pitch: number,
+    turns: number,
+    opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
+  ): Solid {
+    return Solid.screwSweep(this.toProfile(), pitch, turns, opts);
   }
 }

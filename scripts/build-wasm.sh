@@ -18,9 +18,10 @@ wasm-bindgen "$RAW_WASM" \
   --out-dir "$OUT_DIR" \
   --out-name solidcraft_wasm
 
-if command -v wasm-opt >/dev/null 2>&1; then
-  echo "==> Running wasm-opt -Oz"
-  wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int \
+if [ "${WASM_OPT:-1}" != "0" ] && command -v wasm-opt >/dev/null 2>&1; then
+  OPT_LEVEL="${WASM_OPT_LEVEL:--Oz}"
+  echo "==> Running wasm-opt $OPT_LEVEL"
+  wasm-opt "$OPT_LEVEL" --enable-bulk-memory --enable-nontrapping-float-to-int \
     "$OUT_DIR/solidcraft_wasm_bg.wasm" \
     -o "$OUT_DIR/solidcraft_wasm_bg.wasm.opt"
   mv "$OUT_DIR/solidcraft_wasm_bg.wasm.opt" "$OUT_DIR/solidcraft_wasm_bg.wasm"

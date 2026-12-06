@@ -157,3 +157,10 @@ export interface ExportMeshEntry {
   mesh: MeshData;
   color?: Rgb;
 }
+
+export interface CheckInfo {
+  valid: boolean;
+  failures: number;
+  failedTests: number[];
+  text: string;
+}

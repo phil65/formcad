@@ -4,20 +4,23 @@ A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by SolidCraft
 
 Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, binary STL, multi-color 3MF, and GLB** export.
 
+**Live Browser Playground:** https://phil65.github.io/solidcraft-wasm/ (interactive Three.js viewport, click-to-pick B-Rep face inspector, live parameter sliders, drag-and-drop `.step` import, and 1-click STEP/3MF/STL/GLB export).
+
 ## Features
 
-- **Exact B-Rep solids & operations:** `box`, `cylinder`, `cone`, `sphere`, `torus`, 2D `Sketch` (`rect`, `roundedRect`, `circle`, `slot`, `polygon`, custom segments + holes), `extrude` (with optional draft), `revolve`, `sweep`, `loft`.
-- **Booleans & local B-Rep ops:** `union`, `subtract`, `intersect`, rolling-ball `fillet`, `chamfer`, `shell` (hollowing), `offsetFaces`, `offsetSolid`, `draft`, plus `translate`, `rotate`, `scale`, `mirror`.
+- **Exact B-Rep solids & operations:** `box`, `cylinder`, `cone`, `sphere`, `torus`, 2D `Sketch` (`rect`, `roundedRect`, `circle`, `slot`, `polygon`, custom segments + holes), `extrude` (with optional draft), `revolve`, `sweep`, `loft`, `screwSweep` (helical coils/threads).
+- **Booleans & local B-Rep ops:** `union`, `subtract`, `intersect`, `split` (by plane), rolling-ball `fillet` & `chamfer` (including `followTangent` tangent-chain propagation and asymmetric two-distance / distance+angle chamfers), `shell` (hollowing), `offsetFaces`, `offsetSolid`, `draft`, plus `translate`, `rotate`, `scale`, `mirror`.
 - **Fluent topology selectors:** `solid.fillet(e => e.vertical(), 4)`, `solid.chamfer(e => e.top(), 1.5)`, `solid.shell(f => f.top(), -2.5)` — resolved against exact B-Rep faces and edges.
-- **Declarative parametric JSON recipes (`runRecipe`):** compact, LLM- and diff-friendly JSON format with named numeric parameters, arithmetic expressions, linear/circular patterns, and declarative edge/face selectors.
-- **Exact measurement & topology inspection:** analytical volume, surface area, centroid, tight bounding box, manifold check, point classification, face/edge listings, and compact LLM-readable summaries (`summarizeSolid`).
+- **Declarative parametric JSON recipes (`runRecipe` + `CAD_RECIPE_SCHEMA`):** compact, LLM- and diff-friendly JSON format with named numeric parameters, arithmetic expressions, linear/circular patterns, declarative selectors, and exported JSON Schema draft-07.
+- **Exact measurement, health checks & topology inspection:** analytical volume, surface area, centroid, tight bounding box, manifold check, `check("geometry")`, point classification, face/edge listings, and compact LLM-readable summaries (`summarizeSolid`).
 - **CAD & 3D-printing I/O:**
   - **STEP AP242** export (single part & multi-body colored assemblies) + **STEP import**
   - **Binary STL** export
   - **Multi-color 3MF** export (millimeters, ready for PrusaSlicer / OrcaSlicer / Bambu Studio)
   - **Binary glTF 2.0 (GLB)** export (Y-up meters, PBR materials)
   - Indexed `MeshData` (`Float32Array` positions/normals, `Uint32Array` indices/faceIds, B-Rep edge polylines) + `toFlatTriangles()` helper
-- **Drop-in Web Worker adapter** (`solidcraft-wasm/worker`) with zero-copy `Transferable` buffers.
+- **Drop-in Web Worker adapter** (`solidcraft-wasm/worker`) with zero-copy `Transferable` buffers and built-in `runRecipe` + `importStep`.
+- **CLI** (`solidcraft-wasm build | inspect | schema`) for headless builds, parameter overrides, and CI pipelines.
 
 ## Quick Start
 
@@ -42,7 +45,7 @@ const mesh = mount.tessellate(); // positions, normals, indices, faceIds, edgePo
 mount.dispose();
 ```
 
-### Declarative JSON Recipe API (Parametric / Agent-Friendly)
+### Declarative JSON Recipe API
 
 ```ts
 import { init, runRecipe } from "solidcraft-wasm";
@@ -64,17 +67,25 @@ const step = res.outputs[0].toStep();
 res.dispose();
 ```
 
+### CLI
+
+```sh
+solidcraft-wasm build part.cad.json -o part.step --param size=80
+solidcraft-wasm inspect part.step --json
+solidcraft-wasm schema > cad-recipe.schema.json
+```
+
 ### Browser Web Worker
 
 ```ts
 // worker.ts
 import { startCadWorker } from "solidcraft-wasm/worker";
-startCadWorker("/vendor/solidcraft_wasm_bg.wasm");
+startCadWorker(new URL("./pkg/solidcraft_wasm_bg.wasm", import.meta.url));
 
 // main.ts
 import { createCadWorkerClient } from "solidcraft-wasm/worker";
 const cad = createCadWorkerClient(new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
-const result = await cad.runRecipe(recipe, { exportFormat: "step" });
+const result = await cad.runRecipe(recipe, { includeTopology: true, exportFormat: "step" });
 ```
 
 ## Building from Source

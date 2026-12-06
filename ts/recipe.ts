@@ -408,11 +408,46 @@ export type RecipeStep =
       options?: SweepOptions;
     }
   | { op: "loft"; id: string; sections: RecipeProfileSpec[]; degree?: number }
+  | {
+      op: "screwSweep";
+      id: string;
+      profile: RecipeProfileSpec;
+      pitch: NumExpr;
+      turns: NumExpr;
+      origin?: Vec3Expr;
+      axis?: Vec3Expr;
+      tolerance?: number;
+    }
   | { op: "union"; id: string; bodies: string[] }
   | { op: "subtract"; id: string; target: string; tool: string | string[] }
   | { op: "intersect"; id: string; a: string; b: string }
-  | { op: "fillet"; id: string; target: string; edges: EdgeSelectorSpec; radius: NumExpr }
-  | { op: "chamfer"; id: string; target: string; edges: EdgeSelectorSpec; distance: NumExpr }
+  | {
+      op: "fillet";
+      id: string;
+      target: string;
+      edges: EdgeSelectorSpec;
+      radius: NumExpr;
+      followTangent?: boolean;
+    }
+  | {
+      op: "chamfer";
+      id: string;
+      target: string;
+      edges: EdgeSelectorSpec;
+      distance: NumExpr;
+      distance2?: NumExpr;
+      angleDeg?: NumExpr;
+      alongFaces?: FaceSelectorSpec;
+      followTangent?: boolean;
+    }
+  | {
+      op: "split";
+      id: string;
+      target: string;
+      origin: Vec3Expr;
+      normal: Vec3Expr;
+      keep: "positive" | "negative";
+    }
   | { op: "shell"; id: string; target: string; openFaces: FaceSelectorSpec; thickness: NumExpr }
   | { op: "offsetFaces"; id: string; target: string; faces: FaceSelectorSpec; distance: NumExpr }
   | { op: "offsetSolid"; id: string; target: string; distance: NumExpr; round?: boolean }
@@ -620,6 +655,19 @@ export function runRecipe(
           );
           break;
         }
+        case "screwSweep": {
+          result = Solid.screwSweep(
+            resolveProfile(step.profile, params),
+            evalNumber(step.pitch, params),
+            evalNumber(step.turns, params),
+            {
+              origin: step.origin ? evalVec3(step.origin, params) : undefined,
+              axis: step.axis ? evalVec3(step.axis, params) : undefined,
+              tolerance: step.tolerance,
+            },
+          );
+          break;
+        }
         case "union": {
           result = Solid.unionAll(step.bodies.map((id) => getSolid(id, step.id)));
           break;
@@ -643,13 +691,44 @@ export function runRecipe(
         case "fillet": {
           const target = getSolid(step.target, step.id);
           const edges = resolveEdgeSpec(target.topology(), step.edges, params).resolve();
-          result = target.fillet(edges, evalNumber(step.radius, params));
+          result = target.fillet(edges, evalNumber(step.radius, params), {
+            followTangent: step.followTangent,
+          });
           break;
         }
         case "chamfer": {
           const target = getSolid(step.target, step.id);
-          const edges = resolveEdgeSpec(target.topology(), step.edges, params).resolve();
-          result = target.chamfer(edges, evalNumber(step.distance, params));
+          const topo = target.topology();
+          const edges = resolveEdgeSpec(topo, step.edges, params).resolve();
+          const d1 = evalNumber(step.distance, params);
+          if (step.distance2 !== undefined || step.angleDeg !== undefined) {
+            const alongFaces =
+              step.alongFaces !== undefined
+                ? resolveFaceSpec(topo, step.alongFaces, params).resolve()
+                : undefined;
+            result = target.chamferAsymmetric(
+              edges,
+              d1,
+              step.angleDeg !== undefined
+                ? evalNumber(step.angleDeg, params)
+                : evalNumber(step.distance2!, params),
+              {
+                mode: step.angleDeg !== undefined ? "angle" : "distance",
+                alongFaces,
+              },
+            );
+          } else {
+            result = target.chamfer(edges, d1, { followTangent: step.followTangent });
+          }
+          break;
+        }
+        case "split": {
+          const target = getSolid(step.target, step.id);
+          result = target.splitKeep(
+            evalVec3(step.origin, params),
+            evalVec3(step.normal, params),
+            step.keep,
+          );
           break;
         }
         case "shell": {

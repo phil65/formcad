@@ -2,18 +2,20 @@ mod export;
 mod profile;
 mod topology;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use solidcore_ops::affine;
-use solidcore_ops::blend::{self, Blend, BlendOptions, Corners};
+use solidcore_ops::blend::{self, Blend, BlendOptions, ChamferSecond, Corners};
 use solidcore_ops::body::{
     Body, make_box, make_cone, make_cylinder, make_sphere, make_torus,
 };
 use solidcore_ops::boolean::{self, BooleanOp};
+use solidcore_ops::check::CheckLevel;
 use solidcore_ops::offset;
 use solidcore_ops::pick;
 use solidcore_ops::prism;
+use solidcore_ops::split;
 use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
-use solidcore_record::brep::Brep;
+use solidcore_record::brep::{Brep, Surface};
 use wasm_bindgen::prelude::*;
 
 use crate::export::{
@@ -300,6 +302,29 @@ impl WasmSolid {
         Ok(Self::new(body))
     }
 
+    /// Sweeps a 2D profile along a helical screw path around `(origin, axis)`.
+    #[wasm_bindgen(js_name = "screwSweep")]
+    pub fn screw_sweep(
+        profile_json: &str,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        pitch: f64,
+        turns: f64,
+        tolerance: Option<f64>,
+    ) -> Result<WasmSolid, JsError> {
+        let spec: ProfileSpec = serde_json::from_str(profile_json).map_err(js_err)?;
+        let (_plane, curves) = profile_to_sweep_curves(&spec).map_err(js_err)?;
+        let tol = tolerance.unwrap_or(1e-3).clamp(1e-6, 1e3);
+        let body =
+            sweep::screw_sweep(&curves, [ox, oy, oz], [ax, ay, az], pitch, turns, None, tol)
+                .map_err(js_err)?;
+        Ok(Self::new(body))
+    }
+
     // -------------------------------------------------------------------------
     // Metadata & cloning
     // -------------------------------------------------------------------------
@@ -377,10 +402,20 @@ impl WasmSolid {
     // -------------------------------------------------------------------------
 
     #[wasm_bindgen(js_name = "filletEdges")]
-    pub fn fillet_edges(&self, edge_indices: &[u32], radius: f64) -> Result<WasmSolid, JsError> {
+    pub fn fillet_edges(
+        &self,
+        edge_indices: &[u32],
+        radius: f64,
+        follow_tangent: Option<bool>,
+    ) -> Result<WasmSolid, JsError> {
         let copy = self.cloned_body()?;
         let (_record, order) = copy.to_record().map_err(js_err)?;
-        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        let mut edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        if follow_tangent.unwrap_or(false) && !edges.is_empty() {
+            let chain = blend::tangent_chain(&copy, Some(&order), &edges, &[], 0.05)
+                .map_err(js_err)?;
+            edges = chain.members;
+        }
         blend::blend_ordered(
             &copy,
             &order,
@@ -393,6 +428,26 @@ impl WasmSolid {
         )
         .map_err(js_err)?;
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    #[wasm_bindgen(js_name = "tangentChain")]
+    pub fn tangent_chain(
+        &self,
+        edge_indices: &[u32],
+        angle_rad: Option<f64>,
+    ) -> Result<js_sys::Uint32Array, JsError> {
+        let (_record, order) = self.body.to_record().map_err(js_err)?;
+        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        let chain = blend::tangent_chain(
+            &self.body,
+            Some(&order),
+            &edges,
+            &[],
+            angle_rad.unwrap_or(0.05),
+        )
+        .map_err(js_err)?;
+        let out: Vec<u32> = chain.members.into_iter().map(|i| i as u32).collect();
+        Ok(js_sys::Uint32Array::from(out.as_slice()))
     }
 
     #[wasm_bindgen(js_name = "filletByPoints")]
@@ -413,10 +468,20 @@ impl WasmSolid {
     }
 
     #[wasm_bindgen(js_name = "chamferEdges")]
-    pub fn chamfer_edges(&self, edge_indices: &[u32], distance: f64) -> Result<WasmSolid, JsError> {
+    pub fn chamfer_edges(
+        &self,
+        edge_indices: &[u32],
+        distance: f64,
+        follow_tangent: Option<bool>,
+    ) -> Result<WasmSolid, JsError> {
         let copy = self.cloned_body()?;
         let (_record, order) = copy.to_record().map_err(js_err)?;
-        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        let mut edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        if follow_tangent.unwrap_or(false) && !edges.is_empty() {
+            let chain = blend::tangent_chain(&copy, Some(&order), &edges, &[], 0.05)
+                .map_err(js_err)?;
+            edges = chain.members;
+        }
         blend::blend_ordered(
             &copy,
             &order,
@@ -429,6 +494,102 @@ impl WasmSolid {
         )
         .map_err(js_err)?;
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    /// Asymmetric chamfer along canonical `edge_indices`:
+    /// - `mode == "distance"`: two distances `(distance, second)`
+    /// - `mode == "angle"`: `distance` along the reference face, `second` angle in radians
+    /// `along_faces`: optional canonical face indices matching each edge (or empty to use first adjacent face).
+    #[wasm_bindgen(js_name = "chamferAsymmetric")]
+    pub fn chamfer_asymmetric(
+        &self,
+        edge_indices: &[u32],
+        along_faces: &[u32],
+        distance: f64,
+        second: f64,
+        mode: &str,
+    ) -> Result<WasmSolid, JsError> {
+        let copy = self.cloned_body()?;
+        let (_record, order) = copy.to_record().map_err(js_err)?;
+        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        let along: Vec<usize> = if along_faces.len() == edges.len() {
+            along_faces.iter().map(|&i| i as usize).collect()
+        } else {
+            let adj = copy.adjacency(&order).map_err(js_err)?;
+            let mut resolved = Vec::with_capacity(edges.len());
+            for &e in &edges {
+                let face = adj
+                    .edge_faces
+                    .get(e)
+                    .and_then(|fs| fs.first().copied())
+                    .ok_or_else(|| js_err(format!("edge {e} has no adjacent faces")))?;
+                resolved.push(face);
+            }
+            resolved
+        };
+        let sec = match mode {
+            "angle" => ChamferSecond::Angle(second),
+            "distance" => ChamferSecond::Distance(second),
+            other => {
+                return Err(js_err(format!(
+                    "unknown chamfer mode '{other}' (use 'distance' or 'angle')"
+                )));
+            }
+        };
+        blend::chamfer_sides_ordered(&copy, &order, &edges, &along, distance, sec)
+            .map_err(js_err)?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    /// Splits this solid with an infinite plane defined by `(origin, normal)`.
+    /// Returns `[behind, inFront]` (i.e. `[-normal side, +normal side]`).
+    #[wasm_bindgen(js_name = "splitByPlane")]
+    pub fn split_by_plane(
+        &self,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+        nx: f64,
+        ny: f64,
+        nz: f64,
+    ) -> Result<Vec<WasmSolid>, JsError> {
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if !len.is_finite() || len <= 1e-12 {
+            return Err(js_err("split plane normal must be non-zero"));
+        }
+        let n = [nx / len, ny / len, nz / len];
+        let helper = if n[2].abs() < 0.9 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        // u = normalize(helper x n), v = n x u  => u x v = n
+        let ux = helper[1] * n[2] - helper[2] * n[1];
+        let uy = helper[2] * n[0] - helper[0] * n[2];
+        let uz = helper[0] * n[1] - helper[1] * n[0];
+        let ulen = (ux * ux + uy * uy + uz * uz).sqrt();
+        let u = [ux / ulen, uy / ulen, uz / ulen];
+        let v = [
+            n[1] * u[2] - n[2] * u[1],
+            n[2] * u[0] - n[0] * u[2],
+            n[0] * u[1] - n[1] * u[0],
+        ];
+        let extent = body_diagonal(&self.body) * 4.0 + 100.0;
+        let tool = split::Tool {
+            surface: Surface::Plane {
+                origin: [ox, oy, oz],
+                u_axis: u,
+                v_axis: v,
+            },
+            domain: [[-extent, extent], [-extent, extent]],
+        };
+        let (behind, in_front) = split::split_body(&self.body, &tool)
+            .map_err(js_err)?
+            .ok_or_else(|| js_err("split plane did not cut the solid into two halves"))?;
+        Ok(vec![
+            Self::with_meta(behind, self.name.clone(), self.color),
+            Self::with_meta(in_front, self.name.clone(), self.color),
+        ])
     }
 
     #[wasm_bindgen(js_name = "chamferByPoints")]
@@ -600,6 +761,32 @@ impl WasmSolid {
             PointClass::OnBoundary => "on_boundary",
         }
         .to_string())
+    }
+
+    /// Runs `solidcore` geometry & topology validity checks (`"basic" | "geometry" | "all"`).
+    #[wasm_bindgen(js_name = "checkJson")]
+    pub fn check_json(&self, level: Option<String>) -> Result<String, JsError> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct CheckInfo {
+            valid: bool,
+            failures: usize,
+            failed_tests: Vec<u32>,
+            text: String,
+        }
+        let lvl = match level.as_deref() {
+            Some("basic") => CheckLevel::Basic,
+            Some("all") => CheckLevel::All,
+            _ => CheckLevel::Geometry,
+        };
+        let report = self.body.check(lvl).map_err(js_err)?;
+        let info = CheckInfo {
+            valid: report.is_valid(),
+            failures: report.failures,
+            failed_tests: report.failed_tests(),
+            text: report.text,
+        };
+        serde_json::to_string(&info).map_err(js_err)
     }
 
     pub fn tessellate(&self, chord_tolerance: Option<f64>) -> Result<WasmMesh, JsError> {

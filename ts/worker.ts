@@ -1,6 +1,16 @@
-import { export3mfAssembly, exportGlbAssembly, exportStepAssembly, init } from "./solid.ts";
+import {
+  export3mfAssembly,
+  exportGlbAssembly,
+  exportStepAssembly,
+  importStep,
+  init,
+  type Solid,
+} from "./solid.ts";
 import { type CadRecipe, runRecipe } from "./recipe.ts";
+import { summarizeScene } from "./summary.ts";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.ts";
+
+export type ExportFormat = "step" | "stl" | "3mf" | "glb";
 
 export type WorkerRequest =
   | {
@@ -10,7 +20,16 @@ export type WorkerRequest =
       paramOverrides?: Record<string, number>;
       chordTolerance?: number;
       includeTopology?: boolean;
-      exportFormat?: "step" | "stl" | "3mf" | "glb";
+      exportFormat?: ExportFormat;
+    }
+  | {
+      id: number;
+      kind: "importStep";
+      stepText: string;
+      fileName?: string;
+      chordTolerance?: number;
+      includeTopology?: boolean;
+      exportFormat?: ExportFormat;
     };
 
 export interface WorkerBodyOutput {
@@ -36,6 +55,53 @@ export type WorkerResponse =
       error: string;
     };
 
+function packSolids(
+  solids: readonly Solid[],
+  options: {
+    baseName: string;
+    chordTolerance?: number;
+    includeTopology?: boolean;
+    exportFormat?: ExportFormat;
+  },
+): { bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] } {
+  const bodies: WorkerBodyOutput[] = solids.map((s) => ({
+    name: s.name,
+    color: s.color,
+    mesh: s.tessellate(options.chordTolerance),
+    measure: s.measure(),
+    topology: options.includeTopology ? s.topology() : undefined,
+  }));
+
+  let exported: Uint8Array | string | undefined;
+  if (options.exportFormat === "step") {
+    exported = exportStepAssembly(solids, `${options.baseName}.step`);
+  } else if (options.exportFormat === "stl") {
+    if (solids.length === 1) {
+      exported = solids[0].toStl(options.chordTolerance);
+    } else if (solids.length > 1) {
+      exported = export3mfAssembly(solids, options.chordTolerance);
+    }
+  } else if (options.exportFormat === "3mf") {
+    exported = export3mfAssembly(solids, options.chordTolerance);
+  } else if (options.exportFormat === "glb") {
+    exported = exportGlbAssembly(solids, { chordTolerance: options.chordTolerance });
+  }
+
+  const transfer: Transferable[] = [];
+  for (const b of bodies) {
+    transfer.push(
+      b.mesh.positions.buffer,
+      b.mesh.normals.buffer,
+      b.mesh.indices.buffer,
+      b.mesh.faceIds.buffer,
+    );
+  }
+  if (exported instanceof Uint8Array) {
+    transfer.push(exported.buffer);
+  }
+  return { bodies, exported, transfer };
+}
+
 /**
  * Installs the `solidcraft-wasm` Web Worker message loop inside a browser/dedicated Worker.
  * Automatically transfers typed-array buffers with zero copy.
@@ -49,47 +115,12 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       if (req.kind === "runRecipe") {
         const res = runRecipe(req.recipe, req.paramOverrides);
         try {
-          const bodies: WorkerBodyOutput[] = res.outputs.map((s) => ({
-            name: s.name,
-            color: s.color,
-            mesh: s.tessellate(req.chordTolerance),
-            measure: s.measure(),
-            topology: req.includeTopology ? s.topology() : undefined,
-          }));
-
-          let exported: Uint8Array | string | undefined;
-          if (req.exportFormat === "step") {
-            exported = exportStepAssembly(
-              res.outputs,
-              `${req.recipe.name ?? "model"}.step`,
-            );
-          } else if (req.exportFormat === "stl") {
-            if (res.outputs.length === 1) {
-              exported = res.outputs[0].toStl(req.chordTolerance);
-            } else if (res.outputs.length > 1) {
-              exported = export3mfAssembly(res.outputs, req.chordTolerance);
-            }
-          } else if (req.exportFormat === "3mf") {
-            exported = export3mfAssembly(res.outputs, req.chordTolerance);
-          } else if (req.exportFormat === "glb") {
-            exported = exportGlbAssembly(res.outputs, {
-              chordTolerance: req.chordTolerance,
-            });
-          }
-
-          const transfer: Transferable[] = [];
-          for (const b of bodies) {
-            transfer.push(
-              b.mesh.positions.buffer,
-              b.mesh.normals.buffer,
-              b.mesh.indices.buffer,
-              b.mesh.faceIds.buffer,
-            );
-          }
-          if (exported instanceof Uint8Array) {
-            transfer.push(exported.buffer);
-          }
-
+          const { bodies, exported, transfer } = packSolids(res.outputs, {
+            baseName: req.recipe.name ?? "model",
+            chordTolerance: req.chordTolerance,
+            includeTopology: req.includeTopology,
+            exportFormat: req.exportFormat,
+          });
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
@@ -101,6 +132,29 @@ export function startCadWorker(wasmUrl?: string | URL): void {
           scope.postMessage(reply, transfer);
         } finally {
           res.dispose();
+        }
+      } else if (req.kind === "importStep") {
+        const solids = importStep(req.stepText);
+        try {
+          const summary = summarizeScene(solids);
+          const baseName = (req.fileName ?? "imported").replace(/\.(step|stp)$/i, "");
+          const { bodies, exported, transfer } = packSolids(solids, {
+            baseName,
+            chordTolerance: req.chordTolerance,
+            includeTopology: req.includeTopology,
+            exportFormat: req.exportFormat,
+          });
+          const reply: WorkerResponse = {
+            id: req.id,
+            ok: true,
+            params: {},
+            bodies,
+            summary,
+            exported,
+          };
+          scope.postMessage(reply, transfer);
+        } finally {
+          for (const s of solids) s.dispose();
         }
       }
     } catch (err) {
@@ -133,6 +187,16 @@ export function createCadWorkerClient(worker: Worker) {
     else entry.reject(new Error(msg.error));
   };
 
+  function send(
+    req: Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id"> | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">,
+  ): Promise<Extract<WorkerResponse, { ok: true }>> {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ ...req, id } as WorkerRequest);
+    });
+  }
+
   return {
     runRecipe(
       recipe: CadRecipe,
@@ -140,15 +204,21 @@ export function createCadWorkerClient(worker: Worker) {
         paramOverrides?: Record<string, number>;
         chordTolerance?: number;
         includeTopology?: boolean;
-        exportFormat?: "step" | "stl" | "3mf" | "glb";
+        exportFormat?: ExportFormat;
       } = {},
-    ): Promise<Extract<WorkerResponse, { ok: true }>> {
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        const req: WorkerRequest = { id, kind: "runRecipe", recipe, ...options };
-        worker.postMessage(req);
-      });
+    ) {
+      return send({ kind: "runRecipe", recipe, ...options });
+    },
+    importStep(
+      stepText: string,
+      options: {
+        fileName?: string;
+        chordTolerance?: number;
+        includeTopology?: boolean;
+        exportFormat?: ExportFormat;
+      } = {},
+    ) {
+      return send({ kind: "importStep", stepText, ...options });
     },
     terminate() {
       for (const { reject } of pending.values()) {

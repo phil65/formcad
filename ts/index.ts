@@ -1,4 +1,5 @@
 export { export3mf, exportGlb, toFlatTriangles } from "./exporters.ts";
+export { CAD_RECIPE_SCHEMA } from "./schema.ts";
 export {
   type CadRecipe,
   type EdgeSelectorSpec,
@@ -37,6 +38,7 @@ export {
 export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.ts";
 export type {
   BoundsInfo,
+  CheckInfo,
   CountsInfo,
   Curve3Spec,
   EdgeInfo,

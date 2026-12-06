@@ -296,4 +296,43 @@ export const PRESETS = [
       outputs: ["final"],
     },
   },
+  {
+    id: "coil",
+    label: "Helical Coil & Split Cap",
+    recipe: {
+      name: "helical-coil",
+      params: {
+        coilRadius: 14,
+        wireRadius: 2.2,
+        pitch: 8,
+        turns: 3.5,
+      },
+      steps: [
+        {
+          op: "screwSweep",
+          id: "springRaw",
+          profile: {
+            plane: {
+              origin: ["coilRadius", 0, 0],
+              x: [1, 0, 0],
+              y: [0, 0, 1],
+            },
+            outer: { kind: "circle", radius: "wireRadius" },
+          },
+          pitch: "pitch",
+          turns: "turns",
+          origin: [0, 0, 0],
+          axis: [0, 0, 1],
+        },
+        {
+          op: "style",
+          id: "spring",
+          target: "springRaw",
+          name: "Helical_Spring",
+          color: "#a855f7",
+        },
+      ],
+      outputs: ["spring"],
+    },
+  },
 ];

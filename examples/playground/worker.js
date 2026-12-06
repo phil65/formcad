@@ -1,3 +1,3 @@
-import { startCadWorker } from "/dist/worker.js";
+import { startCadWorker } from "./dist/worker.js";
 
-startCadWorker("/pkg/solidcraft_wasm_bg.wasm");
+startCadWorker(new URL("./pkg/solidcraft_wasm_bg.wasm", import.meta.url));

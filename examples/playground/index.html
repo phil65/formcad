@@ -25,6 +25,7 @@
         --text: #e2e8f0;
         --muted: #8b9bb4;
         --accent: #3b82f6;
+        --warn: #f59e0b;
         --ok: #22c55e;
         --err: #ef4444;
       }
@@ -55,12 +56,13 @@
         justify-content: space-between;
         padding: 12px 14px;
         border-bottom: 1px solid var(--border);
-        gap: 8px;
+        gap: 6px;
       }
       .brand {
         font-weight: 600;
         font-size: 14px;
         letter-spacing: -0.01em;
+        white-space: nowrap;
       }
       .brand span { color: var(--accent); }
       select, button {
@@ -72,6 +74,7 @@
         font: inherit;
         cursor: pointer;
       }
+      select { min-width: 0; flex: 1; }
       button:hover, select:hover { border-color: #3a4860; }
       button.primary {
         background: var(--accent);
@@ -97,7 +100,7 @@
       .params-grid {
         display: grid;
         gap: 6px;
-        max-height: 185px;
+        max-height: 175px;
         overflow-y: auto;
       }
       .param-row {
@@ -129,7 +132,7 @@
         flex: 1;
         display: flex;
         flex-direction: column;
-        min-height: 160px;
+        min-height: 150px;
         padding: 10px 14px;
         border-bottom: 1px solid var(--border);
       }
@@ -175,6 +178,23 @@
         overflow: hidden;
       }
       #viewport { width: 100%; height: 100%; display: block; }
+      .drop-overlay {
+        display: none;
+        position: absolute;
+        inset: 12px;
+        border: 2px dashed var(--accent);
+        border-radius: 12px;
+        background: rgba(11, 14, 20, 0.82);
+        backdrop-filter: blur(6px);
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        font-weight: 500;
+        color: #93c5fd;
+        pointer-events: none;
+        z-index: 20;
+      }
+      .drop-overlay.visible { display: flex; }
       .hud-top {
         position: absolute;
         top: 12px;
@@ -185,6 +205,7 @@
         align-items: center;
         pointer-events: none;
         gap: 8px;
+        flex-wrap: wrap;
       }
       .hud-group {
         display: flex;
@@ -207,17 +228,41 @@
       .hud-bottom {
         position: absolute;
         bottom: 12px;
+        left: 12px;
         right: 12px;
         display: flex;
-        gap: 6px;
+        justify-content: space-between;
+        align-items: flex-end;
+        pointer-events: none;
+        gap: 12px;
       }
+      .hud-bottom .hud-group { pointer-events: auto; }
+      .pick-card {
+        display: none;
+        pointer-events: auto;
+        max-width: 460px;
+        background: rgba(17, 22, 32, 0.92);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        border-radius: 8px;
+        padding: 8px 12px;
+        backdrop-filter: blur(8px);
+        font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #fde68a;
+      }
+      .pick-card.visible { display: block; }
+      .pick-card .pick-meta { color: #cbd5e1; margin-top: 2px; font-size: 11.5px; }
       .hud-bottom button, .hud-top button {
         background: rgba(17, 22, 32, 0.88);
         backdrop-filter: blur(8px);
+        white-space: nowrap;
       }
       button.active {
         border-color: var(--accent);
         color: #93c5fd;
+      }
+      .empty-hint {
+        color: var(--muted);
+        font-size: 12px;
       }
     </style>
   </head>
@@ -241,7 +286,7 @@
         <div class="editor-wrap">
           <div class="section-title">
             <span>Recipe JSON</span>
-            <span>Ctrl+Enter to rebuild</span>
+            <span>Ctrl+Enter · Drop .step on 3D view</span>
           </div>
           <textarea id="recipeEditor" spellcheck="false"></textarea>
           <div id="errorBanner" class="error-banner"></div>
@@ -256,8 +301,9 @@
         </div>
       </aside>
 
-      <main class="viewport-wrap">
+      <main id="viewportWrap" class="viewport-wrap">
         <div id="viewport"></div>
+        <div id="dropOverlay" class="drop-overlay">Drop a .step / .stp file to inspect & convert</div>
 
         <div class="hud-top">
           <div class="hud-group">
@@ -265,6 +311,8 @@
             <span id="timingBadge" class="badge"></span>
           </div>
           <div class="hud-group">
+            <input id="stepFileInput" type="file" accept=".step,.stp" hidden />
+            <button id="importStepBtn" title="Import an ISO 10303-21 STEP file">Import STEP</button>
             <button id="toggleEdgesBtn" class="active">B-Rep Edges</button>
             <button id="toggleWireBtn">Wireframe</button>
             <button id="fitBtn">Fit View</button>
@@ -272,10 +320,16 @@
         </div>
 
         <div class="hud-bottom">
-          <button data-export="step">Export STEP</button>
-          <button data-export="3mf">Export 3MF</button>
-          <button data-export="stl">Export STL</button>
-          <button data-export="glb">Export GLB</button>
+          <div id="pickCard" class="pick-card">
+            <div id="pickTitle"></div>
+            <div id="pickMeta" class="pick-meta"></div>
+          </div>
+          <div class="hud-group">
+            <button data-export="step">Export STEP</button>
+            <button data-export="3mf">Export 3MF</button>
+            <button data-export="stl">Export STL</button>
+            <button data-export="glb">Export GLB</button>
+          </div>
         </div>
       </main>
     </div>
@@ -283,13 +337,19 @@
     <script type="module">
       import * as THREE from "three";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-      import { createCadWorkerClient } from "/dist/worker.js";
+      import { createCadWorkerClient } from "./dist/worker.js";
       import { PRESETS } from "./presets.js";
 
       // -----------------------------------------------------------------------
       // Three.js Z-up CAD Viewport
       // -----------------------------------------------------------------------
+      const viewportWrap = document.getElementById("viewportWrap");
       const container = document.getElementById("viewport");
+      const dropOverlay = document.getElementById("dropOverlay");
+      const pickCard = document.getElementById("pickCard");
+      const pickTitle = document.getElementById("pickTitle");
+      const pickMeta = document.getElementById("pickMeta");
+
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0b0e14);
 
@@ -329,9 +389,119 @@
       const modelGroup = new THREE.Group();
       scene.add(modelGroup);
 
+      const highlightGroup = new THREE.Group();
+      scene.add(highlightGroup);
+
       let showEdges = true;
       let wireframe = false;
       let hasFittedOnce = false;
+      let pickableMeshes = [];
+
+      function fmt(n, digits = 2) {
+        const v = Math.abs(n) < 1e-9 ? 0 : n;
+        return Number(v.toFixed(digits)).toString();
+      }
+
+      function clearGroup(group) {
+        while (group.children.length > 0) {
+          const obj = group.children.pop();
+          obj.traverse((child) => {
+            child.geometry?.dispose?.();
+            if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+            else child.material?.dispose?.();
+          });
+        }
+      }
+
+      function clearSelection() {
+        clearGroup(highlightGroup);
+        pickCard.classList.remove("visible");
+      }
+
+      function highlightFace(body, faceId) {
+        clearGroup(highlightGroup);
+        const { positions, normals, indices, faceIds } = body.mesh;
+        const triPositions = [];
+        const triNormals = [];
+        for (let t = 0; t < faceIds.length; t++) {
+          if (faceIds[t] !== faceId) continue;
+          const i0 = indices[t * 3] * 3;
+          const i1 = indices[t * 3 + 1] * 3;
+          const i2 = indices[t * 3 + 2] * 3;
+          triPositions.push(
+            positions[i0], positions[i0 + 1], positions[i0 + 2],
+            positions[i1], positions[i1 + 1], positions[i1 + 2],
+            positions[i2], positions[i2 + 1], positions[i2 + 2],
+          );
+          triNormals.push(
+            normals[i0], normals[i0 + 1], normals[i0 + 2],
+            normals[i1], normals[i1 + 1], normals[i1 + 2],
+            normals[i2], normals[i2 + 1], normals[i2 + 2],
+          );
+        }
+        if (triPositions.length > 0) {
+          const geom = new THREE.BufferGeometry();
+          geom.setAttribute("position", new THREE.Float32BufferAttribute(triPositions, 3));
+          geom.setAttribute("normal", new THREE.Float32BufferAttribute(triNormals, 3));
+          const mat = new THREE.MeshStandardMaterial({
+            color: 0xf59e0b,
+            emissive: 0xb45309,
+            emissiveIntensity: 0.45,
+            roughness: 0.35,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.85,
+            side: THREE.DoubleSide,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          });
+          highlightGroup.add(new THREE.Mesh(geom, mat));
+        }
+
+        const face = body.topology?.faces?.[faceId];
+        if (face) {
+          pickTitle.textContent = `${body.name || "Body"} · F${face.index} (${face.kind}) · area ${fmt(face.area, 1)} mm²`;
+          const details = [
+            `center [${face.center.map((x) => fmt(x, 1)).join(", ")}]`,
+          ];
+          if (face.normal) details.push(`n [${face.normal.map((x) => fmt(x, 2)).join(", ")}]`);
+          if (face.radius !== undefined) details.push(`r=${fmt(face.radius, 2)} mm`);
+          if (face.edges?.length) details.push(`edges: ${face.edges.map((e) => `E${e}`).join(", ")}`);
+          pickMeta.textContent = details.join(" · ");
+          pickCard.classList.add("visible");
+        }
+      }
+
+      // Click-to-pick B-Rep face via Raycaster (ignores orbit drags)
+      const raycaster = new THREE.Raycaster();
+      let downPos = null;
+      renderer.domElement.addEventListener("pointerdown", (e) => {
+        downPos = { x: e.clientX, y: e.clientY };
+      });
+      renderer.domElement.addEventListener("pointerup", (e) => {
+        if (!downPos) return;
+        const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+        downPos = null;
+        if (moved > 5) return;
+        const rect = renderer.domElement.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(pickableMeshes, false);
+        if (hits.length === 0 || hits[0].faceIndex == null) {
+          clearSelection();
+          return;
+        }
+        const hit = hits[0];
+        const body = hit.object.userData.body;
+        const faceId = body?.mesh?.faceIds?.[hit.faceIndex];
+        if (body && faceId !== undefined) {
+          highlightFace(body, faceId);
+        }
+      });
 
       function fitCamera() {
         const box = new THREE.Box3().setFromObject(modelGroup);
@@ -348,19 +518,10 @@
         controls.update();
       }
 
-      function clearModel() {
-        while (modelGroup.children.length > 0) {
-          const obj = modelGroup.children.pop();
-          obj.traverse((child) => {
-            child.geometry?.dispose?.();
-            if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-            else child.material?.dispose?.();
-          });
-        }
-      }
-
       function renderBodies(bodies) {
-        clearModel();
+        clearSelection();
+        clearGroup(modelGroup);
+        pickableMeshes = [];
         for (const body of bodies) {
           const { positions, normals, indices, edgePolylines } = body.mesh;
           const geom = new THREE.BufferGeometry();
@@ -380,7 +541,9 @@
           });
           const mesh = new THREE.Mesh(geom, mat);
           mesh.name = body.name;
+          mesh.userData.body = body;
           modelGroup.add(mesh);
+          pickableMeshes.push(mesh);
 
           if (showEdges && edgePolylines?.length) {
             const segPts = [];
@@ -432,9 +595,11 @@
       const statusBadge = document.getElementById("statusBadge");
       const timingBadge = document.getElementById("timingBadge");
       const countsBadge = document.getElementById("countsBadge");
+      const stepFileInput = document.getElementById("stepFileInput");
 
       let currentParams = {};
       let lastBodies = [];
+      let importedStep = null; // { text, fileName } when inspecting an imported STEP file
       let buildSeq = 0;
       let debounceTimer = null;
 
@@ -464,6 +629,10 @@
         paramsGrid.innerHTML = "";
         currentParams = {};
         const entries = Object.entries(recipe.params ?? {});
+        if (entries.length === 0) {
+          paramsGrid.innerHTML = `<div class="empty-hint">No numeric parameters (or viewing imported STEP)</div>`;
+          return;
+        }
         for (const [key, raw] of entries) {
           if (typeof raw !== "number") continue;
           currentParams[key] = raw;
@@ -507,7 +676,21 @@
         return JSON.parse(recipeEditor.value);
       }
 
+      function applyWorkerResult(res, dt) {
+        lastBodies = res.bodies;
+        renderBodies(res.bodies);
+        const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
+        const allManifold = res.bodies.every((b) => b.measure.isManifold);
+        setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
+        timingBadge.textContent = `${dt} ms · ${res.bodies.length} body · ${totalTris.toLocaleString()} tris`;
+        countsBadge.textContent = res.bodies
+          .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
+          .join(" + ");
+        summaryBox.textContent = res.summary;
+      }
+
       async function rebuild() {
+        importedStep = null;
         const seq = ++buildSeq;
         let recipe;
         try {
@@ -521,22 +704,38 @@
         setStatus("Evaluating B-Rep…", "busy");
         const t0 = performance.now();
         try {
-          const res = await cad.runRecipe(recipe, { paramOverrides: currentParams });
+          const res = await cad.runRecipe(recipe, {
+            paramOverrides: currentParams,
+            includeTopology: true,
+          });
           if (seq !== buildSeq) return;
-          const dt = Math.round(performance.now() - t0);
-          lastBodies = res.bodies;
-          renderBodies(res.bodies);
-          const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
-          const allManifold = res.bodies.every((b) => b.measure.isManifold);
-          setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
-          timingBadge.textContent = `${dt} ms · ${res.bodies.length} body · ${totalTris.toLocaleString()} tris`;
-          countsBadge.textContent = res.bodies
-            .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
-            .join(" + ");
-          summaryBox.textContent = res.summary;
+          applyWorkerResult(res, Math.round(performance.now() - t0));
         } catch (err) {
           if (seq !== buildSeq) return;
           setStatus("Build failed", "err");
+          showError(err.message);
+        }
+      }
+
+      async function loadStepFile(file) {
+        const text = await file.text();
+        importedStep = { text, fileName: file.name };
+        const seq = ++buildSeq;
+        showError("");
+        paramsGrid.innerHTML = `<div class="empty-hint">Imported STEP: ${file.name} (click any face to inspect)</div>`;
+        setStatus(`Importing ${file.name}…`, "busy");
+        const t0 = performance.now();
+        try {
+          const res = await cad.importStep(text, {
+            fileName: file.name,
+            includeTopology: true,
+          });
+          if (seq !== buildSeq) return;
+          hasFittedOnce = false;
+          applyWorkerResult(res, Math.round(performance.now() - t0));
+        } catch (err) {
+          if (seq !== buildSeq) return;
+          setStatus("STEP import failed", "err");
           showError(err.message);
         }
       }
@@ -571,6 +770,32 @@
         }
       });
 
+      document.getElementById("importStepBtn").addEventListener("click", () => stepFileInput.click());
+      stepFileInput.addEventListener("change", () => {
+        const file = stepFileInput.files?.[0];
+        if (file) loadStepFile(file);
+        stepFileInput.value = "";
+      });
+
+      let dragDepth = 0;
+      viewportWrap.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        dragDepth++;
+        dropOverlay.classList.add("visible");
+      });
+      viewportWrap.addEventListener("dragover", (e) => e.preventDefault());
+      viewportWrap.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropOverlay.classList.remove("visible");
+      });
+      viewportWrap.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.remove("visible");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) loadStepFile(file);
+      });
+
       document.getElementById("toggleEdgesBtn").addEventListener("click", (e) => {
         showEdges = !showEdges;
         e.currentTarget.classList.toggle("active", showEdges);
@@ -586,18 +811,24 @@
       for (const btn of document.querySelectorAll("[data-export]")) {
         btn.addEventListener("click", async () => {
           const fmt = btn.dataset.export;
-          let recipe;
-          try {
-            recipe = parseEditorRecipe();
-          } catch {
-            return;
-          }
           setStatus(`Exporting ${fmt.toUpperCase()}…`, "busy");
           try {
-            const res = await cad.runRecipe(recipe, {
-              paramOverrides: currentParams,
-              exportFormat: fmt,
-            });
+            let res;
+            let baseName;
+            if (importedStep) {
+              baseName = importedStep.fileName.replace(/\.(step|stp)$/i, "");
+              res = await cad.importStep(importedStep.text, {
+                fileName: importedStep.fileName,
+                exportFormat: fmt,
+              });
+            } else {
+              const recipe = parseEditorRecipe();
+              baseName = recipe.name ?? "model";
+              res = await cad.runRecipe(recipe, {
+                paramOverrides: currentParams,
+                exportFormat: fmt,
+              });
+            }
             const blob =
               typeof res.exported === "string"
                 ? new Blob([res.exported], { type: "text/plain" })
@@ -605,7 +836,7 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `${recipe.name ?? "model"}.${fmt}`;
+            a.download = `${baseName}.${fmt}`;
             a.click();
             URL.revokeObjectURL(url);
             setStatus("Manifold B-Rep", "ok");

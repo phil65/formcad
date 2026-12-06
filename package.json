@@ -29,6 +29,7 @@
     "build:wasm": "bash scripts/build-wasm.sh",
     "build:ts": "tsc -p tsconfig.build.json",
     "build": "bun run build:wasm && bun run build:ts",
+    "playground": "bun run examples/playground/serve.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

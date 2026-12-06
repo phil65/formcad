@@ -83,9 +83,10 @@ Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.129`),
 
 ```sh
 bun install
-bun run build:wasm   # builds pkg/solidcraft_wasm.{js,d.ts,_bg.wasm}
+bun run build        # builds pkg/ (WASM) + dist/ (TypeScript)
 bun run typecheck
 bun test
+bun run playground   # opens interactive 3D playground at http://localhost:4173
 ```
 
 ## License

@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>solidcraft-wasm Playground</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e14'/%3E%3Cpath d='M16 5l10 5.5v11L16 27 6 21.5v-11z' fill='%233b82f6' fill-opacity='.25' stroke='%233b82f6' stroke-width='2'/%3E%3C/svg%3E"
+    />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://esm.sh/three@0.172.0",
+          "three/addons/": "https://esm.sh/three@0.172.0/examples/jsm/"
+        }
+      }
+    </script>
+    <style>
+      :root {
+        --bg: #0b0e14;
+        --panel: #111620;
+        --border: #222b3a;
+        --text: #e2e8f0;
+        --muted: #8b9bb4;
+        --accent: #3b82f6;
+        --ok: #22c55e;
+        --err: #ef4444;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 420px 1fr;
+        height: 100%;
+      }
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+        gap: 8px;
+      }
+      .brand {
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+      }
+      .brand span { color: var(--accent); }
+      select, button {
+        background: #1a2232;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover, select:hover { border-color: #3a4860; }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 500;
+      }
+      button.primary:hover { filter: brightness(1.08); }
+      .section {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .section-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .params-grid {
+        display: grid;
+        gap: 6px;
+        max-height: 185px;
+        overflow-y: auto;
+      }
+      .param-row {
+        display: grid;
+        grid-template-columns: 110px 1fr 56px;
+        align-items: center;
+        gap: 8px;
+      }
+      .param-row label {
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .param-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+      .param-row input[type="number"] {
+        width: 56px;
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 2px 5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        text-align: right;
+      }
+      .editor-wrap {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 160px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      textarea {
+        flex: 1;
+        width: 100%;
+        resize: none;
+        background: var(--bg);
+        color: #cbd5e1;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 10px;
+        font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+        tab-size: 2;
+      }
+      textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+      .error-banner {
+        display: none;
+        margin-top: 8px;
+        padding: 8px 10px;
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.45);
+        color: #fecaca;
+        border-radius: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        white-space: pre-wrap;
+        max-height: 90px;
+        overflow: auto;
+      }
+      .summary {
+        max-height: 145px;
+        overflow: auto;
+        font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #94a3b8;
+        white-space: pre-wrap;
+        margin: 0;
+      }
+      .viewport-wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      #viewport { width: 100%; height: 100%; display: block; }
+      .hud-top {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        pointer-events: none;
+        gap: 8px;
+      }
+      .hud-group {
+        display: flex;
+        gap: 6px;
+        pointer-events: auto;
+        align-items: center;
+      }
+      .badge {
+        background: rgba(17, 22, 32, 0.86);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: var(--muted);
+        backdrop-filter: blur(8px);
+      }
+      .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+      .badge.busy { color: #93c5fd; border-color: rgba(59, 130, 246, 0.4); }
+      .badge.err { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+      .hud-bottom {
+        position: absolute;
+        bottom: 12px;
+        right: 12px;
+        display: flex;
+        gap: 6px;
+      }
+      .hud-bottom button, .hud-top button {
+        background: rgba(17, 22, 32, 0.88);
+        backdrop-filter: blur(8px);
+      }
+      button.active {
+        border-color: var(--accent);
+        color: #93c5fd;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="header">
+          <div class="brand">solidcraft<span>-wasm</span></div>
+          <select id="presetSelect" aria-label="Preset"></select>
+          <button id="runBtn" class="primary" title="Ctrl/Cmd+Enter">Run</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">
+            <span>Parameters</span>
+            <span id="paramHint">mm / count</span>
+          </div>
+          <div id="paramsGrid" class="params-grid"></div>
+        </div>
+
+        <div class="editor-wrap">
+          <div class="section-title">
+            <span>Recipe JSON</span>
+            <span>Ctrl+Enter to rebuild</span>
+          </div>
+          <textarea id="recipeEditor" spellcheck="false"></textarea>
+          <div id="errorBanner" class="error-banner"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">
+            <span>Exact B-Rep Inspector</span>
+            <span id="countsBadge"></span>
+          </div>
+          <pre id="summaryBox" class="summary">Loading WASM kernel…</pre>
+        </div>
+      </aside>
+
+      <main class="viewport-wrap">
+        <div id="viewport"></div>
+
+        <div class="hud-top">
+          <div class="hud-group">
+            <span id="statusBadge" class="badge busy">Initializing solidcore WASM…</span>
+            <span id="timingBadge" class="badge"></span>
+          </div>
+          <div class="hud-group">
+            <button id="toggleEdgesBtn" class="active">B-Rep Edges</button>
+            <button id="toggleWireBtn">Wireframe</button>
+            <button id="fitBtn">Fit View</button>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <button data-export="step">Export STEP</button>
+          <button data-export="3mf">Export 3MF</button>
+          <button data-export="stl">Export STL</button>
+          <button data-export="glb">Export GLB</button>
+        </div>
+      </main>
+    </div>
+
+    <script type="module">
+      import * as THREE from "three";
+      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import { createCadWorkerClient } from "/dist/worker.js";
+      import { PRESETS } from "./presets.js";
+
+      // -----------------------------------------------------------------------
+      // Three.js Z-up CAD Viewport
+      // -----------------------------------------------------------------------
+      const container = document.getElementById("viewport");
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b0e14);
+
+      const camera = new THREE.PerspectiveCamera(
+        38,
+        container.clientWidth / container.clientHeight,
+        0.1,
+        5000,
+      );
+      camera.up.set(0, 0, 1);
+      camera.position.set(110, -110, 85);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      container.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      scene.add(new THREE.HemisphereLight(0xeef6ff, 0x1e293b, 1.1));
+      const key = new THREE.DirectionalLight(0xffffff, 1.4);
+      key.position.set(120, -90, 180);
+      scene.add(key);
+      const fill = new THREE.DirectionalLight(0x93c5fd, 0.55);
+      fill.position.set(-120, 110, 60);
+      scene.add(fill);
+
+      const grid = new THREE.GridHelper(200, 20, 0x334155, 0x1a2232);
+      grid.rotation.x = Math.PI / 2; // XY plane (Z up)
+      scene.add(grid);
+      scene.add(new THREE.AxesHelper(25));
+
+      const modelGroup = new THREE.Group();
+      scene.add(modelGroup);
+
+      let showEdges = true;
+      let wireframe = false;
+      let hasFittedOnce = false;
+
+      function fitCamera() {
+        const box = new THREE.Box3().setFromObject(modelGroup);
+        if (box.isEmpty()) return;
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z, 10);
+        const dist = maxDim * 1.9;
+        controls.target.copy(center);
+        camera.position.set(center.x + dist * 0.72, center.y - dist * 0.72, center.z + dist * 0.56);
+        camera.near = Math.max(0.1, maxDim / 500);
+        camera.far = Math.max(2000, maxDim * 40);
+        camera.updateProjectionMatrix();
+        controls.update();
+      }
+
+      function clearModel() {
+        while (modelGroup.children.length > 0) {
+          const obj = modelGroup.children.pop();
+          obj.traverse((child) => {
+            child.geometry?.dispose?.();
+            if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+            else child.material?.dispose?.();
+          });
+        }
+      }
+
+      function renderBodies(bodies) {
+        clearModel();
+        for (const body of bodies) {
+          const { positions, normals, indices, edgePolylines } = body.mesh;
+          const geom = new THREE.BufferGeometry();
+          geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+          geom.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+          geom.setIndex(new THREE.BufferAttribute(indices, 1));
+
+          const [r, g, b] = body.color ?? [148, 163, 184];
+          const mat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(r / 255, g / 255, b / 255),
+            roughness: 0.42,
+            metalness: 0.18,
+            wireframe,
+            polygonOffset: true,
+            polygonOffsetFactor: 1,
+            polygonOffsetUnits: 1,
+          });
+          const mesh = new THREE.Mesh(geom, mat);
+          mesh.name = body.name;
+          modelGroup.add(mesh);
+
+          if (showEdges && edgePolylines?.length) {
+            const segPts = [];
+            for (const poly of edgePolylines) {
+              for (let i = 0; i + 1 < poly.length; i++) {
+                segPts.push(...poly[i], ...poly[i + 1]);
+              }
+            }
+            if (segPts.length > 0) {
+              const edgeGeom = new THREE.BufferGeometry();
+              edgeGeom.setAttribute("position", new THREE.Float32BufferAttribute(segPts, 3));
+              const edgeMat = new THREE.LineBasicMaterial({
+                color: 0x0f172a,
+                transparent: true,
+                opacity: 0.72,
+              });
+              modelGroup.add(new THREE.LineSegments(edgeGeom, edgeMat));
+            }
+          }
+        }
+        if (!hasFittedOnce) {
+          fitCamera();
+          hasFittedOnce = true;
+        }
+      }
+
+      window.addEventListener("resize", () => {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      });
+
+      (function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+      })();
+
+      // -----------------------------------------------------------------------
+      // Worker Client & UI Binding
+      // -----------------------------------------------------------------------
+      const cad = createCadWorkerClient(new Worker("./worker.js", { type: "module" }));
+
+      const presetSelect = document.getElementById("presetSelect");
+      const paramsGrid = document.getElementById("paramsGrid");
+      const recipeEditor = document.getElementById("recipeEditor");
+      const errorBanner = document.getElementById("errorBanner");
+      const summaryBox = document.getElementById("summaryBox");
+      const statusBadge = document.getElementById("statusBadge");
+      const timingBadge = document.getElementById("timingBadge");
+      const countsBadge = document.getElementById("countsBadge");
+
+      let currentParams = {};
+      let lastBodies = [];
+      let buildSeq = 0;
+      let debounceTimer = null;
+
+      for (const p of PRESETS) {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.label;
+        presetSelect.appendChild(opt);
+      }
+
+      function setStatus(text, cls) {
+        statusBadge.textContent = text;
+        statusBadge.className = `badge ${cls}`;
+      }
+
+      function showError(msg) {
+        if (!msg) {
+          errorBanner.style.display = "none";
+          errorBanner.textContent = "";
+        } else {
+          errorBanner.style.display = "block";
+          errorBanner.textContent = msg;
+        }
+      }
+
+      function buildParamSliders(recipe) {
+        paramsGrid.innerHTML = "";
+        currentParams = {};
+        const entries = Object.entries(recipe.params ?? {});
+        for (const [key, raw] of entries) {
+          if (typeof raw !== "number") continue;
+          currentParams[key] = raw;
+          const isCount = /count/i.test(key);
+          const step = isCount ? 1 : raw < 10 ? 0.5 : 1;
+          const min = isCount ? 2 : Math.max(step, Math.floor((raw * 0.35) / step) * step);
+          const max = isCount ? Math.max(12, raw * 2) : Math.ceil(Math.max(raw * 2, raw + 10) / step) * step;
+
+          const row = document.createElement("div");
+          row.className = "param-row";
+          const label = document.createElement("label");
+          label.textContent = key;
+          const range = document.createElement("input");
+          range.type = "range";
+          range.min = String(min);
+          range.max = String(max);
+          range.step = String(step);
+          range.value = String(raw);
+          const num = document.createElement("input");
+          num.type = "number";
+          num.step = String(step);
+          num.value = String(raw);
+
+          const onVal = (v) => {
+            const parsed = Number(v);
+            if (!Number.isFinite(parsed)) return;
+            currentParams[key] = parsed;
+            range.value = String(parsed);
+            num.value = String(parsed);
+            scheduleBuild();
+          };
+          range.addEventListener("input", () => onVal(range.value));
+          num.addEventListener("change", () => onVal(num.value));
+
+          row.append(label, range, num);
+          paramsGrid.appendChild(row);
+        }
+      }
+
+      function parseEditorRecipe() {
+        return JSON.parse(recipeEditor.value);
+      }
+
+      async function rebuild() {
+        const seq = ++buildSeq;
+        let recipe;
+        try {
+          recipe = parseEditorRecipe();
+        } catch (err) {
+          setStatus("JSON syntax error", "err");
+          showError(err.message);
+          return;
+        }
+        showError("");
+        setStatus("Evaluating B-Rep…", "busy");
+        const t0 = performance.now();
+        try {
+          const res = await cad.runRecipe(recipe, { paramOverrides: currentParams });
+          if (seq !== buildSeq) return;
+          const dt = Math.round(performance.now() - t0);
+          lastBodies = res.bodies;
+          renderBodies(res.bodies);
+          const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
+          const allManifold = res.bodies.every((b) => b.measure.isManifold);
+          setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
+          timingBadge.textContent = `${dt} ms · ${res.bodies.length} body · ${totalTris.toLocaleString()} tris`;
+          countsBadge.textContent = res.bodies
+            .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
+            .join(" + ");
+          summaryBox.textContent = res.summary;
+        } catch (err) {
+          if (seq !== buildSeq) return;
+          setStatus("Build failed", "err");
+          showError(err.message);
+        }
+      }
+
+      function scheduleBuild() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(rebuild, 120);
+      }
+
+      function loadPreset(id) {
+        const preset = PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+        recipeEditor.value = JSON.stringify(preset.recipe, null, 2);
+        buildParamSliders(preset.recipe);
+        hasFittedOnce = false;
+        rebuild();
+      }
+
+      presetSelect.addEventListener("change", () => loadPreset(presetSelect.value));
+      document.getElementById("runBtn").addEventListener("click", () => {
+        try {
+          buildParamSliders(parseEditorRecipe());
+        } catch {}
+        rebuild();
+      });
+      recipeEditor.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          e.preventDefault();
+          try {
+            buildParamSliders(parseEditorRecipe());
+          } catch {}
+          rebuild();
+        }
+      });
+
+      document.getElementById("toggleEdgesBtn").addEventListener("click", (e) => {
+        showEdges = !showEdges;
+        e.currentTarget.classList.toggle("active", showEdges);
+        renderBodies(lastBodies);
+      });
+      document.getElementById("toggleWireBtn").addEventListener("click", (e) => {
+        wireframe = !wireframe;
+        e.currentTarget.classList.toggle("active", wireframe);
+        renderBodies(lastBodies);
+      });
+      document.getElementById("fitBtn").addEventListener("click", fitCamera);
+
+      for (const btn of document.querySelectorAll("[data-export]")) {
+        btn.addEventListener("click", async () => {
+          const fmt = btn.dataset.export;
+          let recipe;
+          try {
+            recipe = parseEditorRecipe();
+          } catch {
+            return;
+          }
+          setStatus(`Exporting ${fmt.toUpperCase()}…`, "busy");
+          try {
+            const res = await cad.runRecipe(recipe, {
+              paramOverrides: currentParams,
+              exportFormat: fmt,
+            });
+            const blob =
+              typeof res.exported === "string"
+                ? new Blob([res.exported], { type: "text/plain" })
+                : new Blob([res.exported], { type: "application/octet-stream" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${recipe.name ?? "model"}.${fmt}`;
+            a.click();
+            URL.revokeObjectURL(url);
+            setStatus("Manifold B-Rep", "ok");
+          } catch (err) {
+            setStatus("Export failed", "err");
+            showError(err.message);
+          }
+        });
+      }
+
+      loadPreset(PRESETS[0].id);
+    </script>
+  </body>
+</html>

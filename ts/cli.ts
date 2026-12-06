@@ -5,19 +5,14 @@ import {
   analyzeAssembly,
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,
-  export3mfAssembly,
-  exportGlbAssembly,
-  exportStepAssembly,
   importStep,
   init,
-  projectFourViewSvg,
-  renderPreviewPng,
-  renderTurntableApng,
   runRecipe,
   type Solid,
   summarizeScene,
   validateRecipe,
 } from "./index.js";
+import { encodeExportFile, exportByteLength } from "./export-file.js";
 import { startMcpStdioServer } from "./mcp.js";
 
 function usage(): string {
@@ -68,6 +63,9 @@ async function loadInput(filePath: string, params: Record<string, number>) {
   const text = await fs.readFile(filePath, "utf8");
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".step" || ext === ".stp") {
+    if (Object.keys(params).length > 0) {
+      throw new Error("--param only applies to recipes, not STEP files");
+    }
     const solids = importStep(text);
     return {
       solids,
@@ -79,6 +77,13 @@ async function loadInput(filePath: string, params: Record<string, number>) {
   }
   const raw: unknown = JSON.parse(text);
   assertValidRecipe(raw);
+  const declared = Object.keys(raw.params ?? {});
+  const unknown = Object.keys(params).filter((k) => !declared.includes(k));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown --param ${unknown.join(", ")} (recipe parameters: ${declared.join(", ") || "none"})`,
+    );
+  }
   const res = runRecipe(raw, params);
   return {
     solids: res.outputs,
@@ -88,40 +93,9 @@ async function loadInput(filePath: string, params: Record<string, number>) {
 }
 
 async function writeExport(solids: readonly Solid[], outPath: string): Promise<number> {
-  const ext = path.extname(outPath).toLowerCase();
-  let data: string | Uint8Array;
-  switch (ext) {
-    case ".step":
-    case ".stp":
-      data = exportStepAssembly(solids, path.basename(outPath));
-      break;
-    case ".3mf":
-      data = export3mfAssembly(solids);
-      break;
-    case ".glb":
-      data = exportGlbAssembly(solids);
-      break;
-    case ".svg":
-      if (solids.length === 0) throw new Error("SVG export requires at least 1 output body");
-      data = projectFourViewSvg(solids[0], { title: path.basename(outPath, ext) });
-      break;
-    case ".png":
-      data = renderPreviewPng(solids);
-      break;
-    case ".apng":
-      data = renderTurntableApng(solids);
-      break;
-    case ".stl":
-      if (solids.length !== 1) {
-        throw new Error(`STL export requires exactly 1 output body (got ${solids.length}); use .3mf or .step for assemblies`);
-      }
-      data = solids[0].toStl();
-      break;
-    default:
-      throw new Error(`Unsupported export extension "${ext}" (use .step, .3mf, .stl, .glb, .svg, .png, or .apng)`);
-  }
+  const data = encodeExportFile(solids, outPath);
   await fs.writeFile(outPath, data);
-  return typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
+  return exportByteLength(data);
 }
 
 async function main() {

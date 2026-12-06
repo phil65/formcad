@@ -1,3 +1,5 @@
+import { ValidationError } from "./errors.js";
+
 export interface DisposableSolid {
   dispose(): void;
   readonly isDisposed: boolean;
@@ -51,8 +53,18 @@ function isDisposableSolid(val: unknown): val is DisposableSolid {
   );
 }
 
+function isThenable(val: unknown): boolean {
+  return (
+    (typeof val === "object" || typeof val === "function") &&
+    val !== null &&
+    typeof (val as { then?: unknown }).then === "function"
+  );
+}
+
 /**
  * Runs `fn` inside an automatic WASM memory scope.
+ * `fn` must be synchronous: solids created after an `await` cannot be tracked, so an async
+ * `fn` (one returning a Promise) is rejected with a `ValidationError`.
  * Every intermediate `Solid` created inside `fn` (including in long chained calls like
  * `Solid.box(...).fillet(...).subtract(...)`) is automatically disposed on exit,
  * while the returned `Solid` (or `Solid[]`) and any `scope.keep(...)` handles are preserved.
@@ -63,6 +75,12 @@ export function withScope<T>(fn: (scope: CadScope) => T): T {
   activeScopes.push(tracked);
   try {
     const result = fn(scope);
+    if (isThenable(result)) {
+      throw new ValidationError(
+        "withScope() callback must be synchronous (it returned a Promise); solids created after an `await` would escape the scope",
+        { op: "withScope", hint: "Await outside withScope(), or dispose solids explicitly in async code." },
+      );
+    }
     if (isDisposableSolid(result)) {
       scope.keep(result);
     } else if (Array.isArray(result)) {

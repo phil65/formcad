@@ -6,6 +6,7 @@ import {
   RecipeCache,
   runRecipe,
   Solid,
+  TopologySelectorError,
   ValidationError,
   withScope,
 } from "../ts/index.js";
@@ -71,5 +72,41 @@ describe("MCP stdio server", () => {
     const lines = out.trim().split("\n").map((l) => JSON.parse(l));
     expect(lines.map((l) => l.error?.code ?? "ok")).toEqual([-32600, -32600, "ok"]);
     expect(lines[2].id).toBe(7);
+  });
+});
+
+describe("follow-up hardening", () => {
+  test("out-of-range topology indices name the bad index", () => {
+    const b = Solid.box(10, 10, 10);
+    try {
+      expect(() => b.fillet([0, 99], 1)).toThrow(/edge index out of range: 99 \(solid has 12 edges/);
+      expect(() => b.shell([-1], -1)).toThrow(TopologySelectorError);
+      expect(() =>
+        runRecipe({
+          steps: [
+            { op: "box", id: "b", size: [10, 10, 10] },
+            { op: "fillet", id: "f", target: "b", edges: [0, 42], radius: 1 },
+          ],
+        } as never),
+      ).toThrow(/edge index out of range: 42/);
+    } finally {
+      b.dispose();
+    }
+  });
+
+  test("withScope rejects async callbacks", () => {
+    expect(() => withScope(async () => 1)).toThrow(/must be synchronous/);
+  });
+
+  test("CLI rejects unknown --param keys", async () => {
+    const dir = await import("node:os").then((os) => os.tmpdir());
+    const file = `${dir}/formcad-param-${process.pid}.json`;
+    await Bun.write(file, JSON.stringify({ params: { w: 10 }, steps: [{ op: "box", id: "b", size: ["w", 10, 10] }] }));
+    const run = (...args: string[]) => Bun.spawnSync(["bun", "ts/cli.ts", "build", file, ...args]);
+    const bad = run("--param", "wq=50");
+    expect(bad.exitCode).toBe(1);
+    expect(bad.stderr.toString()).toContain("Unknown --param wq (recipe parameters: w)");
+    expect(run("--param", "w=50").exitCode).toBe(0);
+    await import("node:fs/promises").then((fs) => fs.rm(file));
   });
 });

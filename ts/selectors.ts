@@ -1,3 +1,4 @@
+import { TopologySelectorError } from "./errors.js";
 import type { EdgeInfo, FaceInfo, TopologyInfo, Vec3 } from "./types.js";
 
 export type AxisName = "x" | "y" | "z" | "X" | "Y" | "Z";
@@ -405,20 +406,43 @@ export class FaceQuery {
 export type EdgeSelectorFn = (q: EdgeQuery) => EdgeQuery | number[];
 export type FaceSelectorFn = (q: FaceQuery) => FaceQuery | number[];
 
+/**
+ * Throws `TopologySelectorError` if any explicit index is not an integer in `0..count-1`
+ * (the kernel would only report a generic "invalid argument").
+ */
+export function checkTopologyIndices(
+  entity: "edge" | "face",
+  ids: readonly number[],
+  count: number,
+): void {
+  const bad = ids.filter((i) => !Number.isInteger(i) || i < 0 || i >= count);
+  if (bad.length > 0) {
+    const prefix = entity === "edge" ? "E" : "F";
+    throw new TopologySelectorError(
+      entity,
+      `${entity} index out of range: ${bad.join(", ")} (solid has ${count} ${entity}s, ${prefix}0..${prefix}${count - 1})`,
+    );
+  }
+}
+
 export function resolveEdgeIndices(
   topo: TopologyInfo,
   selector: number[] | EdgeSelectorFn,
 ): number[] {
-  if (Array.isArray(selector)) return selector;
-  const res = selector(new EdgeQuery(topo.edges));
-  return Array.isArray(res) ? res : res.resolve();
+  const ids = Array.isArray(selector)
+    ? selector
+    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new EdgeQuery(topo.edges)));
+  checkTopologyIndices("edge", ids, topo.edges.length);
+  return ids;
 }
 
 export function resolveFaceIndices(
   topo: TopologyInfo,
   selector: number[] | FaceSelectorFn,
 ): number[] {
-  if (Array.isArray(selector)) return selector;
-  const res = selector(new FaceQuery(topo.faces));
-  return Array.isArray(res) ? res : res.resolve();
+  const ids = Array.isArray(selector)
+    ? selector
+    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new FaceQuery(topo.faces)));
+  checkTopologyIndices("face", ids, topo.faces.length);
+  return ids;
 }

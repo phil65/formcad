@@ -14,7 +14,7 @@ import {
   stepperMountPlate,
 } from "./parts.js";
 import { buildFilletedPolygonSegments } from "./path2d.js";
-import { type AxisName, EdgeQuery, FaceQuery } from "./selectors.js";
+import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
 import { type AxisAlign, Solid, type StackSide } from "./solid.js";
 import { summarizeScene } from "./summary.js";
@@ -269,7 +269,10 @@ function resolveEdgeSpec(
   params: Record<string, number>,
 ): EdgeQuery {
   const all = new EdgeQuery(topo.edges);
-  if (Array.isArray(spec)) return all.indices(...spec);
+  if (Array.isArray(spec)) {
+    checkTopologyIndices("edge", spec, topo.edges.length);
+    return all.indices(...spec);
+  }
   if (typeof spec === "string") {
     switch (spec) {
       case "all":
@@ -330,7 +333,10 @@ function resolveFaceSpec(
   params: Record<string, number>,
 ): FaceQuery {
   const all = new FaceQuery(topo.faces);
-  if (Array.isArray(spec)) return all.indices(...spec);
+  if (Array.isArray(spec)) {
+    checkTopologyIndices("face", spec, topo.faces.length);
+    return all.indices(...spec);
+  }
   if (typeof spec === "string") {
     switch (spec) {
       case "all":

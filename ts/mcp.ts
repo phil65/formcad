@@ -2,6 +2,7 @@
 import { analyzeAssembly, MATERIALS, type MaterialName } from "./analyze.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
+import { encodeExportFile, exportByteLength } from "./export-file.js";
 import {
   applyRecipePatches,
   type CadRecipe,
@@ -22,9 +23,6 @@ import {
   validateRecipe,
 } from "./schema.js";
 import {
-  export3mfAssembly,
-  exportGlbAssembly,
-  exportStepAssembly,
   importStep,
   init,
   type Solid,
@@ -432,59 +430,13 @@ async function writeModelArtifact(
   solids: readonly Solid[],
   outputPath: string,
 ): Promise<{ path: string; bytes: number }> {
+  const data = encodeExportFile(solids, outputPath);
   const nodeFsSpec = "node:fs/promises";
-  const nodePathSpec = "node:path";
   const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
     writeFile(p: string, d: string | Uint8Array): Promise<void>;
   };
-  const pathMod = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodePathSpec)) as {
-    extname(p: string): string;
-    basename(p: string, ext?: string): string;
-  };
-  const ext = pathMod.extname(outputPath).toLowerCase();
-  let data: string | Uint8Array;
-  switch (ext) {
-    case ".step":
-    case ".stp":
-      data = exportStepAssembly(solids, pathMod.basename(outputPath));
-      break;
-    case ".3mf":
-      data = export3mfAssembly(solids);
-      break;
-    case ".glb":
-      data = exportGlbAssembly(solids);
-      break;
-    case ".svg":
-      if (solids.length === 0) {
-        throw new ValidationError("SVG export requires at least 1 output body.", { op: "export" });
-      }
-      data = projectFourViewSvg(solids[0], { title: pathMod.basename(outputPath, ext) });
-      break;
-    case ".png":
-      data = renderPreviewPng(solids);
-      break;
-    case ".apng":
-      data = renderTurntableApng(solids);
-      break;
-    case ".stl":
-      if (solids.length !== 1) {
-        throw new ValidationError(
-          `STL export requires exactly 1 output body (got ${solids.length}); use .3mf or .step for assemblies.`,
-          { op: "export" },
-        );
-      }
-      data = solids[0].toStl();
-      break;
-    default:
-      throw new ValidationError(
-        `Unsupported extension "${ext}" (use .step, .3mf, .stl, .glb, .svg, .png, or .apng).`,
-        { op: "export" },
-      );
-  }
   await fs.writeFile(outputPath, data);
-  const bytes =
-    typeof data === "string" ? new TextEncoder().encode(data).byteLength : data.byteLength;
-  return { path: outputPath, bytes };
+  return { path: outputPath, bytes: exportByteLength(data) };
 }
 
 export interface McpHandlerOptions {

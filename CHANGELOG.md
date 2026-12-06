@@ -2,6 +2,21 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- MCP stdio server no longer crashes on a non-object request line, and a failing request no longer stalls all later requests.
+- `RecipeCache` entries survive `runRecipe()` inside `withScope()` (were disposed on scope exit).
+- `CadScope.keep()` works when called from a nested scope.
+- Recipe selectors: unknown selector strings raise `ValidationError`; expression functions and body ids no longer resolve to `Object.prototype` members.
+
+### Changed
+- Explicit edge/face indices are range-checked and raise `TopologySelectorError` naming the bad index.
+- `withScope()` rejects async callbacks with `ValidationError`.
+- CLI: `--param` with a key the recipe does not declare (or on a STEP input) is an error.
+- CLI and MCP share one export encoder (`ts/export-file.ts`).
+- CI: read-only token by default; release moved to its own job with `contents: write`.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

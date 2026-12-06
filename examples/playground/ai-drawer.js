@@ -356,7 +356,7 @@ export function mountAiDrawer({
     populateModelPresets(settings.provider);
 
     const origin = location.origin && location.origin !== "null" ? location.origin : "https://phil65.github.io";
-    bridgeCmdEl.textContent = `npx acp-web bridge --agent claude-agent-acp --allow-origin ${origin}`;
+    bridgeCmdEl.textContent = `npx acp-web bridge --agent claude-agent-acp --unset-env ANTHROPIC_API_KEY --allow-origin ${origin}`;
 
     settingsPanel.style.display = settingsExpanded ? "flex" : "none";
     updateConnectionBadge();

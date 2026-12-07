@@ -133,6 +133,33 @@ describe("runRecipeAsync", () => {
     expect(liveSolidCount()).toBe(before);
   });
 
+  test("two builds sharing one small cache never dispose each other's solids", async () => {
+    const before = liveSolidCount();
+    const sized = (n: number): CadRecipe => {
+      const r = chain(n);
+      return { ...r, params: { s: 10 }, steps: [{ op: "box", id: "s0", size: ["s", "s", "s"] }, ...r.steps.slice(1)] };
+    };
+    const cache = new RecipeCache(4); // smaller than either build: they evict each other's entries
+    const ctrl = new AbortController();
+    const runs = [
+      runRecipeAsync(sized(12), { cache, paramOverrides: { s: 10 } }),
+      runRecipeAsync(sized(12), { cache, paramOverrides: { s: 20 } }),
+      runRecipeAsync(sized(12), { cache, paramOverrides: { s: 30 }, signal: ctrl.signal }),
+    ];
+    for (let i = 0; i < 5; i++) await yieldToEventLoop();
+    ctrl.abort();
+    const [a, b, c] = await Promise.allSettled(runs);
+    expect(c.status).toBe("rejected");
+    if (a.status !== "fulfilled" || b.status !== "fulfilled") throw new Error("build failed");
+    expect(a.value.outputs[0].measure().volume).toBeCloseTo(1000, 6);
+    expect(b.value.outputs[0].measure().volume).toBeCloseTo(8000, 6);
+    a.value.dispose();
+    b.value.dispose();
+    expect(cache.size).toBeLessThanOrEqual(4);
+    cache.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
   test("errors keep their type; validation still fails before any step", async () => {
     await expect(runRecipeAsync({ steps: [] } as unknown as CadRecipe)).rejects.toThrow(
       "at least one step",

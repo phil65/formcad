@@ -511,6 +511,116 @@ describe("createCadWorkerClient reentrancy", () => {
   });
 });
 
+describe("createCadWorkerClient reentrancy (review)", () => {
+  test("terminate() inside the factory rejects the request and terminates the new worker", async () => {
+    const pool = mockPool();
+    let client: ReturnType<typeof createCadWorkerClient> | undefined;
+    client = createCadWorkerClient(() => {
+      client!.terminate();
+      return pool.factory();
+    });
+    const a = client.runRecipe(recipe);
+    await expect(a).rejects.toThrow("terminated");
+    expect(pool.workers.length).toBe(1);
+    expect(pool.workers[0].received).toEqual([]);
+    expect(pool.terminated).toBe(1);
+  });
+
+  test("a request sent from inside the factory waits its turn on the same worker", async () => {
+    const pool = mockPool();
+    let inner: Promise<unknown> | undefined;
+    let client: ReturnType<typeof createCadWorkerClient> | undefined;
+    client = createCadWorkerClient(() => {
+      inner ??= client!.runRecipe(recipe);
+      return pool.factory();
+    });
+    const outer = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    expect(pool.workers.length).toBe(1);
+    expect(w.jobs).toEqual([1]);
+    w.reply(1);
+    await outer;
+    expect(w.jobs).toEqual([1, 2]);
+    w.reply(2);
+    await inner;
+    expect(pool.workers.length).toBe(1);
+    client.terminate();
+  });
+
+  test("no grace timer when the worker answers the cancel inside postMessage", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 777 });
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    const original = w.postMessage.bind(w);
+    w.postMessage = (req) => {
+      original(req);
+      if (req.kind === "cancel") w.cancelled(req.id); // a synchronous worker
+    };
+    const realSetTimeout = globalThis.setTimeout;
+    const delays: unknown[] = [];
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      delays.push(ms);
+      return realSetTimeout(fn, ms);
+    }) as typeof setTimeout;
+    try {
+      ctrl.abort(new Error("superseded"));
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    await expect(a).rejects.toThrow("superseded");
+    expect(delays).not.toContain(777);
+    expect(w.jobs).toEqual([1, 2]);
+    w.reply(2);
+    expect((await b).summary).toBe("w1:2");
+  });
+
+  test("onStart runs before the reactions of a rejection that happens inside postMessage", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 0 });
+    const events: string[] = [];
+    const ctrl = new AbortController();
+    const first = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    const original = w.postMessage.bind(w);
+    w.postMessage = (req) => {
+      original(req);
+      if (req.id === 2) ctrl.abort(new Error("aborted while sending"));
+    };
+    const a = client.runRecipe(recipe, { signal: ctrl.signal, onStart: () => events.push("started") });
+    a.catch(() => events.push("rejected"));
+    w.reply(1);
+    await first;
+    await expect(a).rejects.toThrow("aborted while sending");
+    expect(events).toEqual(["started", "rejected"]);
+  });
+
+  test("the next request's onStart runs before the finished request's reactions", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    let bStarted = false;
+    const a = client.runRecipe(recipe);
+    const b = client.runRecipe(recipe, { onStart: () => (bStarted = true) });
+    const seenByA = a.then(() => bStarted);
+    pool.workers[0].reply(1);
+    expect(await seenByA).toBe(true);
+    pool.workers[0].reply(2);
+    await b;
+
+    // same after a request fails with a trap and the next one goes to a fresh worker
+    let dStarted = false;
+    const c = client.runRecipe(recipe);
+    const d = client.runRecipe(recipe, { onStart: () => (dStarted = true) });
+    const seenByC = c.catch(() => dStarted);
+    pool.workers[0].trap(3);
+    expect(await seenByC).toBe(true);
+    pool.workers[1].reply(4);
+    await d;
+  });
+});
+
 describe("createCadWorkerClient onStart", () => {
   test("fires when a request is sent, after the caller holds its promise", async () => {
     const pool = mockPool();

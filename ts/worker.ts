@@ -173,6 +173,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       throwIfCancelled();
     };
     try {
+      throwIfCancelled(); // cancelled while it waited behind another request
       await init(wasmUrl);
       throwIfCancelled();
       if (req.kind === "runRecipe") {
@@ -292,9 +293,11 @@ export interface CadRequestControl {
    */
   timeoutMs?: number;
   /**
-   * Called once when the request is sent to the worker (it stops waiting in the queue), in a
-   * microtask, before the request's promise settles. Not called for a request dropped while
-   * waiting.
+   * Called once, in a microtask, if and only if the request was sent to the worker (it stopped
+   * waiting in the queue); not for a request dropped while waiting or one that failed to post.
+   * It runs before any reaction to the request's own promise, and before the reactions of the
+   * request whose answer started it (with workers that answer asynchronously, as real Workers
+   * do). A request aborted right after it was sent still gets its `onStart`.
    */
   onStart?: () => void;
 }
@@ -360,6 +363,10 @@ export function createCadWorkerClient(
   let nextId = 1;
   let restarts = 0;
   let terminated = false;
+  /** Why the client ended (for a request a reentrant `terminate()` could not see). */
+  let shutDownReason: unknown;
+  /** True while `pump()` runs: user code it calls (factory, postMessage) must not start a request. */
+  let pumping = false;
   const queue: QueuedRequest[] = [];
   /** The request the active worker owes an answer to (its caller may have its answer already). */
   let running: QueuedRequest | null = null;
@@ -395,7 +402,6 @@ export function createCadWorkerClient(
   function failRunning(reason: unknown): void {
     const req = clearRunning();
     dropWorker();
-    if (req && settle(req)) req.reject(reason);
     if (!factory) {
       shutDown(
         new WasmTrapError(
@@ -403,9 +409,11 @@ export function createCadWorkerClient(
           { op: "worker" },
         ),
       );
-      return;
+    } else {
+      pump();
     }
-    pump();
+    // after starting the next request, so its onStart runs before this request's reactions
+    if (req && settle(req)) req.reject(reason);
   }
 
   /**
@@ -425,7 +433,8 @@ export function createCadWorkerClient(
       failRunning(reason);
       return;
     }
-    if (Number.isFinite(graceMs)) {
+    // a worker that answered (or failed) synchronously inside postMessage needs no grace timer
+    if (running === req && Number.isFinite(graceMs)) {
       req.graceTimer = setTimeout(
         () => {
           if (running === req) failRunning(reason);
@@ -441,10 +450,11 @@ export function createCadWorkerClient(
       const req = running;
       // a late answer for a request that is no longer running (e.g. after a timeout)
       if (!req || msg.id !== req.id) return;
+      // the next request starts first, so its onStart runs before this request's reactions
       if (msg.ok) {
         clearRunning();
-        if (settle(req)) req.resolve(msg);
         pump();
+        if (settle(req)) req.resolve(msg);
         return;
       }
       const err = deserializeError(msg.errorDetail ?? msg.error);
@@ -453,8 +463,8 @@ export function createCadWorkerClient(
         return;
       }
       clearRunning();
-      if (settle(req)) req.reject(err);
       pump();
+      if (settle(req)) req.reject(err);
     };
     w.onerror = (event) => {
       const msg = event?.message || "CAD worker crashed unexpectedly";
@@ -467,11 +477,24 @@ export function createCadWorkerClient(
     attachWorker(activeWorker);
   }
 
-  /** Starts the next waiting request, unless one is running. */
+  /**
+   * Starts the next waiting request, unless one is running. Not reentrant: a nested call (e.g. a
+   * request sent from inside the factory) returns at once and the running loop picks it up.
+   */
   function pump(): void {
+    if (pumping) return;
+    pumping = true;
+    try {
+      pumpLoop();
+    } finally {
+      pumping = false;
+    }
+  }
+
+  function pumpLoop(): void {
     while (!running && !terminated && queue.length > 0) {
       const req = queue.shift()!;
-      const { signal, timeoutMs } = req.control;
+      const { signal, timeoutMs, onStart } = req.control;
       if (signal?.aborted) {
         // aborted while waiting (e.g. one signal shared by several requests): never start it
         if (settle(req)) req.reject(signal.reason);
@@ -488,11 +511,21 @@ export function createCadWorkerClient(
         }
         continue;
       }
-      try {
-        activeWorker ??= attachWorker(factory!());
-      } catch (err) {
-        if (settle(req)) req.reject(err);
-        continue;
+      if (!activeWorker) {
+        let created: CadWorkerLike;
+        try {
+          created = factory!();
+        } catch (err) {
+          if (settle(req)) req.reject(err);
+          continue;
+        }
+        if (terminated) {
+          // terminate() was called inside the factory: it could not see this request or worker
+          created.terminate();
+          if (settle(req)) req.reject(shutDownReason);
+          return;
+        }
+        activeWorker = attachWorker(created);
       }
       if (signal?.aborted) {
         // aborted by the factory call: its listener found the request neither waiting nor running
@@ -500,17 +533,22 @@ export function createCadWorkerClient(
         continue;
       }
       running = req;
+      let posted = false;
+      // queued before posting: it runs before any reaction to a settlement inside postMessage
+      if (onStart) {
+        queueMicrotask(() => {
+          if (posted) onStart();
+        });
+      }
       try {
         activeWorker.postMessage({ ...req.job, id: req.id } as WorkerRequest);
+        posted = true;
       } catch (err) {
         // e.g. DataCloneError: the request never reached the worker, which stays usable
         if (running === req) clearRunning();
         if (settle(req)) req.reject(err);
         continue;
       }
-      const { onStart } = req.control;
-      // deferred: the caller may not even hold the request's promise yet
-      if (onStart) queueMicrotask(onStart);
       // undefined, NaN and Infinity mean no limit; a budget already spent times out at once
       // (an abort during postMessage may have settled the request already)
       if (!req.settled && timeoutMs !== undefined && Number.isFinite(timeoutMs)) {
@@ -561,6 +599,7 @@ export function createCadWorkerClient(
 
   function shutDown(reason: unknown): void {
     terminated = true;
+    shutDownReason = reason;
     const current = clearRunning();
     const all = current ? [current, ...queue] : [...queue];
     queue.length = 0;

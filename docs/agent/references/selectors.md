@@ -1,0 +1,125 @@
+# Selectors: picking edges and faces
+
+`fillet`, `chamfer`, `shell`, `offsetFaces` and `draft` act on some edges or faces of their target body. Selectors pick them by geometry when the step runs, so they keep working when parameters change. The full list of forms is in [operations.md](operations.md#edgeselector); this file says how they match, when each one works, and what goes wrong.
+
+| Field | Selects | Kind |
+| --- | --- | --- |
+| `fillet` `edges`, `chamfer` `edges` | edges | edge selector |
+| `chamfer` `alongFaces` | faces | face selector |
+| `shell` `openFaces`, `offsetFaces` `faces`, `draft` `faces` | faces | face selector |
+
+A selector sees the target body as it is at that step, after every earlier step. The faces and edges of a filleted box are not those of the box.
+
+## How matching works
+
+- **Edges** are matched by their start, midpoint and end points. `top`, `bottom`, `{ max: axis }`, `{ min: axis }` and `{ atZ }` need all three at that coordinate, so a slanted edge that only touches the top is not a top edge. `{ near }` and `{ within }` use the midpoint only.
+- A closed circle (the rim of a hole, the end of a cylinder) has its midpoint on the circle opposite its start, not at its centre. `{ near: centre }` therefore finds some other edge. Pick circles with `{ radius: r }` (combined with `top`, `{ atZ }` ...).
+- **Faces** are matched by their centre (area centroid) and, for planes, their outward normal. The centroid of a face with a hole can lie in the hole.
+- Coordinates are compared with a tolerance of 0.001 mm (`tol` changes it where a form has one). A height computed slightly off (`19.9` for 20) matches nothing.
+- `top`/`bottom`/`front`/`back`/`left`/`right` as **face** selectors mean "the planar face(s) facing that way at the extreme coordinate": on a stepped part only the highest step is `top`. `{ normal: [0, 0, 1] }` gives every upward face.
+- `largest`/`smallest` give exactly one face; on a tie, the one listed first.
+
+## Edge selectors
+
+| Selector | Use it for | Watch out |
+| --- | --- | --- |
+| `"vertical"` | the upright corners of a block or extruded plate | straight lines only. After a fillet on them, the tangent lines where the fillet meets the walls are vertical too: a second `vertical` fillet fails (`edge 0 has no blend (Smooth)`). |
+| `"top"`, `"bottom"` | the outline of the top/bottom face, lines and arcs | all edges at the extreme height, including hole rims there |
+| `"horizontal"` | every edge in a horizontal plane | lines perpendicular to Z and circles about a Z axis |
+| `"lines"`, `"circles"` | straight vs round edges | `circles` on a plain box matches nothing |
+| `{ axis: "x" }` | straight edges along an axis | |
+| `{ perp: "z" }` | lines across an axis and circles around it | same as `horizontal` for Z |
+| `{ max: "x" }`, `{ min: "y" }` | the edges on one extreme side | the edges must lie entirely at that coordinate |
+| `{ atZ: h }` | edges at a height (the seam between a base and a boss) | 0.001 mm tolerance; give `tol` for computed heights |
+| `{ radius: r }` | hole rims, cylinder ends | combine with a height to get one rim |
+| `{ near: [x, y, z] }` | one specific straight edge, by a point on its middle | nearest midpoint wins, however far; add `maxDistance` to fail instead of picking a wrong edge |
+| `{ within: [[x0, y0, z0], [x1, y1, z1]] }` | the edges in a region (one corner, one half) | midpoint inside the box |
+| `[3, 7]` | anything, by index | indices change when the model changes; last resort |
+| `{ and: [...] }`, `{ or: [...] }`, `{ not: ... }` | combinations | `not` inverts against all edges of the body |
+
+## Face selectors
+
+| Selector | Use it for | Watch out |
+| --- | --- | --- |
+| `"top"`, `"bottom"`, `"front"`, `"back"`, `"left"`, `"right"` | the opening of a shell, the face to offset | planar faces only; only the extreme one(s) |
+| `{ normal: [0, 0, 1] }` | every planar face facing a direction | ignores position |
+| `{ max: "x" }`, `{ min: "z" }` | the face(s) whose centre is extreme | any kind of face, by centre |
+| `{ atZ: h }` | faces whose centre is at a height | a side wall's centre is at mid-height |
+| `{ radius: r }` | the wall of a hole or boss | |
+| `"planar"`, `"cylindrical"` | all faces of a kind | |
+| `"largest"`, `"smallest"` | one face by area | ties pick the first |
+| `{ near: [x, y, z] }` | the face whose centre is nearest | |
+| `[0, 5]` | by index | last resort |
+
+## Combining
+
+`and` keeps what every selector matches, `or` what any matches, `not` everything else. They nest.
+
+Round only the vertical edges on the right half of a block:
+
+```json recipe size=40x30x20
+{
+  "steps": [
+    { "op": "box", "id": "block", "size": [40, 30, 20], "center": [true, true, false] },
+    { "op": "fillet", "id": "rounded", "target": "block", "radius": 4,
+      "edges": { "and": ["vertical", { "within": [[0, -99, -99], [99, 99, 99]] }] } }
+  ]
+}
+```
+
+Round every edge except the bottom outline (a part that prints flat):
+
+```json recipe size=40x30x20
+{
+  "steps": [
+    { "op": "box", "id": "block", "size": [40, 30, 20], "center": [true, true, false] },
+    { "op": "fillet", "id": "rounded", "target": "block", "radius": 3, "edges": { "not": "bottom" } }
+  ]
+}
+```
+
+Open a shell on two sides (a sleeve); a list of names is not a selector, use `or`:
+
+```json recipe size=40x30x20
+{
+  "steps": [
+    { "op": "box", "id": "block", "size": [40, 30, 20], "center": [true, true, false] },
+    { "op": "shell", "id": "sleeve", "target": "block", "openFaces": { "or": ["front", "back"] }, "thickness": -2 }
+  ]
+}
+```
+
+Chamfer the top rim of a boss but not the plate under it, and widen a hole by offsetting its wall:
+
+```json recipe size=40x30x30
+{
+  "steps": [
+    { "op": "box", "id": "plate", "size": [40, 30, 20], "center": [true, true, false] },
+    { "op": "cylinder", "id": "bossRaw", "radius": 6, "height": 10.5, "origin": [0, 0, 19.5] },
+    { "op": "union", "id": "joined", "bodies": ["plate", "bossRaw"] },
+    { "op": "chamfer", "id": "eased", "target": "joined", "edges": { "and": ["top", "circles"] }, "distance": 1 },
+    { "op": "hole", "id": "bored", "target": "eased", "at": [0, 0, 30], "diameter": 6 },
+    { "op": "offsetFaces", "id": "widened", "target": "bored", "faces": { "radius": 3 }, "distance": -0.5 }
+  ]
+}
+```
+
+(`top` matched the boss rim and, after the hole, would also match the hole's rim; the chamfer runs before the hole. `offsetFaces` moves a face along its outward normal, which on a hole wall points into the hole: a negative distance makes the hole larger.)
+
+## Finding the right edge or face
+
+1. Build up to the step before and read the summary: it lists faces (`F4 plane area=596mm² center=[9.9, 0, 20] n=[0, 0, 1]`) and edges (`E12 circle len=37.7mm mid=[-6, 0, 10] r=6mm`). The summary lists the first 24 faces and 24 edges; `formcad inspect part.json --json` gives all of them with start, end, centre and axis.
+2. Prefer a geometric selector that names what you want (`{ and: [{ radius: 3 }, { atZ: 10 }] }`) over the index (`[12]`): the index of an edge changes whenever an earlier step changes.
+3. With formcad's preview renderer, `labelFaces` prints `F0`, `F1` ... on the faces.
+
+## When a selector misses
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `fillet: selector matched 0 edges` (also chamfer, offsetFaces, draft) | Nothing matches: wrong height, wrong axis, a form that needs straight edges on a curve, an `and` of disjoint sets | Read the edge list; add `tol`; loosen the combination |
+| `edge index out of range: 99 (solid has 12 edges, E0..E11)` | Index list from another version of the model | Use a geometric selector |
+| `edge N has no blend (Smooth)` | A selected edge lies between tangent faces (a cylinder's seam line, the edge where a fillet meets a wall) | Exclude it: select by `radius`, `within` or `atZ` instead of `vertical`/`lines` |
+| `chamferAsymmetric: edge 1 is not adjacent to any selected alongFace` | `alongFaces` does not touch every selected edge | Select faces that border all the edges (`top` for top edges) |
+| `fillet: too large: the largest Radius that fits is 14.99...` | Radius larger than the neighbouring faces allow | Use a smaller radius than reported |
+| No error, but the shell is closed | `openFaces` matched nothing (shell does not complain) | Check the volume; fix the face selector |
+| No error, but the wrong edge got rounded | `{ near }` without `maxDistance` always picks something | Add `maxDistance`, or use `within` |

@@ -260,7 +260,7 @@ Boolean union of bodies, left to right. Bodies that share volume or a face area 
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `bodies` | string[] | yes |  | Ids of the bodies to join. The result keeps the first body's name and colour. |
+| `bodies` | string[] | yes |  | Ids of the bodies to join. The result keeps the first body's colour, and its name if that was given on purpose (`style`, a part, text). |
 
 Example:
 
@@ -270,7 +270,7 @@ Example:
 
 ### `subtract`
 
-Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing and reports no error.
+Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`removed nothing`).
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -289,7 +289,7 @@ Boolean intersection: keeps the volume common to both bodies. No overlap is an e
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `a` | string | yes |  | Id of the first body (its name and colour carry over). |
+| `a` | string | yes |  | Id of the first body (its colour, and a name given on purpose, carry over). |
 | `b` | string | yes |  | Id of the second body. |
 
 Example:
@@ -328,7 +328,7 @@ Bevels the selected edges: equal legs (`distance`), two legs (`distance2`) or le
 | `distance` | [number \| expr](#numexpr) | yes |  | Leg length, > 0, mm; with `alongFaces`, the leg on that face. |
 | `distance2` | [number \| expr](#numexpr) |  |  | Second leg, mm (asymmetric chamfer). Ignored when `angleDeg` is given. |
 | `angleDeg` | [number \| expr](#numexpr) |  |  | Bevel angle in degrees, measured from the `alongFaces` face (asymmetric chamfer). |
-| `alongFaces` | [face selector](#faceselector) |  |  | For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Give it whenever you give `distance2` or `angleDeg` (else the kernel picks a face per edge). Ignored for equal legs. |
+| `alongFaces` | [face selector](#faceselector) |  |  | For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Required with `distance2` or `angleDeg` (an error without it). Ignored for equal legs. |
 | `followTangent` | boolean |  | `false` | Also bevel tangentially continuing edges (equal-leg chamfers only). |
 
 Example:
@@ -339,13 +339,13 @@ Example:
 
 ### `hole`
 
-Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z).
+Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
 | `face` | [face selector](#faceselector) |  |  | Drill into this planar face (one plane; matching faces on different planes is an error). `at` is then 2D `[u, v]` on it and the direction is into the material; no `direction`. |
-| `at` | [[u, v]](#vec2expr) \| [[x, y, z]](#vec3expr) \| ([[u, v]](#vec2expr) \| [[x, y, z]](#vec3expr))[] | yes |  | With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error. |
+| `at` | [[u, v]](#vec2expr) \| [[x, y, z]](#vec3expr) \| ([[u, v]](#vec2expr) \| [[x, y, z]](#vec3expr))[] | yes |  | With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. They build; the drill that misses or starts in the air gets a warning. |
 | `direction` | [[x, y, z]](#vec3expr) |  | `[0, 0, -1]` | Drilling direction, into the material (default straight down, for holes from the top face). Not with `face`. |
 | `diameter` | [number \| expr](#numexpr) |  |  | Hole diameter, mm; overrides `size`. One of `diameter` or `size` is required. |
 | `size` | [metric size](#metricsize) |  |  | Metric screw size; diameter from `fit`. |
@@ -390,7 +390,7 @@ Examples:
 
 ### `boss`
 
-Raises a profile from a planar face of the body and joins it: a boss, a rib, a pad. The extrusion starts just inside the face, so it always joins. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.
+Raises a profile from a planar face of the body and joins it: a boss, a rib, a pad. The extrusion starts just inside the face, so it always joins. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y). Loops are placed by their `center`.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -415,7 +415,7 @@ Example:
 
 ### `pocket`
 
-Cuts a profile into a planar face of the body: a pocket to `depth`, or through everything behind the face without it. The cut starts just outside the face. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.
+Cuts a profile into a planar face of the body: a pocket to `depth`, or through everything behind the face without it. The cut starts just outside the face. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y). Loops are placed by their `center`.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -455,7 +455,7 @@ Hollows the body to walls of `thickness`, removing the `openFaces` (enclosures, 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `openFaces` | [face selector](#faceselector) | yes |  | Faces to remove (the openings). Several: `{ or: [...] }` (a list of names is not allowed). Matching nothing gives a closed hollow body with a sealed void, without an error. |
+| `openFaces` | [face selector](#faceselector) | yes |  | Faces to remove (the openings). Several: `{ or: [...] }` (a list of names is not allowed). Matching nothing is an error; `[]` makes a closed hollow body on purpose. |
 | `thickness` | [number \| expr](#numexpr) | yes |  | Wall thickness, mm, non-zero: negative keeps the outer size and walls inward (usual); positive walls outward and grows the body. |
 
 Example:
@@ -750,7 +750,7 @@ A standard mechanical part, built at the origin (see each `kind`). A field the k
 | `size` | `"M2"` \| `"M2.5"` \| `"M3"` \| `"M4"` \| `"M5"` \| `"M6"` \| `"M8"` \| `"NEMA14"` \| `"NEMA17"` \| `"NEMA23"` |  |  | heatSetBoss: M2..M6 (default M3); hexNutTrap: M2..M8 (default M3); stepperMount: NEMA14/17/23 (default NEMA17). A size of the wrong family is an error. |
 | `designation` | `"608"` \| `"6000"` \| `"6001"` \| `"6002"` \| `"6200"` \| `"6203"` \| `"6800"` \| `"688"` \| `"MR105"` |  | `"608"` | bearing: the bearing (608 = 8 x 22 x 7 mm, bore x outer diameter x width). |
 | `profile` | `"2020"` \| `"2040"` |  | `"2020"` | extrusion2020: cross-section, 20 x 20 or 40 x 20 mm (40 along X). |
-| `mode` | `"solid"` \| `"pocket"` \| `"plate"` \| `"cutout"` |  |  | bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) passes validation and silently gives the default. |
+| `mode` | `"solid"` \| `"pocket"` \| `"plate"` \| `"cutout"` |  |  | bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) is an error. |
 | `height` | [number \| expr](#numexpr) |  |  | heatSetBoss: total height, > 1 mm (default 8); gussetRib: rise along +Z (default 15). |
 | `width` | [number \| expr](#numexpr) |  |  | gussetRib: run along +X, mm (default 15). |
 | `depth` | [number \| expr](#numexpr) |  |  | hexNutTrap: pocket depth along Z, mm (default nut thickness + clearance). |
@@ -843,7 +843,7 @@ Names and colours a body for exports (STEP, 3MF, GLB) and previews. Geometry is 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `name` | string |  |  | Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name), or for a chain starting with `part` or `text` the part's own name (e.g. `HeatSetBoss_M3`, `Text_V1`). |
+| `name` | string |  |  | Body name in exports. It stays through later steps. An output without a name given on purpose (here, or a part's or text's own name such as `HeatSetBoss_M3`, `Text_V1`) is named by its id in `outputs`. |
 | `color` | [color](#colorspec) |  |  | Display colour. |
 
 Example:
@@ -971,7 +971,7 @@ Rectangle with four equal corner arcs.
 | --- | --- | --- | --- | --- |
 | `width` | [number \| expr](#numexpr) | yes |  | Size along sketch u, mm. |
 | `height` | [number \| expr](#numexpr) | yes |  | Size along sketch v, mm. |
-| `radius` | [number \| expr](#numexpr) | yes |  | Corner radius, mm; silently capped at half the smaller side (a larger value gives a stadium). |
+| `radius` | [number \| expr](#numexpr) | yes |  | Corner radius, mm: >= 0 and below half the shorter side (else an error; for a full round end use `slot`). |
 | `center` | [[u, v]](#vec2expr) |  | `[0, 0]` | Centre in sketch coordinates. |
 
 #### `kind: "circle"`
@@ -1007,7 +1007,7 @@ Closed polygon whose corners can be rounded with exact tangent arcs, each with i
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `fillet` | [number \| expr](#numexpr) |  | `0` | Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner is reduced so the arc uses at most 45% of the shorter adjacent side. |
+| `fillet` | [number \| expr](#numexpr) |  | `0` | Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner (the arc may use at most 45% of the shorter adjacent side) is an error naming the largest that fits. |
 | `points` | ([[u, v]](#vec2expr) \| { at, fillet })[] | yes |  | Corner points in order (closed automatically): `[u, v]`, or `{ at: [u, v], fillet: r }` to give that corner its own radius. |
 | `points[].at` | [[u, v]](#vec2expr) | yes |  | The corner point. |
 | `points[].fillet` | [number \| expr](#numexpr) |  |  | Radius of this corner, mm (0 = sharp); overrides the path's `fillet`. |

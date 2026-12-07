@@ -288,6 +288,8 @@ function checkSolids(
 ): void {
   using res = runRecipe(recipe);
   expect({ where, outputs: res.outputs.length > 0 }).toEqual({ where, outputs: true });
+  // The manual's examples build without warnings (agents are told to fix them like errors)
+  expect({ where, warnings: res.warnings }).toEqual({ where, warnings: [] });
   if (expectSizes) {
     for (const size of expectSizes) expect({ where, size: size.length }).toEqual({ where, size: 3 });
     expect({ where, outputs: res.outputs.length }).toEqual({ where, outputs: expectSizes.length });

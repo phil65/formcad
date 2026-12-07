@@ -106,6 +106,8 @@ async function chat(messages: Message[], tools: unknown[]) {
 
 interface TaskResult {
   id: string;
+  /** "server": formcad's read_manual (files or sections); "harness": whole files only (formcad < 0.8). */
+  manualTool: "server" | "harness";
   title: string;
   pass: boolean;
   checksPassed: number;
@@ -132,8 +134,18 @@ function errorCode(text: string) {
 async function runTask(task: EvalTask): Promise<TaskResult> {
   const log = fs.createWriteStream(path.join(OUT, `${task.id}.jsonl`));
   const record = (entry: Record<string, unknown>) => log.write(`${JSON.stringify(entry)}\n`);
+  // The result is the model the server stored after the last successful build_recipe: without
+  // paramOverrides (the callback's recipe has them merged in) and never from a failed call
   let lastRecipe: CadRecipe | undefined;
-  const handler = createMcpHandler({ browserMode: true, onModelBuilt: ({ recipe }) => (lastRecipe = recipe) });
+  let builtModelId: string | undefined;
+  let builtRecipe: CadRecipe | undefined;
+  const handler = createMcpHandler({
+    browserMode: true,
+    onModelBuilt: ({ modelId, recipe }) => {
+      builtModelId = modelId;
+      builtRecipe = recipe;
+    },
+  });
   const listed = await handler.handleRequest({ jsonrpc: "2.0", id: 0, method: "tools/list" });
   const mcpTools = (listed?.result as { tools: { name: string; description: string; inputSchema: unknown }[] }).tools;
   // The server's own read_manual when it has one (formcad >= 0.8), else the harness's
@@ -145,6 +157,7 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
 
   const result: TaskResult = {
     id: task.id,
+    manualTool: ownManual ? "harness" : "server",
     title: task.title,
     pass: false,
     checksPassed: 0,
@@ -222,8 +235,16 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
             if (b.type === "image" && b.data) images.push({ type: "image_url", image_url: { url: `data:${b.mimeType ?? "image/png"};base64,${b.data}` } });
           }
           if (name === "read_manual") {
-            result.manualReads.push(args.sections ? `[${(args.sections as string[]).join(",")}]` : String(args.file));
+            result.manualReads.push(
+              Array.isArray(args.sections) && args.sections.length > 0 ? `[${args.sections.join(",")}]` : String(args.file ?? ""),
+            );
           }
+          if (name === "build_recipe" && !isError) {
+            // formcad < 0.8 stores no model without a modelId: fall back to the built recipe
+            lastRecipe = (builtModelId ? handler.getModel(builtModelId) : undefined) ?? builtRecipe ?? lastRecipe;
+          }
+          builtModelId = undefined;
+          builtRecipe = undefined;
           if (name === "build_recipe") {
             result.builds++;
             if (result.firstBuildOk === null) result.firstBuildOk = !isError;
@@ -261,7 +282,7 @@ function report(results: TaskResult[]) {
   const lines = [
     `# Eval ${opts.label}`,
     "",
-    `Model \`${opts.model}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task.`,
+    `Model \`${opts.model}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files or single sections)" : "the harness's read_manual (whole files only)"}.`,
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; $${sum((r) => r.costUsd).toFixed(3)}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",

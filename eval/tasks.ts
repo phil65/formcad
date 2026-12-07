@@ -177,7 +177,8 @@ const enclosure: EvalTask = {
         ["right wall", [34, 0, 15], "inside"],
         ["inside the right wall", [32.5, 0, 15], "outside"],
         ["front hole", [0, -24, 15], "outside"],
-        ["front wall beside the hole", [6, -24, 15], "inside"],
+        ["front hole radius (3.5 < 4)", [3.5, -24, 15], "outside"],
+        ["front wall beside the hole (4.5 > 4)", [4.5, -24, 15], "inside"],
         ["back wall (no hole)", [0, 24, 15], "inside"],
         ["rounded outer corner", [34.6, 24.6, 15], "outside"],
         ...([
@@ -187,7 +188,10 @@ const enclosure: EvalTask = {
           [-29, -19],
         ] as const).flatMap(([x, y]): [string, Vec3, Where][] => [
           ["boss material", [x + 2 * Math.sign(-x), y, 15], "inside"],
+          ["outside the boss (r 3.5 > 3)", [x + 3.5 * Math.sign(-x), y, 15], "outside"],
           ["boss hole", [x, y, 15], "outside"],
+          ["boss hole radius (1.0 < 1.25)", [x + 1 * Math.sign(-x), y, 15], "outside"],
+          ["boss wall (1.5 > 1.25)", [x + 1.5 * Math.sign(-x), y, 15], "inside"],
           ["below the boss hole", [x, y, 8], "inside"],
           ["above the boss", [x, y, 21], "outside"],
         ]),
@@ -267,6 +271,11 @@ const boxWithLid: EvalTask = {
         if (box && lid) {
           size(checks, "length = 80: box", box, [80, 40, 25]);
           size(checks, "length = 80: lid", lid, [80, 40, 6], 21);
+          probes(checks, "length = 80: lid", lid, [
+            ["lip follows (outer face at x 37.7)", [37.6, 0, 23], "inside"],
+            ["clearance gap", [37.8, 0, 23], "outside"],
+            ["inside the lip (inner face at x 36.2)", [36, 0, 23], "outside"],
+          ]);
           const fit = checkInterference(box, lid);
           checks.push({
             name: "length = 80: no overlap",

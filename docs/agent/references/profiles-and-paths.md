@@ -34,7 +34,7 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 | Kind | Fields | Notes |
 | --- | --- | --- |
 | `rect` | `width`, `height`, `center` | `width` along u, `height` along v. |
-| `roundedRect` | `width`, `height`, `radius`, `center` | `radius` is silently capped at half the smaller side. |
+| `roundedRect` | `width`, `height`, `radius`, `center` | `radius` must be below half the shorter side (else an error); a full round end is a `slot`. |
 | `circle` | `radius`, `center` | Radius, not diameter. |
 | `slot` | `length`, `width`, `center` | Along u; `length` is overall (end to end). A length below the width gives a circle. Rotate the slot by choosing the plane, or rotate the solid. |
 | `polygon` | `points` | Sharp corners; don't repeat the first point at the end. |
@@ -68,8 +68,8 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 ```
 
 - Concentric bends: inner radius `r` at the inside corner, `r + t` at the outside corner.
-- A radius too big for its corner is reduced without an error: the arc may start at most 45% of the shorter neighbouring side away from the corner. Check the result if the exact radius matters.
-- A negative path-wide `fillet` is an error (`Corner fillet radius must be >= 0`); a negative per-point `fillet` is not, and leaves that corner sharp.
+- A radius too big for its corner is an error that names the largest that fits: the arc may start at most 45% of the shorter neighbouring side away from the corner.
+- A negative `fillet`, path-wide or per point, is an error (`fillet radius must be >= 0`).
 
 ## Planes
 
@@ -105,12 +105,12 @@ The profile moves along the plane normal by `distance`.
 | from the plane along the normal | `"distance": 10` |
 | the other way | `"distance": -10` |
 | centred on the plane | `"distance": 10, "options": { "symmetric": true }` (-5..5) |
-| an explicit range | `"distance": 6, "options": { "start": 2, "end": 8 }` (`distance` is still required but ignored; both `start` and `end` are needed, `start` alone is ignored; `start` < `end`, else `levels not finite and increasing`) |
+| an explicit range | `"options": { "start": 2, "end": 8 }` without `distance` (both `start` and `end` are needed, one alone is an error; `start` < `end`, else `levels not finite and increasing`) |
 | tapered walls | `"distance": 10, "options": { "draftDeg": 5 }` (positive narrows away from the plane) |
 
-`draftDeg` uses a different extrusion: it ignores `symmetric`, `start` and `end` (always `0..distance`, without an error), and fails with `extrude: invalid argument` for a negative `distance` or a profile with holes. For a tapered part with holes, extrude the tapered outline and subtract the holes afterwards.
+`draftDeg` uses a different extrusion that always runs `0..distance`: combining it with `symmetric`, `start` or `end` is an error, and it fails with `extrude: invalid argument` for a negative `distance` or a profile with holes. For a tapered part with holes, extrude the tapered outline and subtract the holes afterwards.
 
-`options` takes plain numbers only. For a cutter that must pass through a plate, start it below and end it above: a profile on `{ "origin": [0, 0, -1], ... }` with `distance: "t + 2"`.
+`options` takes numbers or expressions. For a cutter that must pass through a plate, start it below and end it above: a profile on `{ "origin": [0, 0, -1], ... }` with `distance: "t + 2"`.
 
 ```json recipe size=20x20x15
 {

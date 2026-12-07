@@ -7,11 +7,15 @@ grading uses no LLM, so a recipe always gets the same grade.
 
 ```bash
 bun eval/check-reference.ts          # the graders pass on the reference recipes (no API calls)
+bun eval/regrade.ts <label>          # grade a recorded run's final recipes with the current graders
 OPENROUTER_API_KEY=... bun eval/run.ts --label <name> [--model google/gemini-3.8-flash] [--tasks plate,enclosure]
 ```
 
-The agent gets formcad's MCP tools (in process, `browserMode`) plus `read_manual` for the agent
-manual, and `CAD_AGENT_GUIDE` as system prompt. A task stops when the agent answers without a
+The agent gets formcad's MCP tools (in process, `browserMode`) and `CAD_AGENT_GUIDE` as system
+prompt. For the manual it uses the server's own `read_manual` tool (formcad >= 0.8: whole files or
+single operation sections); for older versions the runner adds a `read_manual` that returns whole
+files. The report header and every task result record which one ran (`manualTool`: `server` or
+`harness`). A task stops when the agent answers without a
 tool call, after `--max-turns` (16) LLM calls or once it has cost `--max-cost` ($0.40).
 
 `eval/results/<label>/` keeps `report.md`, `summary.json` and one `<task>.jsonl` per task: every
@@ -27,3 +31,13 @@ characters, manual reads and images only counted), and the final recipe with its
 
 With one run per task the numbers are noisy: compare effort (LLM calls, failed builds, tokens,
 cost) across runs only where the difference is clear.
+
+## Recorded runs
+
+| Label | formcad | Manual tool | Notes |
+| --- | --- | --- | --- |
+| `baseline` | 0.7.6 | harness (whole files) | Before the agent API overhaul. Graded when recorded with the first graders; `regrade.ts` passes it on the stricter ones too |
+| `overhaul` | 0.8.0 | server (files or sections) | After the overhaul |
+
+The graders got stricter after the baseline (probes just outside and inside each hole wall, the
+boss holes and the lid's lip): `regrade.ts` grades older runs with them.

@@ -100,7 +100,7 @@ Order and why:
 - The label is engraved 0.6 mm into the 2 mm front wall: the text plane sits 0.6 mm inside the wall and extrudes outward (-Y).
 - The lid plate and its lip are separate extrusions (the lip's profile is a rounded ring, a profile with a hole) that overlap by 0.5 mm. The lip is `fit` smaller than the opening on every side.
 - The lid holes are countersunk from the top and pass through the plate only (the lid is its own body).
-- Both outputs are styled; without `style` they would be called `outer` and `lidPlate`.
+- Both outputs are styled; without `style` they would be called by their output ids, `case` and `lidStyled`.
 
 This recipe takes several seconds: the fillet-then-shell is the slow part.
 
@@ -125,8 +125,8 @@ This recipe takes several seconds: the fillet-then-shell is the slow part.
     { "op": "box", "id": "flatBlock", "size": [10, 10, "boreDepth + 3"], "origin": ["shaft / 2 - flat", -5, -2] },
     { "op": "subtract", "id": "boreD", "target": "boreRound", "tool": "flatBlock" },
     { "op": "subtract", "id": "bored", "target": "gripped", "tool": "boreD" },
-    { "op": "hole", "id": "setScrew", "target": "bored", "at": ["-R", 0, 6], "direction": [1, 0, 0],
-      "size": "M3", "fit": "tap", "depth": "R" },
+    { "op": "hole", "id": "setScrew", "target": "bored", "at": ["-(R - 1)", 0, 6], "direction": [1, 0, 0],
+      "size": "M3", "fit": "tap", "depth": "R - 1" },
     { "op": "sphere", "id": "dimple", "radius": 1.5, "center": [0, "R - 6", "H + 0.8"] },
     { "op": "subtract", "id": "marked", "target": "setScrew", "tool": "dimple" },
     { "op": "style", "id": "knob", "target": "marked", "name": "Knob", "color": "#f97316" }
@@ -139,7 +139,7 @@ Order and why:
 - The outline is revolved in one step: a path from the axis out to the radius, up, and back to the axis, with the top edge rounded by the path fillet (cheaper and more reliable than a 3D fillet on a revolved edge).
 - 18 groove cutters are made by one circular pattern and subtracted once. The X size is 29.86, not 30: grooves at 0° and 180° cut the extremes on X.
 - The D-shaped bore is built as its own body (a cylinder minus a box that leaves the flat), then subtracted. Building cutters separately keeps each boolean simple.
-- The set-screw hole is drilled from the side (`at` on the surface at x = -R, `direction` +X), blind to the centre, tap size.
+- The set-screw hole is drilled from the side (`direction` +X), blind to the centre, tap size. It sits at 180°, where a groove cuts the surface: `at` is on the groove floor (x = -(R - 1)), not at x = -R, which is in the air there (the build warns `starts in the air`).
 
 ## Swept handle
 

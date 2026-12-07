@@ -119,10 +119,9 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `fillet: selector matched 0 edges` (also chamfer, offsetFaces, draft) | Nothing matches: wrong height, wrong axis, a form that needs straight edges on a curve, an `and` of disjoint sets | Read the edge list; add `tol`; loosen the combination |
+| `fillet: selector matched 0 edges` (also chamfer, offsetFaces, draft, shell) | Nothing matches: wrong height, wrong axis, a form that needs straight edges on a curve, an `and` of disjoint sets | The hint lists the body's edge heights and radii (or planar faces); add `tol`; loosen the combination |
 | `edge index out of range: 99 (solid has 12 edges, E0..E11)` | Index list from another version of the model | Use a geometric selector |
 | `edge N has no blend (Smooth)` | A selected edge lies between tangent faces (a cylinder's seam line, the edge where a fillet meets a wall) | Exclude it: select by `radius`, `within` or `atZ` instead of `vertical`/`lines` |
 | `chamferAsymmetric: edge 1 is not adjacent to any selected alongFace` | `alongFaces` does not touch every selected edge | Select faces that border all the edges (`top` for top edges) |
 | `fillet: too large: the largest Radius that fits is 14.99...` | Radius larger than the neighbouring faces allow | Use a smaller radius than reported |
-| No error, but the shell is closed | `openFaces` matched nothing (shell does not complain) | Check the volume; fix the face selector |
 | No error, but the wrong edge got rounded | `{ near }` without `maxDistance` always picks something; with a large `maxDistance` it picks several | Use a small `maxDistance` (it then fails when nothing is that close), or `within` |

@@ -28,13 +28,14 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 | Message | Cause |
 | --- | --- |
-| `$.steps[3].op: Unknown op "fillets"` | Operation name typo; the 32 names are in [operations.md](operations.md) |
+| `$.steps[3].op: Unknown op "fillets"` | Operation name typo; the 34 names are in [operations.md](operations.md) |
 | `$.steps[0].sizes: Unknown property "sizes"` | Field typo (often together with `Missing required property "size"`) |
 | `$.steps[2]: Step "cut" references unknown body "plate2"` | Id typo, or the referenced step comes later |
 | `$.steps[4].id: Duplicate step id "body"` | Two steps with one id |
 | `$.outputs[0]: Output references unknown body "lid"` | `outputs` names a missing id |
 | `Expected one of ["M2", ...], got "M10"` | A value outside an enum |
-| `Expected type string` / `Expected type number` | Wrong JSON type; for fields with several forms (`color`, `tool`, selectors) the message names one of the forms, read it as "not a valid value here" |
+| `Expected type string` / `Expected type number` | Wrong JSON type |
+| `Expected string, or an array of 3 numbers; got number 5` | A field with several forms (`color`, `tool`, selectors): no form fits; where one almost fits, the message names the part that fails instead (`color[0]: Number 300 must be <= 255`) |
 | `Array must have at least 3 items` | A vector or point list too short |
 
 `assertValidRecipe` (CLI, MCP) folds them into one `Invalid recipe (N issues): path: message; ...`.
@@ -116,9 +117,8 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | `sweep: solidcore failed (status 1001)` | A sharp corner in the path: put an arc between the lines. The hint names what to change for the `frame` in use |
 | `sweep: with frame "translate" the path runs along the profile's plane` | A translate sweep keeps the profile's orientation; where the path turns into the profile's plane the solid has no thickness. Use `frame: "follow"` |
 | `sweep: not supported yet: a sweep kept upright along a path that runs along the up direction` | `frame: "upright"` with the path along `up`: choose another `up`, or `follow` |
-| `sweep: the body is not a closed solid facing out: ...` | The profile's plane contains the path direction |
+| `sweep: the body is not a closed solid facing out: ...` | The profile's plane contains the path direction somewhere (with `translate`: often where a bend ends in the profile's plane). The hint names what to change for the `frame` in use |
 | `sweep: the sweep's section reaches 12 in from the path, past the centre of its arc 1 of radius 10` | The profile is wider than the bend radius allows: a larger arc radius or a smaller profile |
-| `sweep: not supported yet: a sweep kept upright along a path that runs along the up direction` | `frame: "upright"` with a path along `up`; use the default frame |
 | `loft: ... cannot cap a planar loft (coplanar profiles)` | Two sections on one plane |
 | `loft: solidcore failed (status 1001)` | Sections that don't match (a hole in only some sections) |
 | `screwSweep: ... the profile crosses the axis on a plane through it ...` | Move the profile off the axis |

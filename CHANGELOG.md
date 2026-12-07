@@ -29,7 +29,7 @@ Driven by a small agent eval (`eval/`) and the bug list from writing the agent m
 ### Fixed
 - `extrusion2020` is one solid: B-type 6 mm slots with tapered cavities and diagonal webs (it was 5 separate solids).
 - `cone` with `baseRadius: 0` (point at the bottom) works.
-- A `translate` sweep whose path runs along the profile's plane fails with a message that says so, and sweep errors carry a hint for the `frame` in use.
+- A `translate` sweep whose path runs inside the profile's plane mid-path fails with a message that says so, and every sweep error carries a hint for the `frame` in use.
 
 ## [0.7.6] - 2026-12-07
 

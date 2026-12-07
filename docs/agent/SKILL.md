@@ -5,7 +5,7 @@ description: Use when designing a 3D part (bracket, enclosure, knob, mount, adap
 
 # FormCAD
 
-FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, ... 32 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
+FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, ... 34 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
 
 ## Before the first recipe
 

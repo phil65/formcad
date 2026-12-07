@@ -18,7 +18,11 @@ export const CAD_MODELING_EXAMPLE = {
       op: "hole",
       id: "drilled",
       target: "plate",
-      at: [[8, 8, "t"], ["w - 8", 8, "t"]],
+      face: "top",
+      at: [
+        [8, 8],
+        ["w - 8", 8],
+      ],
       size: "M3",
       counterbore: true,
     },

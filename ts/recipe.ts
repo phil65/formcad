@@ -6,7 +6,7 @@ import {
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
-import type { HoleFit, MetricSize } from "./holes.js";
+import { type HoleFit, METRIC_HOLES, type MetricSize } from "./holes.js";
 import {
   bearing,
   type BearingDesignation,
@@ -93,14 +93,16 @@ function faceFrame(
   if (faces.length === 0) {
     throw new TopologySelectorError("face", `${op}: face selector matched 0 faces`, { op });
   }
-  const planar = faces.filter((f) => f.normal);
-  const first = planar[0];
-  if (!first?.normal) {
-    throw new TopologySelectorError("face", `${op}: face F${faces[0].index} (${faces[0].kind}) is not planar`, {
+  const curved = faces.find((f) => f.kind !== "plane" || !f.normal);
+  if (curved) {
+    throw new TopologySelectorError("face", `${op}: face F${curved.index} (${curved.kind}) is not planar`, {
       op,
-      hint: "Features on a face need a flat face (top, bottom, a side wall).",
+      hint: "Features on a face need a flat face (top, bottom, a side wall); narrow the selector to it.",
     });
   }
+  const planar = faces;
+  const first = planar[0];
+  if (!first.normal) throw new TopologySelectorError("face", `${op}: face F${first.index} has no normal`, { op });
   const n = first.normal;
   const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const offset = dot(first.center, n);
@@ -114,6 +116,27 @@ function faceFrame(
   }
   const frame = planeFromOriginNormal([n[0] * offset, n[1] * offset, n[2] * offset], n);
   return { origin: frame.origin, x: frame.x, y: frame.y, normal: frame.normal };
+}
+
+/**
+ * Whether material lies just inside the entry of a hole, on its rim (eight points at 90 % of its
+ * radius): then a centre point in the air is an existing bore being enlarged, not a gap.
+ */
+function rimInMaterial(target: Solid, at: Vec3, d: Vec3, radius: number): boolean {
+  if (radius <= 0) return false;
+  // Two directions across the drill axis
+  const helper: Vec3 = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const e1 = unit([d[1] * helper[2] - d[2] * helper[1], d[2] * helper[0] - d[0] * helper[2], d[0] * helper[1] - d[1] * helper[0]]);
+  const e2: Vec3 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]];
+  for (let k = 0; k < 8; k++) {
+    const t = (k * Math.PI) / 4;
+    const r = radius * 0.9;
+    const p: Vec3 = [0, 1, 2].map(
+      (i) => at[i] + d[i] * 0.25 + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i]),
+    ) as unknown as Vec3;
+    if (target.classifyPoint(p) === "inside") return true;
+  }
+  return false;
 }
 
 /** The world point of `[u, v]` on a face frame. */
@@ -140,12 +163,12 @@ function describeTopology(topo: TopologyInfo, entity: "edge" | "face"): string {
     const lines = topo.edges.filter((e) => e.kind === "line").length;
     return `The body has ${topo.edges.length} edges (${lines} straight, ${radii.length} circles/arcs); flat edges at z = ${distinct(flatZ, 10) || "-"}; radii ${distinct(radii, 8) || "-"}.`;
   }
-  const planar = topo.faces
-    .filter((f) => f.normal)
+  const flat = topo.faces.filter((f) => f.kind === "plane" && f.normal);
+  const planar = flat
     .slice(0, 12)
     .map((f) => `F${f.index} n=[${(f.normal as number[]).map(r).join(",")}] at [${f.center.map(r).join(",")}]`);
-  const curved = topo.faces.length - topo.faces.filter((f) => f.normal).length;
-  return `The body has ${topo.faces.length} faces; planar: ${planar.join("; ")}${topo.faces.filter((f) => f.normal).length > 12 ? "; ..." : ""}${curved ? `; ${curved} curved` : ""}.`;
+  const curved = topo.faces.length - flat.length;
+  return `The body has ${topo.faces.length} faces; planar: ${planar.join("; ")}${flat.length > 12 ? "; ..." : ""}${curved ? `; ${curved} curved` : ""}.`;
 }
 
 const NAMED_PLANE_NORMALS: Record<string, Vec3> = {
@@ -177,10 +200,10 @@ function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): voi
     if (piece.kind === "line") {
       tangents.push([piece.end[0] - piece.start[0], piece.end[1] - piece.start[1], piece.end[2] - piece.start[2]]);
     } else if (piece.kind === "arc") {
-      const a = piece.axis;
-      const r = piece.reference;
+      const a = unit(piece.axis);
+      const r = unit(piece.reference);
       const b: Vec3 = [a[1] * r[2] - a[2] * r[1], a[2] * r[0] - a[0] * r[2], a[0] * r[1] - a[1] * r[0]];
-      for (let k = 0; k <= 16; k++) {
+      for (let k = 1; k < 16; k++) {
         const t = piece.start + ((piece.end - piece.start) * k) / 16;
         const c = Math.cos(t);
         const si = Math.sin(t);
@@ -188,10 +211,12 @@ function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): voi
       }
     }
   }
+  // Only a stretch running inside the plane (the interior of a piece, not an end that just
+  // touches it): the kernel builds shallow and end-tangent cases, and says so when it can't
   for (const t of tangents) {
     const len = Math.hypot(t[0], t[1], t[2]);
     const nl = Math.hypot(n[0], n[1], n[2]);
-    if (len > 0 && Math.abs((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) / (len * nl)) < 0.1) {
+    if (len > 0 && Math.abs((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) / (len * nl)) < 1e-6) {
       throw new GeometryError(
         "sweep: with frame \"translate\" the path runs along the profile's plane (the profile keeps its orientation, so the solid has no thickness there)",
         { op: "sweep", hint: "Use frame \"follow\" (the default): the profile turns with the path." },
@@ -1306,10 +1331,13 @@ export function runRecipe(
   recipe: CadRecipe,
   paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {},
 ): RecipeResult {
-  // Options, or (the older form) the overrides themselves: overrides are all numbers
+  // Options, or (the older form) the overrides themselves. An override is a number, so an
+  // option key holding something else marks options (a param may be called "cache")
+  const o = paramOverridesOrOpts as Record<string, unknown>;
   const isOptions =
-    ["paramOverrides", "cache", "validate"].some((k) => k in paramOverridesOrOpts) ||
-    Object.values(paramOverridesOrOpts).some((v) => typeof v !== "number");
+    ("paramOverrides" in o && typeof o.paramOverrides !== "number") ||
+    ("cache" in o && typeof o.cache !== "number") ||
+    ("validate" in o && typeof o.validate === "boolean");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
     : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
@@ -1332,14 +1360,14 @@ export async function runRecipeAsync(
   recipe: CadRecipe,
   options: RunRecipeAsyncOptions = {},
 ): Promise<RecipeResult> {
-  const { signal, paramOverrides, cache } = options;
+  const { signal, paramOverrides, cache, validate } = options;
   const cancelled = (stepId?: string) =>
     new BuildCancelledError(
       stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
       { op: "runRecipe", stepId, cause: signal?.reason },
     );
   if (signal?.aborted) throw cancelled();
-  const run = evaluateRecipe(recipe, { paramOverrides, cache });
+  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate });
   let next = run.next(); // validates, stops before the first step
   while (!next.done) {
     await yieldToEventLoop();
@@ -1690,6 +1718,9 @@ function* evaluateRecipe(
             let acc = target.clone();
             try {
               const d = unit(dir ?? [0, 0, -1]);
+              // The hole's radius, to tell a hole started in the air from one enlarging a bore
+              const holeRadius =
+                (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
               for (const pt of points) {
                 const next = acc.hole({
                   at: pt,
@@ -1711,7 +1742,7 @@ function* evaluateRecipe(
                   stepWarnings.push(
                     `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
                   );
-                } else if (depth !== undefined && ahead === "outside") {
+                } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
                   stepWarnings.push(
                     `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
                   );
@@ -2054,6 +2085,7 @@ function* evaluateRecipe(
       if (namedOnPurpose[id] || body.name === id) return body;
       const named = body.withName(id);
       owned.push(named);
+      solids[id] = named; // res.solids[id] is the same body as the output
       return named;
     });
     const summary =

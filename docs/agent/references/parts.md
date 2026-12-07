@@ -19,7 +19,7 @@ Ready-made features: `hole` (metric clearance, tapped, counterbored and counters
 }
 ```
 
-On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside. Top face: u = x, v = y. Front (facing -Y): u = x, v = z. Right (facing +X): u = y, v = z. Back (facing +Y): u = -x, v = z. Left (facing -X): u = -y, v = z. So hole `d` above sits at y = 10, z = 4 on the right face, drilled along -X.
+On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside. Top face: u = x, v = y. Bottom (facing -Z): u = x, v = -y. Front (facing -Y): u = x, v = z. Right (facing +X): u = y, v = z. Back (facing +Y): u = -x, v = z. Left (facing -X): u = -y, v = z. So hole `d` above sits at y = 10, z = 4 on the right face, drilled along -X.
 
 How a hole is made: a cylinder of the hole diameter starts 0.5 mm before the entry point (outside the surface) and runs into the material for `depth`, or through everything when `depth` is left out. A counterbore or countersink is added at the entry. Then it is subtracted.
 
@@ -63,7 +63,7 @@ The counterbore depth is measured from `at`; for socket-head screws to sit flush
 
 ## Standard parts
 
-`{ "op": "part", "id": ..., "kind": ..., ...options }`. Every part is built at the world origin standing on z = 0 (except where noted), centred on the Z axis; move it with `translate`, `align` or `stack`. Options a kind does not use are ignored without an error, and `size` must belong to the kind (an M-size for a NEMA mount is an error).
+`{ "op": "part", "id": ..., "kind": ..., ...options }`. Every part is built at the world origin standing on z = 0 (except where noted), centred on the Z axis; move it with `translate`, `align` or `stack`. An option the kind does not use is an error, and `size` must belong to the kind (an M-size for a NEMA mount is an error).
 
 Some parts are **cutters**: shapes to `subtract` from your body, not to add.
 

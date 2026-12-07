@@ -533,10 +533,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
     : MCP_TOOLS;
 
-  /** The model a successful tool call stores (a failed call leaves the stored model as it was). */
-  let pendingModel: { modelId: string; recipe: CadRecipe } | undefined;
+  /**
+   * One tool call's effects, applied only when the call succeeds: the model to store and the
+   * host callbacks. Per call, so concurrent calls can't take each other's model.
+   */
+  interface CallContext {
+    store?: { modelId: string; recipe: CadRecipe };
+    onSuccess: (() => void)[];
+  }
 
-  function resolveRecipeFromArgs(args: Record<string, unknown>): CadRecipe {
+  function resolveRecipeFromArgs(args: Record<string, unknown>, ctx: CallContext): CadRecipe {
     const modelId = typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
     let base: unknown = args.recipe;
     if (base === undefined && modelId) {
@@ -558,15 +564,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       assertValidRecipe(recipe);
     }
     if (modelId) {
-      pendingModel = { modelId, recipe };
+      ctx.store = { modelId, recipe };
     }
     return recipe;
-  }
-
-  function takePendingModel() {
-    const pending = pendingModel;
-    pendingModel = undefined;
-    return pending;
   }
 
   /** The id `build_recipe` stores a model under when the call names none: its name, or `model`. */
@@ -576,16 +576,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   }
 
   async function callTool(name: string, args: Record<string, unknown>) {
-    pendingModel = undefined;
-    const result = await callToolInner(name, args);
-    const pending = takePendingModel();
-    if (pending && !result.isError) {
-      models.set(pending.modelId, pending.recipe);
+    const ctx: CallContext = { onSuccess: [] };
+    const result = await callToolInner(name, args, ctx);
+    if (!result.isError) {
+      if (ctx.store) models.set(ctx.store.modelId, ctx.store.recipe);
+      for (const notify of ctx.onSuccess) notify();
     }
     return result;
   }
 
-  async function callToolInner(name: string, args: Record<string, unknown>) {
+  async function callToolInner(name: string, args: Record<string, unknown>, ctx: CallContext) {
     try {
       switch (name) {
         case "get_recipe_schema": {
@@ -609,12 +609,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "build_recipe": {
-          const recipe = resolveRecipeFromArgs(args);
+          const recipe = resolveRecipeFromArgs(args, ctx);
           const modelId =
             typeof args.modelId === "string" && args.modelId.trim()
               ? args.modelId.trim()
               : defaultModelId(recipe);
-          pendingModel = { modelId, recipe };
+          ctx.store = { modelId, recipe };
           await init();
           const paramOverrides =
             args.paramOverrides && typeof args.paramOverrides === "object"
@@ -622,13 +622,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               : undefined;
             const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
           try {
-            options.onModelBuilt?.({
-              modelId,
-              recipe:
-                paramOverrides && Object.keys(paramOverrides).length > 0
-                  ? { ...recipe, params: { ...(recipe.params ?? {}), ...paramOverrides } }
-                  : recipe,
-            });
+            // Told only once the whole call succeeded (measurements, exports, previews too)
+            ctx.onSuccess.push(() =>
+              options.onModelBuilt?.({
+                modelId,
+                recipe:
+                  paramOverrides && Object.keys(paramOverrides).length > 0
+                    ? { ...recipe, params: { ...(recipe.params ?? {}), ...paramOverrides } }
+                    : recipe,
+              }),
+            );
             const analysis = analyzeAssembly(res.outputs, {
               maxOverhangDeg:
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
@@ -757,7 +760,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "render_preview_png": {
-          const recipe = resolveRecipeFromArgs(args);
+          const recipe = resolveRecipeFromArgs(args, ctx);
           await init();
           const paramOverrides =
             args.paramOverrides && typeof args.paramOverrides === "object"
@@ -813,7 +816,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "compare_variants": {
-          const recipe = resolveRecipeFromArgs(args);
+          const recipe = resolveRecipeFromArgs(args, ctx);
           const variantSpecs = args.variants as { label: string; params: Record<string, number> }[];
           if (!Array.isArray(variantSpecs) || variantSpecs.length === 0) {
             return textResult("compare_variants requires a non-empty `variants` array.", true);
@@ -866,7 +869,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "render_drawing_svg": {
-          const recipe = resolveRecipeFromArgs(args);
+          const recipe = resolveRecipeFromArgs(args, ctx);
           await init();
           const paramOverrides =
             args.paramOverrides && typeof args.paramOverrides === "object"
@@ -898,7 +901,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "export_model": {
-          const recipe = resolveRecipeFromArgs(args);
+          const recipe = resolveRecipeFromArgs(args, ctx);
           const outputPath = typeof args.outputPath === "string" ? args.outputPath : "";
           if (!outputPath) {
             return textResult("Missing required outputPath string.", true);

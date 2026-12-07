@@ -233,7 +233,7 @@ export const CAD_RECIPE_SCHEMA = {
             radius: {
               $ref: "#/definitions/numExpr",
               description:
-                "Corner radius, mm; silently capped at half the smaller side (a larger value gives a stadium).",
+                "Corner radius, mm: >= 0 and below half the shorter side (else an error; for a full round end use `slot`).",
             },
             center: {
               $ref: "#/definitions/vec2Expr",
@@ -305,7 +305,7 @@ export const CAD_RECIPE_SCHEMA = {
               $ref: "#/definitions/numExpr",
               default: 0,
               description:
-                "Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner is reduced so the arc uses at most 45% of the shorter adjacent side.",
+                "Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner (the arc may use at most 45% of the shorter adjacent side) is an error naming the largest that fits.",
             },
             points: {
               type: "array",
@@ -1045,7 +1045,7 @@ export const CAD_RECIPE_SCHEMA = {
               type: "array",
               minItems: 1,
               items: { type: "string", minLength: 1 },
-              description: "Ids of the bodies to join. The result keeps the first body's name and colour.",
+              description: "Ids of the bodies to join. The result keeps the first body's colour, and its name if that was given on purpose (`style`, a part, text).",
             },
           },
         },
@@ -1054,7 +1054,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "tool"],
           additionalProperties: false,
           description:
-            "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing and reports no error.",
+            "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`removed nothing`).",
           examples: [{ op: "subtract", id: "drilled", target: "base", tool: "tool" }],
           properties: {
             op: { const: "subtract", description: "Subtraction." },
@@ -1078,7 +1078,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "intersect", description: "Intersection." },
             id: STEP_ID,
-            a: { type: "string", minLength: 1, description: "Id of the first body (its name and colour carry over)." },
+            a: { type: "string", minLength: 1, description: "Id of the first body (its colour, and a name given on purpose, carry over)." },
             b: { type: "string", minLength: 1, description: "Id of the second body." },
           },
         },
@@ -1131,7 +1131,7 @@ export const CAD_RECIPE_SCHEMA = {
             alongFaces: {
               $ref: "#/definitions/faceSelector",
               description:
-                "For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Give it whenever you give `distance2` or `angleDeg` (else the kernel picks a face per edge). Ignored for equal legs.",
+                "For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Required with `distance2` or `angleDeg` (an error without it). Ignored for equal legs.",
             },
             followTangent: {
               type: "boolean",
@@ -1167,7 +1167,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "at"],
           additionalProperties: false,
           description:
-            "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z).",
+            "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).",
           examples: [
             { op: "hole", id: "drilled", target: "base", face: "top", at: [[-12, 0], [12, 0]], size: "M3", counterbore: true },
             { op: "hole", id: "sideHole", target: "base", face: "front", at: [0, 5], diameter: 4, depth: 6 },
@@ -1193,7 +1193,7 @@ export const CAD_RECIPE_SCHEMA = {
                 },
               ],
               description:
-                "With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error.",
+                "With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. They build; the drill that misses or starts in the air gets a warning.",
             },
             direction: {
               $ref: "#/definitions/vec3Expr",
@@ -1253,7 +1253,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "face", "outer", "height"],
           additionalProperties: false,
           description:
-            "Raises a profile from a planar face of the body and joins it: a boss, a rib, a pad. The extrusion starts just inside the face, so it always joins. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.",
+            "Raises a profile from a planar face of the body and joins it: a boss, a rib, a pad. The extrusion starts just inside the face, so it always joins. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y). Loops are placed by their `center`.",
           examples: [{ op: "boss", id: "post", target: "base", face: "top", outer: { kind: "circle", radius: 4, center: [-10, 0] }, height: 6 }],
           properties: {
             op: { const: "boss", description: "Boss on a face." },
@@ -1270,7 +1270,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "face", "outer"],
           additionalProperties: false,
           description:
-            "Cuts a profile into a planar face of the body: a pocket to `depth`, or through everything behind the face without it. The cut starts just outside the face. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.",
+            "Cuts a profile into a planar face of the body: a pocket to `depth`, or through everything behind the face without it. The cut starts just outside the face. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y). Loops are placed by their `center`.",
           examples: [
             { op: "pocket", id: "recess", target: "base", face: "top", outer: { kind: "circle", radius: 8 }, depth: 2 },
             { op: "pocket", id: "window", target: "base", face: "front", outer: { kind: "rect", width: 12, height: 4, center: [0, 5] } },
@@ -1299,7 +1299,7 @@ export const CAD_RECIPE_SCHEMA = {
             openFaces: {
               $ref: "#/definitions/faceSelector",
               description:
-                "Faces to remove (the openings). Several: `{ or: [...] }` (a list of names is not allowed). Matching nothing gives a closed hollow body with a sealed void, without an error.",
+                "Faces to remove (the openings). Several: `{ or: [...] }` (a list of names is not allowed). Matching nothing is an error; `[]` makes a closed hollow body on purpose.",
             },
             thickness: {
               $ref: "#/definitions/numExpr",
@@ -1605,7 +1605,7 @@ export const CAD_RECIPE_SCHEMA = {
               type: "string",
               enum: ["solid", "pocket", "plate", "cutout"],
               description:
-                "bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) passes validation and silently gives the default.",
+                "bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) is an error.",
             },
             height: {
               $ref: "#/definitions/numExpr",
@@ -1749,7 +1749,7 @@ export const CAD_RECIPE_SCHEMA = {
             name: {
               type: "string",
               description:
-                "Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name), or for a chain starting with `part` or `text` the part's own name (e.g. `HeatSetBoss_M3`, `Text_V1`).",
+                "Body name in exports. It stays through later steps. An output without a name given on purpose (here, or a part's or text's own name such as `HeatSetBoss_M3`, `Text_V1`) is named by its id in `outputs`.",
             },
             color: { $ref: "#/definitions/colorSpec", description: "Display colour." },
           },
@@ -2046,7 +2046,7 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   if (step.op === "part" && typeof step.kind === "string" && PART_FIELDS[step.kind]) {
     const allowed = new Set(["op", "id", "kind", ...PART_FIELDS[step.kind]]);
     for (const key of Object.keys(step)) {
-      if (!allowed.has(key)) {
+      if (step[key] !== undefined && !allowed.has(key)) {
         issues.push({
           path: `${path}.${key}`,
           message: `\`${key}\` is not used by part kind "${step.kind}" (it reads: ${PART_FIELDS[step.kind].join(", ")})`,
@@ -2061,17 +2061,39 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
       });
     }
   }
-  if (step.op === "extrude" && step.options && typeof step.options === "object") {
-    const o = step.options;
+  if (step.op === "extrude") {
+    const o = (step.options && typeof step.options === "object" ? step.options : {}) as Record<string, unknown>;
     if (has(o, "start") !== has(o, "end")) {
       issues.push({ path: `${path}.options`, message: "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)" });
     }
-    if (has(o, "draftDeg") && (has(o, "symmetric") || has(o, "start") || has(o, "end"))) {
+    if (step.distance === undefined && !(has(o, "start") && has(o, "end"))) {
+      issues.push({ path: `${path}.distance`, message: "Give `distance`, or `options.start` and `options.end`" });
+    }
+    // The defaults (draftDeg 0, symmetric false) are no conflict
+    const drafted = o.draftDeg !== undefined && o.draftDeg !== 0;
+    if (drafted && (o.symmetric === true || has(o, "start") || has(o, "end"))) {
       issues.push({ path: `${path}.options.draftDeg`, message: "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then `translate`" });
     }
   }
-  if (step.op === "hole" && step.face !== undefined && step.direction !== undefined) {
-    issues.push({ path: `${path}.direction`, message: "With `face` the hole drills into the face: leave out `direction`" });
+  if (step.op === "hole") {
+    if (step.face !== undefined && step.direction !== undefined) {
+      issues.push({ path: `${path}.direction`, message: "With `face` the hole drills into the face: leave out `direction`" });
+    }
+    // 2D points on a face, 3D world points without one
+    const at = step.at;
+    const points = Array.isArray(at) && Array.isArray(at[0]) ? (at as unknown[]) : [at];
+    const want = step.face !== undefined ? 2 : 3;
+    points.forEach((pt, i) => {
+      if (Array.isArray(pt) && pt.length !== want) {
+        issues.push({
+          path: Array.isArray(at) && Array.isArray(at[0]) ? `${path}.at[${i}]` : `${path}.at`,
+          message:
+            want === 2
+              ? "With `face`, `at` takes 2D points [u, v] on the face"
+              : "Without `face`, `at` takes 3D world points [x, y, z] (2D points need `face`)",
+        });
+      }
+    });
   }
   if (step.op === "patternCircular" && step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
     issues.push({ path: `${path}.endAngleDeg`, message: "Give `angleDeg` or `endAngleDeg`, not both" });
@@ -2081,7 +2103,7 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
     if (asymmetric && step.alongFaces === undefined) {
       issues.push({ path: `${path}.alongFaces`, message: "An asymmetric chamfer (`distance2` or `angleDeg`) needs `alongFaces`: the face that takes `distance` (without it the legs land on either side)" });
     }
-    if (asymmetric && step.followTangent !== undefined) {
+    if (asymmetric && step.followTangent === true) {
       issues.push({ path: `${path}.followTangent`, message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)" });
     }
   }

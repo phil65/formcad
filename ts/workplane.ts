@@ -34,6 +34,9 @@ export function planeFromOriginNormal(
     x = normalize3(cross3([0, 0, 1], n));
   }
   const y = normalize3(cross3(n, x));
+  // Re-derive x from y and n: on a face tilted a little from horizontal, [1, 0, 0] is not in
+  // the plane (x . n != 0), so x × y would not be n
+  x = normalize3(cross3(y, n));
   return { origin: [origin[0], origin[1], origin[2]], x, y, normal: n };
 }
 

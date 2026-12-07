@@ -6,13 +6,14 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 - Agent manual in `docs/agent/` (shipped in the npm package): `SKILL.md`, an Agent Skill (`name: formcad`) with the plan, build and verify workflow for formcad's CLI and MCP tools, red flags and a map of the references; and host-neutral references in `docs/agent/references/`: the recipe language (`recipes.md`), every operation (`operations.md`, generated from the schema), profiles, planes and paths, selectors, placement and patterns, holes, standard parts and text, error messages with their fixes and the mistakes that raise none, build times, and eight worked examples. The test suite builds every recipe in the manual (and checks the stated sizes) and runs its MCP calls.
-- `formcad/agent-docs`: `FORMCAD_SKILL` and `AGENT_REFERENCE_DOCS` (`{ name, path, title, description, markdown }`) so hosts can ship the references under their own `SKILL.md`.
+- `formcad/agent-docs`: `FORMCAD_SKILL` and `AGENT_REFERENCE_DOCS` (`{ name, path, title, description, markdown }`) so hosts can ship the references under their own `SKILL.md`. The files are also exported as `formcad/docs/agent/*`.
 - `CAD_RECIPE_SCHEMA` describes every operation, field and enum value (`description`, `default`, `enumDescriptions`, one `examples` step per operation and per part kind); `CAD_SCHEMA_EXAMPLE_PRELUDE` (`formcad/schema`) defines the bodies the examples use. Validation is unchanged.
 - `bun run gen:agent-docs` regenerates `docs/agent/references/operations.md` and `ts/agent-docs.ts`; a test fails when they are out of date.
 
 ### Changed
 - `CAD_MODELING_GUIDE` follows the manual: sketch-plane axes (`XZ` maps v to -Z), hole direction, cutter parts, the order of operations, common traps and how to verify a build. `CAD_MCP_WORKFLOW_GUIDE` explains how `upsertStep` inserts steps, that a failing patch stays stored, and `measurements`.
 - MCP `get_recipe_schema` returns the schema as compact JSON (it grew with the descriptions).
+- MCP preview options describe `layout` and `view` (`view` only applies to `layout: "single"`).
 
 ### Fixed
 - `engraveText` docs: `stroke` is at least 0.4 mm and `spacing` is the advance in mm (not a factor).

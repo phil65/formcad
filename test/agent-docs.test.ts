@@ -85,8 +85,16 @@ describe("Recipe schema documentation", () => {
     for (const [name, def] of Object.entries(DEFINITIONS)) {
       expect({ name, description: !!def.description?.trim() }).toEqual({ name, description: true });
       expect({ name, undocumented: undocumented(def, name) }).toEqual({ name, undocumented: [] });
-      for (const v of def.oneOf ?? []) {
-        if (name !== "step") expect({ name, undocumented: undocumented(v, name) }).toEqual({ name, undocumented: [] });
+      for (const [i, v] of (def.oneOf ?? []).entries()) {
+        if (name === "step") continue;
+        expect({ name, undocumented: undocumented(v, name) }).toEqual({ name, undocumented: [] });
+        // the reference prints each object, enum and selector-list form with its description
+        const at = `${name}.oneOf[${i}]`;
+        if (v.properties) expect({ at, description: !!v.description?.trim() }).toEqual({ at, description: true });
+        if (v.enum) expect({ at, enumDescriptions: v.enumDescriptions?.length }).toEqual({ at, enumDescriptions: v.enum.length });
+        if (name.endsWith("Selector") && v.type === "array") {
+          expect({ at, description: !!v.description?.trim() }).toEqual({ at, description: true });
+        }
       }
     }
     const walk = (node: unknown, at: string) => {
@@ -108,7 +116,7 @@ describe("Generated agent docs", () => {
       const onDisk = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
       expect({ file: rel, fresh: onDisk === content }).toEqual({ file: rel, fresh: true });
     }
-    expect([OPERATIONS_PATH, AGENT_DOCS_MODULE_PATH].length).toBe(2);
+    expect(Object.keys(renderGeneratedFiles()).sort()).toEqual([AGENT_DOCS_MODULE_PATH, OPERATIONS_PATH].sort());
   });
 
   test("the exported manual lists SKILL.md and the references, which link only to each other", () => {
@@ -125,9 +133,8 @@ describe("Generated agent docs", () => {
     }
     // references are copied into hosts' skills without SKILL.md: links stay among them
     for (const doc of AGENT_REFERENCE_DOCS) {
-      for (const m of doc.markdown.matchAll(/\]\(([^)#\s]+)(#[^)]*)?\)/g)) {
-        const target = m[1];
-        if (/^https?:/.test(target)) continue;
+      for (const { target } of relativeLinks(doc.markdown)) {
+        if (!target) continue;
         expect({ in: doc.name, link: target, ok: names.includes(target) }).toEqual({
           in: doc.name,
           link: target,
@@ -135,11 +142,57 @@ describe("Generated agent docs", () => {
         });
       }
     }
-    for (const m of FORMCAD_SKILL.markdown.matchAll(/\]\((references\/[^)#\s]+)(#[^)]*)?\)/g)) {
-      expect(names).toContain(m[1].replace("references/", ""));
+  });
+
+  test("every relative link in the manual reaches an existing file and heading", () => {
+    const docs = [FORMCAD_SKILL, ...AGENT_REFERENCE_DOCS];
+    const byPath = new Map(docs.map((d) => [d.path, d]));
+    const bad: string[] = [];
+    for (const doc of docs) {
+      for (const { target, anchor } of relativeLinks(doc.markdown)) {
+        const targetPath = target ? path.posix.join(path.posix.dirname(doc.path), target) : doc.path;
+        const targetDoc = byPath.get(targetPath);
+        if (!targetDoc) {
+          bad.push(`${doc.path}: ${target} (no such file in the manual)`);
+        } else if (anchor && !headingSlugs(targetDoc.markdown).has(anchor)) {
+          bad.push(`${doc.path}: ${target}#${anchor} (no such heading)`);
+        }
+      }
     }
+    expect(bad).toEqual([]);
   });
 });
+
+/** Relative markdown links `[x](file.md#anchor)` / `[x](#anchor)` outside code. */
+function relativeLinks(markdown: string): { target: string; anchor?: string }[] {
+  const prose = markdown.replace(/^```[\s\S]*?^```/gm, "").replace(/`[^`\n]*`/g, "");
+  const out: { target: string; anchor?: string }[] = [];
+  for (const m of prose.matchAll(/\]\(([^)\s]*)\)/g)) {
+    const href = m[1];
+    if (/^[a-z]+:/i.test(href)) continue;
+    const [target, anchor] = href.split("#");
+    out.push({ target, anchor });
+  }
+  return out;
+}
+
+/** GitHub heading anchors of a markdown file (duplicates get -1, -2, ...). */
+function headingSlugs(markdown: string): Set<string> {
+  const seen = new Map<string, number>();
+  const slugs = new Set<string>();
+  const body = markdown.replace(/^```[\s\S]*?^```/gm, "");
+  for (const m of body.matchAll(/^#{1,6} (.+)$/gm)) {
+    const base = m[1]
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+      .replace(/ /g, "-");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    slugs.add(n === 0 ? base : `${base}-${n}`);
+  }
+  return slugs;
+}
 
 // -----------------------------------------------------------------------------------------------
 // Every recipe in the manual builds
@@ -165,13 +218,15 @@ function collectFences(): Fence[] {
   walk(root);
   const fences: Fence[] = [];
   for (const file of files.sort()) {
-    const lines = fs.readFileSync(file, "utf8").split("\n");
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
-      const open = /^```(\S.*)?$/.exec(lines[i]);
+      // fences may be indented (inside lists) and carry trailing spaces
+      const open = /^\s*```(.*?)\s*$/.exec(lines[i]);
       if (!open) continue;
       const start = i;
       const body: string[] = [];
-      for (i++; i < lines.length && lines[i] !== "```"; i++) body.push(lines[i]);
+      for (i++; i < lines.length && !/^\s*```\s*$/.test(lines[i]); i++) body.push(lines[i]);
+      if (i >= lines.length) throw new Error(`${file}:${start + 1}: code fence is never closed`);
       fences.push({
         file: path.relative(REPO_ROOT, file),
         line: start + 1,
@@ -185,22 +240,45 @@ function collectFences(): Fence[] {
 
 /** `json recipe size=10x20x5,10x20x2 solids=2` → tags. */
 function parseInfo(info: string): { lang: string; kind?: string; attrs: Record<string, string> } {
-  const [lang = "", ...rest] = info.split(/\s+/);
+  const [lang = "", ...rest] = info.split(/\s+/).filter(Boolean);
   const attrs: Record<string, string> = {};
   let kind: string | undefined;
   for (const tok of rest) {
     const eq = tok.indexOf("=");
     if (eq < 0) {
-      kind ??= tok;
+      if (kind !== undefined) throw new Error(`fence "${info}": more than one tag`);
+      kind = tok;
       continue;
     }
     const key = tok.slice(0, eq);
     const value = tok.slice(eq + 1);
-    if (key === "recipe-error") kind = "recipe-error";
+    if (key === "recipe-error") {
+      if (kind !== undefined) throw new Error(`fence "${info}": more than one tag`);
+      kind = "recipe-error";
+    }
     attrs[key] = value;
+  }
+  if (lang === "json" && kind !== undefined) {
+    const allowed = FENCE_ATTRS[kind];
+    if (!allowed) throw new Error(`fence "${info}": unknown tag "${kind}"`);
+    for (const key of Object.keys(attrs)) {
+      if (!allowed.includes(key)) throw new Error(`fence "${info}": "${key}" is not an attribute of ${kind}`);
+    }
+    if (kind === "recipe-error" && !attrs["recipe-error"]) {
+      throw new Error(`fence "${info}": recipe-error needs the expected code (recipe-error=CODE)`);
+    }
   }
   return { lang, kind, attrs };
 }
+
+/** The tags of checked JSON fences and the attributes each takes. */
+const FENCE_ATTRS: Record<string, readonly string[]> = {
+  recipe: ["size", "solids"],
+  "recipe-error": ["recipe-error"],
+  step: ["solids"],
+  steps: [],
+  build_recipe: [],
+};
 
 function checkSolids(
   recipe: CadRecipe,
@@ -209,6 +287,11 @@ function checkSolids(
   expectSolids: number | undefined,
 ): void {
   using res = runRecipe(recipe);
+  expect({ where, outputs: res.outputs.length > 0 }).toEqual({ where, outputs: true });
+  if (expectSizes) {
+    for (const size of expectSizes) expect({ where, size: size.length }).toEqual({ where, size: 3 });
+    expect({ where, outputs: res.outputs.length }).toEqual({ where, outputs: expectSizes.length });
+  }
   res.outputs.forEach((body, i) => {
     const m = body.measure();
     expect({ where, body: body.name, volume: m.volume > 0, manifold: m.isManifold }).toEqual({
@@ -252,6 +335,8 @@ describe("Agent manual examples", () => {
     const kinds = jsonFences.map((f) => parseInfo(f.info).kind);
     expect(kinds.filter((k) => k === "recipe").length).toBeGreaterThanOrEqual(25);
     expect(kinds.filter((k) => k === "step").length).toBeGreaterThanOrEqual(37);
+    expect(kinds.filter((k) => k === "recipe-error").length).toBeGreaterThanOrEqual(3);
+    expect(kinds.filter((k) => k === "build_recipe").length).toBeGreaterThanOrEqual(2);
     for (const f of jsonFences) {
       const { kind } = parseInfo(f.info);
       if (kind) continue;
@@ -264,12 +349,13 @@ describe("Agent manual examples", () => {
   });
 
   // `json build_recipe` fences are MCP tool arguments, run in order through one server per file
-  const mcpFiles = [...new Set(fences.filter((f) => f.info === "json build_recipe").map((f) => f.file))];
+  const isMcp = (f: Fence) => parseInfo(f.info).lang === "json" && parseInfo(f.info).kind === "build_recipe";
+  const mcpFiles = [...new Set(fences.filter(isMcp).map((f) => f.file))];
   for (const file of mcpFiles) {
     test(`${file}: build_recipe calls run through the MCP server`, async () => {
       const handler = createMcpHandler();
       let id = 0;
-      for (const f of fences.filter((x) => x.file === file && x.info === "json build_recipe")) {
+      for (const f of fences.filter((x) => x.file === file && isMcp(x))) {
         const resp = await handler.handleRequest({
           jsonrpc: "2.0",
           id: ++id,

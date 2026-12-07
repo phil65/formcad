@@ -37,10 +37,13 @@ async function main() {
       "dist/index.d.ts",
       "dist/agent-docs.js",
       "pkg/formcad_bg.wasm",
-      "docs/agent/SKILL.md",
-      "docs/agent/references/operations.md",
     ]) {
       await fs.access(path.join(pkgDir, reqFile));
+    }
+    // every file of the agent manual is packed (hosts copy them by AgentDoc.path)
+    const manualFiles = await fs.readdir(path.join(ROOT, "docs", "agent"), { recursive: true });
+    for (const rel of manualFiles.filter((f) => f.endsWith(".md"))) {
+      await fs.access(path.join(pkgDir, "docs", "agent", rel));
     }
 
     await fs.writeFile(

@@ -46,6 +46,7 @@
       "types": "./dist/agent-docs.d.ts",
       "import": "./dist/agent-docs.js"
     },
+    "./docs/agent/*": "./docs/agent/*",
     "./three": {
       "types": "./dist/three.d.ts",
       "import": "./dist/three.js"

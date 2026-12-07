@@ -4,75 +4,149 @@ import type { CadRecipe } from "./recipe.js";
 /** Current `CadRecipe` schema version. */
 export const CAD_RECIPE_SCHEMA_VERSION = 1 as const;
 
+// Shared field schemas: every operation repeats them, with the same meaning everywhere.
+const STEP_ID = {
+  type: "string",
+  minLength: 1,
+  description:
+    "Unique name of the body this step creates. Later steps refer to it (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`) and `outputs` lists it. Case-sensitive; a duplicate id is a validation error.",
+} as const;
+
+const TARGET_REF = {
+  type: "string",
+  minLength: 1,
+  description:
+    "Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`.",
+} as const;
+
+/** Example steps in the schema refer to these two bodies (see `docs/agent/references/operations.md`). */
+export const CAD_SCHEMA_EXAMPLE_PRELUDE = [
+  { op: "box", id: "base", size: [40, 30, 10], center: [true, true, false] },
+  { op: "cylinder", id: "tool", radius: 4, height: 20, origin: [12, 0, -5] },
+] as const;
+
 /**
  * Complete JSON Schema (draft-07) describing a declarative `CadRecipe` document,
  * including per-operation property schemas for all modeling ops.
+ * Every operation and field carries a `description` (and `default`, `examples` and
+ * `enumDescriptions` where they apply); `docs/agent/references/operations.md` is generated from it.
  * Useful for editor validation, autocomplete, and LLM tool/skill contracts.
  */
 export const CAD_RECIPE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: "https://github.com/phil65/formcad/schema/cad-recipe.schema.json",
   title: "FormCAD Recipe",
+  description:
+    "A parametric solid model as data: named numeric `params` and an ordered list of `steps`. Each step creates one body under its `id` from primitives, profiles or earlier bodies. Units are millimetres and degrees, right-handed with Z up.",
   type: "object",
   required: ["steps"],
   additionalProperties: false,
   properties: {
     schemaVersion: {
       const: 1,
+      default: 1,
       description: "Recipe schema version (currently 1; omitted defaults to 1).",
     },
-    name: { type: "string", description: "Optional design name used for export filenames." },
+    name: {
+      type: "string",
+      description: "Optional design name; tools use it as the export file name and drawing title.",
+    },
     params: {
       type: "object",
       description:
-        "Named numeric parameters in millimetres or counts; expressions can reference earlier parameters.",
+        "Named numeric parameters in millimetres, degrees or counts, evaluated in order. A value is a number or an expression over the parameters listed before it. Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`).",
       additionalProperties: { $ref: "#/definitions/numExpr" },
     },
     steps: {
       type: "array",
       minItems: 1,
+      description:
+        "The operations, run in order. A step can only refer to bodies of steps before it.",
       items: { $ref: "#/definitions/step" },
     },
     outputs: {
       type: "array",
       items: { type: "string", minLength: 1 },
-      description: "Body IDs to output (defaults to the last step's id).",
+      description:
+        "Ids of the bodies the recipe produces, in order (several for an assembly or a part with a separate lid). Default: the last step's id. Intermediate bodies are not output.",
     },
   },
   definitions: {
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
-      description: "Number or arithmetic expression (e.g. 'width / 2 - wall', 'max(r, 2)').",
+      description:
+        "A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, sqrt, pow, floor, ceil, round, sin, cos, tan (radians); constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `\"width / 2 - wall\"`.",
     },
     vec2Expr: {
       type: "array",
       minItems: 2,
       maxItems: 2,
       items: { $ref: "#/definitions/numExpr" },
+      description: "A 2D point `[u, v]` in the sketch plane, in mm; each entry a number or expression.",
     },
     vec3Expr: {
       type: "array",
       minItems: 3,
       maxItems: 3,
       items: { $ref: "#/definitions/numExpr" },
+      description: "A 3D point or vector `[x, y, z]` in mm; each entry a number or expression.",
     },
     vec3Num: {
       type: "array",
       minItems: 3,
       maxItems: 3,
       items: { type: "number" },
+      description: "A 3D point or vector `[x, y, z]` of plain numbers (no expressions).",
     },
     vec4Num: {
       type: "array",
       minItems: 4,
       maxItems: 4,
       items: { type: "number" },
+      description: "A weighted NURBS control point `[x, y, z, w]` of plain numbers.",
     },
-    axisName: { type: "string", enum: ["x", "y", "z", "X", "Y", "Z"] },
-    axisAlign: { type: "string", enum: ["min", "center", "max", "before", "after"] },
-    stackSide: { type: "string", enum: ["top", "bottom", "left", "right", "front", "back"] },
-    metricSize: { type: "string", enum: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"] },
-    holeFit: { type: "string", enum: ["close", "normal", "loose", "tap"] },
+    axisName: {
+      type: "string",
+      enum: ["x", "y", "z", "X", "Y", "Z"],
+      enumDescriptions: ["X axis", "Y axis", "Z axis", "X axis", "Y axis", "Z axis"],
+      description: "A world axis; upper and lower case mean the same.",
+    },
+    axisAlign: {
+      type: "string",
+      enum: ["min", "center", "max", "before", "after"],
+      enumDescriptions: [
+        "this body's min = the other body's min",
+        "the bounding-box centres coincide",
+        "this body's max = the other body's max",
+        "this body ends where the other starts (this max = other min): placed before it",
+        "this body starts where the other ends (this min = other max): placed after it",
+      ],
+      description:
+        "How `align` moves the body along one axis, comparing axis-aligned bounding boxes.",
+    },
+    stackSide: {
+      type: "string",
+      enum: ["top", "bottom", "left", "right", "front", "back"],
+      enumDescriptions: ["+Z side", "-Z side", "-X side", "+X side", "-Y side", "+Y side"],
+      description: "The side of the `on` body to place against.",
+    },
+    metricSize: {
+      type: "string",
+      enum: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"],
+      description:
+        "ISO metric screw size; picks the hole diameter by `fit` and the standard counterbore and countersink dimensions.",
+    },
+    holeFit: {
+      type: "string",
+      enum: ["close", "normal", "loose", "tap"],
+      enumDescriptions: [
+        "ISO 273 close clearance (M3: 3.2 mm)",
+        "ISO 273 normal clearance (M3: 3.4 mm)",
+        "ISO 273 loose clearance (M3: 3.6 mm)",
+        "tap drill for cutting or forming a thread (M3: 2.5 mm)",
+      ],
+      description: "Which diameter a metric `size` gives.",
+    },
     colorSpec: {
       oneOf: [
         { type: "string", pattern: "^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
@@ -83,87 +157,161 @@ export const CAD_RECIPE_SCHEMA = {
           items: { type: "number", minimum: 0, maximum: 255 },
         },
       ],
+      description:
+        "A colour: hex `\"#rgb\"` or `\"#rrggbb\"` (the `#` is optional), or `[r, g, b]` with plain numbers 0..255. No colour names.",
     },
     planeSpec: {
       oneOf: [
-        { type: "string", enum: ["XY", "XZ", "YZ", "TOP", "FRONT", "RIGHT"] },
+        {
+          type: "string",
+          enum: ["XY", "XZ", "YZ", "TOP", "FRONT", "RIGHT"],
+          enumDescriptions: [
+            "u = +X, v = +Y, normal +Z (through the origin)",
+            "u = +X, v = -Z (!), normal +Y",
+            "u = +Y, v = +Z, normal +X",
+            "same as XY",
+            "same as XZ (v = -Z)",
+            "same as YZ",
+          ],
+        },
         {
           type: "object",
           required: ["origin", "x", "y"],
           additionalProperties: false,
+          description:
+            "A custom plane: sketch `[u, v]` lands at `origin + u*x + v*y`; the normal is `x × y`.",
           properties: {
-            origin: { $ref: "#/definitions/vec3Expr" },
-            x: { $ref: "#/definitions/vec3Expr" },
-            y: { $ref: "#/definitions/vec3Expr" },
+            origin: {
+              $ref: "#/definitions/vec3Expr",
+              description: "World point of the sketch origin `[0, 0]`.",
+            },
+            x: {
+              $ref: "#/definitions/vec3Expr",
+              description: "Unit vector of the sketch u axis. Must be length 1.",
+            },
+            y: {
+              $ref: "#/definitions/vec3Expr",
+              description:
+                "Unit vector of the sketch v axis, perpendicular to `x`. Must be length 1 (else `a frame that is not orthonormal`).",
+            },
           },
         },
       ],
+      default: "XY",
+      description:
+        "The sketch plane: a named plane through the origin or `{ origin, x, y }`. Extrusions run along the normal `x × y`. Note: `XZ`/`FRONT` map sketch v to world -Z; for v = +Z use `{ origin, x: [1,0,0], y: [0,0,1] }` (normal -Y).",
     },
     loopSpec: {
+      description:
+        "One closed 2D outline in the sketch plane. Loops may run either way round. Lines and arcs come only from these shapes (no free arcs or splines in recipes).",
       oneOf: [
         {
           type: "object",
           required: ["kind", "width", "height"],
           additionalProperties: false,
+          description: "Axis-aligned rectangle.",
           properties: {
-            kind: { const: "rect" },
-            width: { $ref: "#/definitions/numExpr" },
-            height: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec2Expr" },
+            kind: { const: "rect", description: "Rectangle." },
+            width: { $ref: "#/definitions/numExpr", description: "Size along sketch u, mm." },
+            height: { $ref: "#/definitions/numExpr", description: "Size along sketch v, mm." },
+            center: {
+              $ref: "#/definitions/vec2Expr",
+              default: [0, 0],
+              description: "Centre in sketch coordinates.",
+            },
           },
         },
         {
           type: "object",
           required: ["kind", "width", "height", "radius"],
           additionalProperties: false,
+          description: "Rectangle with four equal corner arcs.",
           properties: {
-            kind: { const: "roundedRect" },
-            width: { $ref: "#/definitions/numExpr" },
-            height: { $ref: "#/definitions/numExpr" },
-            radius: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec2Expr" },
+            kind: { const: "roundedRect", description: "Rounded rectangle." },
+            width: { $ref: "#/definitions/numExpr", description: "Size along sketch u, mm." },
+            height: { $ref: "#/definitions/numExpr", description: "Size along sketch v, mm." },
+            radius: {
+              $ref: "#/definitions/numExpr",
+              description:
+                "Corner radius, mm; silently capped at half the smaller side (a larger value gives a stadium).",
+            },
+            center: {
+              $ref: "#/definitions/vec2Expr",
+              default: [0, 0],
+              description: "Centre in sketch coordinates.",
+            },
           },
         },
         {
           type: "object",
           required: ["kind", "radius"],
           additionalProperties: false,
+          description: "Circle.",
           properties: {
-            kind: { const: "circle" },
-            radius: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec2Expr" },
+            kind: { const: "circle", description: "Circle." },
+            radius: { $ref: "#/definitions/numExpr", description: "Radius, mm (not the diameter)." },
+            center: {
+              $ref: "#/definitions/vec2Expr",
+              default: [0, 0],
+              description: "Centre in sketch coordinates.",
+            },
           },
         },
         {
           type: "object",
           required: ["kind", "length", "width"],
           additionalProperties: false,
+          description: "Stadium (obround) slot along sketch u: two half circles joined by straight sides.",
           properties: {
-            kind: { const: "slot" },
-            length: { $ref: "#/definitions/numExpr" },
-            width: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec2Expr" },
+            kind: { const: "slot", description: "Slot." },
+            length: {
+              $ref: "#/definitions/numExpr",
+              description:
+                "Overall length along sketch u including the round ends, mm (arc centres at ±(length - width)/2). A length below the width gives a circle of diameter `width`.",
+            },
+            width: { $ref: "#/definitions/numExpr", description: "Width along sketch v (= end diameter), mm." },
+            center: {
+              $ref: "#/definitions/vec2Expr",
+              default: [0, 0],
+              description: "Centre in sketch coordinates.",
+            },
           },
         },
         {
           type: "object",
           required: ["kind", "points"],
           additionalProperties: false,
+          description: "Closed polygon with straight sides and sharp corners.",
           properties: {
-            kind: { const: "polygon" },
-            points: { type: "array", minItems: 3, items: { $ref: "#/definitions/vec2Expr" } },
-          },
-        },
-        {
-          type: "object",
-          required: ["kind", "points"],
-          additionalProperties: false,
-          properties: {
-            kind: { const: "path" },
-            fillet: { $ref: "#/definitions/numExpr" },
+            kind: { const: "polygon", description: "Polygon." },
             points: {
               type: "array",
               minItems: 3,
+              items: { $ref: "#/definitions/vec2Expr" },
+              description:
+                "Corner points in order; the last connects back to the first (don't repeat the first point). Must not cross itself.",
+            },
+          },
+        },
+        {
+          type: "object",
+          required: ["kind", "points"],
+          additionalProperties: false,
+          description:
+            "Closed polygon whose corners can be rounded with exact tangent arcs, each with its own radius.",
+          properties: {
+            kind: { const: "path", description: "Filleted path." },
+            fillet: {
+              $ref: "#/definitions/numExpr",
+              default: 0,
+              description:
+                "Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner is reduced so the arc uses at most 45% of the shorter adjacent side.",
+            },
+            points: {
+              type: "array",
+              minItems: 3,
+              description:
+                "Corner points in order (closed automatically): `[u, v]`, or `{ at: [u, v], fillet: r }` to give that corner its own radius.",
               items: {
                 oneOf: [
                   { $ref: "#/definitions/vec2Expr" },
@@ -172,8 +320,11 @@ export const CAD_RECIPE_SCHEMA = {
                     required: ["at"],
                     additionalProperties: false,
                     properties: {
-                      at: { $ref: "#/definitions/vec2Expr" },
-                      fillet: { $ref: "#/definitions/numExpr" },
+                      at: { $ref: "#/definitions/vec2Expr", description: "The corner point." },
+                      fillet: {
+                        $ref: "#/definitions/numExpr",
+                        description: "Radius of this corner, mm (0 = sharp); overrides the path's `fillet`.",
+                      },
                     },
                   },
                 ],
@@ -187,47 +338,79 @@ export const CAD_RECIPE_SCHEMA = {
       type: "object",
       required: ["outer"],
       additionalProperties: false,
+      description:
+        "A planar region to extrude, revolve, sweep, loft or screw-sweep: one outer loop minus optional hole loops, on a plane.",
       properties: {
-        plane: { $ref: "#/definitions/planeSpec" },
-        outer: { $ref: "#/definitions/loopSpec" },
-        holes: { type: "array", items: { $ref: "#/definitions/loopSpec" } },
+        plane: {
+          $ref: "#/definitions/planeSpec",
+          default: "XY",
+          description: "Plane the loops are drawn on.",
+        },
+        outer: { $ref: "#/definitions/loopSpec", description: "The outer boundary." },
+        holes: {
+          type: "array",
+          items: { $ref: "#/definitions/loopSpec" },
+          default: [],
+          description:
+            "Loops cut out of the region (through holes of the resulting solid). A hole fully outside `outer` is ignored; one crossing it cuts a notch.",
+        },
       },
     },
     curve3Spec: {
+      description:
+        "One piece of a sweep path in world coordinates, plain numbers only (no expressions). Pieces must join end to start.",
       oneOf: [
         {
           type: "object",
           required: ["kind", "start", "end"],
           additionalProperties: false,
+          description: "Straight segment.",
           properties: {
-            kind: { const: "line" },
-            start: { $ref: "#/definitions/vec3Num" },
-            end: { $ref: "#/definitions/vec3Num" },
+            kind: { const: "line", description: "Line." },
+            start: { $ref: "#/definitions/vec3Num", description: "Start point." },
+            end: { $ref: "#/definitions/vec3Num", description: "End point." },
           },
         },
         {
           type: "object",
           required: ["kind", "center", "axis", "reference", "radius", "start", "end"],
           additionalProperties: false,
+          description:
+            "Circular arc: the point at angle t is `center + radius * (cos t * reference + sin t * (axis × reference))`, i.e. counter-clockwise about `axis` (right-hand rule).",
           properties: {
-            kind: { const: "arc" },
-            center: { $ref: "#/definitions/vec3Num" },
-            axis: { $ref: "#/definitions/vec3Num" },
-            reference: { $ref: "#/definitions/vec3Num" },
-            radius: { type: "number" },
-            start: { type: "number" },
-            end: { type: "number" },
+            kind: { const: "arc", description: "Arc." },
+            center: { $ref: "#/definitions/vec3Num", description: "Arc centre." },
+            axis: { $ref: "#/definitions/vec3Num", description: "Unit normal of the arc plane; the arc turns counter-clockwise about it." },
+            reference: {
+              $ref: "#/definitions/vec3Num",
+              description: "Unit vector from the centre towards angle 0, perpendicular to `axis`.",
+            },
+            radius: { type: "number", description: "Radius, mm." },
+            start: { type: "number", description: "Start angle in RADIANS (not degrees)." },
+            end: { type: "number", description: "End angle in RADIANS; > `start` (e.g. 1.5707963267948966 for a quarter turn)." },
           },
         },
         {
           type: "object",
           required: ["kind", "degree", "points", "knots"],
           additionalProperties: false,
+          description: "NURBS curve (clamped knot vector).",
           properties: {
-            kind: { const: "nurbs" },
-            degree: { type: "integer", minimum: 1 },
-            points: { type: "array", minItems: 2, items: { $ref: "#/definitions/vec4Num" } },
-            knots: { type: "array", minItems: 4, items: { type: "number" } },
+            kind: { const: "nurbs", description: "NURBS." },
+            degree: { type: "integer", minimum: 1, description: "Polynomial degree (3 = cubic)." },
+            points: {
+              type: "array",
+              minItems: 2,
+              items: { $ref: "#/definitions/vec4Num" },
+              description: "Control points `[x, y, z, weight]` (weight 1 for a plain B-spline).",
+            },
+            knots: {
+              type: "array",
+              minItems: 4,
+              items: { type: "number" },
+              description:
+                "Knot vector, length = points + degree + 1; clamped (first and last values repeated degree + 1 times).",
+            },
           },
         },
       ],
@@ -235,83 +418,144 @@ export const CAD_RECIPE_SCHEMA = {
     extrudeOptions: {
       type: "object",
       additionalProperties: false,
+      description: "Extrusion options; plain numbers only (no expressions).",
       properties: {
-        start: { type: "number" },
-        end: { type: "number" },
-        symmetric: { type: "boolean" },
-        draftDeg: { type: "number" },
+        start: {
+          type: "number",
+          description:
+            "Start offset along the plane normal, mm. Only used together with `end`; then `distance` is ignored.",
+        },
+        end: {
+          type: "number",
+          description: "End offset along the plane normal, mm. Only used together with `start`.",
+        },
+        symmetric: {
+          type: "boolean",
+          default: false,
+          description: "Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`).",
+        },
+        draftDeg: {
+          type: "number",
+          default: 0,
+          description: "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion.",
+        },
       },
     },
     sweepOptions: {
       type: "object",
       additionalProperties: false,
+      description: "How the profile is oriented as it moves along the path.",
       properties: {
-        frame: { type: "string", enum: ["follow", "translate", "upright"] },
-        up: { $ref: "#/definitions/vec3Num" },
+        frame: {
+          type: "string",
+          enum: ["follow", "translate", "upright"],
+          enumDescriptions: [
+            "the profile turns with the path (pipes, handles); gives the same result as omitting `options`",
+            "the profile keeps its orientation (failed on every curved path tried in 0.7.5)",
+            "the profile turns with the path but keeps `up` upright; fails when the path runs along `up`",
+          ],
+          description: "Profile orientation mode.",
+        },
+        up: {
+          $ref: "#/definitions/vec3Num",
+          description: "Up direction for `frame: \"upright\"`.",
+        },
       },
     },
     edgeSelector: {
+      description:
+        "Chooses edges of the target body by geometry. Matching nothing is an error (`selector matched 0 edges`). Positions compare edge start, midpoint and end; for a closed circle the midpoint is the point opposite its start, not its centre.",
       oneOf: [
         {
           type: "string",
           enum: ["all", "vertical", "horizontal", "top", "bottom", "lines", "circles"],
+          enumDescriptions: [
+            "every edge",
+            "straight edges parallel to Z",
+            "edges lying in a horizontal plane: lines perpendicular to Z and arcs/circles around a Z axis",
+            "edges lying entirely at the highest Z of all edges (lines and arcs)",
+            "edges lying entirely at the lowest Z of all edges",
+            "straight edges",
+            "circular edges (full circles and arcs)",
+          ],
         },
-        { type: "array", items: { type: "integer", minimum: 0 } },
+        {
+          type: "array",
+          items: { type: "integer", minimum: 0 },
+          description:
+            "Explicit edge indices `E0, E1, ...` from the target's topology listing. Indices change when the model changes: last resort.",
+        },
         {
           type: "object",
           required: ["axis"],
           additionalProperties: false,
-          properties: { axis: { $ref: "#/definitions/axisName" } },
+          description: "Straight edges parallel to an axis.",
+          properties: { axis: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["perp"],
           additionalProperties: false,
-          properties: { perp: { $ref: "#/definitions/axisName" } },
+          description: "Edges perpendicular to an axis: lines at right angles to it, and arcs/circles whose axis is it.",
+          properties: { perp: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["max"],
           additionalProperties: false,
-          properties: { max: { $ref: "#/definitions/axisName" } },
+          description: "Edges lying entirely at the largest coordinate along an axis (`{ max: 'z' }` = `top`).",
+          properties: { max: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["min"],
           additionalProperties: false,
-          properties: { min: { $ref: "#/definitions/axisName" } },
+          description: "Edges lying entirely at the smallest coordinate along an axis.",
+          properties: { min: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["atZ"],
           additionalProperties: false,
-          properties: { atZ: { $ref: "#/definitions/numExpr" }, tol: { type: "number" } },
+          description: "Edges lying entirely at one height.",
+          properties: {
+            atZ: { $ref: "#/definitions/numExpr", description: "The Z value, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
         },
         {
           type: "object",
           required: ["radius"],
           additionalProperties: false,
-          properties: { radius: { $ref: "#/definitions/numExpr" }, tol: { type: "number" } },
+          description: "Circles and arcs of a radius.",
+          properties: {
+            radius: { $ref: "#/definitions/numExpr", description: "The radius, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
         },
         {
           type: "object",
           required: ["near"],
           additionalProperties: false,
+          description:
+            "Without `maxDistance`: the one edge whose midpoint is nearest the point. With it: every edge whose midpoint lies within that distance.",
           properties: {
-            near: { $ref: "#/definitions/vec3Expr" },
-            maxDistance: { $ref: "#/definitions/numExpr" },
+            near: { $ref: "#/definitions/vec3Expr", description: "World point." },
+            maxDistance: { $ref: "#/definitions/numExpr", description: "Radius around the point, mm." },
           },
         },
         {
           type: "object",
           required: ["within"],
           additionalProperties: false,
+          description: "Edges whose midpoint lies inside an axis-aligned box.",
           properties: {
             within: {
               type: "array",
               minItems: 2,
               maxItems: 2,
               items: { $ref: "#/definitions/vec3Expr" },
+              description: "`[[xmin, ymin, zmin], [xmax, ymax, zmax]]`.",
             },
           },
         },
@@ -319,23 +563,32 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["and"],
           additionalProperties: false,
-          properties: { and: { type: "array", items: { $ref: "#/definitions/edgeSelector" } } },
+          description: "Edges matched by every selector in the list (intersection).",
+          properties: {
+            and: { type: "array", items: { $ref: "#/definitions/edgeSelector" }, description: "Selectors." },
+          },
         },
         {
           type: "object",
           required: ["or"],
           additionalProperties: false,
-          properties: { or: { type: "array", items: { $ref: "#/definitions/edgeSelector" } } },
+          description: "Edges matched by any selector in the list (union).",
+          properties: {
+            or: { type: "array", items: { $ref: "#/definitions/edgeSelector" }, description: "Selectors." },
+          },
         },
         {
           type: "object",
           required: ["not"],
           additionalProperties: false,
-          properties: { not: { $ref: "#/definitions/edgeSelector" } },
+          description: "Every edge the selector does not match.",
+          properties: { not: { $ref: "#/definitions/edgeSelector", description: "Selector to invert." } },
         },
       ],
     },
     faceSelector: {
+      description:
+        "Chooses faces of the target body by geometry. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).",
       oneOf: [
         {
           type: "string",
@@ -352,83 +605,138 @@ export const CAD_RECIPE_SCHEMA = {
             "largest",
             "smallest",
           ],
+          enumDescriptions: [
+            "every face",
+            "the highest planar face(s) facing +Z",
+            "the lowest planar face(s) facing -Z",
+            "the planar face(s) facing -Y at the smallest Y",
+            "the planar face(s) facing +Y at the largest Y",
+            "the planar face(s) facing -X at the smallest X",
+            "the planar face(s) facing +X at the largest X",
+            "every plane face",
+            "every cylinder face",
+            "the one face with the largest area",
+            "the one face with the smallest area",
+          ],
         },
-        { type: "array", items: { type: "integer", minimum: 0 } },
+        {
+          type: "array",
+          items: { type: "integer", minimum: 0 },
+          description:
+            "Explicit face indices `F0, F1, ...` from the target's topology listing. Indices change when the model changes: last resort.",
+        },
         {
           type: "object",
           required: ["normal"],
           additionalProperties: false,
-          properties: { normal: { $ref: "#/definitions/vec3Expr" }, tol: { type: "number" } },
+          description: "Planar faces whose outward normal points along a direction (any position).",
+          properties: {
+            normal: { $ref: "#/definitions/vec3Expr", description: "Direction (need not be unit length)." },
+            tol: {
+              type: "number",
+              default: 0.01,
+              description: "Allowed `1 - cos(angle)` between the normals (plain number).",
+            },
+          },
         },
         {
           type: "object",
           required: ["max"],
           additionalProperties: false,
-          properties: { max: { $ref: "#/definitions/axisName" } },
+          description: "Faces (any kind) whose centre has the largest coordinate along an axis.",
+          properties: { max: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["min"],
           additionalProperties: false,
-          properties: { min: { $ref: "#/definitions/axisName" } },
+          description: "Faces (any kind) whose centre has the smallest coordinate along an axis.",
+          properties: { min: { $ref: "#/definitions/axisName", description: "The axis." } },
         },
         {
           type: "object",
           required: ["atZ"],
           additionalProperties: false,
-          properties: { atZ: { $ref: "#/definitions/numExpr" }, tol: { type: "number" } },
+          description: "Faces whose centre lies at a height (any kind and orientation).",
+          properties: {
+            atZ: { $ref: "#/definitions/numExpr", description: "The Z value, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
         },
         {
           type: "object",
           required: ["radius"],
           additionalProperties: false,
-          properties: { radius: { $ref: "#/definitions/numExpr" }, tol: { type: "number" } },
+          description: "Cylinder (and other round) faces of a radius.",
+          properties: {
+            radius: { $ref: "#/definitions/numExpr", description: "The radius, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
         },
         {
           type: "object",
           required: ["near"],
           additionalProperties: false,
+          description:
+            "Without `maxDistance`: the one face whose centre is nearest the point. With it: every face whose centre lies within that distance.",
           properties: {
-            near: { $ref: "#/definitions/vec3Expr" },
-            maxDistance: { $ref: "#/definitions/numExpr" },
+            near: { $ref: "#/definitions/vec3Expr", description: "World point." },
+            maxDistance: { $ref: "#/definitions/numExpr", description: "Radius around the point, mm." },
           },
         },
         {
           type: "object",
           required: ["and"],
           additionalProperties: false,
-          properties: { and: { type: "array", items: { $ref: "#/definitions/faceSelector" } } },
+          description: "Faces matched by every selector in the list (intersection).",
+          properties: {
+            and: { type: "array", items: { $ref: "#/definitions/faceSelector" }, description: "Selectors." },
+          },
         },
         {
           type: "object",
           required: ["or"],
           additionalProperties: false,
-          properties: { or: { type: "array", items: { $ref: "#/definitions/faceSelector" } } },
+          description: "Faces matched by any selector in the list (union). Use this to open several faces of a shell.",
+          properties: {
+            or: { type: "array", items: { $ref: "#/definitions/faceSelector" }, description: "Selectors." },
+          },
         },
         {
           type: "object",
           required: ["not"],
           additionalProperties: false,
-          properties: { not: { $ref: "#/definitions/faceSelector" } },
+          description: "Every face the selector does not match.",
+          properties: { not: { $ref: "#/definitions/faceSelector", description: "Selector to invert." } },
         },
       ],
     },
     step: {
+      description: "One operation; `op` names it. Every step creates exactly one body named `id`.",
       oneOf: [
         {
           type: "object",
           required: ["op", "id", "size"],
           additionalProperties: false,
+          description: "Axis-aligned box. Without `center` its corner sits at `origin` and it extends towards +X, +Y, +Z.",
+          examples: [{ op: "box", id: "block", size: [40, 30, 10], center: [true, true, false] }],
           properties: {
-            op: { const: "box" },
-            id: { type: "string", minLength: 1 },
-            size: { $ref: "#/definitions/vec3Expr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "box", description: "Box primitive." },
+            id: STEP_ID,
+            size: { $ref: "#/definitions/vec3Expr", description: "`[dx, dy, dz]`, each > 0, mm." },
+            origin: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "The min corner; on a centred axis the centre coordinate instead.",
+            },
             center: {
               oneOf: [
                 { type: "boolean" },
                 { type: "array", minItems: 3, maxItems: 3, items: { type: "boolean" } },
               ],
+              default: false,
+              description:
+                "Centre the box on `origin`: `true` on all axes, or per axis `[cx, cy, cz]`. `[true, true, false]` = centred in XY, standing on `origin`'s Z (the usual base plate).",
             },
           },
         },
@@ -436,138 +744,283 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "radius", "height"],
           additionalProperties: false,
+          description: "Cylinder along +Z.",
+          examples: [{ op: "cylinder", id: "pin", radius: 4, height: 20 }],
           properties: {
-            op: { const: "cylinder" },
-            id: { type: "string", minLength: 1 },
-            radius: { $ref: "#/definitions/numExpr" },
-            height: { $ref: "#/definitions/numExpr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
-            center: { type: "boolean" },
+            op: { const: "cylinder", description: "Cylinder primitive." },
+            id: STEP_ID,
+            radius: { $ref: "#/definitions/numExpr", description: "Radius (not diameter), > 0, mm." },
+            height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
+            origin: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "Centre of the bottom circle (of the mid section with `center: true`).",
+            },
+            center: {
+              type: "boolean",
+              default: false,
+              description: "Centre along Z on `origin` (else the bottom sits at `origin`).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "baseRadius", "topRadius", "height"],
           additionalProperties: false,
+          description: "Cone or frustum along +Z.",
+          examples: [{ op: "cone", id: "tip", baseRadius: 6, topRadius: 2, height: 10 }],
           properties: {
-            op: { const: "cone" },
-            id: { type: "string", minLength: 1 },
-            baseRadius: { $ref: "#/definitions/numExpr" },
-            topRadius: { $ref: "#/definitions/numExpr" },
-            height: { $ref: "#/definitions/numExpr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
-            center: { type: "boolean" },
+            op: { const: "cone", description: "Cone primitive." },
+            id: STEP_ID,
+            baseRadius: {
+              $ref: "#/definitions/numExpr",
+              description: "Bottom radius, > 0, mm (0 fails; rotate a cone for a point at the bottom).",
+            },
+            topRadius: { $ref: "#/definitions/numExpr", description: "Top radius, >= 0, mm (0 = pointed)." },
+            height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
+            origin: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "Centre of the bottom circle (of the mid section with `center: true`).",
+            },
+            center: { type: "boolean", default: false, description: "Centre along Z on `origin`." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "radius"],
           additionalProperties: false,
+          description: "Sphere.",
+          examples: [{ op: "sphere", id: "ball", radius: 5, center: [0, 0, 5] }],
           properties: {
-            op: { const: "sphere" },
-            id: { type: "string", minLength: 1 },
-            radius: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "sphere", description: "Sphere primitive." },
+            id: STEP_ID,
+            radius: { $ref: "#/definitions/numExpr", description: "Radius, > 0, mm." },
+            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "majorRadius", "minorRadius"],
           additionalProperties: false,
+          description: "Torus (ring) lying in the XY plane around a Z axis.",
+          examples: [{ op: "torus", id: "ring", majorRadius: 10, minorRadius: 2 }],
           properties: {
-            op: { const: "torus" },
-            id: { type: "string", minLength: 1 },
-            majorRadius: { $ref: "#/definitions/numExpr" },
-            minorRadius: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "torus", description: "Torus primitive." },
+            id: STEP_ID,
+            majorRadius: {
+              $ref: "#/definitions/numExpr",
+              description: "Distance from the centre to the tube centre, mm (> minorRadius).",
+            },
+            minorRadius: { $ref: "#/definitions/numExpr", description: "Tube radius, mm." },
+            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "profile", "distance"],
           additionalProperties: false,
+          description:
+            "Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters).",
+          examples: [
+            {
+              op: "extrude",
+              id: "plate",
+              profile: {
+                outer: { kind: "roundedRect", width: 40, height: 30, radius: 4 },
+                holes: [{ kind: "circle", radius: 3 }],
+              },
+              distance: 5,
+            },
+          ],
           properties: {
-            op: { const: "extrude" },
-            id: { type: "string", minLength: 1 },
-            profile: { $ref: "#/definitions/profileSpec" },
-            distance: { $ref: "#/definitions/numExpr" },
-            options: { $ref: "#/definitions/extrudeOptions" },
+            op: { const: "extrude", description: "Extrusion." },
+            id: STEP_ID,
+            profile: { $ref: "#/definitions/profileSpec", description: "The region to extrude." },
+            distance: {
+              $ref: "#/definitions/numExpr",
+              description:
+                "Length along the plane normal, mm; negative extrudes the other way. Ignored when `options` has `start` and `end`.",
+            },
+            options: { $ref: "#/definitions/extrudeOptions", description: "Symmetric, explicit range or draft." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "profile", "axis"],
           additionalProperties: false,
+          description:
+            "Revolves a 2D profile around an axis lying in its plane (knobs, pulleys, bottles, washers). The profile may touch the axis but must not cross it.",
+          examples: [
+            {
+              op: "revolve",
+              id: "washer",
+              profile: {
+                plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
+                outer: { kind: "rect", width: 4, height: 2, center: [6, 1] },
+              },
+              axis: [0, 0, 1],
+            },
+          ],
           properties: {
-            op: { const: "revolve" },
-            id: { type: "string", minLength: 1 },
-            profile: { $ref: "#/definitions/profileSpec" },
-            axis: { $ref: "#/definitions/vec3Expr" },
-            angleDeg: { $ref: "#/definitions/numExpr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "revolve", description: "Revolution." },
+            id: STEP_ID,
+            profile: {
+              $ref: "#/definitions/profileSpec",
+              description:
+                "The region to revolve, on a plane that contains the axis (e.g. `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }` for the Z axis).",
+            },
+            axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction; the rotation is counter-clockwise about it." },
+            angleDeg: {
+              $ref: "#/definitions/numExpr",
+              default: 360,
+              description: "Sweep angle in degrees.",
+            },
+            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "profile", "path"],
           additionalProperties: false,
+          description:
+            "Sweeps a 2D profile along a 3D path of lines, arcs and NURBS (pipes, handles, rails). Put the profile at the path's start, across the path.",
+          examples: [
+            {
+              op: "sweep",
+              id: "rod",
+              profile: { outer: { kind: "circle", radius: 2 } },
+              path: [{ kind: "line", start: [0, 0, 0], end: [0, 0, 30] }],
+            },
+          ],
           properties: {
-            op: { const: "sweep" },
-            id: { type: "string", minLength: 1 },
-            profile: { $ref: "#/definitions/profileSpec" },
-            path: { type: "array", minItems: 1, items: { $ref: "#/definitions/curve3Spec" } },
-            options: { $ref: "#/definitions/sweepOptions" },
+            op: { const: "sweep", description: "Sweep." },
+            id: STEP_ID,
+            profile: {
+              $ref: "#/definitions/profileSpec",
+              description: "The cross-section; its plane must not contain the path's start direction.",
+            },
+            path: {
+              type: "array",
+              minItems: 1,
+              items: { $ref: "#/definitions/curve3Spec" },
+              description:
+                "Connected pieces (each starts where the previous ends), plain numbers only. Corners between pieces must be tangent (a sharp corner fails): join straight pieces with arcs.",
+            },
+            options: { $ref: "#/definitions/sweepOptions", description: "Profile orientation." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "sections"],
           additionalProperties: false,
+          description:
+            "Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels).",
+          examples: [
+            {
+              op: "loft",
+              id: "taper",
+              sections: [
+                { outer: { kind: "circle", radius: 10 } },
+                { plane: { origin: [0, 0, 20], x: [1, 0, 0], y: [0, 1, 0] }, outer: { kind: "circle", radius: 5 } },
+              ],
+            },
+          ],
           properties: {
-            op: { const: "loft" },
-            id: { type: "string", minLength: 1 },
-            sections: { type: "array", minItems: 2, items: { $ref: "#/definitions/profileSpec" } },
-            degree: { type: "integer", minimum: 1, maximum: 3 },
+            op: { const: "loft", description: "Loft." },
+            id: STEP_ID,
+            sections: {
+              type: "array",
+              minItems: 2,
+              items: { $ref: "#/definitions/profileSpec" },
+              description:
+                "Cross-sections in order, each on its own plane (sections on one plane fail: `cannot cap a planar loft`). Holes are allowed if every section has them.",
+            },
+            degree: {
+              type: "integer",
+              minimum: 1,
+              maximum: 3,
+              default: 3,
+              description:
+                "Interpolation degree between sections: 1 = straight (ruled) segments, 2-3 = smooth; at most sections - 1 takes effect. Plain number.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "profile", "pitch", "turns"],
           additionalProperties: false,
+          description:
+            "Sweeps a 2D profile along a helix around an axis (threads, springs, coils, augers). Positive pitch climbs along the axis and turns counter-clockwise about it (right-handed).",
+          examples: [
+            {
+              op: "screwSweep",
+              id: "spring",
+              profile: {
+                plane: { origin: [8, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
+                outer: { kind: "circle", radius: 1 },
+              },
+              pitch: 4,
+              turns: 3,
+            },
+          ],
           properties: {
-            op: { const: "screwSweep" },
-            id: { type: "string", minLength: 1 },
-            profile: { $ref: "#/definitions/profileSpec" },
-            pitch: { $ref: "#/definitions/numExpr" },
-            turns: { $ref: "#/definitions/numExpr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
-            axis: { $ref: "#/definitions/vec3Expr" },
-            tolerance: { type: "number" },
+            op: { const: "screwSweep", description: "Helical sweep." },
+            id: STEP_ID,
+            profile: {
+              $ref: "#/definitions/profileSpec",
+              description:
+                "The cross-section on a plane that contains the axis, entirely on one side of it (an edge on the axis is allowed). For a Z axis: `{ origin: [r, 0, z0], x: [1, 0, 0], y: [0, 0, 1] }`.",
+            },
+            pitch: {
+              $ref: "#/definitions/numExpr",
+              description:
+                "Axial advance per turn, mm; negative goes the other way along the axis. Keep the profile's axial size below the pitch or the coils overlap.",
+            },
+            turns: { $ref: "#/definitions/numExpr", description: "Number of turns (fractions allowed)." },
+            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the helix axis." },
+            axis: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Helix axis direction." },
+            tolerance: {
+              type: "number",
+              description: "Fitting tolerance of the helical surfaces, mm (plain number; kernel default when omitted).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "bodies"],
           additionalProperties: false,
+          description:
+            "Boolean union of bodies, left to right. Bodies that share volume or a face area merge; bodies that are apart or touch only along a line or point stay separate solids in one body (`solids: 2` in the summary): overlap them (e.g. by 0.5 mm) to join.",
+          examples: [{ op: "union", id: "merged", bodies: ["base", "tool"] }],
           properties: {
-            op: { const: "union" },
-            id: { type: "string", minLength: 1 },
-            bodies: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+            op: { const: "union", description: "Union." },
+            id: STEP_ID,
+            bodies: {
+              type: "array",
+              minItems: 1,
+              items: { type: "string", minLength: 1 },
+              description: "Ids of the bodies to join. The result keeps the first body's name and colour.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "tool"],
           additionalProperties: false,
+          description:
+            "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing and reports no error.",
+          examples: [{ op: "subtract", id: "drilled", target: "base", tool: "tool" }],
           properties: {
-            op: { const: "subtract" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
+            op: { const: "subtract", description: "Subtraction." },
+            id: STEP_ID,
+            target: TARGET_REF,
             tool: {
               oneOf: [
                 { type: "string", minLength: 1 },
                 { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
               ],
+              description: "Id, or list of ids, of the cutter bodies; subtracted one after another.",
             },
           },
         },
@@ -575,74 +1028,131 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "a", "b"],
           additionalProperties: false,
+          description: "Boolean intersection: keeps the volume common to both bodies. No overlap is an error.",
+          examples: [{ op: "intersect", id: "common", a: "base", b: "tool" }],
           properties: {
-            op: { const: "intersect" },
-            id: { type: "string", minLength: 1 },
-            a: { type: "string", minLength: 1 },
-            b: { type: "string", minLength: 1 },
+            op: { const: "intersect", description: "Intersection." },
+            id: STEP_ID,
+            a: { type: "string", minLength: 1, description: "Id of the first body (its name and colour carry over)." },
+            b: { type: "string", minLength: 1, description: "Id of the second body." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "edges", "radius"],
           additionalProperties: false,
+          description: "Rounds the selected edges with a rolling-ball fillet of one radius.",
+          examples: [{ op: "fillet", id: "rounded", target: "base", edges: "vertical", radius: 3 }],
           properties: {
-            op: { const: "fillet" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            edges: { $ref: "#/definitions/edgeSelector" },
-            radius: { $ref: "#/definitions/numExpr" },
-            followTangent: { type: "boolean" },
+            op: { const: "fillet", description: "Edge fillet." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            edges: { $ref: "#/definitions/edgeSelector", description: "Edges to round." },
+            radius: {
+              $ref: "#/definitions/numExpr",
+              description: "Fillet radius, > 0, mm. Too large reports `the largest Radius that fits is ...`.",
+            },
+            followTangent: {
+              type: "boolean",
+              default: false,
+              description: "Also round edges that continue the selected ones tangentially (a filleted outline picked by one edge).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "edges", "distance"],
           additionalProperties: false,
+          description:
+            "Bevels the selected edges: equal legs (`distance`), two legs (`distance2`) or leg and angle (`angleDeg`).",
+          examples: [{ op: "chamfer", id: "eased", target: "base", edges: "top", distance: 1 }],
           properties: {
-            op: { const: "chamfer" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            edges: { $ref: "#/definitions/edgeSelector" },
-            distance: { $ref: "#/definitions/numExpr" },
-            distance2: { $ref: "#/definitions/numExpr" },
-            angleDeg: { $ref: "#/definitions/numExpr" },
-            alongFaces: { $ref: "#/definitions/faceSelector" },
-            followTangent: { type: "boolean" },
+            op: { const: "chamfer", description: "Edge chamfer." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            edges: { $ref: "#/definitions/edgeSelector", description: "Edges to bevel." },
+            distance: {
+              $ref: "#/definitions/numExpr",
+              description: "Leg length, > 0, mm; with `alongFaces`, the leg on that face.",
+            },
+            distance2: {
+              $ref: "#/definitions/numExpr",
+              description: "Second leg, mm (asymmetric chamfer). Ignored when `angleDeg` is given.",
+            },
+            angleDeg: {
+              $ref: "#/definitions/numExpr",
+              description: "Bevel angle in degrees, measured from the `alongFaces` face (asymmetric chamfer).",
+            },
+            alongFaces: {
+              $ref: "#/definitions/faceSelector",
+              description:
+                "For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Give it whenever you give `distance2` or `angleDeg` (else the kernel picks a face per edge). Ignored for equal legs.",
+            },
+            followTangent: {
+              type: "boolean",
+              default: false,
+              description: "Also bevel tangentially continuing edges (equal-leg chamfers only).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "origin", "normal", "keep"],
           additionalProperties: false,
+          description: "Cuts the body with an infinite plane and keeps one side.",
+          examples: [
+            { op: "split", id: "upper", target: "base", origin: [0, 0, 5], normal: [0, 0, 1], keep: "positive" },
+          ],
           properties: {
-            op: { const: "split" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            origin: { $ref: "#/definitions/vec3Expr" },
-            normal: { $ref: "#/definitions/vec3Expr" },
-            keep: { type: "string", enum: ["positive", "negative"] },
+            op: { const: "split", description: "Plane split." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            origin: { $ref: "#/definitions/vec3Expr", description: "A point on the cutting plane." },
+            normal: { $ref: "#/definitions/vec3Expr", description: "Plane normal." },
+            keep: {
+              type: "string",
+              enum: ["positive", "negative"],
+              enumDescriptions: ["the side the normal points to", "the side opposite the normal"],
+              description: "Which half to keep. A plane that misses the body is an error.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "at"],
           additionalProperties: false,
+          description:
+            "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. The drill starts at `at` (0.5 mm before it) and runs along `direction`.",
+          examples: [
+            { op: "hole", id: "drilled", target: "base", at: [[-12, 0, 10], [12, 0, 10]], size: "M3", counterbore: true },
+          ],
           properties: {
-            op: { const: "hole" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
+            op: { const: "hole", description: "Hole." },
+            id: STEP_ID,
+            target: TARGET_REF,
             at: {
               oneOf: [
                 { $ref: "#/definitions/vec3Expr" },
                 { type: "array", minItems: 1, items: { $ref: "#/definitions/vec3Expr" } },
               ],
+              description:
+                "Entry point `[x, y, z]` on the surface, or a list of them. A point off the body (above it, beside it) drills nothing and reports no error.",
             },
-            direction: { $ref: "#/definitions/vec3Expr" },
-            diameter: { $ref: "#/definitions/numExpr" },
-            size: { $ref: "#/definitions/metricSize" },
-            fit: { $ref: "#/definitions/holeFit" },
-            depth: { $ref: "#/definitions/numExpr" },
+            direction: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, -1],
+              description: "Drilling direction, into the material (default straight down, for holes from the top face).",
+            },
+            diameter: {
+              $ref: "#/definitions/numExpr",
+              description: "Hole diameter, mm; overrides `size`. One of `diameter` or `size` is required.",
+            },
+            size: { $ref: "#/definitions/metricSize", description: "Metric screw size; diameter from `fit`." },
+            fit: { $ref: "#/definitions/holeFit", default: "normal", description: "Clearance class for `size`." },
+            depth: {
+              $ref: "#/definitions/numExpr",
+              description: "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`.",
+            },
             counterbore: {
               oneOf: [
                 { type: "boolean" },
@@ -651,11 +1161,13 @@ export const CAD_RECIPE_SCHEMA = {
                   required: ["diameter", "depth"],
                   additionalProperties: false,
                   properties: {
-                    diameter: { $ref: "#/definitions/numExpr" },
-                    depth: { $ref: "#/definitions/numExpr" },
+                    diameter: { $ref: "#/definitions/numExpr", description: "Counterbore diameter, mm." },
+                    depth: { $ref: "#/definitions/numExpr", description: "Counterbore depth from `at`, mm." },
                   },
                 },
               ],
+              description:
+                "`true` = the socket-head counterbore of `size` (M3: 6.2 mm wide, 3.2 mm deep; needs `size`), or `{ diameter, depth }`.",
             },
             countersink: {
               oneOf: [
@@ -665,11 +1177,17 @@ export const CAD_RECIPE_SCHEMA = {
                   required: ["diameter"],
                   additionalProperties: false,
                   properties: {
-                    diameter: { $ref: "#/definitions/numExpr" },
-                    angleDeg: { $ref: "#/definitions/numExpr" },
+                    diameter: { $ref: "#/definitions/numExpr", description: "Countersink diameter at the surface, mm." },
+                    angleDeg: {
+                      $ref: "#/definitions/numExpr",
+                      default: 90,
+                      description: "Included cone angle, degrees (0..180).",
+                    },
                   },
                 },
               ],
+              description:
+                "`true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`.",
             },
           },
         },
@@ -677,211 +1195,380 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "target", "openFaces", "thickness"],
           additionalProperties: false,
+          description:
+            "Hollows the body to walls of `thickness`, removing the `openFaces` (enclosures, cups, housings).",
+          examples: [{ op: "shell", id: "tray", target: "base", openFaces: "top", thickness: -2 }],
           properties: {
-            op: { const: "shell" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            openFaces: { $ref: "#/definitions/faceSelector" },
-            thickness: { $ref: "#/definitions/numExpr" },
+            op: { const: "shell", description: "Shell." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            openFaces: {
+              $ref: "#/definitions/faceSelector",
+              description:
+                "Faces to remove (the openings). Several: `{ or: [...] }` (a list of names is not allowed). Matching nothing gives a closed hollow body with a sealed void, without an error.",
+            },
+            thickness: {
+              $ref: "#/definitions/numExpr",
+              description:
+                "Wall thickness, mm, non-zero: negative keeps the outer size and walls inward (usual); positive walls outward and grows the body.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "faces", "distance"],
           additionalProperties: false,
+          description: "Moves the selected faces along their normals; neighbouring faces stretch to follow.",
+          examples: [{ op: "offsetFaces", id: "taller", target: "base", faces: "top", distance: 2 }],
           properties: {
-            op: { const: "offsetFaces" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            faces: { $ref: "#/definitions/faceSelector" },
-            distance: { $ref: "#/definitions/numExpr" },
+            op: { const: "offsetFaces", description: "Face offset." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            faces: { $ref: "#/definitions/faceSelector", description: "Faces to move." },
+            distance: {
+              $ref: "#/definitions/numExpr",
+              description: "Offset, mm: positive outward (adds material), negative inward.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "distance"],
           additionalProperties: false,
+          description: "Grows or shrinks the whole body by a uniform distance.",
+          examples: [{ op: "offsetSolid", id: "grown", target: "base", distance: 1 }],
           properties: {
-            op: { const: "offsetSolid" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            distance: { $ref: "#/definitions/numExpr" },
-            round: { type: "boolean" },
+            op: { const: "offsetSolid", description: "Solid offset." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            distance: {
+              $ref: "#/definitions/numExpr",
+              description: "Offset, mm: positive grows, negative shrinks.",
+            },
+            round: {
+              type: "boolean",
+              default: true,
+              description: "Round the grown convex edges and corners (`false` keeps them sharp, extending the faces).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "faces", "angleDeg"],
           additionalProperties: false,
+          description:
+            "Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.",
+          examples: [
+            { op: "draft", id: "drafted", target: "base", faces: { not: { or: ["top", "bottom"] } }, angleDeg: 3 },
+          ],
           properties: {
-            op: { const: "draft" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            faces: { $ref: "#/definitions/faceSelector" },
-            angleDeg: { $ref: "#/definitions/numExpr" },
-            neutralOrigin: { $ref: "#/definitions/vec3Expr" },
-            neutralNormal: { $ref: "#/definitions/vec3Expr" },
-            pull: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "draft", description: "Draft." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            faces: {
+              $ref: "#/definitions/faceSelector",
+              description: "Faces to tilt: side walls parallel to `pull` (a top or bottom face fails).",
+            },
+            angleDeg: {
+              $ref: "#/definitions/numExpr",
+              description: "Draft angle, degrees: positive tapers the walls inward towards `pull`, negative outward.",
+            },
+            neutralOrigin: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "A point on the neutral plane, where the faces keep their position.",
+            },
+            neutralNormal: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 1],
+              description: "Normal of the neutral plane.",
+            },
+            pull: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Mould pull direction." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "by"],
           additionalProperties: false,
+          description: "Moves a body.",
+          examples: [{ op: "translate", id: "raised", target: "base", by: [0, 0, 10] }],
           properties: {
-            op: { const: "translate" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            by: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "translate", description: "Translation." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            by: { $ref: "#/definitions/vec3Expr", description: "Offset `[dx, dy, dz]`, mm." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "axis", "angleDeg"],
           additionalProperties: false,
+          description: "Rotates a body about an axis through `origin` (right-hand rule: counter-clockwise seen from the axis tip).",
+          examples: [{ op: "rotate", id: "turned", target: "base", axis: [0, 0, 1], angleDeg: 45 }],
           properties: {
-            op: { const: "rotate" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            axis: { $ref: "#/definitions/vec3Expr" },
-            angleDeg: { $ref: "#/definitions/numExpr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "rotate", description: "Rotation." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction (non-zero)." },
+            angleDeg: { $ref: "#/definitions/numExpr", description: "Angle in degrees." },
+            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "factor"],
           additionalProperties: false,
+          description: "Scales a body uniformly about a centre point.",
+          examples: [{ op: "scale", id: "half", target: "base", factor: 0.5 }],
           properties: {
-            op: { const: "scale" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            factor: { $ref: "#/definitions/numExpr" },
-            center: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "scale", description: "Uniform scale." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            factor: { $ref: "#/definitions/numExpr", description: "Scale factor, > 0." },
+            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Fixed point of the scaling." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "normal"],
           additionalProperties: false,
+          description:
+            "Mirrors a body across a plane. The result is only the mirrored copy: `union` it with the original for a symmetric part.",
+          examples: [{ op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] }],
           properties: {
-            op: { const: "mirror" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            normal: { $ref: "#/definitions/vec3Expr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "mirror", description: "Mirror." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
+            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the mirror plane." },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "to"],
           additionalProperties: false,
+          description:
+            "Moves a body so its bounding box lines up with another body's per axis; axes left out are not moved.",
+          examples: [{ op: "align", id: "onTop", target: "tool", to: "base", x: "center", y: "center", z: "after" }],
           properties: {
-            op: { const: "align" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            to: { type: "string", minLength: 1 },
-            x: { $ref: "#/definitions/axisAlign" },
-            y: { $ref: "#/definitions/axisAlign" },
-            z: { $ref: "#/definitions/axisAlign" },
-            offset: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "align", description: "Bounding-box alignment." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            to: { type: "string", minLength: 1, description: "Id of the reference body (not moved)." },
+            x: { $ref: "#/definitions/axisAlign", description: "Alignment along X." },
+            y: { $ref: "#/definitions/axisAlign", description: "Alignment along Y." },
+            z: { $ref: "#/definitions/axisAlign", description: "Alignment along Z." },
+            offset: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "Extra move after aligning, `[dx, dy, dz]` mm.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "on", "side"],
           additionalProperties: false,
+          description:
+            "Places a body against one side of another (bounding boxes), centred on the other two axes by default.",
+          examples: [{ op: "stack", id: "stacked", target: "tool", on: "base", side: "top", offset: -0.5 }],
           properties: {
-            op: { const: "stack" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            on: { type: "string", minLength: 1 },
-            side: { $ref: "#/definitions/stackSide" },
-            offset: { $ref: "#/definitions/numExpr" },
-            align: { type: "string", enum: ["center", "min", "max", "keep"] },
+            op: { const: "stack", description: "Stacking." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            on: { type: "string", minLength: 1, description: "Id of the body to stack on (not moved)." },
+            side: { $ref: "#/definitions/stackSide", description: "Side of `on` to place against." },
+            offset: {
+              $ref: "#/definitions/numExpr",
+              default: 0,
+              description:
+                "Distance outward from that side, mm: 0 = flush (a union joins bodies whose flat faces touch), negative embeds (-0.5 is the safe choice before a union, required when curved faces meet), positive leaves a gap.",
+            },
+            align: {
+              type: "string",
+              enum: ["center", "min", "max", "keep"],
+              enumDescriptions: [
+                "centre on the two other axes",
+                "align min edges on the two other axes",
+                "align max edges on the two other axes",
+                "don't move along the two other axes",
+              ],
+              default: "center",
+              description: "Placement on the two axes across the side.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "count", "step"],
           additionalProperties: false,
+          description:
+            "Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter.",
+          examples: [{ op: "patternLinear", id: "row", target: "tool", count: 3, step: [-12, 0, 0] }],
           properties: {
-            op: { const: "patternLinear" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            count: { $ref: "#/definitions/numExpr" },
-            step: { $ref: "#/definitions/vec3Expr" },
-            count2: { $ref: "#/definitions/numExpr" },
-            step2: { $ref: "#/definitions/vec3Expr" },
+            op: { const: "patternLinear", description: "Linear pattern." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            count: { $ref: "#/definitions/numExpr", description: "Copies along `step`, >= 1 (rounded)." },
+            step: { $ref: "#/definitions/vec3Expr", description: "Offset between neighbouring copies, mm." },
+            count2: {
+              $ref: "#/definitions/numExpr",
+              default: 1,
+              description: "Copies along `step2` for a grid, >= 1 (rounded).",
+            },
+            step2: {
+              $ref: "#/definitions/vec3Expr",
+              default: [0, 0, 0],
+              description: "Second grid direction offset, mm.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target", "count"],
           additionalProperties: false,
+          description:
+            "Repeats a body around an axis and unions the copies. Copy i is rotated by `angleDeg * i / count`, so a partial `angleDeg` does not put a copy at its end.",
+          examples: [{ op: "patternCircular", id: "ringOfHoles", target: "tool", count: 4 }],
           properties: {
-            op: { const: "patternCircular" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            count: { $ref: "#/definitions/numExpr" },
-            axis: { $ref: "#/definitions/vec3Expr" },
-            origin: { $ref: "#/definitions/vec3Expr" },
-            angleDeg: { $ref: "#/definitions/numExpr" },
+            op: { const: "patternCircular", description: "Circular pattern." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            count: { $ref: "#/definitions/numExpr", description: "Number of copies including the original, >= 1 (rounded)." },
+            axis: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Rotation axis." },
+            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
+            angleDeg: {
+              $ref: "#/definitions/numExpr",
+              default: 360,
+              description: "Angle the copies are spread over, degrees.",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "kind"],
           additionalProperties: false,
+          description:
+            "A standard mechanical part, built at the origin (see each `kind`). Fields a kind does not use are ignored without an error.",
+          examples: [
+            { op: "part", id: "boss", kind: "heatSetBoss", size: "M3", height: 8 },
+            { op: "part", id: "nutTrap", kind: "hexNutTrap", size: "M3", slotLength: 8 },
+            { op: "part", id: "seat", kind: "bearing", designation: "608", mode: "pocket" },
+            { op: "part", id: "motorPlate", kind: "stepperMount", size: "NEMA17", thickness: 5 },
+            { op: "part", id: "rail", kind: "extrusion2020", length: 60 },
+            { op: "part", id: "rib", kind: "gussetRib", width: 15, height: 15, thickness: 4 },
+          ],
           properties: {
-            op: { const: "part" },
-            id: { type: "string", minLength: 1 },
+            op: { const: "part", description: "Standard part." },
+            id: STEP_ID,
             kind: {
               type: "string",
-              enum: [
-                "heatSetBoss",
-                "hexNutTrap",
-                "bearing",
-                "stepperMount",
-                "extrusion2020",
-                "gussetRib",
+              enum: ["heatSetBoss", "hexNutTrap", "bearing", "stepperMount", "extrusion2020", "gussetRib"],
+              enumDescriptions: [
+                "solid round standoff with a heat-set insert bore and lead-in, on z = 0..height (uses size, height, outerDiameter, holeDepth, baseFlange)",
+                "CUTTER: ISO 4032 hex nut pocket on z = 0..depth, optional side slot and bolt bore; subtract it (uses size, depth, clearance, slotLength, slotDirection, throughHoleDepth)",
+                "ball bearing dummy (`mode: solid`) or a CUTTER seat (`mode: pocket`) on z = 0..width (uses designation, mode, clearance, shoulder, throughBoreDepth)",
+                "NEMA motor plate (`mode: plate`) or a 5-hole CUTTER (`mode: cutout`) on z = 0..thickness (uses size, mode, thickness, plateSize, cornerRadius)",
+                "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore)",
+                "right-triangle rib in the XZ plane, x = 0..width, z = 0..height, centred in Y (uses width, height, thickness, tipFlat)",
               ],
+              description: "Which part. Every kind is centred on the Z axis except `gussetRib`.",
             },
             size: {
               type: "string",
               enum: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "NEMA14", "NEMA17", "NEMA23"],
+              description:
+                "heatSetBoss: M2..M6 (default M3); hexNutTrap: M2..M8 (default M3); stepperMount: NEMA14/17/23 (default NEMA17). A size of the wrong family is an error.",
             },
             designation: {
               type: "string",
               enum: ["608", "6000", "6001", "6002", "6200", "6203", "6800", "688", "MR105"],
+              default: "608",
+              description: "bearing: the bearing (608 = 8 x 22 x 7 mm, bore x outer diameter x width).",
             },
-            profile: { type: "string", enum: ["2020", "2040"] },
-            mode: { type: "string", enum: ["solid", "pocket", "plate", "cutout"] },
-            height: { $ref: "#/definitions/numExpr" },
-            width: { $ref: "#/definitions/numExpr" },
-            depth: { $ref: "#/definitions/numExpr" },
-            length: { $ref: "#/definitions/numExpr" },
-            thickness: { $ref: "#/definitions/numExpr" },
-            outerDiameter: { $ref: "#/definitions/numExpr" },
-            holeDepth: { $ref: "#/definitions/numExpr" },
-            plateSize: { $ref: "#/definitions/numExpr" },
-            cornerRadius: { $ref: "#/definitions/numExpr" },
-            clearance: { $ref: "#/definitions/numExpr" },
-            shoulder: { $ref: "#/definitions/numExpr" },
-            throughBoreDepth: { $ref: "#/definitions/numExpr" },
-            throughHoleDepth: { $ref: "#/definitions/numExpr" },
-            slotLength: { $ref: "#/definitions/numExpr" },
-            slotDirection: { type: "string", enum: ["x", "-x", "y", "-y"] },
-            slotWidth: { $ref: "#/definitions/numExpr" },
-            centerBore: { $ref: "#/definitions/numExpr" },
-            tipFlat: { $ref: "#/definitions/numExpr" },
+            profile: {
+              type: "string",
+              enum: ["2020", "2040"],
+              default: "2020",
+              description: "extrusion2020: cross-section, 20 x 20 or 40 x 20 mm (40 along X).",
+            },
+            mode: {
+              type: "string",
+              enum: ["solid", "pocket", "plate", "cutout"],
+              description:
+                "bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. Any other value falls back to the default.",
+            },
+            height: {
+              $ref: "#/definitions/numExpr",
+              description: "heatSetBoss: total height, > 1 mm (default 8); gussetRib: rise along +Z (default 15).",
+            },
+            width: { $ref: "#/definitions/numExpr", description: "gussetRib: run along +X, mm (default 15)." },
+            depth: {
+              $ref: "#/definitions/numExpr",
+              description: "hexNutTrap: pocket depth along Z, mm (default nut thickness + clearance).",
+            },
+            length: { $ref: "#/definitions/numExpr", description: "extrusion2020: length along +Z, mm (default 100)." },
+            thickness: {
+              $ref: "#/definitions/numExpr",
+              description: "stepperMount: plate thickness or cutter height (default 6); gussetRib: rib thickness along Y (default 4).",
+            },
+            outerDiameter: {
+              $ref: "#/definitions/numExpr",
+              description: "heatSetBoss: boss diameter, mm (default the insert's minimum boss diameter, M3: 8).",
+            },
+            holeDepth: {
+              $ref: "#/definitions/numExpr",
+              description: "heatSetBoss: insert bore depth from the top, mm (default the insert's minimum depth, M3: 6.5; capped at height, then the bore goes through).",
+            },
+            plateSize: {
+              $ref: "#/definitions/numExpr",
+              description: "stepperMount `plate`: square plate side, mm (default ceil(motor face + 8): NEMA17 51).",
+            },
+            cornerRadius: {
+              $ref: "#/definitions/numExpr",
+              description: "stepperMount `plate`: corner radius, mm (default 4, capped at 20% of plateSize).",
+            },
+            clearance: {
+              $ref: "#/definitions/numExpr",
+              description: "hexNutTrap: added to the across-flats size, mm (default 0.25); bearing `pocket`: added to the outer diameter (default 0.2).",
+            },
+            shoulder: {
+              $ref: "#/definitions/numExpr",
+              description: "bearing `pocket` with throughBoreDepth: width of the ledge the outer race rests on, mm (default 1.5).",
+            },
+            throughBoreDepth: {
+              $ref: "#/definitions/numExpr",
+              description: "bearing `pocket`: adds a smaller bore below the seat reaching down to z = -throughBoreDepth, mm (default none).",
+            },
+            throughHoleDepth: {
+              $ref: "#/definitions/numExpr",
+              description: "hexNutTrap: adds a bolt clearance bore of this length centred on the pocket's mid-height, mm (default none).",
+            },
+            slotLength: {
+              $ref: "#/definitions/numExpr",
+              description: "hexNutTrap: side slot for sliding the nut in, from the nut centre outward, mm (default none).",
+            },
+            slotDirection: {
+              type: "string",
+              enum: ["x", "-x", "y", "-y"],
+              default: "x",
+              description: "hexNutTrap: direction of the side slot.",
+            },
+            slotWidth: { $ref: "#/definitions/numExpr", description: "extrusion2020: slot opening, mm (default 6)." },
+            centerBore: { $ref: "#/definitions/numExpr", description: "extrusion2020: centre bore diameter, mm (default 5)." },
+            tipFlat: {
+              $ref: "#/definitions/numExpr",
+              description: "gussetRib: flattens the two sharp tips by this much, mm (default 0; capped at 35% of width and height).",
+            },
             baseFlange: {
               type: "object",
               required: ["diameter", "height"],
               additionalProperties: false,
+              description:
+                "heatSetBoss: a wider disc at the bottom (z = 0..height); ignored unless diameter > outerDiameter and 0 < height < the boss height.",
               properties: {
-                diameter: { $ref: "#/definitions/numExpr" },
-                height: { $ref: "#/definitions/numExpr" },
+                diameter: { $ref: "#/definitions/numExpr", description: "Flange diameter, mm." },
+                height: { $ref: "#/definitions/numExpr", description: "Flange height, mm." },
               },
             },
           },
@@ -890,28 +1577,72 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "text"],
           additionalProperties: false,
+          description:
+            "Block-letter 3D text as a solid, centred on the plane origin by default; `union` it onto a face to emboss, `subtract` it to engrave. Each letter is a separate solid until joined to a part.",
+          examples: [{ op: "text", id: "label", text: "V1", height: 6, depth: 1 }],
           properties: {
-            op: { const: "text" },
-            id: { type: "string", minLength: 1 },
-            text: { type: "string", minLength: 1 },
-            height: { $ref: "#/definitions/numExpr" },
-            depth: { $ref: "#/definitions/numExpr" },
-            stroke: { $ref: "#/definitions/numExpr" },
-            spacing: { $ref: "#/definitions/numExpr" },
-            align: { type: "string", enum: ["left", "center", "right"] },
-            plane: { $ref: "#/definitions/planeSpec" },
+            op: { const: "text", description: "3D text." },
+            id: STEP_ID,
+            text: {
+              type: "string",
+              minLength: 1,
+              description:
+                "The text, upper-cased. Glyphs: A-Z, 0-9 and - _ . : / + ( ). Other characters (and spaces) leave a gap; text with no supported glyph is an error.",
+            },
+            height: {
+              $ref: "#/definitions/numExpr",
+              default: 8,
+              description: "Cap height, mm; the strokes add about one stroke width to the outline.",
+            },
+            depth: {
+              $ref: "#/definitions/numExpr",
+              default: 1.2,
+              description: "Extrusion along the plane normal, mm (from the plane outward).",
+            },
+            stroke: {
+              $ref: "#/definitions/numExpr",
+              description: "Stroke width, mm (default 0.16 x height, at least 0.4).",
+            },
+            spacing: {
+              $ref: "#/definitions/numExpr",
+              description: "Advance from one character to the next, mm (default 0.88 x height).",
+            },
+            align: {
+              type: "string",
+              enum: ["left", "center", "right"],
+              enumDescriptions: [
+                "starts at the plane origin, baseline on it",
+                "centred on the plane origin in both directions",
+                "ends at the plane origin, baseline on it",
+              ],
+              default: "center",
+              description: "Placement relative to the plane origin.",
+            },
+            plane: {
+              $ref: "#/definitions/planeSpec",
+              default: "XY",
+              description:
+                "Plane the text is written on; it reads along `x` with `y` up and extrudes along `x × y`. On a front face: `{ origin: [0, yFront, z], x: [1,0,0], y: [0,0,1] }` (extrudes towards -Y).",
+            },
           },
         },
         {
           type: "object",
           required: ["op", "id", "target"],
           additionalProperties: false,
+          description:
+            "Names and colours a body for exports (STEP, 3MF, GLB) and previews. Geometry is unchanged.",
+          examples: [{ op: "style", id: "finished", target: "base", name: "Base plate", color: "#3b82f6" }],
           properties: {
-            op: { const: "style" },
-            id: { type: "string", minLength: 1 },
-            target: { type: "string", minLength: 1 },
-            name: { type: "string" },
-            color: { $ref: "#/definitions/colorSpec" },
+            op: { const: "style", description: "Name and colour." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            name: {
+              type: "string",
+              description:
+                "Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name).",
+            },
+            color: { $ref: "#/definitions/colorSpec", description: "Display colour." },
           },
         },
       ],

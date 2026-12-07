@@ -489,7 +489,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       switch (name) {
         case "get_recipe_schema": {
           return textResult(
-            `${CAD_AGENT_GUIDE}\n\nSchema version: ${CAD_RECIPE_SCHEMA_VERSION}\n\n${JSON.stringify(CAD_RECIPE_SCHEMA, null, 2)}`,
+            // compact: with its descriptions and examples the schema is about 65 KB on one line
+            `${CAD_AGENT_GUIDE}\n\nSchema version: ${CAD_RECIPE_SCHEMA_VERSION}\n\n${JSON.stringify(CAD_RECIPE_SCHEMA)}`,
           );
         }
 

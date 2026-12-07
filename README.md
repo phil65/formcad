@@ -29,7 +29,7 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 - **Standard mechanical parts & 3D text library (`formcad/parts`):** `heatSetBoss()` (M2–M6), `hexNutTrap()` (ISO 4032 M2–M8 with optional side slot), `bearing()` (`608`, `6000`, `6203`, `MR105`… in `"solid"` or `"pocket"` mode), `stepperMountPlate()` (`NEMA14`/`NEMA17`/`NEMA23`), `extrusion2020()` (`2020`/`2040` T-slot profiles), `gussetRib()`, and `engraveText()` (true 3D B-Rep embossed/engraved lettering) — all available both imperatively and declaratively via `{ op: "part" }` and `{ op: "text" }` recipe ops.
 - **Headless shaded 3D PNG & turntable APNG renderer (`formcad/render`):** zero-browser, zero-GPU Z-buffered software rasterizer generating shaded single/4-view/6-view PNG contact sheets, B-Rep face-ID labels (`F0`, `F1`…), overhang heatmaps, cutaway `sectionPlane` renders, side-by-side variant sheets, and 360° animated APNGs.
 - **Built-in multi-op MCP server (`formcad mcp`):** zero-dependency stdio MCP server with stateful `modelId` + incremental `patches`, inline shaded PNG image previews, `compare_variants` parameter sweeps, `render_preview_png`, `render_drawing_svg`, `export_model`, and `inspect_step` — combine build + DFM + preview + measurements + multi-file exports in a single tool call.
-- **Agent prompts:** `CAD_MODELING_GUIDE` (how to write recipes, for any agent or system prompt), `CAD_MCP_WORKFLOW_GUIDE` (how to use the MCP tools) and `CAD_AGENT_GUIDE` (both; the MCP server's instructions).
+- **Agent manual & prompts:** a complete agent manual in [`docs/agent/`](docs/agent/SKILL.md) (an Agent Skill: workflow plus references for every operation, profile, selector, standard part and error, with worked examples that the test suite builds), exported as `formcad/agent-docs`; the short `CAD_MODELING_GUIDE` (how to write recipes, for any system prompt), `CAD_MCP_WORKFLOW_GUIDE` (how to use the MCP tools) and `CAD_AGENT_GUIDE` (both; the MCP server's instructions).
 - **CLI** (`formcad build | inspect | validate | mcp | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, parameter overrides, MCP hosting, and CI pipelines.
 
 ## Quick Start
@@ -97,6 +97,25 @@ formcad inspect part.step --json
 formcad mcp                                 # start stdio MCP server for AI agents
 formcad schema > cad-recipe.schema.json
 ```
+
+### Agent manual
+
+Agents that write recipes should read the manual in [`docs/agent/`](docs/agent/SKILL.md), shipped in the npm package:
+
+- [`SKILL.md`](docs/agent/SKILL.md): an Agent Skill entry (frontmatter `name: formcad`) with the plan, build and verify workflow using formcad's CLI and MCP server, red flags, and the map of the references.
+- [`references/`](docs/agent/references/): the recipe language, host-neutral: [recipes](docs/agent/references/recipes.md), [operations](docs/agent/references/operations.md) (generated from `CAD_RECIPE_SCHEMA`), [profiles and paths](docs/agent/references/profiles-and-paths.md), [selectors](docs/agent/references/selectors.md), [placement](docs/agent/references/placement.md), [holes, parts and text](docs/agent/references/parts.md), [errors and traps](docs/agent/references/errors-and-traps.md) and [worked examples](docs/agent/references/examples.md). Every recipe in them is built by the test suite.
+
+Copy the whole folder into an agent's skills directory to use it with formcad's own tools. A host with its own tools writes its own `SKILL.md` and ships only the references, which link only to each other:
+
+```ts
+import { AGENT_REFERENCE_DOCS, FORMCAD_SKILL } from "formcad/agent-docs";
+
+for (const doc of AGENT_REFERENCE_DOCS) {
+  await writeFile(`skills/my-cad/references/${doc.name}`, doc.markdown); // recipes.md, operations.md, ...
+}
+```
+
+Each entry is `{ name, path, title, description, markdown }` (`path` is the file in the package, e.g. `docs/agent/references/selectors.md`). `CAD_RECIPE_SCHEMA` carries the same descriptions, defaults and examples for editors and tool schemas. After changing the schema or the manual, run `bun run gen:agent-docs` (a test fails while the generated files are out of date).
 
 ### Bundlers (Vite, Next.js) & Custom WASM Hosting
 

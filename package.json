@@ -42,6 +42,10 @@
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"
     },
+    "./agent-docs": {
+      "types": "./dist/agent-docs.d.ts",
+      "import": "./dist/agent-docs.js"
+    },
     "./three": {
       "types": "./dist/three.d.ts",
       "import": "./dist/three.js"
@@ -57,6 +61,7 @@
   "files": [
     "pkg",
     "dist",
+    "docs/agent",
     "README.md",
     "LICENSE",
     "NOTICE"

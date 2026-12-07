@@ -29,7 +29,17 @@ async function main() {
     execFileSync("tar", ["-xzf", tarballPath, "-C", pkgDir, "--strip-components=1"]);
 
     // Verify required legal & runtime files are packed
-    for (const reqFile of ["LICENSE", "NOTICE", "README.md", "dist/index.js", "dist/index.d.ts", "pkg/formcad_bg.wasm"]) {
+    for (const reqFile of [
+      "LICENSE",
+      "NOTICE",
+      "README.md",
+      "dist/index.js",
+      "dist/index.d.ts",
+      "dist/agent-docs.js",
+      "pkg/formcad_bg.wasm",
+      "docs/agent/SKILL.md",
+      "docs/agent/references/operations.md",
+    ]) {
       await fs.access(path.join(pkgDir, reqFile));
     }
 
@@ -54,6 +64,7 @@ import {
 import { CAD_RECIPE_SCHEMA } from "formcad/schema";
 import { createCadWorkerClient } from "formcad/worker";
 import { createMcpHandler } from "formcad/mcp";
+import { AGENT_REFERENCE_DOCS, FORMCAD_SKILL } from "formcad/agent-docs";
 import { buildThreeBody, measureBetweenFaces, encodeRecipeHash } from "formcad/three";
 import { renderPreviewPng, renderTurntableApng } from "formcad/render";
 import { bearing, engraveText, extrusion2020, gussetRib, heatSetBoss, hexNutTrap, stepperMountPlate } from "formcad/parts";
@@ -89,6 +100,8 @@ export async function runCheck(): Promise<number> {
     typeof stepperMountPlate !== "function" ||
     typeof extrusion2020 !== "function" ||
     typeof gussetRib !== "function" ||
+    FORMCAD_SKILL.name !== "SKILL.md" ||
+    !AGENT_REFERENCE_DOCS.some((d) => d.name === "operations.md") ||
     typeof engraveText !== "function"
   ) {
     throw new Error("Invalid exports");

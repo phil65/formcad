@@ -1469,7 +1469,7 @@ export const CAD_RECIPE_SCHEMA = {
                 "CUTTER: ISO 4032 hex nut pocket on z = 0..depth, optional side slot and bolt bore; subtract it (uses size, depth, clearance, slotLength, slotDirection, throughHoleDepth)",
                 "ball bearing dummy (`mode: solid`) or a CUTTER seat (`mode: pocket`) on z = 0..width (uses designation, mode, clearance, shoulder, throughBoreDepth)",
                 "NEMA motor plate (`mode: plate`) or a 5-hole CUTTER (`mode: cutout`) on z = 0..thickness (uses size, mode, thickness, plateSize, cornerRadius)",
-                "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore)",
+                "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore). In 0.7.5 it comes out as 5 separate solids (core and four corners): use it as a dummy or reference, not as a printed part",
                 "right-triangle rib in the XZ plane, x = 0..width, z = 0..height, centred in Y (uses width, height, thickness, tipFlat)",
               ],
               description: "Which part. Every kind is centred on the Z axis except `gussetRib`.",

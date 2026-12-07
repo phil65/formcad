@@ -11,7 +11,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 
 1. Read [references/recipes.md](references/recipes.md) once: document structure, units and axes, expressions, ids, outputs, how to plan and check a part.
 2. Look up each operation you use in [references/operations.md](references/operations.md) (fields, defaults, examples). Don't guess field names: unknown fields are errors.
-3. Start from the closest worked example in [references/examples.md](references/examples.md).
+3. Start from the closest worked example in [references/examples.md](references/examples.md) (over MCP: `read_manual` with `examples: ["knob"]` gives just that one).
 
 ## Workflow: plan, build, verify
 

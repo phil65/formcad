@@ -1,6 +1,6 @@
 # Worked examples
 
-Eight complete recipes, each built and checked by formcad's test suite (closed solid, the stated size). Each comes with the order it is built in and why. Together they use most operations; copy one that is close to your part and change it.
+Eight complete recipes, each built and checked by formcad's test suite (closed solid, the stated size). Each comes with the order it is built in and why. Together they use most operations; copy one that is close to your part and change it. Over MCP, `read_manual` with `examples` returns single ones by their name in the first column (`["knob"]`, `["vent plate"]`).
 
 | Example | Shows |
 | --- | --- |

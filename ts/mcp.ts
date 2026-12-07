@@ -149,6 +149,23 @@ const MANUAL_SECTIONS: ReadonlyMap<string, string> = (() => {
   return sections;
 })();
 
+/** The worked examples of examples.md (`## Revolved knob`, ...), by their short name from its table. */
+const MANUAL_EXAMPLES: ReadonlyMap<string, string> = (() => {
+  const md = AGENT_REFERENCE_DOCS.find((d) => d.name === "examples.md")?.markdown ?? "";
+  const byAnchor = new Map<string, string>();
+  for (const part of md.split(/^(?=## )/m).slice(1)) {
+    const title = /^## (.+)$/m.exec(part)?.[1] ?? "";
+    const anchor = title.toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-");
+    byAnchor.set(anchor, part.trimEnd());
+  }
+  const examples = new Map<string, string>();
+  for (const [, name, anchor] of md.matchAll(/^\| \[([^\]]+)\]\(#([^)]+)\)/gm)) {
+    const section = byAnchor.get(anchor);
+    if (section) examples.set(name.toLowerCase(), section);
+  }
+  return examples;
+})();
+
 /** A tool's description and parameters, as a manual section (agents ask for tools by name). */
 function toolSection(name: string): string {
   const tool = MCP_TOOLS.find((t) => t.name === name);
@@ -163,6 +180,14 @@ function toolSection(name: string): string {
 /** One manual file, or the named reference sections. */
 function readManual(args: Record<string, unknown>): { text: string; isError: boolean } {
   const files = MANUAL_FILES.map((d) => d.name).join(", ");
+  if (Array.isArray(args.examples) && args.examples.length > 0) {
+    const names = args.examples.map((n) => String(n).toLowerCase());
+    const unknown = names.filter((n) => !MANUAL_EXAMPLES.has(n));
+    if (unknown.length > 0) {
+      return { text: `Unknown example(s): ${unknown.join(", ")}. Examples: ${[...MANUAL_EXAMPLES.keys()].join(", ")}`, isError: true };
+    }
+    return { text: names.map((n) => MANUAL_EXAMPLES.get(n)).join("\n\n"), isError: false };
+  }
   if (Array.isArray(args.sections) && args.sections.length > 0) {
     const names = args.sections.map(String);
     const unknown = names.filter((n) => !MANUAL_SECTIONS.has(n) && !MCP_TOOLS.some((t) => t.name === n));
@@ -184,7 +209,7 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
 const MCP_TOOLS = [
   {
     name: "read_manual",
-    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
+    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md), or single worked examples (\`examples\`: e.g. ["knob"]; examples.md has all of them). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -193,6 +218,11 @@ const MCP_TOOLS = [
           type: "array",
           items: { type: "string" },
           description: `Operation and value-type sections of operations.md: ${[...MANUAL_SECTIONS.keys()].join(", ")}; or a tool's name for its parameters.`,
+        },
+        examples: {
+          type: "array",
+          items: { type: "string" },
+          description: `Worked examples, each a complete recipe with its build order: ${[...MANUAL_EXAMPLES.entries()].map(([n, md]) => `${n} (${/^## (.+)$/m.exec(md)?.[1] ?? n})`).join(", ")}.`,
         },
       },
       additionalProperties: false,
@@ -625,6 +655,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             typeof args.modelId === "string" && args.modelId.trim()
               ? args.modelId.trim()
               : defaultModelId(recipe);
+          // A whole recipe sent again for a model that is already stored: say to patch it instead
+          const resent = args.recipe !== undefined && models.has(modelId);
           ctx.store = { modelId, recipe };
           await init();
           const paramOverrides =
@@ -737,7 +769,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               "",
               analysis.summary,
               "",
-              `Stored as modelId "${modelId}": later calls can pass \`modelId\` (with \`patches\`) instead of the whole recipe.`,
+              resent
+                ? `Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`); retyping a recipe is how steps lose fields.`
+                : `Stored as modelId "${modelId}". To change it, send \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`), not the whole recipe again: the other steps stay as they are and come from the cache.`,
               `params: ${JSON.stringify(res.params)}`,
               `cache: ${res.cacheStats.hits} hits, ${res.cacheStats.misses} misses`,
             ];

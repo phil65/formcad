@@ -13,10 +13,11 @@ Driven by a small agent eval (`eval/`) and the bug list from writing the agent m
 - Expression functions `sind`, `cosd`, `tand`, `asind`, `acosd`, `atand`, `atan2d` (degrees) and `clamp`.
 - `patternCircular` `endAngleDeg` (copies from 0 to that angle, both ends included); `mirror` `keepOriginal` (the original and its image joined).
 - `runRecipe` / `runRecipeAsync` option `validate` (default `true`); `resolveParams()`.
-- MCP: `read_manual` (a manual file, or only the reference sections of named operations, value types and tools); `build_recipe` `maxFaces` / `maxEdges`.
+- MCP: `read_manual` (a manual file, only the reference sections of named operations, value types and tools, or single worked examples); `build_recipe` `maxFaces` / `maxEdges`.
 - `eval/`: an agent eval (three tasks, deterministic graders, recorded runs).
 
 ### Changed
+- MCP `build_recipe` says how to patch the stored model, and when a whole recipe was sent again for a stored model, that it replaced it and to send `patches` next time.
 - `params` are evaluated by dependency, in any order (models send JSON keys in any order); a cycle is an error.
 - `runRecipe` validates the recipe first: a duplicate id, an unknown op or a misspelled field is a `VALIDATION_ERROR` with its path instead of a replaced body or a JavaScript error.
 - Errors instead of silent changes: a `shell` whose `openFaces` selector matches nothing (`openFaces: []` still makes a closed hollow), a `roundedRect` radius of half the shorter side or more, a `path` corner fillet that does not fit (the message names the largest that does) or is negative, a field the `part` kind does not use or the other kind's `mode`, `extrude` `start` without `end`, `draftDeg` with `symmetric` or `start`/`end`, an asymmetric `chamfer` without `alongFaces` or with `followTangent`.

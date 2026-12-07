@@ -233,6 +233,12 @@ describe("MCP server", () => {
     const h = createMcpHandler();
     const first = await call(h, "build_recipe", { recipe: { name: "my part", params: { w: 10 }, steps: [{ op: "box", id: "b", size: ["w", 5, 5] }] } });
     expect(first.text).toContain('Stored as modelId "my-part"');
+    expect(first.text).toContain('{ modelId: "my-part", patches: [...] }');
+    // The same model sent whole again: replaced, with the advice to patch next time
+    const again = await call(h, "build_recipe", { recipe: { name: "my part", params: { w: 12 }, steps: [{ op: "box", id: "b", size: ["w", 5, 5] }] } });
+    expect(again.text).toContain('Replaced the stored model "my-part" with the whole recipe you sent');
+    const patched = await call(h, "build_recipe", { modelId: "my-part", patches: [{ kind: "setParams", params: { w: 10 } }] });
+    expect(patched.text).toContain('Stored as modelId "my-part"');
     expect(first.text).not.toContain("JSON:");
     const bad = await call(h, "build_recipe", {
       modelId: "my-part",
@@ -250,6 +256,11 @@ describe("MCP server", () => {
     expect(sections.text.length).toBeLessThan(12_000);
     expect((await call(h, "read_manual", { file: "SKILL.md" })).text).toContain("Workflow");
     expect((await call(h, "read_manual", { sections: ["nope"] })).isError).toBe(true);
+    const knob = await call(h, "read_manual", { examples: ["knob", "Vent plate"] });
+    expect(knob.text).toStartWith("## Revolved knob");
+    expect(knob.text).toContain("## Vent plate with patterns");
+    expect(knob.text).not.toContain("## Swept handle");
+    expect((await call(h, "read_manual", { examples: ["teapot"] })).text).toContain("Examples: l-bracket, enclosure with lid, knob");
     const tool = await call(h, "read_manual", { sections: ["render_preview_png"] });
     expect(tool.isError).toBe(false);
     expect(tool.text).toStartWith("### tool `render_preview_png`");

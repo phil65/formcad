@@ -77,8 +77,8 @@ export const CAD_MODELING_GUIDE = [
  */
 export const CAD_MCP_WORKFLOW_GUIDE = [
   "FormCAD MCP workflow:",
-  "- `build_recipe` stores the model under a `modelId` (the one you pass, else the recipe's name) and says which: iterate with `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) instead of re-sending the whole recipe. The other tools take `modelId` too.",
-  "- `read_manual` gives a manual file or only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`).",
+  "- `build_recipe` stores the model under a `modelId` (the one you pass, else the recipe's name) and says which: iterate with `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) instead of re-sending the whole recipe (retyping it is how steps lose fields). The other tools take `modelId` too.",
+  "- `read_manual` gives a manual file, only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`), or single worked examples (`examples: ['knob']`).",
   "- Combine `preview: true` (inline 4-view shaded PNG image), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
   "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
   "- `upsertStep` replaces the step with its id or inserts it after `afterStepId`; it does not rewire other steps, so point the next step's `target` at an inserted one. A call that fails stores nothing: the model stays as it was.",

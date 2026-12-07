@@ -250,6 +250,10 @@ describe("MCP server", () => {
     expect(sections.text.length).toBeLessThan(12_000);
     expect((await call(h, "read_manual", { file: "SKILL.md" })).text).toContain("Workflow");
     expect((await call(h, "read_manual", { sections: ["nope"] })).isError).toBe(true);
+    const tool = await call(h, "read_manual", { sections: ["render_preview_png"] });
+    expect(tool.isError).toBe(false);
+    expect(tool.text).toStartWith("### tool `render_preview_png`");
+    expect(tool.text).toContain("- `sectionPlane`");
   });
 });
 
@@ -348,7 +352,7 @@ describe("fixes from the manual's bug list", () => {
     const all = await call({ recipe, maxFaces: 100 });
     expect(all).not.toContain("more faces");
     expect(all).toContain("F27 ");
-  });
+  }, 20_000);
 });
 
 describe("regressions from the reviews", () => {

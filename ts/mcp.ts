@@ -149,19 +149,30 @@ const MANUAL_SECTIONS: ReadonlyMap<string, string> = (() => {
   return sections;
 })();
 
+/** A tool's description and parameters, as a manual section (agents ask for tools by name). */
+function toolSection(name: string): string {
+  const tool = MCP_TOOLS.find((t) => t.name === name);
+  if (!tool) return "";
+  const props = (tool.inputSchema as { properties?: Record<string, { type?: unknown; description?: string }> }).properties ?? {};
+  const params = Object.entries(props).map(
+    ([key, p]) => `- \`${key}\`${p.type ? ` (${Array.isArray(p.type) ? p.type.join(" | ") : String(p.type)})` : ""}${p.description ? `: ${p.description}` : ""}`,
+  );
+  return [`### tool \`${tool.name}\``, "", tool.description, ...(params.length ? ["", "Parameters:", ...params] : [])].join("\n");
+}
+
 /** One manual file, or the named reference sections. */
 function readManual(args: Record<string, unknown>): { text: string; isError: boolean } {
   const files = MANUAL_FILES.map((d) => d.name).join(", ");
   if (Array.isArray(args.sections) && args.sections.length > 0) {
     const names = args.sections.map(String);
-    const unknown = names.filter((n) => !MANUAL_SECTIONS.has(n));
+    const unknown = names.filter((n) => !MANUAL_SECTIONS.has(n) && !MCP_TOOLS.some((t) => t.name === n));
     if (unknown.length > 0) {
       return {
-        text: `Unknown section(s): ${unknown.join(", ")}. Sections: ${[...MANUAL_SECTIONS.keys()].join(", ")}`,
+        text: `Unknown section(s): ${unknown.join(", ")}. Sections: ${[...MANUAL_SECTIONS.keys()].join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
         isError: true,
       };
     }
-    return { text: names.map((n) => MANUAL_SECTIONS.get(n)).join("\n\n"), isError: false };
+    return { text: names.map((n) => MANUAL_SECTIONS.get(n) ?? toolSection(n)).join("\n\n"), isError: false };
   }
   const doc = MANUAL_FILES.find((d) => d.name === args.file);
   if (!doc) {
@@ -181,7 +192,7 @@ const MCP_TOOLS = [
         sections: {
           type: "array",
           items: { type: "string" },
-          description: `Operation and value-type sections of operations.md: ${[...MANUAL_SECTIONS.keys()].join(", ")}.`,
+          description: `Operation and value-type sections of operations.md: ${[...MANUAL_SECTIONS.keys()].join(", ")}; or a tool's name for its parameters.`,
         },
       },
       additionalProperties: false,

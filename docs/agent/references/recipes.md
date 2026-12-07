@@ -1,0 +1,130 @@
+# Recipes: the language
+
+A FormCAD recipe is a JSON document that describes a solid part as named parameters and an ordered list of operations. Building it gives exact B-Rep solids (STEP-grade geometry, not meshes). This file covers the document, units, parameters, expressions, ids, outputs and how to plan and check a part. The per-operation details are in [operations.md](operations.md).
+
+## The document
+
+```json recipe size=60x40x5
+{
+  "name": "plate",
+  "params": { "w": 60, "d": 40, "t": 5, "inset": 6 },
+  "steps": [
+    { "op": "box", "id": "blank", "size": ["w", "d", "t"], "center": [true, true, false] },
+    { "op": "fillet", "id": "rounded", "target": "blank", "edges": "vertical", "radius": 4 },
+    { "op": "hole", "id": "plate", "target": "rounded", "size": "M3",
+      "at": [["-w/2 + inset", "-d/2 + inset", "t"], ["w/2 - inset", "-d/2 + inset", "t"],
+             ["-w/2 + inset", "d/2 - inset", "t"], ["w/2 - inset", "d/2 - inset", "t"]] }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `steps` | Required. The operations, run top to bottom. Each one is `{ "op": ..., "id": ..., ...fields }` and creates one body named `id`. |
+| `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over earlier params. |
+| `outputs` | Ids of the bodies the recipe produces. Default: the last step's id. |
+| `name` | Design name; tools use it for file names and drawing titles. |
+| `schemaVersion` | `1` (the only version; may be left out). |
+
+Unknown keys are validation errors everywhere (a typo such as `"sizes"` is caught by the validator, not ignored).
+
+## Units and axes
+
+- Lengths in millimetres, angles in degrees. One exception: `sweep` arc pieces take radians (see [profiles-and-paths.md](profiles-and-paths.md)).
+- Right-handed, Z up. Build parts standing on the XY plane (z = 0 at the bottom).
+- The side names used by selectors, `stack` and the docs:
+
+| Name | Direction | | Name | Direction |
+| --- | --- | --- | --- | --- |
+| top | +Z | | bottom | -Z |
+| right | +X | | left | -X |
+| back | +Y | | front | -Y |
+
+- Rotations follow the right-hand rule: a positive angle about an axis turns counter-clockwise when seen from the axis tip (90° about +Z takes +X to +Y).
+
+## Parameters and expressions
+
+Any field typed *number \| expr* takes a number or a string expression over `params`:
+
+```json recipe size=60x20x12
+{
+  "params": { "len": 60, "wall": 2, "inner": "len / 2 - wall", "rows": "floor(len / 25)" },
+  "steps": [
+    { "op": "box", "id": "bar", "size": ["len", "2 * (inner - len / 2) + 24", "max(wall * 6, 10)"] }
+  ]
+}
+```
+
+What expressions support (and nothing else):
+
+| Supported | Not supported |
+| --- | --- |
+| numbers `12`, `0.5`, `.5`, `1e-3` | `^` or `**` (use `pow(a, b)`) |
+| `+ - * /`, unary `-`/`+`, parentheses | units (`"10 mm"`, `"30 deg"`) |
+| `abs min max sqrt pow floor ceil round` | implicit multiplication (`"2w"`: write `"2 * w"`) |
+| `sin cos tan`, in **radians** | degree trig: `sin(30)` is sin of 30 rad; write `sin(30 * PI / 180)` |
+| constants `PI`, `TAU`, `E` | `atan2`, `asin`, `log`, comparisons, conditionals |
+| parameter names (case-sensitive) | names of bodies or other fields |
+
+- `params` are evaluated in order; a param can only use params listed before it (`{"h": "w * 2", "w": 10}` fails with `Unknown parameter "w"`).
+- Division by zero, an unknown name or a non-finite result is a `VALIDATION_ERROR` that names the expression.
+- Counts (`patternLinear` `count`, `patternCircular` `count`) are rounded to whole numbers.
+- **Plain numbers only** (no expressions): selector `tol`, `extrude` `options`, the whole `sweep` `path` and `options`, `loft` `degree`, `screwSweep` `tolerance`, edge/face index lists and RGB colour arrays. Compute those yourself.
+- Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params defined after it are re-evaluated from the new value. An override of an undeclared name is an error in the CLI.
+
+Make every dimension that should follow a size a parameter or an expression; a plain number never follows a parameter.
+
+## Steps, ids and bodies
+
+- Every step creates exactly one new body under its `id`. Bodies never change: `fillet` on `blank` makes a new body, and `blank` is still there for later steps.
+- Refer to earlier bodies by id: `target` (most operations), `bodies` (`union`), `tool` (`subtract`), `a`/`b` (`intersect`), `to` (`align`), `on` (`stack`).
+- A body can be used many times, e.g. one cutter subtracted from two parts.
+- An id must be unique and defined before it is used. The validator reports forward references, unknown ids and duplicates. Build entry points that skip validation behave worse: a duplicate id silently replaces the earlier body, an unknown `op` fails with a cryptic message. Validate before you build (`formcad validate`, the MCP tools do it themselves).
+- One body may contain several disconnected solids (a pattern of separate pins, text letters). The summary reports `solids: N`.
+
+## Outputs
+
+Without `outputs` the last step's body is the result. List several ids for parts that stay separate (a case and its lid, an assembly):
+
+```json recipe size=30x20x10,30x20x2
+{
+  "steps": [
+    { "op": "box", "id": "case", "size": [30, 20, 10] },
+    { "op": "box", "id": "lidRaw", "size": [30, 20, 2] },
+    { "op": "stack", "id": "lid", "target": "lidRaw", "on": "case", "side": "top", "offset": 5 }
+  ],
+  "outputs": ["case", "lid"]
+}
+```
+
+Outputs are not unioned. STEP, 3MF and GLB exports keep them as separate named bodies; an `.stl` export through the CLI or MCP tools needs exactly one output, and the `.svg` drawing shows only the first.
+
+## Names and colours
+
+A body is named after the first step of its chain and keeps that name through later steps: the result of `fillet` on `blank` is still called `blank`, a `union` is named after its first body. Chains that start with `part` or `text` carry the part's own name instead (`HeatSetBoss_M3`, `Text_V1`). Name the final body with `style` (and give it a colour): exports and previews use these names.
+
+## Planning a part
+
+1. **Parameters:** the main sizes, wall thickness, hole size, clearances.
+2. **Placement:** put the part on z = 0 and centre it in X and Y (`center: [true, true, false]`). Symmetric features are then `±` expressions, and mirrors and circular patterns work about the origin.
+3. **Features in build order:**
+   1. the base solid (a box, or a profile extruded or revolved);
+   2. added material (bosses, ribs, flanges), each overlapping the base by about 0.5 mm, joined with `union`;
+   3. fillets and chamfers on the outside edges;
+   4. `shell`, if the part is hollow;
+   5. inside features (standoffs, ribs inside the shell);
+   6. holes, pockets and cutouts: build a cutter, pattern it, subtract it once;
+   7. text, then `style`.
+4. **Expected numbers:** the bounding box after each stage, and roughly the volume (a box minus holes is easy to estimate). Write down the world point of every hole and every edge or face you will select.
+
+## Checking a build
+
+The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, plus a face and edge listing (`F0 plane ... n=[0, 0, 1]`, `E3 line ... mid=[...]`). Compare it with your plan:
+
+- **Size and bounds** as planned. A wrong axis or sign shows here first.
+- **Volume** dropped by every cut. A hole or subtract that misses changes nothing and reports no error.
+- **`solids: 1`** for a part meant to be one piece. `solids: 2` means something does not touch: a boss floating above the floor, a rib beside the wall.
+- **`manifold: yes`.** `no` usually comes with bodies touching along a line or point.
+- **Selectors:** read the face and edge listing to see what `top`, `{ max: "x" }` or `{ near: ... }` will find. See [selectors.md](selectors.md).
+
+When a build fails, the error names the step (`Step "rounded" (fillet): ...`); [errors-and-traps.md](errors-and-traps.md) lists the messages and their fixes.

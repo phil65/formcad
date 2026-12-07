@@ -970,9 +970,9 @@ export interface EngraveTextOptions {
   height?: number;
   /** Extrusion depth in mm (default `1.2`). */
   depth?: number;
-  /** Stroke thickness in mm (default `height * 0.16`, minimum `0.6`). */
+  /** Stroke thickness in mm (default `height * 0.16`, minimum `0.4`). */
   stroke?: number;
-  /** Character advance spacing multiplier (default `0.92` × height). */
+  /** Advance from one character to the next in mm (default `0.88 * height`). */
   spacing?: number;
   /** Horizontal alignment relative to origin (`"left"`, `"center"`, `"right"`, default `"center"`). */
   align?: "left" | "center" | "right";

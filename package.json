@@ -42,6 +42,11 @@
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"
     },
+    "./agent-docs": {
+      "types": "./dist/agent-docs.d.ts",
+      "import": "./dist/agent-docs.js"
+    },
+    "./docs/agent/*": "./docs/agent/*",
     "./three": {
       "types": "./dist/three.d.ts",
       "import": "./dist/three.js"
@@ -57,6 +62,7 @@
   "files": [
     "pkg",
     "dist",
+    "docs/agent",
     "README.md",
     "LICENSE",
     "NOTICE"
@@ -64,6 +70,7 @@
   "scripts": {
     "build:wasm": "bash scripts/build-wasm.sh",
     "build:ts": "tsc -p tsconfig.build.json",
+    "gen:agent-docs": "bun scripts/gen-agent-docs.ts",
     "build": "bun run build:wasm && bun run build:ts",
     "playground": "bun run examples/playground/serve.ts",
     "typecheck": "tsc --noEmit",

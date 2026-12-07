@@ -203,17 +203,189 @@ describe("Agent guide split", () => {
     }
   });
 
-  test("every op and part kind the modelling guide names exists in the recipe schema", () => {
+  /** The step schemas by op, from `CAD_RECIPE_SCHEMA`. */
+  function stepSchemas(): Map<string, { properties: Record<string, unknown> }> {
+    const steps = (CAD_RECIPE_SCHEMA.definitions.step as unknown as {
+      oneOf: { properties: Record<string, unknown> }[];
+    }).oneOf;
+    return new Map(steps.map((s) => [(s.properties.op as { const: string }).const, s]));
+  }
+
+  /** One guide bullet, found by its opening words. */
+  function bullet(start: string): string {
+    const line = CAD_MODELING_GUIDE.split("\n").find((l) => l.startsWith(start));
+    expect(line).toBeDefined();
+    return line!;
+  }
+
+  test("every op, op key and part kind the modelling guide names exists in the recipe schema", () => {
     const schema = JSON.stringify(CAD_RECIPE_SCHEMA);
-    const ops = new Set([...schema.matchAll(/"op":\{"const":"(\w+)"\}/g)].map((m) => m[1]));
-    expect(ops.size).toBeGreaterThan(20);
+    const steps = stepSchemas();
+    expect(steps.size).toBeGreaterThan(20);
+    // `{ op: 'stack', ... }` snippets and the JSON example
     const named = [...CAD_MODELING_GUIDE.matchAll(/op: '(\w+)'|"op":"(\w+)"/g)].map((m) => m[1] ?? m[2]);
     expect(named.length).toBeGreaterThan(5);
-    for (const op of named) expect(ops.has(op)).toBe(true);
+    for (const op of named) expect(steps.has(op)).toBe(true);
+    // backtick-named `op` `key` pairs, e.g. `shell` `openFaces`
+    const pairs = [...CAD_MODELING_GUIDE.matchAll(/`(\w+)` `(\w+)`/g)].map((m) => [m[1], m[2]] as const);
+    expect(pairs.length).toBeGreaterThanOrEqual(10);
+    for (const [op, key] of pairs) {
+      expect({ op, known: steps.has(op) }).toEqual({ op, known: true });
+      expect({ op, key, known: key in steps.get(op)!.properties }).toEqual({ op, key, known: true });
+    }
+    // and the plain-word ops of the align/stack bullet
+    for (const op of ["align", "stack"]) expect(steps.has(op)).toBe(true);
     const kinds = /kind: ('\w+'(?: \| '\w+')+)/.exec(CAD_MODELING_GUIDE)![1].match(/\w+/g)!;
     expect(kinds.length).toBe(6);
     for (const kind of kinds) expect(schema).toContain(`"${kind}"`);
   });
+
+  test("the expression bullet lists exactly what evalNumber supports", () => {
+    const line = bullet("- Numbers may be expression strings");
+    for (const fn of ["abs", "min", "max", "sqrt", "pow", "floor", "ceil", "round", "sin", "cos", "tan"]) {
+      expect(line).toContain(fn);
+    }
+    const p = { w: 60 };
+    expect(evalNumber("w / 2 - 3", p)).toBe(27);
+    expect(evalNumber("abs(-1) + min(1, 2) + max(1, 2) + sqrt(4) + pow(2, 3)", p)).toBe(14);
+    expect(evalNumber("floor(1.5) + ceil(1.5) + round(1.4)", p)).toBe(4);
+    expect(evalNumber("sin(PI / 2) + cos(0) + tan(0)", p)).toBeCloseTo(2, 12);
+    expect(evalNumber("TAU / PI + E - E", p)).toBeCloseTo(2, 12);
+    // params may use earlier params; counts and selector numbers take expressions too
+    const recipe: CadRecipe = {
+      params: { w: 20, h: "w / 2", n: "floor(w / 10)" },
+      steps: [
+        { op: "box", id: "b", size: ["w", "w", "h"] },
+        { op: "fillet", id: "f", target: "b", edges: { atZ: "h" }, radius: "h / 10" },
+        { op: "patternLinear", id: "p", target: "f", count: "n", step: ["w + 5", 0, 0] },
+      ],
+    };
+    expect(validateRecipe(recipe)).toEqual({ valid: true, errors: [] });
+    using res = runRecipe(recipe);
+    expect(res.params).toEqual({ w: 20, h: 10, n: 2 });
+    expect(res.outputs[0].measure().bounds.size[0]).toBeCloseTo(45, 3);
+  }, 15_000);
+
+  test("every selector form the guide names is valid and selects something", () => {
+    const edgeLine = bullet("- Edge selectors");
+    const faceLine = bullet("- Face selectors");
+    /** Names in quotes (not the axis letters) and `{ key:` forms of a bullet. */
+    const forms = (line: string) => [
+      ...[...line.matchAll(/'(\w+)'/g)].map((m) => m[1]).filter((n) => n.length > 1),
+      ...[...line.matchAll(/\{ (\w+):/g)].map((m) => m[1]),
+      ...(line.includes("an index list") ? ["index"] : []),
+    ];
+    // specs run on a 20 mm cube, or (curved forms) on a rod: r 5, 5 high, on the origin.
+    // Curved face ops are slow in the kernel (seconds): both curved face forms share one build.
+    type Example = { spec: unknown; on?: "rod" };
+    const edgeExamples: Record<string, Example> = {
+      all: { spec: "all" },
+      vertical: { spec: "vertical" },
+      horizontal: { spec: "horizontal" },
+      top: { spec: "top" },
+      bottom: { spec: "bottom" },
+      lines: { spec: "lines" },
+      circles: { spec: { and: ["circles", { radius: 5, tol: 0.01 }] }, on: "rod" },
+      axis: { spec: { axis: "z" } },
+      perp: { spec: { perp: "z" } },
+      max: { spec: { max: "z" } },
+      min: { spec: { min: "x" } },
+      atZ: { spec: { atZ: "s", tol: 0.01 } },
+      radius: { spec: { and: ["circles", { radius: 5, tol: 0.01 }] }, on: "rod" },
+      near: { spec: { near: [20, 20, 10], maxDistance: 1 } },
+      within: { spec: { within: [[-1, -1, 19], [21, 21, 21]] } },
+      index: { spec: [0, 3] },
+      and: { spec: { and: [{ max: "z" }, { axis: "x" }] } },
+      or: { spec: { or: [{ max: "z" }, { min: "z" }] } },
+      not: { spec: { not: "vertical" } },
+    };
+    const faceExamples: Record<string, Example> = {
+      all: { spec: "all" },
+      top: { spec: "top" },
+      bottom: { spec: "bottom" },
+      front: { spec: "front" },
+      back: { spec: "back" },
+      left: { spec: "left" },
+      right: { spec: "right" },
+      planar: { spec: "planar" },
+      cylindrical: { spec: { and: ["cylindrical", { radius: 5, tol: 0.01 }] }, on: "rod" },
+      largest: { spec: "largest" },
+      smallest: { spec: "smallest" },
+      normal: { spec: { normal: [0, 0, 1], tol: 0.01 } },
+      max: { spec: { max: "z" } },
+      min: { spec: { min: "x" } },
+      atZ: { spec: { atZ: "s", tol: 0.01 } },
+      radius: { spec: { and: ["cylindrical", { radius: 5, tol: 0.01 }] }, on: "rod" },
+      near: { spec: { near: [10, 10, 20], maxDistance: 1 } },
+      index: { spec: [0] },
+      and: { spec: { and: ["planar", { max: "z" }] } },
+      or: { spec: { or: ["top", "bottom"] } },
+      not: { spec: { not: "top" } },
+    };
+    // "Both kinds combine with { and } ..." closes the face bullet
+    const combinators = [...faceLine.split("Both kinds")[1].matchAll(/\{ (\w+):/g)].map((m) => m[1]);
+    expect(combinators).toEqual(["and", "or", "not"]);
+    expect([...forms(edgeLine), ...combinators].sort()).toEqual(Object.keys(edgeExamples).sort());
+    expect(forms(faceLine).sort()).toEqual(Object.keys(faceExamples).sort());
+
+    const bases = {
+      cube: { op: "box", id: "base", size: ["s", "s", "s"] },
+      rod: { op: "cylinder", id: "base", radius: 5, height: 5 },
+    } as const;
+    const failures: string[] = [];
+    const built = new Set<string>();
+    for (const [kind, examples] of [["edges", edgeExamples], ["faces", faceExamples]] as const) {
+      for (const [form, { spec, on }] of Object.entries(examples)) {
+        // a selector that matches nothing makes the step throw
+        const step =
+          kind === "edges"
+            ? { op: "fillet", id: "x", target: "base", edges: spec, radius: 0.3 }
+            : { op: "offsetFaces", id: "x", target: "base", faces: spec, distance: 0.3 };
+        const recipe = { params: { s: 20 }, steps: [bases[on ?? "cube"], step] } as unknown as CadRecipe;
+        const key = JSON.stringify(recipe);
+        if (built.has(key)) continue;
+        built.add(key);
+        const check = validateRecipe(recipe);
+        if (!check.valid) failures.push(`${kind} ${form}: invalid ${JSON.stringify(check.errors)}`);
+        try {
+          using res = runRecipe(recipe);
+          if (!(res.outputs[0].measure().volume > 0)) failures.push(`${kind} ${form}: empty`);
+        } catch (err) {
+          failures.push(`${kind} ${form}: ${(err as Error).message}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 60_000);
+
+  test("each face op the guide names builds with its face key", () => {
+    const recipe: CadRecipe = {
+      steps: [
+        { op: "box", id: "tub", size: [20, 20, 10] },
+        { op: "shell", id: "cup", target: "tub", openFaces: "top", thickness: 1.5 },
+        { op: "box", id: "block", size: [20, 20, 10] },
+        { op: "draft", id: "drafted", target: "block", faces: { or: ["front", "back"] }, angleDeg: 3 },
+        { op: "offsetFaces", id: "grown", target: "block", faces: "top", distance: 2 },
+        {
+          op: "chamfer",
+          id: "bevel",
+          target: "block",
+          edges: { and: [{ max: "z" }, { axis: "x" }] },
+          distance: 1,
+          distance2: 2,
+          alongFaces: "top",
+        },
+      ],
+      outputs: ["cup", "drafted", "grown", "bevel"],
+    };
+    expect(validateRecipe(recipe)).toEqual({ valid: true, errors: [] });
+    using res = runRecipe(recipe);
+    const [cup, drafted, grown, bevel] = res.outputs.map((s) => s.measure());
+    expect(cup.volume).toBeLessThan(4000);
+    expect(drafted.volume).not.toBeCloseTo(4000, 1);
+    expect(grown.bounds.size[2]).toBeCloseTo(12, 3);
+    expect(bevel.volume).toBeLessThan(4000);
+  }, 30_000);
 
   test("the guide's example recipe is valid and builds", () => {
     expect(CAD_MODELING_GUIDE).toContain(JSON.stringify(CAD_MODELING_EXAMPLE));

@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.7.4] - 2026-12-07
 
 ### Added
 - `exportStlAssembly(solids, chordTolerance)` to combine multiple solids into a single binary STL file.

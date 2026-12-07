@@ -179,4 +179,59 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     await expect(a).rejects.toThrow("terminated");
     await expect(b).rejects.toThrow("terminated");
   });
+
+  test("one signal shared by several requests replaces the worker only once", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const all = [1, 2, 3, 4].map(() => client.runRecipe(recipe, { signal: ctrl.signal }));
+    ctrl.abort(new Error("cancel all"));
+    for (const p of all) await expect(p).rejects.toThrow("cancel all");
+    expect(client.restartCount).toBe(1);
+    expect(pool.workers.length).toBe(1);
+  });
+
+  test("a postMessage that throws fails that request only; the queue goes on", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const a = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    const original = w.postMessage.bind(w);
+    w.postMessage = (req) => {
+      if (req.id === 2) throw new Error("DataCloneError");
+      original(req);
+    };
+    const b = client.runRecipe(recipe, { timeoutMs: 10_000 });
+    const c = client.runRecipe(recipe);
+    w.reply(1);
+    await a;
+    await expect(b).rejects.toThrow("DataCloneError");
+    w.reply(3);
+    expect((await c).summary).toBe("w1:3");
+    expect(client.restartCount).toBe(0);
+  });
+
+  test("a factory that throws fails that request; the next one tries again", async () => {
+    let fail = true;
+    const pool = mockPool();
+    using client = createCadWorkerClient(() => {
+      if (fail) throw new Error("no workers today");
+      return pool.factory();
+    });
+    await expect(client.runRecipe(recipe)).rejects.toThrow("no workers today");
+    fail = false;
+    const b = client.runRecipe(recipe);
+    pool.workers[0].reply(2);
+    expect((await b).summary).toBe("w1:2");
+  });
+
+  test("timeoutMs Infinity means no limit; a spent budget times out at once", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const a = client.runRecipe(recipe, { timeoutMs: Number.POSITIVE_INFINITY });
+    await new Promise((r) => setTimeout(r, 20));
+    pool.workers[0].reply(1);
+    expect((await a).summary).toBe("w1:1");
+    await expect(client.runRecipe(recipe, { timeoutMs: -5 })).rejects.toBeInstanceOf(BuildTimeoutError);
+  });
 });

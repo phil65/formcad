@@ -317,12 +317,21 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     attachWorker(activeWorker);
   }
 
+  /** Longest delay `setTimeout` honours (larger values fire at once). */
+  const MAX_TIMER_MS = 2_147_483_647;
+
+  /** Starts the next waiting request, unless one is running. */
   function pump(): void {
-    if (running || terminated) return;
-    const req = queue.shift();
-    if (!req) return;
-    if (!activeWorker) {
-      if (!factory) {
+    while (!running && !terminated && queue.length > 0) {
+      const req = queue.shift()!;
+      const { signal, timeoutMs } = req.control;
+      if (signal?.aborted) {
+        // aborted while waiting (e.g. one signal shared by several requests): never start it
+        settle(req);
+        req.reject(signal.reason);
+        continue;
+      }
+      if (!activeWorker && !factory) {
         settle(req);
         req.reject(
           new WasmTrapError(
@@ -330,23 +339,38 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
             { op: "worker" },
           ),
         );
-        pump();
-        return;
+        continue;
       }
-      activeWorker = attachWorker(factory());
+      try {
+        activeWorker ??= attachWorker(factory!());
+      } catch (err) {
+        settle(req);
+        req.reject(err);
+        continue;
+      }
+      running = req;
+      // undefined, NaN and Infinity mean no limit; a budget already spent times out at once
+      if (timeoutMs !== undefined && Number.isFinite(timeoutMs)) {
+        req.timer = setTimeout(
+          () => {
+            if (running === req) {
+              failRunning(
+                new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
+              );
+            }
+          },
+          Math.min(Math.max(timeoutMs, 0), MAX_TIMER_MS),
+        );
+      }
+      try {
+        activeWorker.postMessage({ ...req.job, id: req.id } as WorkerRequest);
+      } catch (err) {
+        // e.g. DataCloneError: the request never reached the worker, which stays usable
+        running = null;
+        settle(req);
+        req.reject(err);
+      }
     }
-    running = req;
-    const { timeoutMs } = req.control;
-    if (timeoutMs !== undefined && timeoutMs > 0) {
-      req.timer = setTimeout(() => {
-        if (running === req) {
-          failRunning(
-            new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
-          );
-        }
-      }, timeoutMs);
-    }
-    activeWorker.postMessage({ ...req.job, id: req.id } as WorkerRequest);
   }
 
   function send(

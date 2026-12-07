@@ -2,6 +2,7 @@
 import { analyzeAssembly, type AssemblyReport, type MaterialName } from "./analyze.js";
 import { projectFourViewSvg } from "./drawing.js";
 import {
+  BuildCancelledError,
   BuildTimeoutError,
   deserializeError,
   type SerializedFormCadError,
@@ -17,13 +18,20 @@ import {
   init,
   type Solid,
 } from "./solid.js";
-import { type CadRecipe, RecipeCache, type RecipeCacheStats, runRecipe } from "./recipe.js";
+import {
+  type CadRecipe,
+  RecipeCache,
+  type RecipeCacheStats,
+  runRecipeAsync,
+  yieldToEventLoop,
+} from "./recipe.js";
 import { summarizeScene } from "./summary.js";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.js";
 
 export type ExportFormat = "step" | "stl" | "3mf" | "glb" | "svg";
 
-export type WorkerRequest =
+/** A build request: the worker answers each with exactly one `WorkerResponse` of the same id. */
+export type WorkerJobRequest =
   | {
       id: number;
       kind: "runRecipe";
@@ -46,6 +54,18 @@ export type WorkerRequest =
       material?: MaterialName;
       exportFormat?: ExportFormat;
     };
+
+/**
+ * Asks the worker to stop request `id` at its next step boundary; that request then answers
+ * `{ ok: false }` with code `CANCELLED`. Has no answer of its own; an unknown or finished id is
+ * ignored.
+ */
+export interface WorkerCancelRequest {
+  id: number;
+  kind: "cancel";
+}
+
+export type WorkerRequest = WorkerJobRequest | WorkerCancelRequest;
 
 export interface WorkerBodyOutput {
   name: string;
@@ -73,7 +93,8 @@ export type WorkerResponse =
       errorDetail?: SerializedFormCadError;
     };
 
-function packSolids(
+/** Tessellates and exports `solids`; `checkpoint` runs between bodies and before the export. */
+async function packSolids(
   solids: readonly Solid[],
   options: {
     baseName: string;
@@ -81,15 +102,21 @@ function packSolids(
     includeTopology?: boolean;
     exportFormat?: ExportFormat;
   },
-): { bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] } {
-  const bodies: WorkerBodyOutput[] = solids.map((s) => ({
-    name: s.name,
-    color: s.color,
-    mesh: s.tessellate(options.chordTolerance),
-    measure: s.measure(),
-    topology: options.includeTopology ? s.topology() : undefined,
-  }));
+  checkpoint: () => Promise<void>,
+): Promise<{ bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] }> {
+  const bodies: WorkerBodyOutput[] = [];
+  for (const s of solids) {
+    await checkpoint();
+    bodies.push({
+      name: s.name,
+      color: s.color,
+      mesh: s.tessellate(options.chordTolerance),
+      measure: s.measure(),
+      topology: options.includeTopology ? s.topology() : undefined,
+    });
+  }
 
+  if (options.exportFormat) await checkpoint();
   let exported: Uint8Array | string | undefined;
   if (options.exportFormat === "step") {
     exported = exportStepAssembly(solids, `${options.baseName}.step`);
@@ -121,23 +148,51 @@ function packSolids(
 /**
  * Installs the `formcad` Web Worker message loop inside a browser/dedicated Worker.
  * Automatically transfers typed-array buffers with zero copy.
+ *
+ * Requests run one at a time, in arrival order. A `{ kind: "cancel", id }` message stops request
+ * `id` cooperatively: a waiting one never starts, a running recipe stops at its next step
+ * boundary (or between tessellating bodies / before the export and analysis), and the request
+ * answers with a `CANCELLED` error. The worker and its `RecipeCache` stay alive.
  */
 export function startCadWorker(wasmUrl?: string | URL): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const cache = new RecipeCache(64);
-  scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-    const req = event.data;
+  /** Requests received and not answered yet, so a `cancel` message can reach them. */
+  const pending = new Map<number, AbortController>();
+  let previous: Promise<void> = Promise.resolve();
+
+  async function handle(req: WorkerJobRequest, signal: AbortSignal): Promise<void> {
+    const throwIfCancelled = () => {
+      if (signal.aborted) {
+        throw new BuildCancelledError("CAD build cancelled", { op: req.kind });
+      }
+    };
+    /** Lets a waiting `cancel` message in, then stops if it cancelled this request. */
+    const checkpoint = async () => {
+      await yieldToEventLoop();
+      throwIfCancelled();
+    };
     try {
       await init(wasmUrl);
+      throwIfCancelled();
       if (req.kind === "runRecipe") {
-        const res = runRecipe(req.recipe, { paramOverrides: req.paramOverrides, cache });
+        const res = await runRecipeAsync(req.recipe, {
+          paramOverrides: req.paramOverrides,
+          cache,
+          signal,
+        });
         try {
-          const { bodies, exported, transfer } = packSolids(res.outputs, {
-            baseName: req.recipe.name ?? "model",
-            chordTolerance: req.chordTolerance,
-            includeTopology: req.includeTopology,
-            exportFormat: req.exportFormat,
-          });
+          const { bodies, exported, transfer } = await packSolids(
+            res.outputs,
+            {
+              baseName: req.recipe.name ?? "model",
+              chordTolerance: req.chordTolerance,
+              includeTopology: req.includeTopology,
+              exportFormat: req.exportFormat,
+            },
+            checkpoint,
+          );
+          if (req.includeAnalysis) await checkpoint();
           const analysis = req.includeAnalysis
             ? analyzeAssembly(res.outputs, { material: req.material })
             : undefined;
@@ -156,16 +211,22 @@ export function startCadWorker(wasmUrl?: string | URL): void {
           res.dispose();
         }
       } else if (req.kind === "importStep") {
+        // one WebAssembly call: it can only be cancelled before it starts or once it is done
         const solids = importStep(req.stepText);
         try {
           const summary = summarizeScene(solids);
           const baseName = (req.fileName ?? "imported").replace(/\.(step|stp)$/i, "");
-          const { bodies, exported, transfer } = packSolids(solids, {
-            baseName,
-            chordTolerance: req.chordTolerance,
-            includeTopology: req.includeTopology,
-            exportFormat: req.exportFormat,
-          });
+          const { bodies, exported, transfer } = await packSolids(
+            solids,
+            {
+              baseName,
+              chordTolerance: req.chordTolerance,
+              includeTopology: req.includeTopology,
+              exportFormat: req.exportFormat,
+            },
+            checkpoint,
+          );
+          if (req.includeAnalysis) await checkpoint();
           const analysis = req.includeAnalysis
             ? analyzeAssembly(solids, { material: req.material })
             : undefined;
@@ -193,6 +254,20 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       };
       scope.postMessage(reply);
     }
+  }
+
+  scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
+    const req = event.data;
+    if (req.kind === "cancel") {
+      pending.get(req.id)?.abort();
+      return;
+    }
+    const controller = new AbortController();
+    pending.set(req.id, controller);
+    const run = previous.then(() => handle(req, controller.signal));
+    // the next request waits for this one, whatever happens to it
+    previous = run.finally(() => pending.delete(req.id)).catch(() => {});
+    return run;
   };
 }
 
@@ -206,11 +281,40 @@ export interface CadWorkerLike {
 
 /** Per-request controls of `createCadWorkerClient`'s `runRecipe` and `importStep`. */
 export interface CadRequestControl {
-  /** Cancels the request: a waiting one is dropped, the running one stops its worker. */
+  /**
+   * Cancels the request; its promise rejects with `signal.reason` at once. A waiting request is
+   * dropped; the running one is asked to stop at its next step boundary (see `cancelGraceMs`).
+   */
   signal?: AbortSignal;
-  /** Fails the request with `BuildTimeoutError` after this many ms of running (waiting time not counted). */
+  /**
+   * Fails the request with `BuildTimeoutError` after this many ms of running (waiting time not
+   * counted); the build is then stopped like a cancelled one.
+   */
   timeoutMs?: number;
+  /**
+   * Called once when the request is sent to the worker (it stops waiting in the queue), in a
+   * microtask, before the request's promise settles. Not called for a request dropped while
+   * waiting.
+   */
+  onStart?: () => void;
 }
+
+/** Options of `createCadWorkerClient`. */
+export interface CadWorkerClientOptions {
+  /**
+   * How long (ms) a cancelled or timed-out running request may take to stop at its next step
+   * boundary before its worker is terminated (and, with a factory, replaced). The next request
+   * waits for that answer, so one request runs at a time. Default 1000. `0` terminates at once;
+   * `Infinity` never terminates (a step that never ends then blocks the queue).
+   */
+  cancelGraceMs?: number;
+}
+
+/** Longest delay `setTimeout` honours (larger values fire at once). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** Default `cancelGraceMs`: waiting this long is cheaper than a fresh worker plus a cold cache. */
+export const DEFAULT_CANCEL_GRACE_MS = 1000;
 
 type WorkerJob =
   | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
@@ -222,7 +326,10 @@ interface QueuedRequest {
   control: CadRequestControl;
   resolve: (res: Extract<WorkerResponse, { ok: true }>) => void;
   reject: (err: unknown) => void;
+  /** The caller has its answer; a later reply from the worker only means the worker is free. */
+  settled: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  graceTimer?: ReturnType<typeof setTimeout>;
   onAbort?: () => void;
 }
 
@@ -230,27 +337,48 @@ interface QueuedRequest {
  * Main-thread typed client for a Worker running `startCadWorker()`.
  *
  * Requests run one at a time, in order; the client keeps the queue, so a waiting request can
- * be cancelled (`signal`) without touching the worker. A running build can't be interrupted
- * inside WebAssembly: cancelling it or hitting its `timeoutMs` stops the worker.
+ * be cancelled (`signal`) without touching the worker. Cancelling the running request (or its
+ * `timeoutMs` running out) rejects its promise at once and sends the worker a `cancel` message:
+ * the build stops at its next step boundary and the worker, with its WASM instance and
+ * `RecipeCache`, stays. The next request starts when the worker has answered. If it doesn't
+ * answer within `cancelGraceMs` (a single long step: WebAssembly can't be interrupted), the
+ * worker is terminated.
  *
  * Pass a factory `() => new Worker(...)` instead of a bare `Worker` instance to enable
- * automatic worker recycling: after a `WasmTrapError`, a crash, a timeout or cancelling the
- * running build, the next request gets a fresh worker and the waiting requests carry on.
- * Without a factory, those events end the client like `terminate()`.
+ * automatic worker recycling: after a `WasmTrapError`, a crash or a terminated worker, the next
+ * request gets a fresh worker and the waiting requests carry on. Without a factory, those
+ * events end the client like `terminate()`.
  */
-export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => CadWorkerLike)) {
+export function createCadWorkerClient(
+  workerOrFactory: CadWorkerLike | (() => CadWorkerLike),
+  options: CadWorkerClientOptions = {},
+) {
   const factory = typeof workerOrFactory === "function" ? workerOrFactory : null;
+  const graceMs = options.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
   let activeWorker: CadWorkerLike | null =
     typeof workerOrFactory === "function" ? null : workerOrFactory;
   let nextId = 1;
   let restarts = 0;
   let terminated = false;
   const queue: QueuedRequest[] = [];
+  /** The request the active worker owes an answer to (its caller may have its answer already). */
   let running: QueuedRequest | null = null;
 
-  function settle(req: QueuedRequest): void {
+  /** Marks `req` as answered; false if it already was (its caller must not hear twice). */
+  function settle(req: QueuedRequest): boolean {
+    if (req.settled) return false;
+    req.settled = true;
     if (req.timer !== undefined) clearTimeout(req.timer);
     if (req.onAbort) req.control.signal?.removeEventListener("abort", req.onAbort);
+    return true;
+  }
+
+  /** Forgets the running request (its worker is free or gone). */
+  function clearRunning(): QueuedRequest | null {
+    const req = running;
+    running = null;
+    if (req?.graceTimer !== undefined) clearTimeout(req.graceTimer);
+    return req;
   }
 
   function dropWorker(): void {
@@ -265,13 +393,9 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
 
   /** Ends the running request with `reason`, replaces the worker and goes on with the queue. */
   function failRunning(reason: unknown): void {
-    const req = running;
-    running = null;
+    const req = clearRunning();
     dropWorker();
-    if (req) {
-      settle(req);
-      req.reject(reason);
-    }
+    if (req && settle(req)) req.reject(reason);
     if (!factory) {
       shutDown(
         new WasmTrapError(
@@ -284,15 +408,42 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     pump();
   }
 
+  /**
+   * Fails the running request with `reason` right away and asks its worker to stop; the queue
+   * goes on once the worker answers, or after `cancelGraceMs` with a fresh worker.
+   */
+  function stopRunning(req: QueuedRequest, reason: unknown): void {
+    if (running !== req || !settle(req)) return;
+    req.reject(reason);
+    if (!(graceMs > 0) || !activeWorker) {
+      failRunning(reason);
+      return;
+    }
+    try {
+      activeWorker.postMessage({ kind: "cancel", id: req.id });
+    } catch {
+      failRunning(reason);
+      return;
+    }
+    if (Number.isFinite(graceMs)) {
+      req.graceTimer = setTimeout(
+        () => {
+          if (running === req) failRunning(reason);
+        },
+        Math.min(graceMs, MAX_TIMER_MS),
+      );
+    }
+  }
+
   function attachWorker(w: CadWorkerLike): CadWorkerLike {
     w.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
       const req = running;
+      // a late answer for a request that is no longer running (e.g. after a timeout)
       if (!req || msg.id !== req.id) return;
       if (msg.ok) {
-        running = null;
-        settle(req);
-        req.resolve(msg);
+        clearRunning();
+        if (settle(req)) req.resolve(msg);
         pump();
         return;
       }
@@ -301,9 +452,8 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         failRunning(err);
         return;
       }
-      running = null;
-      settle(req);
-      req.reject(err);
+      clearRunning();
+      if (settle(req)) req.reject(err);
       pump();
     };
     w.onerror = (event) => {
@@ -317,9 +467,6 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     attachWorker(activeWorker);
   }
 
-  /** Longest delay `setTimeout` honours (larger values fire at once). */
-  const MAX_TIMER_MS = 2_147_483_647;
-
   /** Starts the next waiting request, unless one is running. */
   function pump(): void {
     while (!running && !terminated && queue.length > 0) {
@@ -327,48 +474,55 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
       const { signal, timeoutMs } = req.control;
       if (signal?.aborted) {
         // aborted while waiting (e.g. one signal shared by several requests): never start it
-        settle(req);
-        req.reject(signal.reason);
+        if (settle(req)) req.reject(signal.reason);
         continue;
       }
       if (!activeWorker && !factory) {
-        settle(req);
-        req.reject(
-          new WasmTrapError(
-            "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
-            { op: "worker" },
-          ),
-        );
+        if (settle(req)) {
+          req.reject(
+            new WasmTrapError(
+              "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
+              { op: "worker" },
+            ),
+          );
+        }
         continue;
       }
       try {
         activeWorker ??= attachWorker(factory!());
       } catch (err) {
-        settle(req);
-        req.reject(err);
+        if (settle(req)) req.reject(err);
+        continue;
+      }
+      if (signal?.aborted) {
+        // aborted by the factory call: its listener found the request neither waiting nor running
+        if (settle(req)) req.reject(signal.reason);
         continue;
       }
       running = req;
-      // undefined, NaN and Infinity mean no limit; a budget already spent times out at once
-      if (timeoutMs !== undefined && Number.isFinite(timeoutMs)) {
-        req.timer = setTimeout(
-          () => {
-            if (running === req) {
-              failRunning(
-                new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
-              );
-            }
-          },
-          Math.min(Math.max(timeoutMs, 0), MAX_TIMER_MS),
-        );
-      }
       try {
         activeWorker.postMessage({ ...req.job, id: req.id } as WorkerRequest);
       } catch (err) {
         // e.g. DataCloneError: the request never reached the worker, which stays usable
-        running = null;
-        settle(req);
-        req.reject(err);
+        if (running === req) clearRunning();
+        if (settle(req)) req.reject(err);
+        continue;
+      }
+      const { onStart } = req.control;
+      // deferred: the caller may not even hold the request's promise yet
+      if (onStart) queueMicrotask(onStart);
+      // undefined, NaN and Infinity mean no limit; a budget already spent times out at once
+      // (an abort during postMessage may have settled the request already)
+      if (!req.settled && timeoutMs !== undefined && Number.isFinite(timeoutMs)) {
+        req.timer = setTimeout(
+          () => {
+            stopRunning(
+              req,
+              new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
+            );
+          },
+          Math.min(Math.max(timeoutMs, 0), MAX_TIMER_MS),
+        );
       }
     }
   }
@@ -385,18 +539,17 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     const { signal } = control;
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
-      const req: QueuedRequest = { id: nextId++, job, control, resolve, reject };
+      const req: QueuedRequest = { id: nextId++, job, control, resolve, reject, settled: false };
       if (signal) {
         req.onAbort = () => {
           if (running === req) {
-            failRunning(signal.reason);
+            stopRunning(req, signal.reason);
             return;
           }
           const at = queue.indexOf(req);
           if (at >= 0) {
             queue.splice(at, 1);
-            settle(req);
-            reject(signal.reason);
+            if (settle(req)) reject(signal.reason);
           }
         };
         signal.addEventListener("abort", req.onAbort, { once: true });
@@ -408,12 +561,11 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
 
   function shutDown(reason: unknown): void {
     terminated = true;
-    const all = running ? [running, ...queue] : [...queue];
-    running = null;
+    const current = clearRunning();
+    const all = current ? [current, ...queue] : [...queue];
     queue.length = 0;
     for (const req of all) {
-      settle(req);
-      req.reject(reason);
+      if (settle(req)) req.reject(reason);
     }
     if (activeWorker) {
       activeWorker.onmessage = null;
@@ -442,8 +594,8 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         exportFormat?: ExportFormat;
       } & CadRequestControl = {},
     ) {
-      const { signal, timeoutMs, ...rest } = options;
-      return send({ kind: "runRecipe", recipe, ...rest }, { signal, timeoutMs });
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      return send({ kind: "runRecipe", recipe, ...rest }, { signal, timeoutMs, onStart });
     },
     importStep(
       stepText: string,
@@ -456,8 +608,8 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         exportFormat?: ExportFormat;
       } & CadRequestControl = {},
     ) {
-      const { signal, timeoutMs, ...rest } = options;
-      return send({ kind: "importStep", stepText, ...rest }, { signal, timeoutMs });
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      return send({ kind: "importStep", stepText, ...rest }, { signal, timeoutMs, onStart });
     },
     terminate,
     [Symbol.dispose]: terminate,

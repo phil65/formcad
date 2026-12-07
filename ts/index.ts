@@ -22,6 +22,7 @@ export {
   projectFourViewSvg,
 } from "./drawing.js";
 export {
+  BuildCancelledError,
   BuildTimeoutError,
   DisposedSolidError,
   FormCadError,
@@ -89,8 +90,10 @@ export {
   type RecipeProfileSpec,
   type RecipeResult,
   type RecipeStep,
+  type RunRecipeAsyncOptions,
   type RunRecipeOptions,
   runRecipe,
+  runRecipeAsync,
 } from "./recipe.js";
 export {
   encodeApngRgb,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BuildTimeoutError, WasmTrapError } from "../ts/errors.js";
+import { BuildCancelledError, BuildTimeoutError, WasmTrapError } from "../ts/errors.js";
 import {
   type CadWorkerLike,
   createCadWorkerClient,
@@ -21,6 +21,14 @@ function mockPool() {
       null;
     readonly received: WorkerRequest[] = [];
     readonly index = workers.length + 1;
+    /** Ids of the build requests received (without `cancel` messages). */
+    get jobs(): number[] {
+      return this.received.filter((r) => r.kind !== "cancel").map((r) => r.id);
+    }
+    /** Ids of the `cancel` messages received. */
+    get cancels(): number[] {
+      return this.received.filter((r) => r.kind === "cancel").map((r) => r.id);
+    }
     postMessage(req: WorkerRequest): void {
       this.received.push(req);
     }
@@ -46,6 +54,15 @@ function mockPool() {
         errorDetail: trap.toJSON(),
       };
       this.onmessage?.({ data: resp } as MessageEvent<WorkerResponse>);
+    }
+    /** Answers like `startCadWorker` after a `cancel` message stopped request `id`. */
+    cancelled(id: number): void {
+      const err = new BuildCancelledError("CAD build cancelled", { op: "runRecipe" });
+      const resp: WorkerResponse = { id, ok: false, error: err.message, errorDetail: err.toJSON() };
+      this.onmessage?.({ data: resp } as MessageEvent<WorkerResponse>);
+    }
+    crash(): void {
+      this.onerror?.({ message: "RuntimeError: memory access out of bounds" });
     }
   }
 
@@ -74,10 +91,10 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     const a = client.runRecipe(recipe);
     const b = client.runRecipe(recipe);
     const w = pool.workers[0];
-    expect(w.received.map((r) => r.id)).toEqual([1]);
+    expect(w.jobs).toEqual([1]);
     w.reply(1);
     expect((await a).summary).toBe("w1:1");
-    expect(w.received.map((r) => r.id)).toEqual([1, 2]);
+    expect(w.jobs).toEqual([1, 2]);
     w.reply(2);
     expect((await b).summary).toBe("w1:2");
   });
@@ -94,16 +111,16 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     const w = pool.workers[0];
     w.reply(1);
     await a;
-    expect(w.received.map((r) => r.id)).toEqual([1, 3]);
+    expect(w.jobs).toEqual([1, 3]);
     w.reply(3);
     await c;
     expect(pool.terminated).toBe(0);
     expect(client.restartCount).toBe(0);
   });
 
-  test("cancelling the running build replaces the worker; waiting requests carry on", async () => {
+  test("with cancelGraceMs 0, cancelling the running build replaces the worker at once", async () => {
     const pool = mockPool();
-    using client = createCadWorkerClient(pool.factory);
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 0 });
     const ctrl = new AbortController();
     const a = client.runRecipe(recipe, { signal: ctrl.signal });
     const b = client.runRecipe(recipe);
@@ -111,7 +128,7 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     await expect(a).rejects.toThrow("cancelled");
     expect(pool.terminated).toBe(1);
     expect(client.restartCount).toBe(1);
-    expect(pool.workers[1].received.map((r) => r.id)).toEqual([2]);
+    expect(pool.workers[1].jobs).toEqual([2]);
     pool.workers[1].reply(2);
     expect((await b).summary).toBe("w2:2");
   });
@@ -125,15 +142,15 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     expect(pool.workers.length).toBe(0);
   });
 
-  test("timeoutMs counts running time only and recycles the worker", async () => {
+  test("timeoutMs counts running time only and recycles the worker (cancelGraceMs 0)", async () => {
     const pool = mockPool();
-    using client = createCadWorkerClient(pool.factory);
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 0 });
     const a = client.runRecipe(recipe, { timeoutMs: 20 });
     const b = client.runRecipe(recipe, { timeoutMs: 20 });
     await expect(a).rejects.toBeInstanceOf(BuildTimeoutError);
     expect(client.restartCount).toBe(1);
     // b only started now, on worker 2: its own 20 ms start here
-    expect(pool.workers[1].received.map((r) => r.id)).toEqual([2]);
+    expect(pool.workers[1].jobs).toEqual([2]);
     pool.workers[1].reply(2);
     expect((await b).summary).toBe("w2:2");
   });
@@ -180,9 +197,9 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     await expect(b).rejects.toThrow("terminated");
   });
 
-  test("one signal shared by several requests replaces the worker only once", async () => {
+  test("one signal shared by several requests replaces the worker only once (cancelGraceMs 0)", async () => {
     const pool = mockPool();
-    using client = createCadWorkerClient(pool.factory);
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 0 });
     const ctrl = new AbortController();
     const all = [1, 2, 3, 4].map(() => client.runRecipe(recipe, { signal: ctrl.signal }));
     ctrl.abort(new Error("cancel all"));
@@ -233,5 +250,338 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
     pool.workers[0].reply(1);
     expect((await a).summary).toBe("w1:1");
     await expect(client.runRecipe(recipe, { timeoutMs: -5 })).rejects.toBeInstanceOf(BuildTimeoutError);
+  });
+});
+
+describe("createCadWorkerClient cooperative cancel", () => {
+  test("cancelling the running build keeps the worker; the queue waits for its answer", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    ctrl.abort(new Error("superseded"));
+    // the caller does not wait for the worker
+    await expect(a).rejects.toThrow("superseded");
+    expect(w.cancels).toEqual([1]);
+    // one request at a time: b waits until the worker has stopped a
+    expect(w.jobs).toEqual([1]);
+    w.cancelled(1);
+    expect(w.jobs).toEqual([1, 2]);
+    w.reply(2);
+    expect((await b).summary).toBe("w1:2");
+    expect(pool.terminated).toBe(0);
+    expect(client.restartCount).toBe(0);
+  });
+
+  test("any answer ends the grace period; a result that comes anyway is dropped", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    ctrl.abort(new Error("superseded"));
+    w.reply(1); // finished before it saw the cancel
+    await expect(a).rejects.toThrow("superseded");
+    expect(w.jobs).toEqual([1, 2]);
+    // a second, late answer for 1 is ignored while 2 runs
+    w.cancelled(1);
+    w.reply(2);
+    expect((await b).summary).toBe("w1:2");
+    expect(client.restartCount).toBe(0);
+  });
+
+  test("no answer within cancelGraceMs terminates the worker; the queue goes on in a fresh one", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory, { cancelGraceMs: 20 });
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    ctrl.abort(new Error("superseded"));
+    await expect(a).rejects.toThrow("superseded");
+    expect(pool.workers.length).toBe(1);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(pool.terminated).toBe(1);
+    expect(client.restartCount).toBe(1);
+    expect(pool.workers[1].jobs).toEqual([2]);
+    // the old worker's late answer goes nowhere
+    pool.workers[0].cancelled(1);
+    pool.workers[1].reply(2);
+    expect((await b).summary).toBe("w2:2");
+  });
+
+  test("a timeout cancels cooperatively too", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const a = client.runRecipe(recipe, { timeoutMs: 10 });
+    const b = client.runRecipe(recipe);
+    await expect(a).rejects.toBeInstanceOf(BuildTimeoutError);
+    const w = pool.workers[0];
+    expect(w.cancels).toEqual([1]);
+    w.cancelled(1);
+    expect(w.jobs).toEqual([1, 2]);
+    w.reply(2);
+    expect((await b).summary).toBe("w1:2");
+    expect(client.restartCount).toBe(0);
+  });
+
+  test("without a factory, a cooperative cancel keeps the client usable", async () => {
+    const pool = mockPool();
+    const worker = pool.factory();
+    using client = createCadWorkerClient(worker);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    ctrl.abort(new Error("superseded"));
+    await expect(a).rejects.toThrow("superseded");
+    worker.cancelled(1);
+    const b = client.runRecipe(recipe);
+    worker.reply(2);
+    expect((await b).summary).toBe("w1:2");
+  });
+
+  test("without a factory, a worker that misses the grace period ends the client", async () => {
+    const pool = mockPool();
+    const worker = pool.factory();
+    using client = createCadWorkerClient(worker, { cancelGraceMs: 10 });
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    ctrl.abort(new Error("superseded"));
+    await expect(a).rejects.toThrow("superseded");
+    await expect(b).rejects.toBeInstanceOf(WasmTrapError);
+    expect(pool.terminated).toBe(1);
+    await expect(client.runRecipe(recipe)).rejects.toThrow("terminated");
+  });
+
+  test("terminate() during the grace period ends everything once", async () => {
+    const pool = mockPool();
+    const client = createCadWorkerClient(pool.factory, { cancelGraceMs: 20 });
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    ctrl.abort(new Error("superseded"));
+    client.terminate();
+    await expect(a).rejects.toThrow("superseded");
+    await expect(b).rejects.toThrow("terminated");
+    await new Promise((r) => setTimeout(r, 40));
+    // the grace timer was cleared: no second terminate, no fresh worker
+    expect(pool.terminated).toBe(1);
+    expect(pool.workers.length).toBe(1);
+  });
+
+  test("a trap during the grace period replaces the worker", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    ctrl.abort(new Error("superseded"));
+    pool.workers[0].trap(1);
+    // the caller keeps the abort reason it already got
+    await expect(a).rejects.toThrow("superseded");
+    expect(client.restartCount).toBe(1);
+    expect(pool.workers[1].jobs).toEqual([2]);
+    pool.workers[1].reply(2);
+    expect((await b).summary).toBe("w2:2");
+  });
+
+  test("a crash during the grace period replaces the worker, or ends a client without factory", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    ctrl.abort(new Error("superseded"));
+    pool.workers[0].crash();
+    await expect(a).rejects.toThrow("superseded");
+    pool.workers[1].reply(2);
+    expect((await b).summary).toBe("w2:2");
+
+    const single = mockPool();
+    const worker = single.factory();
+    using lone = createCadWorkerClient(worker);
+    const ctrl2 = new AbortController();
+    const c = lone.runRecipe(recipe, { signal: ctrl2.signal });
+    const d = lone.runRecipe(recipe);
+    ctrl2.abort(new Error("superseded"));
+    worker.crash();
+    await expect(c).rejects.toThrow("superseded");
+    await expect(d).rejects.toBeInstanceOf(WasmTrapError);
+  });
+
+  test("one signal shared by several requests sends a single cancel and keeps the worker", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const all = [1, 2, 3, 4].map(() => client.runRecipe(recipe, { signal: ctrl.signal }));
+    ctrl.abort(new Error("cancel all"));
+    ctrl.abort(new Error("again")); // a second abort is a no-op
+    for (const p of all) await expect(p).rejects.toThrow("cancel all");
+    const w = pool.workers[0];
+    expect(w.cancels).toEqual([1]);
+    w.cancelled(1);
+    // the aborted waiting requests were never started
+    expect(w.jobs).toEqual([1]);
+    const next = client.runRecipe(recipe);
+    expect(w.jobs).toEqual([1, 5]);
+    w.reply(5);
+    await next;
+    expect(client.restartCount).toBe(0);
+  });
+
+  test("a waiting request aborted during the grace period is never sent", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrlA.signal });
+    const b = client.runRecipe(recipe, { signal: ctrlB.signal });
+    const c = client.runRecipe(recipe);
+    ctrlA.abort(new Error("a gone"));
+    ctrlB.abort(new Error("b gone"));
+    await expect(a).rejects.toThrow("a gone");
+    await expect(b).rejects.toThrow("b gone");
+    const w = pool.workers[0];
+    w.cancelled(1);
+    expect(w.jobs).toEqual([1, 3]);
+    w.reply(3);
+    expect((await c).summary).toBe("w1:3");
+  });
+
+  test("a cancel message that can't be posted terminates the worker at once", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    w.postMessage = () => {
+      throw new Error("worker gone");
+    };
+    ctrl.abort(new Error("superseded"));
+    await expect(a).rejects.toThrow("superseded");
+    expect(client.restartCount).toBe(1);
+    pool.workers[1].reply(2);
+    expect((await b).summary).toBe("w2:2");
+  });
+});
+
+describe("createCadWorkerClient reentrancy", () => {
+  test("a factory that aborts the request it is created for: the request never starts", async () => {
+    const pool = mockPool();
+    const ctrl = new AbortController();
+    using client = createCadWorkerClient(() => {
+      ctrl.abort(new Error("aborted in factory"));
+      return pool.factory();
+    });
+    const a = client.runRecipe(recipe, { signal: ctrl.signal });
+    const b = client.runRecipe(recipe);
+    await expect(a).rejects.toThrow("aborted in factory");
+    expect(pool.workers[0].jobs).toEqual([2]);
+    pool.workers[0].reply(2);
+    expect((await b).summary).toBe("w1:2");
+  });
+
+  test("an abort from inside postMessage cancels the request that is being sent", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const first = client.runRecipe(recipe);
+    const w = pool.workers[0];
+    const original = w.postMessage.bind(w);
+    w.postMessage = (req) => {
+      original(req);
+      if (req.id === 2) ctrl.abort(new Error("aborted while sending"));
+    };
+    const a = client.runRecipe(recipe, { signal: ctrl.signal, timeoutMs: 5 });
+    const b = client.runRecipe(recipe);
+    w.reply(1);
+    await first;
+    await expect(a).rejects.toThrow("aborted while sending");
+    expect(w.cancels).toEqual([2]);
+    // its timeout never fires on top of the abort
+    await new Promise((r) => setTimeout(r, 20));
+    w.cancelled(2);
+    expect(w.jobs).toEqual([1, 2, 3]);
+    w.reply(3);
+    expect((await b).summary).toBe("w1:3");
+    expect(client.restartCount).toBe(0);
+  });
+});
+
+describe("createCadWorkerClient onStart", () => {
+  test("fires when a request is sent, after the caller holds its promise", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const events: string[] = [];
+    const a: Promise<unknown> = client.runRecipe(recipe, {
+      onStart: () => events.push(`a started, promise held: ${a instanceof Promise}`),
+    });
+    const b = client.runRecipe(recipe, { onStart: () => events.push("b started") });
+    await tick();
+    expect(events).toEqual(["a started, promise held: true"]);
+    pool.workers[0].reply(1);
+    await a;
+    await tick();
+    expect(events).toEqual(["a started, promise held: true", "b started"]);
+    pool.workers[0].reply(2);
+    await b;
+  });
+
+  test("is not called for a request dropped while waiting, nor one that failed to post", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    let started = 0;
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe);
+    const b = client.runRecipe(recipe, { signal: ctrl.signal, onStart: () => started++ });
+    ctrl.abort(new Error("dropped"));
+    await expect(b).rejects.toThrow("dropped");
+    const w = pool.workers[0];
+    const original = w.postMessage.bind(w);
+    w.postMessage = (req) => {
+      if (req.id === 3) throw new Error("DataCloneError");
+      original(req);
+    };
+    const c = client.runRecipe(recipe, { onStart: () => started++ });
+    w.reply(1);
+    await a;
+    await expect(c).rejects.toThrow("DataCloneError");
+    await tick();
+    expect(started).toBe(0);
+  });
+
+  test("fires before the rejection when the started request is aborted at once", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const events: string[] = [];
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, {
+      signal: ctrl.signal,
+      onStart: () => events.push("started"),
+    });
+    a.catch(() => events.push("rejected"));
+    ctrl.abort(new Error("superseded"));
+    await expect(a).rejects.toThrow("superseded");
+    expect(events).toEqual(["started", "rejected"]);
+  });
+
+  test("an onStart that aborts its own request cancels it cooperatively", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const ctrl = new AbortController();
+    const a = client.runRecipe(recipe, {
+      signal: ctrl.signal,
+      onStart: () => ctrl.abort(new Error("changed my mind")),
+    });
+    const b = client.runRecipe(recipe);
+    await expect(a).rejects.toThrow("changed my mind");
+    const w = pool.workers[0];
+    expect(w.cancels).toEqual([1]);
+    w.cancelled(1);
+    w.reply(2);
+    expect((await b).summary).toBe("w1:2");
   });
 });

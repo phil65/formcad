@@ -5,7 +5,13 @@ All notable changes to **FormCAD** are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Cooperative cancel for worker builds. `createCadWorkerClient`: aborting the running request (or its `timeoutMs` running out) rejects its promise at once and sends the worker a `{ kind: "cancel", id }` message; the build stops at its next step boundary (or before tessellating, exporting or analysing) and answers with the new `BuildCancelledError` (code `CANCELLED`). The worker keeps its WASM instance and `RecipeCache`, so the finished steps are cache hits in the next build. The next request is sent once the worker has answered; if it doesn't within the new client option `cancelGraceMs` (default 1000 ms), the worker is terminated as before (with a factory a fresh one takes the queue). `cancelGraceMs: 0` keeps the 0.7.4 behaviour.
+- `runRecipeAsync(recipe, { paramOverrides, cache, signal })`: `runRecipe()` that yields to the event loop before each step (no step runs in the caller's turn) and stops with `BuildCancelledError` once `signal` is aborted; the solids it built are disposed and the cache only ever holds whole steps.
+- `onStart` request option of `createCadWorkerClient`: called when the request is sent to the worker (it stopped waiting in the queue).
 - `CAD_MODELING_GUIDE` (host-neutral recipe-writing guide, now with selectors, expressions and a complete example recipe) and `CAD_MCP_WORKFLOW_GUIDE` (MCP tool workflow); `CAD_AGENT_GUIDE` is both.
+
+### Changed
+- `startCadWorker` runs requests strictly one after another (it now awaits between steps) and handles `cancel` messages; `WorkerRequest` includes `WorkerCancelRequest`.
 
 ## [0.7.4] - 2026-12-07
 

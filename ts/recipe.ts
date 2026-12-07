@@ -1,5 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { attachStepContext, ValidationError } from "./errors.js";
+import { attachStepContext, BuildCancelledError, ValidationError } from "./errors.js";
 import type { HoleFit, MetricSize } from "./holes.js";
 import {
   bearing,
@@ -933,6 +933,15 @@ export interface RunRecipeOptions {
   cache?: RecipeCache;
 }
 
+/** Options of `runRecipeAsync()`. */
+export interface RunRecipeAsyncOptions extends RunRecipeOptions {
+  /**
+   * Cancels the build: it stops at the next step boundary with `BuildCancelledError`. A step
+   * that is running finishes first (WebAssembly can't be interrupted).
+   */
+  signal?: AbortSignal;
+}
+
 /**
  * Evaluates a declarative JSON `CadRecipe` into exact B-Rep `Solid` objects.
  * Supports overriding any parameter via `paramOverrides` and step-level memoization via `cache`.
@@ -941,6 +950,79 @@ export function runRecipe(
   recipe: CadRecipe,
   paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {},
 ): RecipeResult {
+  const opts: RunRecipeOptions =
+    "paramOverrides" in paramOverridesOrOpts || "cache" in paramOverridesOrOpts
+      ? (paramOverridesOrOpts as RunRecipeOptions)
+      : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
+  const run = evaluateRecipe(recipe, opts);
+  for (;;) {
+    const next = run.next();
+    if (next.done) return next.value;
+  }
+}
+
+/**
+ * Like `runRecipe()`, but yields to the event loop (a macrotask) before each step, so a worker or
+ * UI thread can handle messages while a long build runs, and stops at the next step boundary
+ * once `signal` is aborted. Cancelling throws `BuildCancelledError` (its `stepId` is the first
+ * step that was not built); the solids built so far are disposed, and `cache` only ever holds
+ * whole, finished steps. The recipe is validated at once; no step runs in the caller's turn
+ * (so a surrounding `withScope()` can't adopt the build's solids).
+ */
+export async function runRecipeAsync(
+  recipe: CadRecipe,
+  options: RunRecipeAsyncOptions = {},
+): Promise<RecipeResult> {
+  const { signal, paramOverrides, cache } = options;
+  const cancelled = (stepId?: string) =>
+    new BuildCancelledError(
+      stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
+      { op: "runRecipe", stepId, cause: signal?.reason },
+    );
+  if (signal?.aborted) throw cancelled();
+  const run = evaluateRecipe(recipe, { paramOverrides, cache });
+  let next = run.next(); // validates, stops before the first step
+  while (!next.done) {
+    await yieldToEventLoop();
+    // throwing into the generator runs its cleanup (disposes the solids built so far)
+    next = signal?.aborted ? run.throw(cancelled(next.value)) : run.next();
+  }
+  return next.value;
+}
+
+/**
+ * Resolves after a macrotask, so pending messages and timers run first. Prefers `setImmediate`
+ * (Node, Bun) and `MessageChannel` (browsers, workers) over `setTimeout`, whose nested calls
+ * are clamped to 4 ms.
+ * @internal
+ */
+export function yieldToEventLoop(): Promise<void> {
+  const g = globalThis as { setImmediate?: (cb: () => void) => unknown };
+  return new Promise((resolve) => {
+    if (typeof g.setImmediate === "function") {
+      g.setImmediate(resolve);
+    } else if (typeof MessageChannel === "function") {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        resolve();
+      };
+      channel.port2.postMessage(null);
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+/**
+ * The recipe evaluator shared by `runRecipe()` and `runRecipeAsync()`: validates, then yields the
+ * id of each step before building it, and returns the result. Throwing into it at a yield
+ * disposes what it built.
+ */
+function* evaluateRecipe(
+  recipe: CadRecipe,
+  opts: RunRecipeOptions,
+): Generator<string, RecipeResult, undefined> {
   if (!recipe || typeof recipe !== "object") {
     throw new ValidationError("Recipe must be an object", { op: "runRecipe" });
   }
@@ -953,10 +1035,6 @@ export function runRecipe(
   if (!Array.isArray(recipe.steps) || recipe.steps.length === 0) {
     throw new ValidationError("Recipe must include at least one step", { op: "runRecipe" });
   }
-  const opts: RunRecipeOptions =
-    "paramOverrides" in paramOverridesOrOpts || "cache" in paramOverridesOrOpts
-      ? (paramOverridesOrOpts as RunRecipeOptions)
-      : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
   const paramOverrides = opts.paramOverrides ?? {};
   const cache = opts.cache;
 
@@ -988,6 +1066,7 @@ export function runRecipe(
 
   try {
     for (const step of recipe.steps) {
+      yield step.id;
       try {
         const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys) : "";
         if (cache) {

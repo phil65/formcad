@@ -130,11 +130,31 @@ const cad = createCadWorkerClient(
 const result = await cad.runRecipe(recipe, { includeTopology: true, exportFormat: "step" });
 
 // Requests run one at a time. Cancel a superseded one, or bound a build's running time:
-// a waiting request is just dropped; the running one stops (and with a factory replaces) the worker.
 const ctrl = new AbortController();
-const pending = cad.runRecipe(recipe, { signal: ctrl.signal, timeoutMs: 20_000 });
+const pending = cad.runRecipe(recipe, {
+  signal: ctrl.signal,
+  timeoutMs: 20_000,
+  onStart: () => console.log("sent to the worker"), // no longer waiting in the queue
+});
 ctrl.abort(); // rejects `pending` with the signal's reason; a timeout rejects with BuildTimeoutError
 ```
+
+Cancelling is cheap, so an editor can abort every superseded build:
+
+- A **waiting** request is dropped; it never reaches the worker.
+- The **running** request's promise rejects at once, and the worker gets a `cancel` message: the
+  build stops at its next step boundary (or before tessellating, exporting or analysing) and the
+  worker keeps its WASM instance and `RecipeCache`, so steps that finished are cache hits next
+  time. The next request starts when the worker has answered.
+- A timeout (`timeoutMs`, running time only) cancels the same way.
+- If the worker does not answer within `cancelGraceMs` (default 1000 ms; one long step can't be
+  interrupted inside WebAssembly), it is terminated: with a factory a fresh worker takes the
+  queue, without one the client ends like `terminate()`.
+  `createCadWorkerClient(factory, { cancelGraceMs: 0 })` terminates at once (the 0.7.4 behaviour).
+
+Outside a worker, `runRecipeAsync(recipe, { cache, signal })` is the same build as `runRecipe()`,
+but yields to the event loop before each step and stops with `BuildCancelledError` (code `CANCELLED`)
+once `signal` is aborted; the solids it built are disposed and the cache keeps only whole steps.
 
 ### Memory Management & Typed Errors
 

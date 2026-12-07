@@ -6,7 +6,8 @@ export type FormCadErrorCode =
   | "GEOMETRY_ERROR"
   | "IO_ERROR"
   | "WASM_TRAP"
-  | "TIMEOUT";
+  | "TIMEOUT"
+  | "CANCELLED";
 
 export interface FormCadErrorOptions {
   code: FormCadErrorCode;
@@ -152,8 +153,9 @@ export class WasmTrapError extends FormCadError {
 }
 
 /**
- * A worker build exceeded its `timeoutMs`. `createCadWorkerClient` stops the busy worker
- * (with a factory it starts a fresh one for the requests still waiting).
+ * A worker build exceeded its `timeoutMs`. `createCadWorkerClient` asks the worker to stop the
+ * build at its next step boundary and terminates it if it doesn't within `cancelGraceMs` (with a
+ * factory it starts a fresh one for the requests still waiting).
  */
 export class BuildTimeoutError extends FormCadError {
   constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
@@ -163,6 +165,21 @@ export class BuildTimeoutError extends FormCadError {
       hint:
         opts.hint ??
         "The build took longer than its time limit. Simplify the model (fewer pattern copies, coarser chordTolerance) or raise timeoutMs.",
+    });
+  }
+}
+
+/**
+ * A build was cancelled before it finished: `runRecipeAsync()` with an aborted `signal`, or a
+ * worker request cancelled through `createCadWorkerClient` (the worker stops at the next step
+ * boundary and answers with this error).
+ */
+export class BuildCancelledError extends FormCadError {
+  constructor(message = "CAD build cancelled", opts: Omit<FormCadErrorOptions, "code"> = {}) {
+    super(message, {
+      ...opts,
+      code: "CANCELLED",
+      hint: opts.hint ?? "The build was cancelled on request; nothing was kept from it.",
     });
   }
 }
@@ -273,6 +290,8 @@ export function deserializeError(payload: SerializedFormCadError | string): Form
       return new WasmTrapError(payload.message, opts);
     case "TIMEOUT":
       return new BuildTimeoutError(payload.message, opts);
+    case "CANCELLED":
+      return new BuildCancelledError(payload.message, opts);
     case "GEOMETRY_ERROR":
     default:
       return new GeometryError(payload.message, opts);

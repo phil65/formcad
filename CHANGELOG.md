@@ -13,7 +13,7 @@ Driven by a small agent eval (`eval/`) and the bug list from writing the agent m
 - Expression functions `sind`, `cosd`, `tand`, `asind`, `acosd`, `atand`, `atan2d` (degrees) and `clamp`.
 - `patternCircular` `endAngleDeg` (copies from 0 to that angle, both ends included); `mirror` `keepOriginal` (the original and its image joined).
 - `runRecipe` / `runRecipeAsync` option `validate` (default `true`); `resolveParams()`.
-- MCP: `read_manual` (a manual file, or only the reference sections of named operations and value types); `build_recipe` `maxFaces` / `maxEdges`.
+- MCP: `read_manual` (a manual file, or only the reference sections of named operations, value types and tools); `build_recipe` `maxFaces` / `maxEdges`.
 - `eval/`: an agent eval (three tasks, deterministic graders, recorded runs).
 
 ### Changed

@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-07
 
 Driven by a small agent eval (`eval/`) and the bug list from writing the agent manual: fewer ways for an agent to build something else than the recipe says, and less to send and read per call.
 

@@ -56,6 +56,7 @@ cost) across runs only where the difference is clear.
 | `overhaul` | 0.8.0 | server (files or sections) | After the overhaul |
 | `patch-hint` | 0.8.0 | server (files, sections or examples) | `build_recipe` spells out the patch call; single examples |
 | `haiku` | 0.8.0 | server | `--agent acp --model haiku` (Claude Haiku 5.5 through claude-agent-acp) |
+| `haiku-warnings` | 0.8.1 (solidcore baa8e4c) | server | Haiku again, with the through-wall warning and the `hole` `depth` hint |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -88,3 +89,11 @@ or two batches of sections and builds once, with a single preview. In the enclos
 front hole with `face: "front"` and no `depth`: on the hollow body the hole goes through the back
 wall too, which built without a warning, and its final answer said the hole was checked. Its one
 failed build was `openFaces: { kind: "top" }` (for `"top"`).
+
+### Haiku again (`haiku-warnings`)
+
+3/3 tasks, 98/98 checks, one build per task and none failed, 152,455 tokens, 135 s. In the
+enclosure Haiku gave the front hole `depth: "wall + 0.5"` on its own, the wording of the `hole`
+`depth` description it read: the manual line prevented the mistake before the new warning was
+needed. The one warning shown was the print analysis's overhang note on the lid (its assembled
+orientation), which Haiku explained.

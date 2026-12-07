@@ -8,6 +8,11 @@ All notable changes to **FormCAD** are documented in this file.
 - `exportStlAssembly(solids, chordTolerance)` to combine multiple solids into a single binary STL file.
 - Exported `CAD_AGENT_GUIDE` from the package index (`ts/agent-guide.ts`), used by the MCP server and built upon by the playground AI system prompt.
 
+- `createCadWorkerClient` requests take `signal` (an `AbortSignal`) and `timeoutMs`. The client now keeps the queue and sends one request at a time: cancelling a waiting request drops it, cancelling the running one or exceeding `timeoutMs` (new `BuildTimeoutError`, code `TIMEOUT`) stops the worker, and with a factory the waiting requests carry on in a fresh one.
+
+### Changed
+- `createCadWorkerClient`: a WASM trap or worker crash now fails only the running request (waiting ones go to the fresh worker) instead of all pending requests. Without a factory, a trap, crash, timeout or cancelled running build ends the client like `terminate()`.
+
 ### Fixed
 - `formcad/worker` with `exportFormat: "stl"` and multiple solids now returns a combined binary STL instead of 3MF bytes.
 - `projectFourViewSvg()` now accepts a single `Solid` or an array of `Solid`s with combined bounds/dimensions (keeping single-solid output unchanged), and `formcad/worker` with `exportFormat: "svg"` projects all output solids instead of only `solids[0]`.

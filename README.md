@@ -127,6 +127,12 @@ const cad = createCadWorkerClient(
   () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
 );
 const result = await cad.runRecipe(recipe, { includeTopology: true, exportFormat: "step" });
+
+// Requests run one at a time. Cancel a superseded one, or bound a build's running time:
+// a waiting request is just dropped; the running one stops (and with a factory replaces) the worker.
+const ctrl = new AbortController();
+const pending = cad.runRecipe(recipe, { signal: ctrl.signal, timeoutMs: 20_000 });
+ctrl.abort(); // rejects `pending` with the signal's reason; a timeout rejects with BuildTimeoutError
 ```
 
 ### Memory Management & Typed Errors

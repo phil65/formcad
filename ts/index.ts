@@ -22,6 +22,7 @@ export {
   projectFourViewSvg,
 } from "./drawing.js";
 export {
+  BuildTimeoutError,
   DisposedSolidError,
   FormCadError,
   type FormCadErrorCode,

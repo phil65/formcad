@@ -2,6 +2,7 @@
 import { analyzeAssembly, type AssemblyReport, type MaterialName } from "./analyze.js";
 import { projectFourViewSvg } from "./drawing.js";
 import {
+  BuildTimeoutError,
   deserializeError,
   type SerializedFormCadError,
   serializeError,
@@ -203,11 +204,39 @@ export interface CadWorkerLike {
   terminate(): void;
 }
 
+/** Per-request controls of `createCadWorkerClient`'s `runRecipe` and `importStep`. */
+export interface CadRequestControl {
+  /** Cancels the request: a waiting one is dropped, the running one stops its worker. */
+  signal?: AbortSignal;
+  /** Fails the request with `BuildTimeoutError` after this many ms of running (waiting time not counted). */
+  timeoutMs?: number;
+}
+
+type WorkerJob =
+  | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
+  | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">;
+
+interface QueuedRequest {
+  id: number;
+  job: WorkerJob;
+  control: CadRequestControl;
+  resolve: (res: Extract<WorkerResponse, { ok: true }>) => void;
+  reject: (err: unknown) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  onAbort?: () => void;
+}
+
 /**
  * Main-thread typed client for a Worker running `startCadWorker()`.
  *
+ * Requests run one at a time, in order; the client keeps the queue, so a waiting request can
+ * be cancelled (`signal`) without touching the worker. A running build can't be interrupted
+ * inside WebAssembly: cancelling it or hitting its `timeoutMs` stops the worker.
+ *
  * Pass a factory `() => new Worker(...)` instead of a bare `Worker` instance to enable
- * automatic worker recycling if the WASM module ever hits a `WasmTrapError` or worker crash.
+ * automatic worker recycling: after a `WasmTrapError`, a crash, a timeout or cancelling the
+ * running build, the next request gets a fresh worker and the waiting requests carry on.
+ * Without a factory, those events end the client like `terminate()`.
  */
 export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => CadWorkerLike)) {
   const factory = typeof workerOrFactory === "function" ? workerOrFactory : null;
@@ -216,46 +245,70 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
   let nextId = 1;
   let restarts = 0;
   let terminated = false;
+  const queue: QueuedRequest[] = [];
+  let running: QueuedRequest | null = null;
 
-  const pending = new Map<
-    number,
-    { resolve: (res: Extract<WorkerResponse, { ok: true }>) => void; reject: (err: Error) => void }
-  >();
+  function settle(req: QueuedRequest): void {
+    if (req.timer !== undefined) clearTimeout(req.timer);
+    if (req.onAbort) req.control.signal?.removeEventListener("abort", req.onAbort);
+  }
 
-  function recycleWorker(reason: Error): void {
+  function dropWorker(): void {
     const prev = activeWorker;
     activeWorker = null;
-    if (prev && factory) {
-      prev.onmessage = null;
-      prev.onerror = null;
-      prev.terminate();
-      restarts++;
+    if (!prev) return;
+    prev.onmessage = null;
+    prev.onerror = null;
+    prev.terminate();
+    if (factory) restarts++;
+  }
+
+  /** Ends the running request with `reason`, replaces the worker and goes on with the queue. */
+  function failRunning(reason: unknown): void {
+    const req = running;
+    running = null;
+    dropWorker();
+    if (req) {
+      settle(req);
+      req.reject(reason);
     }
-    for (const { reject } of pending.values()) {
-      reject(reason);
+    if (!factory) {
+      shutDown(
+        new WasmTrapError(
+          "CAD worker stopped and cannot auto-restart without a worker factory `() => new Worker(...)`",
+          { op: "worker" },
+        ),
+      );
+      return;
     }
-    pending.clear();
+    pump();
   }
 
   function attachWorker(w: CadWorkerLike): CadWorkerLike {
     w.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
-      const entry = pending.get(msg.id);
-      if (!entry) return;
-      pending.delete(msg.id);
+      const req = running;
+      if (!req || msg.id !== req.id) return;
       if (msg.ok) {
-        entry.resolve(msg);
-      } else {
-        const err = deserializeError(msg.errorDetail ?? msg.error);
-        entry.reject(err);
-        if (err instanceof WasmTrapError && factory) {
-          recycleWorker(err);
-        }
+        running = null;
+        settle(req);
+        req.resolve(msg);
+        pump();
+        return;
       }
+      const err = deserializeError(msg.errorDetail ?? msg.error);
+      if (err instanceof WasmTrapError) {
+        failRunning(err);
+        return;
+      }
+      running = null;
+      settle(req);
+      req.reject(err);
+      pump();
     };
     w.onerror = (event) => {
       const msg = event?.message || "CAD worker crashed unexpectedly";
-      recycleWorker(new WasmTrapError(msg, { op: "worker", cause: event?.error }));
+      failRunning(new WasmTrapError(msg, { op: "worker", cause: event?.error }));
     };
     return w;
   }
@@ -264,47 +317,90 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     attachWorker(activeWorker);
   }
 
-  function ensureWorker(): CadWorkerLike {
-    if (terminated) {
-      throw new WasmTrapError("CAD worker client has been terminated", { op: "worker" });
-    }
+  function pump(): void {
+    if (running || terminated) return;
+    const req = queue.shift();
+    if (!req) return;
     if (!activeWorker) {
       if (!factory) {
-        throw new WasmTrapError(
-          "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
-          { op: "worker" },
+        settle(req);
+        req.reject(
+          new WasmTrapError(
+            "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
+            { op: "worker" },
+          ),
         );
+        pump();
+        return;
       }
       activeWorker = attachWorker(factory());
     }
-    return activeWorker;
+    running = req;
+    const { timeoutMs } = req.control;
+    if (timeoutMs !== undefined && timeoutMs > 0) {
+      req.timer = setTimeout(() => {
+        if (running === req) {
+          failRunning(
+            new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
+          );
+        }
+      }, timeoutMs);
+    }
+    activeWorker.postMessage({ ...req.job, id: req.id } as WorkerRequest);
   }
 
   function send(
-    req:
-      | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
-      | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">,
+    job: WorkerJob,
+    control: CadRequestControl = {},
   ): Promise<Extract<WorkerResponse, { ok: true }>> {
-    const worker = ensureWorker();
-    const id = nextId++;
+    if (terminated) {
+      return Promise.reject(
+        new WasmTrapError("CAD worker client has been terminated", { op: "worker" }),
+      );
+    }
+    const { signal } = control;
+    if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      worker.postMessage({ ...req, id } as WorkerRequest);
+      const req: QueuedRequest = { id: nextId++, job, control, resolve, reject };
+      if (signal) {
+        req.onAbort = () => {
+          if (running === req) {
+            failRunning(signal.reason);
+            return;
+          }
+          const at = queue.indexOf(req);
+          if (at >= 0) {
+            queue.splice(at, 1);
+            settle(req);
+            reject(signal.reason);
+          }
+        };
+        signal.addEventListener("abort", req.onAbort, { once: true });
+      }
+      queue.push(req);
+      pump();
     });
   }
 
-  const terminate = () => {
+  function shutDown(reason: unknown): void {
     terminated = true;
-    for (const { reject } of pending.values()) {
-      reject(new Error("CAD worker terminated"));
+    const all = running ? [running, ...queue] : [...queue];
+    running = null;
+    queue.length = 0;
+    for (const req of all) {
+      settle(req);
+      req.reject(reason);
     }
-    pending.clear();
     if (activeWorker) {
       activeWorker.onmessage = null;
       activeWorker.onerror = null;
       activeWorker.terminate();
       activeWorker = null;
     }
+  }
+
+  const terminate = () => {
+    if (!terminated) shutDown(new Error("CAD worker terminated"));
   };
 
   return {
@@ -320,9 +416,10 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         includeAnalysis?: boolean;
         material?: MaterialName;
         exportFormat?: ExportFormat;
-      } = {},
+      } & CadRequestControl = {},
     ) {
-      return send({ kind: "runRecipe", recipe, ...options });
+      const { signal, timeoutMs, ...rest } = options;
+      return send({ kind: "runRecipe", recipe, ...rest }, { signal, timeoutMs });
     },
     importStep(
       stepText: string,
@@ -333,9 +430,10 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
         includeAnalysis?: boolean;
         material?: MaterialName;
         exportFormat?: ExportFormat;
-      } = {},
+      } & CadRequestControl = {},
     ) {
-      return send({ kind: "importStep", stepText, ...options });
+      const { signal, timeoutMs, ...rest } = options;
+      return send({ kind: "importStep", stepText, ...rest }, { signal, timeoutMs });
     },
     terminate,
     [Symbol.dispose]: terminate,

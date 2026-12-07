@@ -69,7 +69,7 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 
 - Concentric bends: inner radius `r` at the inside corner, `r + t` at the outside corner.
 - A radius too big for its corner is reduced without an error: the arc may start at most 45% of the shorter neighbouring side away from the corner. Check the result if the exact radius matters.
-- A negative radius is an error (`Corner fillet radius must be >= 0`).
+- A negative path-wide `fillet` is an error (`Corner fillet radius must be >= 0`); a negative per-point `fillet` is not, and leaves that corner sharp.
 
 ## Planes
 
@@ -105,8 +105,10 @@ The profile moves along the plane normal by `distance`.
 | from the plane along the normal | `"distance": 10` |
 | the other way | `"distance": -10` |
 | centred on the plane | `"distance": 10, "options": { "symmetric": true }` (-5..5) |
-| an explicit range | `"options": { "start": 2, "end": 8 }` (`distance` is ignored; both are needed, `start` alone is ignored) |
-| tapered walls | `"options": { "draftDeg": 5 }` (positive narrows away from the plane) |
+| an explicit range | `"distance": 6, "options": { "start": 2, "end": 8 }` (`distance` is still required but ignored; both `start` and `end` are needed, `start` alone is ignored; `start` < `end`, else `levels not finite and increasing`) |
+| tapered walls | `"distance": 10, "options": { "draftDeg": 5 }` (positive narrows away from the plane) |
+
+`draftDeg` uses a different extrusion: it ignores `symmetric`, `start` and `end` (always `0..distance`, without an error), and fails with `extrude: invalid argument` for a negative `distance` or a profile with holes. For a tapered part with holes, extrude the tapered outline and subtract the holes afterwards.
 
 `options` takes plain numbers only. For a cutter that must pass through a plate, start it below and end it above: a profile on `{ "origin": [0, 0, -1], ... }` with `distance: "t + 2"`.
 
@@ -121,7 +123,7 @@ The profile moves along the plane normal by `distance`.
 
 ## revolve
 
-Spins a profile about an `axis` through `origin` (default the Z axis through the world origin) by `angleDeg` (default 360). The axis must lie in the profile's plane; for the Z axis draw on `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }` with u = radius and v = height. The profile may touch the axis but not cross it (`the profile crosses the revolution axis`). A profile on a plane the axis is perpendicular to fails (`solidcore failed (status 1001)`).
+Spins a profile about an `axis` (required, e.g. `[0, 0, 1]`) through `origin` (default `[0, 0, 0]`) by `angleDeg` (default 360). The axis must lie in the profile's plane; for the Z axis draw on `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }` with u = radius and v = height. The profile may touch the axis but not cross it (`the profile crosses the revolution axis`). A profile on a plane the axis is perpendicular to fails (`solidcore failed (status 1001)`).
 
 ```json recipe size=36x36x20
 {
@@ -157,7 +159,7 @@ Rules that the kernel enforces:
 - Pieces must meet exactly (`the sweep path's pieces 0 and 1 do not meet`).
 - Pieces must be tangent where they meet. A sharp corner between two lines fails (`solidcore failed (status 1001)`): put an arc between them.
 - Put the profile at the path's start, on a plane across the path's first direction (for a path starting along +Z, the `XY` plane at the start point). A profile placed elsewhere is carried along as if fixed to the path; a profile whose plane contains the path direction fails.
-- `options.frame`: `follow` (the default behaviour) turns the profile with the path. `upright` keeps `up` upright and fails when the path runs along `up`; `translate` keeps the profile's orientation and failed on every curved path tried in 0.7.5. Use `follow`.
+- `options.frame`: `follow` (the default behaviour) turns the profile with the path. `upright` keeps `up` upright and fails when the path runs along `up`; `translate` keeps the profile's orientation, so the solid's thickness follows only the path's travel along the profile normal; it worked on a 60° arc and a NURBS curve and failed on a rectangle along a 90° arc. Use `follow`.
 
 Arc direction: with `axis` = a × b, the arc runs from `reference` towards the perpendicular `axis × reference`. Two quarter arcs of a U-bend in the XZ plane:
 

@@ -136,7 +136,7 @@ Extrudes a 2D profile along its plane normal into a prism (plates, brackets from
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `profile` | [profile](#profilespec) | yes |  | The region to extrude. |
-| `distance` | [number \| expr](#numexpr) | yes |  | Length along the plane normal, mm; negative extrudes the other way. Ignored when `options` has `start` and `end`. |
+| `distance` | [number \| expr](#numexpr) | yes |  | Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required, but ignored when `options` has `start` and `end` (without `draftDeg`). |
 | `options` | [extrude options](#extrudeoptions) |  |  | Symmetric, explicit range or draft. |
 
 Example:
@@ -344,14 +344,18 @@ Drills round holes: through, blind, counterbored or countersunk, by metric size 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `at` | [[x, y, z]](#vec3expr) \| ([[x, y, z]](#vec3expr))[] | yes |  | Entry point `[x, y, z]` on the surface, or a list of them. A point off the body (above it, beside it) drills nothing and reports no error. |
+| `at` | [[x, y, z]](#vec3expr) \| ([[x, y, z]](#vec3expr))[] | yes |  | Entry point `[x, y, z]` on the surface, or a list of them. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error. |
 | `direction` | [[x, y, z]](#vec3expr) |  | `[0, 0, -1]` | Drilling direction, into the material (default straight down, for holes from the top face). |
 | `diameter` | [number \| expr](#numexpr) |  |  | Hole diameter, mm; overrides `size`. One of `diameter` or `size` is required. |
 | `size` | [metric size](#metricsize) |  |  | Metric screw size; diameter from `fit`. |
 | `fit` | [fit](#holefit) |  | `"normal"` | Clearance class for `size`. |
 | `depth` | [number \| expr](#numexpr) |  |  | Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`. |
 | `counterbore` | boolean \| { diameter, depth } |  |  | `true` = the socket-head counterbore of `size` (M3: 6.2 mm wide, 3.2 mm deep; needs `size`), or `{ diameter, depth }`. |
+| `counterbore.diameter` | [number \| expr](#numexpr) | yes |  | Counterbore diameter, mm. |
+| `counterbore.depth` | [number \| expr](#numexpr) | yes |  | Counterbore depth from `at`, mm. |
 | `countersink` | boolean \| { diameter, angleDeg } |  |  | `true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`. |
+| `countersink.diameter` | [number \| expr](#numexpr) | yes |  | Countersink diameter at the surface, mm. |
+| `countersink.angleDeg` | [number \| expr](#numexpr) |  | `90` | Included cone angle, degrees (0..180). |
 
 Example:
 
@@ -651,7 +655,7 @@ A standard mechanical part, built at the origin (see each `kind`). Fields a kind
 | `size` | `"M2"` \| `"M2.5"` \| `"M3"` \| `"M4"` \| `"M5"` \| `"M6"` \| `"M8"` \| `"NEMA14"` \| `"NEMA17"` \| `"NEMA23"` |  |  | heatSetBoss: M2..M6 (default M3); hexNutTrap: M2..M8 (default M3); stepperMount: NEMA14/17/23 (default NEMA17). A size of the wrong family is an error. |
 | `designation` | `"608"` \| `"6000"` \| `"6001"` \| `"6002"` \| `"6200"` \| `"6203"` \| `"6800"` \| `"688"` \| `"MR105"` |  | `"608"` | bearing: the bearing (608 = 8 x 22 x 7 mm, bore x outer diameter x width). |
 | `profile` | `"2020"` \| `"2040"` |  | `"2020"` | extrusion2020: cross-section, 20 x 20 or 40 x 20 mm (40 along X). |
-| `mode` | `"solid"` \| `"pocket"` \| `"plate"` \| `"cutout"` |  |  | bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. Any other value falls back to the default. |
+| `mode` | `"solid"` \| `"pocket"` \| `"plate"` \| `"cutout"` |  |  | bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) passes validation and silently gives the default. |
 | `height` | [number \| expr](#numexpr) |  |  | heatSetBoss: total height, > 1 mm (default 8); gussetRib: rise along +Z (default 15). |
 | `width` | [number \| expr](#numexpr) |  |  | gussetRib: run along +X, mm (default 15). |
 | `depth` | [number \| expr](#numexpr) |  |  | hexNutTrap: pocket depth along Z, mm (default nut thickness + clearance). |
@@ -671,12 +675,14 @@ A standard mechanical part, built at the origin (see each `kind`). Fields a kind
 | `centerBore` | [number \| expr](#numexpr) |  |  | extrusion2020: centre bore diameter, mm (default 5). |
 | `tipFlat` | [number \| expr](#numexpr) |  |  | gussetRib: flattens the two sharp tips by this much, mm (default 0; capped at 35% of width and height). |
 | `baseFlange` | { diameter, height } |  |  | heatSetBoss: a wider disc at the bottom (z = 0..height); ignored unless diameter > outerDiameter and 0 < height < the boss height. |
+| `baseFlange.diameter` | [number \| expr](#numexpr) | yes |  | Flange diameter, mm. |
+| `baseFlange.height` | [number \| expr](#numexpr) | yes |  | Flange height, mm. |
 
 `kind` values:
 
 - `"heatSetBoss"`: solid round standoff with a heat-set insert bore and lead-in, on z = 0..height (uses size, height, outerDiameter, holeDepth, baseFlange)
 - `"hexNutTrap"`: CUTTER: ISO 4032 hex nut pocket on z = 0..depth, optional side slot and bolt bore; subtract it (uses size, depth, clearance, slotLength, slotDirection, throughHoleDepth)
-- `"bearing"`: ball bearing dummy (`mode: solid`) or a CUTTER seat (`mode: pocket`) on z = 0..width (uses designation, mode, clearance, shoulder, throughBoreDepth)
+- `"bearing"`: ball bearing dummy (`mode: solid`, z = 0..width) or a CUTTER seat (`mode: pocket`, z = 0..width + 0.1) (uses designation, mode, clearance, shoulder, throughBoreDepth)
 - `"stepperMount"`: NEMA motor plate (`mode: plate`) or a 5-hole CUTTER (`mode: cutout`) on z = 0..thickness (uses size, mode, thickness, plateSize, cornerRadius)
 - `"extrusion2020"`: aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore). In 0.7.5 it comes out as 5 separate solids (core and four corners): use it as a dummy or reference, not as a printed part
 - `"gussetRib"`: right-triangle rib in the XZ plane, x = 0..width, z = 0..height, centred in Y (uses width, height, thickness, tipFlat)
@@ -716,7 +722,7 @@ Block-letter 3D text as a solid, centred on the plane origin by default; `union`
 | `text` | string | yes |  | The text, upper-cased. Glyphs: A-Z, 0-9 and - _ . : / + ( ). Other characters (and spaces) leave a gap; text with no supported glyph is an error. |
 | `height` | [number \| expr](#numexpr) |  | `8` | Cap height, mm; the strokes add about one stroke width to the outline. |
 | `depth` | [number \| expr](#numexpr) |  | `1.2` | Extrusion along the plane normal, mm (from the plane outward). |
-| `stroke` | [number \| expr](#numexpr) |  |  | Stroke width, mm (default 0.16 x height, at least 0.4). |
+| `stroke` | [number \| expr](#numexpr) |  |  | Stroke width, mm (default 0.16 x height). Values below 0.4, given or default, become 0.4 without an error. |
 | `spacing` | [number \| expr](#numexpr) |  |  | Advance from one character to the next, mm (default 0.88 x height). |
 | `align` | `"left"` \| `"center"` \| `"right"` |  | `"center"` | Placement relative to the plane origin. |
 | `plane` | [plane](#planespec) |  | `"XY"` | Plane the text is written on; it reads along `x` with `y` up and extrudes along `x × y`. On a front face: `{ origin: [0, yFront, z], x: [1,0,0], y: [0,0,1] }` (extrudes towards -Y). |
@@ -742,7 +748,7 @@ Names and colours a body for exports (STEP, 3MF, GLB) and previews. Geometry is 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `name` | string |  |  | Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name). |
+| `name` | string |  |  | Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name), or for a chain starting with `part` or `text` the part's own name (e.g. `HeatSetBoss_M3`, `Text_V1`). |
 | `color` | [color](#colorspec) |  |  | Display colour. |
 
 Example:
@@ -908,6 +914,8 @@ Closed polygon whose corners can be rounded with exact tangent arcs, each with i
 | --- | --- | --- | --- | --- |
 | `fillet` | [number \| expr](#numexpr) |  | `0` | Default corner radius for every point without its own `fillet`, mm (>= 0; 0 = sharp). A radius too large for a corner is reduced so the arc uses at most 45% of the shorter adjacent side. |
 | `points` | ([[u, v]](#vec2expr) \| { at, fillet })[] | yes |  | Corner points in order (closed automatically): `[u, v]`, or `{ at: [u, v], fillet: r }` to give that corner its own radius. |
+| `points[].at` | [[u, v]](#vec2expr) | yes |  | The corner point. |
+| `points[].fillet` | [number \| expr](#numexpr) |  |  | Radius of this corner, mm (0 = sharp); overrides the path's `fillet`. |
 
 ### profileSpec
 
@@ -957,14 +965,14 @@ NURBS curve (clamped knot vector).
 
 ### extrudeOptions
 
-Extrusion options; plain numbers only (no expressions).
+Extrusion options; plain numbers only (no expressions). A non-zero `draftDeg` switches to a different extrusion: it then ignores `start`, `end` and `symmetric` (always `0..distance`), and fails (`extrude: invalid argument`) for a negative `distance` or a profile with holes.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `start` | number |  |  | Start offset along the plane normal, mm. Only used together with `end`; then `distance` is ignored. |
-| `end` | number |  |  | End offset along the plane normal, mm. Only used together with `start`. |
-| `symmetric` | boolean |  | `false` | Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). |
-| `draftDeg` | number |  | `0` | Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. |
+| `start` | number |  |  | Start offset along the plane normal, mm. Only used together with `end` (and must be smaller than it); then `distance` is ignored, but still required. Ignored with `draftDeg`. |
+| `end` | number |  |  | End offset along the plane normal, mm, greater than `start`. Only used together with `start`. |
+| `symmetric` | boolean |  | `false` | Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). Ignored with `draftDeg`. |
+| `draftDeg` | number |  | `0` | Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; ignores `start`, `end` and `symmetric`. |
 
 ### sweepOptions
 
@@ -974,6 +982,12 @@ How the profile is oriented as it moves along the path.
 | --- | --- | --- | --- | --- |
 | `frame` | `"follow"` \| `"translate"` \| `"upright"` |  |  | Profile orientation mode. |
 | `up` | [[x, y, z] numbers](#vec3num) |  |  | Up direction for `frame: "upright"`. |
+
+`frame` values:
+
+- `"follow"`: the profile turns with the path (pipes, handles); gives the same result as omitting `options`
+- `"translate"`: the profile keeps its orientation, so the solid's thickness follows only the path's travel along the profile normal; it fails on some bends (e.g. a rectangle along a 90° arc): prefer `follow`
+- `"upright"`: the profile turns with the path but keeps `up` upright; fails when the path runs along `up`
 
 ### edgeSelector
 
@@ -1003,7 +1017,7 @@ Chooses edges of the target body by geometry. Matching nothing is an error (`sel
 
 ### faceSelector
 
-Chooses faces of the target body by geometry. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).
+Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).
 
 | Form | Matches |
 | --- | --- |

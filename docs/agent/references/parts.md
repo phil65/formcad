@@ -21,7 +21,7 @@ Ready-made features: `hole` (metric clearance, tapped, counterbored and counters
 
 How a hole is made: a cylinder of the hole diameter starts 0.5 mm before `at` (outside the surface) and runs along `direction` (default `[0, 0, -1]`, straight down) for `depth`, or through everything when `depth` is left out. A counterbore or countersink is added at `at`. Then it is subtracted.
 
-- Put `at` **on the surface** the hole starts from, e.g. `[x, y, t]` on the top of a plate of thickness `t`. A point above the surface with a `depth` drills short or not at all; a point beside the body drills nothing. Neither is an error: check the volume.
+- Put `at` **on the surface** the hole starts from, e.g. `[x, y, t]` on the top of a plate of thickness `t`. Depths count from `at`: from a point above the surface a through hole still goes through, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error: check the volume.
 - `direction` points **into** the material. A hole at `z = 0` drilled with the default (downward) direction only nicks 0.5 mm into the bottom: from below, use `direction: [0, 0, 1]`.
 - Through holes go through everything along the line, also other walls behind the first: in a hollow box a through hole from the top also drills the floor. Give a `depth` for one wall.
 - `diameter` overrides `size`. `counterbore: true` and `countersink: true` need `size`; otherwise give `{ diameter, depth }` / `{ diameter, angleDeg }`.
@@ -160,7 +160,7 @@ To brace the inside corner of an L bracket whose wall is at x = 0..t and floor a
 | `text` | required | upper-cased; glyphs A-Z, 0-9 and `- _ . : / + ( )`. Other characters (lower case is converted, spaces, `!`, `Ä` ...) leave an empty cell. Text with no supported glyph is an error. |
 | `height` | 8 | cap height (mm). The strokes stick out by about half a stroke on every side. |
 | `depth` | 1.2 | extrusion along the plane normal, from the plane outward |
-| `stroke` | 0.16 x height, at least 0.4 | stroke width |
+| `stroke` | 0.16 x height | stroke width; any value below 0.4 (given or default) becomes 0.4 without an error |
 | `spacing` | 0.88 x height | advance from one character to the next (mm, not a factor) |
 | `align` | `"center"` | `"center"`: centred on the plane origin both ways; `"left"`/`"right"`: starts/ends at the origin with the baseline on it |
 | `plane` | `"XY"` | where it is written: reads along the plane's `x`, upright along `y`, extruded along `x × y` |

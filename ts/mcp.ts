@@ -68,8 +68,15 @@ const PREVIEW_OPTIONS_SCHEMA = {
     {
       type: "object",
       properties: {
-        layout: { type: "string", enum: ["single", "four-view", "six-view"] },
+        layout: {
+          type: "string",
+          enum: ["single", "four-view", "six-view"],
+          description:
+            "four-view (default): front, right, top, iso; six-view adds back and left; single: one camera, see `view`.",
+        },
         view: {
+          description:
+            "Camera for `layout: \"single\"` (default iso); the four-view and six-view sheets ignore it.",
           oneOf: [
             {
               type: "string",
@@ -250,8 +257,15 @@ const MCP_TOOLS = [
           type: "object",
           additionalProperties: { type: "number" },
         },
-        layout: { type: "string", enum: ["single", "four-view", "six-view"] },
+        layout: {
+          type: "string",
+          enum: ["single", "four-view", "six-view"],
+          description:
+            "four-view (default): front, right, top, iso; six-view adds back and left; single: one camera, see `view`.",
+        },
         view: {
+          description:
+            "Camera for `layout: \"single\"` (default iso); the four-view and six-view sheets ignore it.",
           oneOf: [
             {
               type: "string",

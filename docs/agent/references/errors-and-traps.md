@@ -10,7 +10,7 @@ A failed build names the step and the operation:
 Step "rounded" (fillet): fillet: too large: the largest Radius that fits is 14.999999999995453
 ```
 
-Errors carry a `code` (and, through the MCP tools, `stepId`, `op` and a `hint` on separate lines):
+Errors carry a `code`. How it shows depends on the entry point: the MCP tools print `[CODE] message` and then `stepId`, `op` and `hint` on separate lines; the CLI prints only the message (no code, no hint) and exits with 1; the TypeScript API throws `FormCadError` subclasses with `code`, `stepId`, `op` and `hint` properties. The codes:
 
 | Code | Meaning | Typical fix |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |
 | `shell: thickness must be non-zero` | |
 | `rotate: axis must be a non-zero vector` | |
-| `Corner fillet radius must be >= 0 (got -1)` | A negative `path` fillet |
+| `Corner fillet radius must be >= 0 (got -1)` | A negative path-wide `fillet` (a negative per-point fillet is not an error: that corner stays sharp) |
 | `hole: specify a positive diameter or standard metric size (e.g. 'M3')` | Neither `diameter` nor `size` |
 | ``hole: `counterbore: true` requires a metric `size` `` | Use `{ diameter, depth }` with a plain `diameter`; same for countersink |
 | `hole: depth must be > 0 (got 0)` | |
@@ -132,7 +132,8 @@ These build "successfully". Only the numbers show them.
 
 | What happened | How it shows | Fix |
 | --- | --- | --- |
-| A `subtract` tool or `hole` that misses the body (wrong side, wrong height, `at` above the surface) | Volume unchanged | Put `at` on the surface; check signs |
+| A `subtract` tool or `hole` that misses the body (wrong side, wrong height, a blind hole's `at` too far above the surface) | Volume unchanged | Put `at` on the surface; check signs |
+| A blind hole whose `at` is above the surface | Shallower than `depth` (depth counts from `at`) | Put `at` on the surface |
 | A hole drilled the wrong way (`at` on the bottom, default direction down) | Volume drops by only a 0.5 mm deep disc | `direction: [0, 0, 1]` from below |
 | A through hole in a hollow part | The far wall is drilled too | Give `depth` |
 | Bodies that don't overlap, or touch along a line, joined with `union` | `solids: 2`, maybe `manifold: no` | Embed by 0.5 mm |
@@ -141,11 +142,14 @@ These build "successfully". Only the numbers show them.
 | `sin(30)` meant as degrees | Odd sizes | `sin(30 * PI / 180)` |
 | A `roundedRect` radius or `path` fillet too large | Smaller radius than asked | Check the corner size |
 | A hole loop outside the outer loop | Ignored | Check profile coordinates |
-| A field the part `kind` doesn't use (`height` on a bearing), an unknown `mode` | Ignored, default used | Read the kind's options in [parts.md](parts.md) |
+| A field the part `kind` doesn't use (`height` on a bearing), or the other kind's `mode` (`cutout` on a bearing) | Ignored, default used (an unknown `mode` such as `hollow` is a validation error) | Read the kind's options in [parts.md](parts.md) |
 | `extrude` `options.start` without `end` | Ignored, `distance` used | Give both |
 | `chamfer` with `distance2` or `angleDeg` and no `alongFaces` | Legs swapped on some edges | Give `alongFaces` |
 | `patternCircular` with a partial `angleDeg` | Copies at `angleDeg * i / count`, the end angle is left empty | `angleDeg = gap * count` |
-| `{ near: point }` without `maxDistance` | Picks the nearest edge or face however far | Add `maxDistance` |
+| `{ near: point }` without `maxDistance` / with a large one | Picks the nearest edge or face however far / every one within the distance | A `maxDistance` smaller than the gap to the next edge |
+| A negative per-point `path` fillet (e.g. `"r - wall"` below 0) | That corner is sharp | Keep the expression >= 0 |
+| `extrude` with `draftDeg` and `symmetric`, `start`/`end` | Those are ignored: `0..distance` | Draft from the plane, then `translate` |
+| `text` `stroke` below 0.4 | Strokes are 0.4 mm wide | Use larger letters |
 | Unsupported text characters | Gaps in the text | Use A-Z, 0-9, `- _ . : / + ( )` |
 | Duplicate ids when a host builds without validating | The later step replaces the earlier body | Validate first |
 
@@ -180,4 +184,4 @@ Times measured on a desktop CPU in 0.7.5; a busy machine or a browser is slower.
 
 Keep recipes under about 50 steps and 10 s of build time. Speed-ups: fewer, longer cutters (pattern once, subtract once); fillets in profiles (`path` fillets, `roundedRect`) instead of 3D fillets; short labels; only the thread turns you need.
 
-Numerical limits: selector tolerance is 0.001 mm; bodies a gap of 0.001 mm apart stay separate (`solids: 2`); an overlap of 0.001 mm already joins. Use 0.5 mm overlaps anyway: they survive parameter changes.
+Numerical limits: selector tolerance is 0.001 mm (0.01 mm for the named face sides such as `top`); bodies a gap of 0.001 mm apart stay separate (`solids: 2`); an overlap of 0.001 mm already joins. Use 0.5 mm overlaps anyway: they survive parameter changes.

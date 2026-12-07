@@ -418,26 +418,28 @@ export const CAD_RECIPE_SCHEMA = {
     extrudeOptions: {
       type: "object",
       additionalProperties: false,
-      description: "Extrusion options; plain numbers only (no expressions).",
+      description:
+        "Extrusion options; plain numbers only (no expressions). A non-zero `draftDeg` switches to a different extrusion: it then ignores `start`, `end` and `symmetric` (always `0..distance`), and fails (`extrude: invalid argument`) for a negative `distance` or a profile with holes.",
       properties: {
         start: {
           type: "number",
           description:
-            "Start offset along the plane normal, mm. Only used together with `end`; then `distance` is ignored.",
+            "Start offset along the plane normal, mm. Only used together with `end` (and must be smaller than it); then `distance` is ignored, but still required. Ignored with `draftDeg`.",
         },
         end: {
           type: "number",
-          description: "End offset along the plane normal, mm. Only used together with `start`.",
+          description: "End offset along the plane normal, mm, greater than `start`. Only used together with `start`.",
         },
         symmetric: {
           type: "boolean",
           default: false,
-          description: "Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`).",
+          description: "Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). Ignored with `draftDeg`.",
         },
         draftDeg: {
           type: "number",
           default: 0,
-          description: "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion.",
+          description:
+            "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; ignores `start`, `end` and `symmetric`.",
         },
       },
     },
@@ -451,7 +453,7 @@ export const CAD_RECIPE_SCHEMA = {
           enum: ["follow", "translate", "upright"],
           enumDescriptions: [
             "the profile turns with the path (pipes, handles); gives the same result as omitting `options`",
-            "the profile keeps its orientation (failed on every curved path tried in 0.7.5)",
+            "the profile keeps its orientation, so the solid's thickness follows only the path's travel along the profile normal; it fails on some bends (e.g. a rectangle along a 90° arc): prefer `follow`",
             "the profile turns with the path but keeps `up` upright; fails when the path runs along `up`",
           ],
           description: "Profile orientation mode.",
@@ -588,7 +590,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     faceSelector: {
       description:
-        "Chooses faces of the target body by geometry. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).",
+        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).",
       oneOf: [
         {
           type: "string",
@@ -840,7 +842,7 @@ export const CAD_RECIPE_SCHEMA = {
             distance: {
               $ref: "#/definitions/numExpr",
               description:
-                "Length along the plane normal, mm; negative extrudes the other way. Ignored when `options` has `start` and `end`.",
+                "Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required, but ignored when `options` has `start` and `end` (without `draftDeg`).",
             },
             options: { $ref: "#/definitions/extrudeOptions", description: "Symmetric, explicit range or draft." },
           },
@@ -1136,7 +1138,7 @@ export const CAD_RECIPE_SCHEMA = {
                 { type: "array", minItems: 1, items: { $ref: "#/definitions/vec3Expr" } },
               ],
               description:
-                "Entry point `[x, y, z]` on the surface, or a list of them. A point off the body (above it, beside it) drills nothing and reports no error.",
+                "Entry point `[x, y, z]` on the surface, or a list of them. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error.",
             },
             direction: {
               $ref: "#/definitions/vec3Expr",
@@ -1467,7 +1469,7 @@ export const CAD_RECIPE_SCHEMA = {
               enumDescriptions: [
                 "solid round standoff with a heat-set insert bore and lead-in, on z = 0..height (uses size, height, outerDiameter, holeDepth, baseFlange)",
                 "CUTTER: ISO 4032 hex nut pocket on z = 0..depth, optional side slot and bolt bore; subtract it (uses size, depth, clearance, slotLength, slotDirection, throughHoleDepth)",
-                "ball bearing dummy (`mode: solid`) or a CUTTER seat (`mode: pocket`) on z = 0..width (uses designation, mode, clearance, shoulder, throughBoreDepth)",
+                "ball bearing dummy (`mode: solid`, z = 0..width) or a CUTTER seat (`mode: pocket`, z = 0..width + 0.1) (uses designation, mode, clearance, shoulder, throughBoreDepth)",
                 "NEMA motor plate (`mode: plate`) or a 5-hole CUTTER (`mode: cutout`) on z = 0..thickness (uses size, mode, thickness, plateSize, cornerRadius)",
                 "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore). In 0.7.5 it comes out as 5 separate solids (core and four corners): use it as a dummy or reference, not as a printed part",
                 "right-triangle rib in the XZ plane, x = 0..width, z = 0..height, centred in Y (uses width, height, thickness, tipFlat)",
@@ -1496,7 +1498,7 @@ export const CAD_RECIPE_SCHEMA = {
               type: "string",
               enum: ["solid", "pocket", "plate", "cutout"],
               description:
-                "bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. Any other value falls back to the default.",
+                "bearing: `solid` (default) or `pocket`; stepperMount: `plate` (default) or `cutout`. The other kind's mode (e.g. `cutout` on a bearing) passes validation and silently gives the default.",
             },
             height: {
               $ref: "#/definitions/numExpr",
@@ -1601,7 +1603,7 @@ export const CAD_RECIPE_SCHEMA = {
             },
             stroke: {
               $ref: "#/definitions/numExpr",
-              description: "Stroke width, mm (default 0.16 x height, at least 0.4).",
+              description: "Stroke width, mm (default 0.16 x height). Values below 0.4, given or default, become 0.4 without an error.",
             },
             spacing: {
               $ref: "#/definitions/numExpr",
@@ -1640,7 +1642,7 @@ export const CAD_RECIPE_SCHEMA = {
             name: {
               type: "string",
               description:
-                "Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name).",
+                "Body name in exports. Without it a body keeps the name it has: the id of the first step in its chain (a union keeps its first body's name), or for a chain starting with `part` or `text` the part's own name (e.g. `HeatSetBoss_M3`, `Text_V1`).",
             },
             color: { $ref: "#/definitions/colorSpec", description: "Display colour." },
           },

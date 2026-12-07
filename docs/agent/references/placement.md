@@ -137,6 +137,6 @@ Bolt circle around a centre other than the origin: put the first copy at `[cx + 
 }
 ```
 
-- Without `style`, a body carries the name of the first step in its chain (`housingRaw` here), and `union` keeps the name and colour of its first body.
+- Without `style`, a body carries the name of the first step in its chain (`housingRaw` here; the bearing would be `Bearing_608`, as parts and text bring their own names), and `union` keeps the name and colour of its first body.
 - Colours are `"#rgb"`, `"#rrggbb"` or `[r, g, b]` (0..255); names of colours (`"red"`) are errors.
 - The bearing dummy comes with its own grey colour; `style` without `color` keeps it.

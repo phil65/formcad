@@ -30,7 +30,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - size and bounds as planned (a wrong axis or sign shows here first);
 - the volume dropped by each cut (a miss reports no error);
 - `solids: 1` and `manifold: yes` for a one-piece part;
-- a preview image for the final look, with the camera on the side that shows the features (holes in a wall are hidden in some views).
+- a preview image for the final look, with the camera on the side that shows the features (holes in a wall are hidden in some views): the default four-view sheet shows front, right, top and iso, `six-view` adds back and left; for any other angle use `layout: "single"` with a `view`.
 
 **Change** by editing parameters or single steps; keep step ids stable.
 
@@ -59,7 +59,7 @@ formcad mcp                                 # stdio MCP server
 | Tool | Use |
 | --- | --- |
 | `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `measurements`, `drawing`, `exports: [{ path }]`, `includeTopology` (default true), `material` |
-| `render_preview_png` | A shaded image: `layout` (`single`, `four-view`, `six-view`), `view` (`iso`, `front`, `top`, ... or `{ azimuthDeg, elevationDeg }`), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
+| `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
 | `validate_recipe` | Schema check only |
 | `get_recipe_schema` | The JSON Schema with all descriptions (large; the references cover the same) |
@@ -103,7 +103,7 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
 
 ## Reading errors
 
-The message names the step and the operation, and starts with a code: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: read the face and edge list), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
+The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the message only and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: read the face and edge list), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
 
 ## Red flags
 

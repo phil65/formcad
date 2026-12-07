@@ -101,7 +101,7 @@ Outputs are not unioned. STEP, 3MF and GLB exports keep them as separate named b
 
 ## Names and colours
 
-A body is named after the first step of its chain and keeps that name through later steps: the result of `fillet` on `blank` is still called `blank`, a `union` is named after its first body. Name the final body with `style` (and give it a colour): exports and previews use these names.
+A body is named after the first step of its chain and keeps that name through later steps: the result of `fillet` on `blank` is still called `blank`, a `union` is named after its first body. Chains that start with `part` or `text` carry the part's own name instead (`HeatSetBoss_M3`, `Text_V1`). Name the final body with `style` (and give it a colour): exports and previews use these names.
 
 ## Planning a part
 

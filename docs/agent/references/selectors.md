@@ -15,7 +15,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 - **Edges** are matched by their start, midpoint and end points. `top`, `bottom`, `{ max: axis }`, `{ min: axis }` and `{ atZ }` need all three at that coordinate, so a slanted edge that only touches the top is not a top edge. `{ near }` and `{ within }` use the midpoint only.
 - A closed circle (the rim of a hole, the end of a cylinder) has its midpoint on the circle opposite its start, not at its centre. `{ near: centre }` therefore finds some other edge. Pick circles with `{ radius: r }` (combined with `top`, `{ atZ }` ...).
 - **Faces** are matched by their centre (area centroid) and, for planes, their outward normal. The centroid of a face with a hole can lie in the hole.
-- Coordinates are compared with a tolerance of 0.001 mm (`tol` changes it where a form has one). A height computed slightly off (`19.9` for 20) matches nothing.
+- Coordinates are compared with a tolerance of 0.001 mm (`tol` changes it where a form has one); the named face sides (`top`, `bottom`, `front`, `back`, `left`, `right`) use 0.01 mm, so two upward faces less than 0.01 mm apart in height are both `top`. A height computed slightly off (`19.9` for 20) matches nothing.
 - `top`/`bottom`/`front`/`back`/`left`/`right` as **face** selectors mean "the planar face(s) facing that way at the extreme coordinate": on a stepped part only the highest step is `top`. `{ normal: [0, 0, 1] }` gives every upward face.
 - `largest`/`smallest` give exactly one face; on a tie, the one listed first.
 
@@ -32,7 +32,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 | `{ max: "x" }`, `{ min: "y" }` | the edges on one extreme side | the edges must lie entirely at that coordinate |
 | `{ atZ: h }` | edges at a height (the seam between a base and a boss) | 0.001 mm tolerance; give `tol` for computed heights |
 | `{ radius: r }` | hole rims, cylinder ends | combine with a height to get one rim |
-| `{ near: [x, y, z] }` | one specific straight edge, by a point on its middle | nearest midpoint wins, however far; add `maxDistance` to fail instead of picking a wrong edge |
+| `{ near: [x, y, z] }` | one specific straight edge, by a point on its middle | nearest midpoint wins, however far. `maxDistance` changes the meaning: then **every** edge whose midpoint is within that distance is selected (none: an error), so keep it smaller than the distance to the next edge |
 | `{ within: [[x0, y0, z0], [x1, y1, z1]] }` | the edges in a region (one corner, one half) | midpoint inside the box |
 | `[3, 7]` | anything, by index | indices change when the model changes; last resort |
 | `{ and: [...] }`, `{ or: [...] }`, `{ not: ... }` | combinations | `not` inverts against all edges of the body |
@@ -48,7 +48,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 | `{ radius: r }` | the wall of a hole or boss | |
 | `"planar"`, `"cylindrical"` | all faces of a kind | |
 | `"largest"`, `"smallest"` | one face by area | ties pick the first |
-| `{ near: [x, y, z] }` | the face whose centre is nearest | |
+| `{ near: [x, y, z] }` | the face whose centre is nearest | with `maxDistance`: every face whose centre is within it |
 | `[0, 5]` | by index | last resort |
 
 ## Combining
@@ -122,4 +122,4 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
 | `chamferAsymmetric: edge 1 is not adjacent to any selected alongFace` | `alongFaces` does not touch every selected edge | Select faces that border all the edges (`top` for top edges) |
 | `fillet: too large: the largest Radius that fits is 14.99...` | Radius larger than the neighbouring faces allow | Use a smaller radius than reported |
 | No error, but the shell is closed | `openFaces` matched nothing (shell does not complain) | Check the volume; fix the face selector |
-| No error, but the wrong edge got rounded | `{ near }` without `maxDistance` always picks something | Add `maxDistance`, or use `within` |
+| No error, but the wrong edge got rounded | `{ near }` without `maxDistance` always picks something; with a large `maxDistance` it picks several | Use a small `maxDistance` (it then fails when nothing is that close), or `within` |

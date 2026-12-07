@@ -172,15 +172,43 @@ export function typeLabel(node: SchemaNode): string {
   }
 }
 
-/** One table row per property: field, type, required, default, description. */
+/** Fields of inline objects inside a property (`counterbore.diameter`, `points[].fillet`). */
+function nestedFields(prop: SchemaNode, prefix: string): [string, SchemaNode, boolean][] {
+  if (prop.$ref) return [];
+  const out: [string, SchemaNode, boolean][] = [];
+  const objects: [SchemaNode, string][] = [];
+  if (prop.properties) objects.push([prop, prefix]);
+  for (const v of prop.oneOf ?? []) if (v.properties) objects.push([v, prefix]);
+  const items = prop.items;
+  if (items && !items.$ref) {
+    if (items.properties) objects.push([items, `${prefix}[]`]);
+    for (const v of items.oneOf ?? []) if (v.properties) objects.push([v, `${prefix}[]`]);
+  }
+  for (const [obj, at] of objects) {
+    const required = new Set(obj.required ?? []);
+    for (const [k, sub] of Object.entries(obj.properties ?? {})) {
+      out.push([`${at}.${k}`, sub, required.has(k)], ...nestedFields(sub, `${at}.${k}`));
+    }
+  }
+  return out;
+}
+
+/**
+ * One table row per property: field, type, required, default, description; the fields of inline
+ * objects follow their property as dotted rows (required within that object).
+ */
 function propertyTable(node: SchemaNode, skip: readonly string[] = []): string {
   const required = new Set(node.required ?? []);
+  const row = (key: string, prop: SchemaNode, req: boolean) => {
+    const def = prop.default !== undefined ? `\`${inlineJson(prop.default)}\`` : "";
+    return `| \`${key}\` | ${typeLabel(prop)} | ${req ? "yes" : ""} | ${def} | ${escapeCell(prop.description ?? "")} |`;
+  };
   const rows = Object.entries(node.properties ?? {})
     .filter(([k]) => !skip.includes(k))
-    .map(([key, prop]) => {
-      const def = prop.default !== undefined ? `\`${inlineJson(prop.default)}\`` : "";
-      return `| \`${key}\` | ${typeLabel(prop)} | ${required.has(key) ? "yes" : ""} | ${def} | ${escapeCell(prop.description ?? "")} |`;
-    });
+    .flatMap(([key, prop]) => [
+      row(key, prop, required.has(key)),
+      ...nestedFields(prop, key).map(([k, sub, req]) => row(k, sub, req)),
+    ]);
   return ["| Field | Type | Req. | Default | Description |", "| --- | --- | --- | --- | --- |", ...rows].join(
     "\n",
   );
@@ -273,7 +301,11 @@ function renderDefinition(name: string, node: SchemaNode): string {
         .join("\n"),
     );
   }
-  if (node.properties) parts.push("", propertyTable(node));
+  if (node.properties) {
+    parts.push("", propertyTable(node));
+    const notes = enumNotes(node);
+    if (notes) parts.push("", notes);
+  }
   for (const variant of node.oneOf ?? []) {
     const kind = variant.properties?.kind?.const;
     if (kind !== undefined) {
@@ -285,6 +317,8 @@ function renderDefinition(name: string, node: SchemaNode): string {
         "",
         propertyTable(variant, ["kind"]),
       );
+      const notes = enumNotes(variant);
+      if (notes) parts.push("", notes);
     } else if (variant.enum) {
       parts.push(
         "",
@@ -297,6 +331,8 @@ function renderDefinition(name: string, node: SchemaNode): string {
       );
     } else if (variant.properties) {
       parts.push("", variant.description ?? "", "", propertyTable(variant));
+      const notes = enumNotes(variant);
+      if (notes) parts.push("", notes);
     }
     // plain number / string / array variants: the definition's description covers them
   }
@@ -404,7 +440,21 @@ export function loadAgentDocs(overrides: Record<string, string> = {}): {
 } {
   const read = (rel: string) => overrides[rel] ?? fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
   const refDir = path.join(REPO_ROOT, AGENT_DIR, "references");
-  const onDisk = fs.readdirSync(refDir).filter((f) => f.endsWith(".md")).sort();
+  const overridden = Object.keys(overrides)
+    .filter((rel) => path.dirname(rel) === `${AGENT_DIR}/references`)
+    .map((rel) => path.basename(rel));
+  const onDisk = [
+    ...new Set([...fs.readdirSync(refDir).filter((f) => f.endsWith(".md")), ...overridden]),
+  ].sort();
+  // everything under docs/agent ships in the package: only SKILL.md and the listed references
+  const stray = fs
+    .readdirSync(path.join(REPO_ROOT, AGENT_DIR), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(path.join(REPO_ROOT, AGENT_DIR), path.join(e.parentPath, e.name)))
+    .filter((rel) => rel !== "SKILL.md" && !(path.dirname(rel) === "references" && rel.endsWith(".md")));
+  if (stray.length > 0) {
+    throw new Error(`${AGENT_DIR} holds files that are not part of the manual: ${stray.join(", ")}`);
+  }
   const unlisted = onDisk.filter((f) => !(REFERENCE_ORDER as readonly string[]).includes(f));
   const absent = REFERENCE_ORDER.filter((f) => !onDisk.includes(f));
   if (unlisted.length > 0 || absent.length > 0) {
@@ -434,7 +484,7 @@ export function renderAgentDocsModule(docs: { skill: AgentDocFile; references: A
     "export interface AgentDoc {",
     "  /** File name, e.g. `selectors.md`. */",
     "  name: string;",
-    "  /** Path in the formcad package, e.g. `docs/agent/references/selectors.md`. */",
+    "  /** Path in the formcad package, e.g. `docs/agent/references/selectors.md` (also resolvable as `formcad/docs/agent/...`). */",
     "  path: string;",
     "  /** The document's `# Title`. */",
     "  title: string;",

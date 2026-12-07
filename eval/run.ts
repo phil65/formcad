@@ -136,9 +136,11 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
   const handler = createMcpHandler({ browserMode: true, onModelBuilt: ({ recipe }) => (lastRecipe = recipe) });
   const listed = await handler.handleRequest({ jsonrpc: "2.0", id: 0, method: "tools/list" });
   const mcpTools = (listed?.result as { tools: { name: string; description: string; inputSchema: unknown }[] }).tools;
+  // The server's own read_manual when it has one (formcad >= 0.8), else the harness's
+  const ownManual = !mcpTools.some((t) => t.name === "read_manual");
   const tools = [
     ...mcpTools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
-    READ_MANUAL_TOOL,
+    ...(ownManual ? [READ_MANUAL_TOOL] : []),
   ];
 
   const result: TaskResult = {
@@ -200,7 +202,7 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
         }
         if (isError) {
           text = "Invalid JSON in tool arguments.";
-        } else if (name === "read_manual") {
+        } else if (name === "read_manual" && ownManual) {
           const doc = MANUAL.find((d) => d.name === args.name);
           result.manualReads.push(String(args.name));
           text = doc ? doc.markdown : `Unknown file. Files: ${MANUAL.map((d) => d.name).join(", ")}`;
@@ -218,6 +220,9 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
           text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
           for (const b of blocks) {
             if (b.type === "image" && b.data) images.push({ type: "image_url", image_url: { url: `data:${b.mimeType ?? "image/png"};base64,${b.data}` } });
+          }
+          if (name === "read_manual") {
+            result.manualReads.push(args.sections ? `[${(args.sections as string[]).join(",")}]` : String(args.file));
           }
           if (name === "build_recipe") {
             result.builds++;

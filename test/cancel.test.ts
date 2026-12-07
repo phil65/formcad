@@ -162,7 +162,7 @@ describe("runRecipeAsync", () => {
 
   test("errors keep their type; validation still fails before any step", async () => {
     await expect(runRecipeAsync({ steps: [] } as unknown as CadRecipe)).rejects.toThrow(
-      "at least one step",
+      "$.steps: Array must have at least 1 items",
     );
     const bad: CadRecipe = {
       steps: [

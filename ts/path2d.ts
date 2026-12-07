@@ -57,6 +57,9 @@ export function buildFilletedPolygonSegments(
     const curr = pts[i];
     const next = pts[(i + 1) % n];
     const r = curr.fillet ?? defaultRadius;
+    if (!Number.isFinite(r) || r < 0) {
+      throw new ValidationError(`Corner ${i}: fillet radius must be >= 0 (got ${r})`, { op: "path2d" });
+    }
 
     const v1x = prev.x - curr.x;
     const v1y = prev.y - curr.y;
@@ -84,11 +87,15 @@ export function buildFilletedPolygonSegments(
 
     const half = angle * 0.5;
     const maxOffset = Math.min(l1, l2) * 0.45;
-    let offset = r / Math.tan(half);
-    let actualR = r;
-    if (offset > maxOffset) {
-      offset = maxOffset;
-      actualR = offset * Math.tan(half);
+    const offset = r / Math.tan(half);
+    const actualR = r;
+    if (offset > maxOffset + 1e-9) {
+      // Shrinking it silently would build a different part than the recipe says
+      const largest = maxOffset * Math.tan(half);
+      throw new ValidationError(
+        `Corner ${i} at [${curr.x}, ${curr.y}]: fillet radius ${r} does not fit between its segments (at most ${Math.floor(largest * 100) / 100})`,
+        { op: "path2d", hint: "Use a smaller radius for this corner, or longer neighbouring segments." },
+      );
     }
 
     const trimIn: Vec2 = [curr.x + u1x * offset, curr.y + u1y * offset];

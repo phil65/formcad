@@ -21,7 +21,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | Key | Meaning |
 | --- | --- |
 | `steps` | Required. The operations, run top to bottom. Each one is `{ "op": ..., "id": ..., ...fields }` and creates one body named `id`. |
-| `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over earlier params. |
+| `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over the other params, in any order. |
 | `outputs` | Ids of the bodies the recipe produces. Default: the last step's id. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
@@ -61,16 +61,16 @@ What expressions support (and nothing else):
 | --- | --- |
 | numbers `12`, `0.5`, `.5`, `1e-3` | `^` or `**` (use `pow(a, b)`) |
 | `+ - * /`, unary `-`/`+`, parentheses | units (`"10 mm"`, `"30 deg"`) |
-| `abs min max sqrt pow floor ceil round` | implicit multiplication (`"2w"`: write `"2 * w"`) |
-| `sin cos tan`, in **radians** | degree trig: `sin(30)` is sin of 30 rad; write `sin(30 * PI / 180)` |
-| constants `PI`, `TAU`, `E` | `atan2`, `asin`, `log`, comparisons, conditionals |
+| `abs min max clamp(x, lo, hi) sqrt pow floor ceil round` | implicit multiplication (`"2w"`: write `"2 * w"`) |
+| `sind cosd tand asind acosd atand atan2d(y, x)`, in **degrees** | `sin cos tan` are in radians: `sin(30)` is sin of 30 rad |
+| `sin cos tan`, in radians; constants `PI`, `TAU`, `E` | `log`, comparisons, conditionals |
 | parameter names (case-sensitive) | names of bodies or other fields |
 
-- `params` are evaluated in order; a param can only use params listed before it (`{"h": "w * 2", "w": 10}` fails with `Unknown parameter "w"`).
+- `params` may use each other in any order: they are evaluated by dependency (`{"h": "w * 2", "w": 10}` works). A cycle (`{"a": "b", "b": "a"}`) is an error naming it.
 - Division by zero, an unknown name or a non-finite result is a `VALIDATION_ERROR` that names the expression.
 - Counts (`patternLinear` `count`, `patternCircular` `count`) are rounded to whole numbers.
-- **Plain numbers only** (no expressions): selector `tol`, `extrude` `options`, the whole `sweep` `path` and `options`, `loft` `degree`, `screwSweep` `tolerance`, edge/face index lists and RGB colour arrays. Compute those yourself.
-- Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params defined after it are re-evaluated from the new value. An override of an undeclared name is an error in the CLI.
+- **Plain numbers only** (no expressions): selector `tol`, the whole `sweep` `path` and `options`, `loft` `degree`, `screwSweep` `tolerance`, edge/face index lists and RGB colour arrays. Compute those yourself.
+- Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params that use it are re-evaluated from the new value. An override of an undeclared name is an error in the CLI.
 
 Make every dimension that should follow a size a parameter or an expression; a plain number never follows a parameter.
 
@@ -79,7 +79,7 @@ Make every dimension that should follow a size a parameter or an expression; a p
 - Every step creates exactly one new body under its `id`. Bodies never change: `fillet` on `blank` makes a new body, and `blank` is still there for later steps.
 - Refer to earlier bodies by id: `target` (most operations), `bodies` (`union`), `tool` (`subtract`), `a`/`b` (`intersect`), `to` (`align`), `on` (`stack`).
 - A body can be used many times, e.g. one cutter subtracted from two parts.
-- An id must be unique and defined before it is used. The validator reports forward references, unknown ids and duplicates. Build entry points that skip validation behave worse: a duplicate id silently replaces the earlier body, an unknown `op` fails with a cryptic message. Validate before you build (`formcad validate`, the MCP tools do it themselves).
+- An id must be unique and defined before it is used. The validator reports forward references, unknown ids and duplicates; every build runs it first (`runRecipe` too, unless a caller that validated already passes `validate: false`).
 - One body may contain several disconnected solids (a pattern of separate pins, text letters). The summary reports `solids: N`.
 
 ## Outputs

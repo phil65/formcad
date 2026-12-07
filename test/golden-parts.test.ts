@@ -130,7 +130,7 @@ describe("Golden mechanical CAD parts suite", () => {
       lid.dispose();
     }
     expect(liveSolidCount()).toBe(before);
-  });
+  }, 20_000); // builds two parts and round-trips five export formats: ~5 s, more under load
 
   test("3. Stepped Turned Shaft with chamfered end and milled keyway", () => {
     const before = liveSolidCount();

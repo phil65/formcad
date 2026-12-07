@@ -4,28 +4,46 @@ Ready-made features: `hole` (metric clearance, tapped, counterbored and counters
 
 ## Holes
 
-`hole` drills into `target` at one point or a list of points:
+`hole` drills into `target` at one point or a list of points. The safe way is on a `face`: `at` is then 2D `[u, v]` on that face and the drill goes into the material by itself.
 
 ```json recipe size=60x40x8
 {
   "params": { "t": 8 },
   "steps": [
     { "op": "box", "id": "block", "size": [60, 40, "t"], "center": [true, true, false] },
-    { "op": "hole", "id": "a", "target": "block", "at": [[-20, -10, "t"], [-20, 10, "t"]], "size": "M3", "counterbore": true },
-    { "op": "hole", "id": "b", "target": "a", "at": [0, 0, "t"], "size": "M4", "countersink": true },
-    { "op": "hole", "id": "c", "target": "b", "at": [20, 0, "t"], "size": "M5", "fit": "tap", "depth": 6 },
-    { "op": "hole", "id": "d", "target": "c", "at": [30, 10, 4], "direction": [-1, 0, 0], "diameter": 3, "depth": 12 }
+    { "op": "hole", "id": "a", "target": "block", "face": "top", "at": [[-20, -10], [-20, 10]], "size": "M3", "counterbore": true },
+    { "op": "hole", "id": "b", "target": "a", "face": "top", "at": [0, 0], "size": "M4", "countersink": true },
+    { "op": "hole", "id": "c", "target": "b", "face": "top", "at": [20, 0], "size": "M5", "fit": "tap", "depth": 6 },
+    { "op": "hole", "id": "d", "target": "c", "face": "right", "at": [10, 4], "diameter": 3, "depth": 12 }
   ]
 }
 ```
 
-How a hole is made: a cylinder of the hole diameter starts 0.5 mm before `at` (outside the surface) and runs along `direction` (default `[0, 0, -1]`, straight down) for `depth`, or through everything when `depth` is left out. A counterbore or countersink is added at `at`. Then it is subtracted.
+On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside. Top face: u = x, v = y. Front (facing -Y): u = x, v = z. Right (facing +X): u = y, v = z. Back (facing +Y): u = -x, v = z. Left (facing -X): u = -y, v = z. So hole `d` above sits at y = 10, z = 4 on the right face, drilled along -X.
 
-- Put `at` **on the surface** the hole starts from, e.g. `[x, y, t]` on the top of a plate of thickness `t`. Depths count from `at`: from a point above the surface a through hole still goes through, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error: check the volume.
-- `direction` points **into** the material. A hole at `z = 0` drilled with the default (downward) direction only nicks 0.5 mm into the bottom: from below, use `direction: [0, 0, 1]`.
+How a hole is made: a cylinder of the hole diameter starts 0.5 mm before the entry point (outside the surface) and runs into the material for `depth`, or through everything when `depth` is left out. A counterbore or countersink is added at the entry. Then it is subtracted.
+
+- `face` must name one plane (after a boss, `top` is the boss's top: use `{ near: [x, y, z] }` for another face). Without `face`, `at` is a 3D world point on the surface and `direction` points into the material (default `[0, 0, -1]`, down); from below use `direction: [0, 0, 1]`. A hole drilled away from the body, or a blind hole started above the surface, builds with a warning.
 - Through holes go through everything along the line, also other walls behind the first: in a hollow box a through hole from the top also drills the floor. Give a `depth` for one wall.
 - `diameter` overrides `size`. `counterbore: true` and `countersink: true` need `size`; otherwise give `{ diameter, depth }` / `{ diameter, angleDeg }`.
 - Each point is one subtraction: many points (dozens) take time. A patterned cutter subtracted once is the alternative ([placement.md](placement.md#patterns)).
+
+## Pockets and bosses on a face
+
+`pocket` cuts a loop into a planar face (to `depth`, or through everything behind the face without it); `boss` raises a loop from a face by `height` and joins it. The loop is in the same face coordinates as hole `at` and is placed by its `center`:
+
+```json recipe size=60x40x14
+{
+  "steps": [
+    { "op": "box", "id": "block", "size": [60, 40, 8], "center": [true, true, false] },
+    { "op": "boss", "id": "post", "target": "block", "face": "top", "outer": { "kind": "circle", "radius": 5, "center": [-18, 0] }, "height": 6 },
+    { "op": "pocket", "id": "tray", "target": "post", "face": { "near": [10, 0, 8] }, "outer": { "kind": "roundedRect", "width": 24, "height": 16, "radius": 3, "center": [10, 0] }, "depth": 3 },
+    { "op": "pocket", "id": "slot", "target": "tray", "face": "front", "outer": { "kind": "slot", "length": 14, "width": 4, "center": [10, 4] }, "depth": 4 }
+  ]
+}
+```
+
+The tray picks the block's top with `near`: after the boss, `"top"` is the post's top. A boss starts just inside the face, so it always joins; a pocket starts just outside, so it always cuts cleanly.
 
 ### Metric sizes (ISO 273), mm
 
@@ -143,7 +161,7 @@ The cutter's holes go exactly through z = 0..thickness: for a clean cut, make it
 
 A 20 x 20 (`profile: "2020"`) or 40 x 20 (`"2040"`, 40 along X) extrusion along z = 0..`length` (default 100), with 6 mm slots (`slotWidth`) on every side and a 5 mm centre bore (`centerBore`) per 20 mm cell, light grey.
 
-In 0.7.5 the slot pockets of neighbouring sides meet, so the result is **5 separate solids** (the core and four corner pieces). Use it as a dummy to place parts against (an assembly output) or as a reference, not as a printed part, and don't union it with your part.
+The slots are B-type 6 mm slots as on standard profiles: a 1.8 mm lip on each side of the mouth, an 11 mm cavity behind it whose floor tapers at 45° to the core, so diagonal webs join the core to the corners and the profile is one solid. Use it as a reference or an assembly dummy; as a printed part it works too.
 
 ### gussetRib: triangular stiffener (adds material)
 

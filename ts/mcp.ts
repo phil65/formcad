@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+import { AGENT_REFERENCE_DOCS, type AgentDoc, FORMCAD_SKILL } from "./agent-docs.js";
 import { CAD_AGENT_GUIDE } from "./agent-guide.js";
 import { analyzeAssembly, MATERIALS, type MaterialName } from "./analyze.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
@@ -134,7 +135,58 @@ const PATCH_ARRAY_SCHEMA = {
   },
 };
 
+const MANUAL_FILES: readonly AgentDoc[] = [FORMCAD_SKILL, ...AGENT_REFERENCE_DOCS];
+
+/** The reference sections of operations.md (`### hole`, `### loopSpec`, ...) by name. */
+const MANUAL_SECTIONS: ReadonlyMap<string, string> = (() => {
+  const ops = AGENT_REFERENCE_DOCS.find((d) => d.name === "operations.md")?.markdown ?? "";
+  const sections = new Map<string, string>();
+  const parts = ops.split(/^(?=### )/m).slice(1);
+  for (const part of parts) {
+    const heading = /^### `?([A-Za-z0-9]+)`?/.exec(part);
+    if (heading) sections.set(heading[1], part.split(/^(?=## )/m)[0].trimEnd());
+  }
+  return sections;
+})();
+
+/** One manual file, or the named reference sections. */
+function readManual(args: Record<string, unknown>): { text: string; isError: boolean } {
+  const files = MANUAL_FILES.map((d) => d.name).join(", ");
+  if (Array.isArray(args.sections) && args.sections.length > 0) {
+    const names = args.sections.map(String);
+    const unknown = names.filter((n) => !MANUAL_SECTIONS.has(n));
+    if (unknown.length > 0) {
+      return {
+        text: `Unknown section(s): ${unknown.join(", ")}. Sections: ${[...MANUAL_SECTIONS.keys()].join(", ")}`,
+        isError: true,
+      };
+    }
+    return { text: names.map((n) => MANUAL_SECTIONS.get(n)).join("\n\n"), isError: false };
+  }
+  const doc = MANUAL_FILES.find((d) => d.name === args.file);
+  if (!doc) {
+    return { text: `Give \`file\` (${files}) or \`sections\`.`, isError: true };
+  }
+  return { text: doc.markdown, isError: false };
+}
+
 const MCP_TOOLS = [
+  {
+    name: "read_manual",
+    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", enum: MANUAL_FILES.map((d) => d.name) },
+        sections: {
+          type: "array",
+          items: { type: "string" },
+          description: `Operation and value-type sections of operations.md: ${[...MANUAL_SECTIONS.keys()].join(", ")}.`,
+        },
+      },
+      additionalProperties: false,
+    },
+  },
   {
     name: "get_recipe_schema",
     description:
@@ -180,6 +232,16 @@ const MCP_TOOLS = [
         includeTopology: {
           type: "boolean",
           description: "Include face/edge listings in the summary (default true).",
+        },
+        maxFaces: {
+          type: "integer",
+          minimum: 0,
+          description: "How many faces the summary lists per body (default 24); raise it to see higher face indices.",
+        },
+        maxEdges: {
+          type: "integer",
+          minimum: 0,
+          description: "How many edges the summary lists per body (default 24); raise it to see higher edge indices.",
         },
         maxOverhangDeg: {
           type: "number",
@@ -471,6 +533,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
     : MCP_TOOLS;
 
+  /** The model a successful tool call stores (a failed call leaves the stored model as it was). */
+  let pendingModel: { modelId: string; recipe: CadRecipe } | undefined;
+
   function resolveRecipeFromArgs(args: Record<string, unknown>): CadRecipe {
     const modelId = typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
     let base: unknown = args.recipe;
@@ -493,12 +558,34 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       assertValidRecipe(recipe);
     }
     if (modelId) {
-      models.set(modelId, recipe);
+      pendingModel = { modelId, recipe };
     }
     return recipe;
   }
 
+  function takePendingModel() {
+    const pending = pendingModel;
+    pendingModel = undefined;
+    return pending;
+  }
+
+  /** The id `build_recipe` stores a model under when the call names none: its name, or `model`. */
+  function defaultModelId(recipe: CadRecipe): string {
+    const slug = (recipe.name ?? "").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    return slug || "model";
+  }
+
   async function callTool(name: string, args: Record<string, unknown>) {
+    pendingModel = undefined;
+    const result = await callToolInner(name, args);
+    const pending = takePendingModel();
+    if (pending && !result.isError) {
+      models.set(pending.modelId, pending.recipe);
+    }
+    return result;
+  }
+
+  async function callToolInner(name: string, args: Record<string, unknown>) {
     try {
       switch (name) {
         case "get_recipe_schema": {
@@ -506,6 +593,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             // compact: with its descriptions and examples the schema is about 65 KB on one line
             `${CAD_AGENT_GUIDE}\n\nSchema version: ${CAD_RECIPE_SCHEMA_VERSION}\n\n${JSON.stringify(CAD_RECIPE_SCHEMA)}`,
           );
+        }
+
+        case "read_manual": {
+          const { text, isError } = readManual(args);
+          return textResult(text, isError);
         }
 
         case "validate_recipe": {
@@ -518,15 +610,20 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
         case "build_recipe": {
           const recipe = resolveRecipeFromArgs(args);
+          const modelId =
+            typeof args.modelId === "string" && args.modelId.trim()
+              ? args.modelId.trim()
+              : defaultModelId(recipe);
+          pendingModel = { modelId, recipe };
           await init();
           const paramOverrides =
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-            const res = runRecipe(recipe, { paramOverrides, cache });
+            const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
           try {
             options.onModelBuilt?.({
-              modelId: typeof args.modelId === "string" ? args.modelId : undefined,
+              modelId,
               recipe:
                 paramOverrides && Object.keys(paramOverrides).length > 0
                   ? { ...recipe, params: { ...(recipe.params ?? {}), ...paramOverrides } }
@@ -542,6 +639,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             });
             const summary = summarizeScene(res.outputs, {
               topology: args.includeTopology !== false,
+              maxFaces: typeof args.maxFaces === "number" ? args.maxFaces : undefined,
+              maxEdges: typeof args.maxEdges === "number" ? args.maxEdges : undefined,
             });
 
             // Optional exact caliper measurements
@@ -611,22 +710,30 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   : res.outputs[0].projectSvg(view, { showHidden: dOpts.showHidden ?? true }).svg;
             }
 
-            const payload = {
-              ...(typeof args.modelId === "string" ? { modelId: args.modelId } : {}),
-              params: res.params,
-              cacheStats: res.cacheStats,
-              analysis,
-              ...(measurementResults.length > 0 ? { measurements: measurementResults } : {}),
-              ...(exportedFiles.length > 0 ? { exports: exportedFiles } : {}),
+            // The summaries once, then only what they don't say (no JSON copy of them)
+            const lines = [
               summary,
-            };
-
-            const blocks: McpContentBlock[] = [
-              {
-                type: "text",
-                text: `${summary}\n\n${analysis.summary}\n\nJSON:\n${JSON.stringify(payload, null, 2)}`,
-              },
+              ...(res.warnings.length > 0
+                ? [
+                    "",
+                    "Warnings (built, but most likely not what the recipe means):",
+                    ...res.warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`),
+                  ]
+                : []),
+              "",
+              analysis.summary,
+              "",
+              `Stored as modelId "${modelId}": later calls can pass \`modelId\` (with \`patches\`) instead of the whole recipe.`,
+              `params: ${JSON.stringify(res.params)}`,
+              `cache: ${res.cacheStats.hits} hits, ${res.cacheStats.misses} misses`,
             ];
+            if (measurementResults.length > 0) {
+              lines.push(`measurements: ${JSON.stringify(measurementResults)}`);
+            }
+            if (exportedFiles.length > 0) {
+              lines.push(`exports: ${JSON.stringify(exportedFiles)}`);
+            }
+            const blocks: McpContentBlock[] = [{ type: "text", text: lines.join("\n") }];
 
             if (drawingSvg) {
               blocks.push({ type: "text", text: drawingSvg });
@@ -656,7 +763,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache });
+          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
           try {
             const pOpts: RenderPreviewOptions = {
               layout: args.layout as RenderPreviewOptions["layout"],
@@ -719,7 +826,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           }[] = [];
           try {
             for (const v of variantSpecs) {
-              const res = runRecipe(recipe, { paramOverrides: v.params, cache });
+              const res = runRecipe(recipe, { paramOverrides: v.params, cache, validate: false });
               const analysis = analyzeAssembly(res.outputs);
               built.push({ label: v.label, res, analysis });
             }
@@ -765,7 +872,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache });
+          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
           try {
             if (res.outputs.length === 0) {
               return textResult("Recipe produced 0 output bodies.", true);
@@ -801,7 +908,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache });
+          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath);
             const analysis = analyzeAssembly(res.outputs);

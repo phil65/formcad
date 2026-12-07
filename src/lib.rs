@@ -629,6 +629,35 @@ impl WasmSolid {
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
     }
 
+    /// For each edge: 1 when its two faces meet tangentially all along it (within `angle_rad`,
+    /// the kernel's exact test), 0 when they meet at an angle or the edge has one face, 2 when
+    /// the kernel leaves it undecided.
+    #[wasm_bindgen(js_name = "edgesSmooth")]
+    pub fn edges_smooth(
+        &self,
+        edge_indices: &[u32],
+        angle_rad: Option<f64>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let ang = angle_rad.unwrap_or(0.05);
+        check_non_negative("edgesSmooth", "angleRad", ang)?;
+        let (_record, order) = self
+            .body
+            .to_record()
+            .map_err(|e| err_geometry("edgesSmooth", e))?;
+        let edges: Vec<usize> = edge_indices.iter().map(|&i| i as usize).collect();
+        let smooth = solidcore_ops::tangent::edges_smooth_ordered(&self.body, &order, &edges, ang)
+            .map_err(|e| err_geometry("edgesSmooth", e))?;
+        let out: Vec<u8> = smooth
+            .into_iter()
+            .map(|s| match s {
+                Some(true) => 1,
+                Some(false) => 0,
+                None => 2,
+            })
+            .collect();
+        Ok(js_sys::Uint8Array::from(out.as_slice()))
+    }
+
     #[wasm_bindgen(js_name = "tangentChain")]
     pub fn tangent_chain(
         &self,

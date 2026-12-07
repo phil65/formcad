@@ -1,0 +1,347 @@
+// The agent-facing API: parameters in any order, warnings for silent mistakes, errors for
+// ignored fields, features on faces, the new selectors and the MCP server's model handling.
+import { beforeAll, describe, expect, test } from "bun:test";
+import { type CadRecipe, init, resolveParams, runRecipe, validateRecipe } from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
+
+beforeAll(async () => {
+  await init();
+});
+
+const plate = (steps: CadRecipe["steps"], params: CadRecipe["params"] = {}): CadRecipe => ({
+  params,
+  steps: [{ op: "box", id: "base", size: [40, 30, 10], center: [true, true, false] }, ...steps],
+});
+
+function build(recipe: CadRecipe) {
+  const res = runRecipe(recipe);
+  return { res, out: res.outputs[res.outputs.length - 1] };
+}
+
+describe("parameters", () => {
+  test("resolve by dependency, in any key order", () => {
+    expect(resolveParams({ bx: "length / 2 - 6", length: 70 })).toEqual({ length: 70, bx: 29 });
+    expect(resolveParams({ bx: "length / 2", length: 70 }, { length: 100 })).toEqual({ length: 100, bx: 50 });
+    expect(() => resolveParams({ a: "b", b: "a" })).toThrow("Parameter cycle: a -> b -> a");
+  });
+
+  test("degree functions and clamp", () => {
+    const p = resolveParams({ a: "sind(30)", b: "atan2d(1, 1)", c: "clamp(12, 0, 10)" });
+    expect(p.a).toBeCloseTo(0.5, 12);
+    expect(p.b).toBeCloseTo(45, 12);
+    expect(p.c).toBe(10);
+  });
+});
+
+describe("warnings for what built but is most likely wrong", () => {
+  test("a subtract that removes nothing", () => {
+    const { res } = build(
+      plate([
+        { op: "cylinder", id: "pin", radius: 2, height: 5, origin: [100, 0, 0] },
+        { op: "subtract", id: "cut", target: "base", tool: "pin" },
+      ]),
+    );
+    expect(res.warnings).toEqual([
+      { stepId: "cut", op: "subtract", message: expect.stringContaining("removed nothing") },
+    ]);
+    expect(res.summary).toContain('step "cut" (subtract): removed nothing');
+  });
+
+  test("a hole drilled the wrong way, and a blind hole started in the air", () => {
+    const { res } = build(
+      plate([
+        { op: "hole", id: "up", target: "base", at: [0, 0, 0], diameter: 3 },
+        { op: "hole", id: "air", target: "up", at: [10, 0, 12], diameter: 3, depth: 4 },
+      ]),
+    );
+    expect(res.warnings.map((w) => [w.stepId, w.message.split(":")[0]])).toEqual([
+      ["up", "the hole at [0, 0, 0] drills away from the body"],
+      ["air", "the blind hole at [10, 0, 12] starts in the air"],
+    ]);
+  });
+
+  test("a union of bodies that do not touch, and a mirror that does not meet its original", () => {
+    const { res } = build(
+      plate([
+        { op: "box", id: "far", size: [5, 5, 5], origin: [50, 0, 0] },
+        { op: "union", id: "both", bodies: ["base", "far"] },
+        { op: "mirror", id: "twin", target: "base", normal: [1, 0, 0], origin: [30, 0, 0], keepOriginal: true },
+      ]),
+    );
+    expect(res.warnings.map((w) => w.stepId)).toEqual(["both", "twin"]);
+  });
+
+  test("warnings survive the cache", async () => {
+    const { RecipeCache } = await import("../ts/index.js");
+    const cache = new RecipeCache();
+    const recipe = plate([
+      { op: "cylinder", id: "pin", radius: 2, height: 5, origin: [100, 0, 0] },
+      { op: "subtract", id: "cut", target: "base", tool: "pin" },
+    ]);
+    runRecipe(recipe, { cache }).dispose();
+    const again = runRecipe(recipe, { cache });
+    expect(again.cacheStats.hits).toBeGreaterThan(0);
+    expect(again.warnings.map((w) => w.stepId)).toEqual(["cut"]);
+    again.dispose();
+  });
+
+  test("a clean build has none", () => {
+    const { res } = build(plate([{ op: "hole", id: "h", target: "base", at: [0, 0, 10], diameter: 3 }]));
+    expect(res.warnings).toEqual([]);
+  });
+});
+
+describe("errors instead of silent changes", () => {
+  test("shell whose openFaces match nothing; [] still makes a closed hollow", () => {
+    expect(() =>
+      runRecipe(plate([{ op: "shell", id: "s", target: "base", openFaces: { atZ: 99 } as never, thickness: -1 }])),
+    ).toThrow(/openFaces matched 0 faces/);
+    const { out } = build(plate([{ op: "shell", id: "s", target: "base", openFaces: [], thickness: -1 }]));
+    expect(out.measure().volume).toBeLessThan(40 * 30 * 10);
+  });
+
+  test("radii that do not fit are refused, with the largest that fits", () => {
+    const rounded = (radius: number): CadRecipe => ({
+      steps: [
+        {
+          op: "extrude",
+          id: "e",
+          distance: 2,
+          profile: { plane: "XY", outer: { kind: "roundedRect", width: 20, height: 10, radius } },
+        },
+      ],
+    });
+    expect(() => runRecipe(rounded(5))).toThrow(/radius 5 must be >= 0 and below half the shorter side/);
+    expect(() =>
+      runRecipe({
+        steps: [
+          {
+            op: "extrude",
+            id: "e",
+            distance: 2,
+            profile: { plane: "XY", outer: { kind: "path", points: [[0, 0], [10, 0], [10, 4], [0, 4]], fillet: 3 } },
+          },
+        ],
+      }),
+    ).toThrow(/does not fit between its segments/);
+  });
+
+  test("ignored field combinations are validation errors", () => {
+    const issues = (step: Record<string, unknown>) =>
+      validateRecipe({ steps: [{ op: "box", id: "base", size: [1, 1, 1] }, step] }).errors.map((e) => e.message);
+    expect(issues({ op: "part", id: "b", kind: "bearing", height: 5 })[0]).toContain("`height` is not used by part kind");
+    expect(issues({ op: "part", id: "b", kind: "bearing", mode: "cutout" })[0]).toContain('modes "solid", "pocket"');
+    expect(
+      issues({ op: "extrude", id: "e", distance: 2, profile: { plane: "XY", outer: { kind: "circle", radius: 2 } }, options: { start: 1 } })[0],
+    ).toContain("`start` and `end` go together");
+    expect(issues({ op: "chamfer", id: "c", target: "base", edges: "top", distance: 1, distance2: 2 })[0]).toContain("needs `alongFaces`");
+    expect(issues({ op: "hole", id: "h", target: "base", face: "top", at: [0, 0], direction: [0, 0, -1], diameter: 1 })[0]).toContain(
+      "leave out `direction`",
+    );
+  });
+
+  test("a selector that matches nothing says what the body has", () => {
+    expect(() => runRecipe(plate([{ op: "fillet", id: "f", target: "base", edges: { atZ: 7 }, radius: 1 }]))).toThrow(
+      expect.objectContaining({ hint: expect.stringContaining("flat edges at z = 0, 10") }),
+    );
+  });
+});
+
+describe("features on a face", () => {
+  test("holes on the top and the front face drill into the material", () => {
+    const { res, out } = build(
+      plate([
+        { op: "hole", id: "top", target: "base", face: "top", at: [[-12, 0], [12, 0]], diameter: 3 },
+        { op: "hole", id: "front", target: "top", face: "front", at: [0, 5], diameter: 4, depth: 6 },
+      ]),
+    );
+    expect(res.warnings).toEqual([]);
+    expect(out.classifyPoint([12, 0, 5])).toBe("outside");
+    expect(out.classifyPoint([-12, 0, 5])).toBe("outside");
+    // front face is y = -15; u = x, v = z
+    expect(out.classifyPoint([0, -12, 5])).toBe("outside");
+    expect(out.classifyPoint([0, -8, 5])).toBe("inside");
+  });
+
+  test("boss and pocket", () => {
+    const { res, out } = build(
+      plate([
+        { op: "boss", id: "post", target: "base", face: "top", outer: { kind: "circle", radius: 4, center: [-10, 0] }, height: 6 },
+        // after the boss, "top" would be the boss's top face (the highest): pick the block's top by a point on it
+        { op: "pocket", id: "recess", target: "post", face: { near: [10, 0, 10] }, outer: { kind: "circle", radius: 5, center: [10, 0] }, depth: 2 },
+        { op: "pocket", id: "window", target: "recess", face: "front", outer: { kind: "rect", width: 6, height: 4, center: [0, 5] } },
+      ]),
+    );
+    expect(res.warnings).toEqual([]);
+    expect(out.measure().solidCount).toBe(1);
+    expect(out.measure().bounds.max[2]).toBeCloseTo(16, 6);
+    expect(out.classifyPoint([10, 0, 9])).toBe("outside");
+    expect(out.classifyPoint([10, 0, 7])).toBe("inside");
+    expect(out.classifyPoint([0, 0, 5])).toBe("outside"); // through the whole block
+  });
+
+  test("a face selector spanning two planes is refused", () => {
+    expect(() =>
+      runRecipe(plate([{ op: "pocket", id: "p", target: "base", face: { or: ["top", "bottom"] }, outer: { kind: "circle", radius: 2 }, depth: 1 }])),
+    ).toThrow(/faces on different planes/);
+  });
+});
+
+describe("selectors and patterns", () => {
+  test("sharp edges leave out the smooth fillet seams; edges of a face", () => {
+    // The 4 top edges of the block: 4 chamfer faces
+    const { out } = build(plate([{ op: "chamfer", id: "c", target: "base", edges: { and: ["sharp", { of: "top" }] }, distance: 0.5 }]));
+    expect(out.measure().solidCount).toBe(1);
+    expect(out.topology().faces.length).toBe(10);
+    // After rounding the vertical edges, the 8 seams between a fillet and its walls are smooth
+    const rounded = runRecipe(plate([{ op: "fillet", id: "r", target: "base", edges: "vertical", radius: 3 }])).outputs[0];
+    expect(rounded.smoothEdges().filter((s) => s === true).length).toBe(8);
+  });
+
+  test("patternCircular endAngleDeg puts a copy at both ends; mirror keepOriginal joins", () => {
+    const fan = build({
+      steps: [
+        { op: "box", id: "arm", size: [10, 1, 1], origin: [5, -0.5, 0] },
+        { op: "patternCircular", id: "fan", target: "arm", count: 3, endAngleDeg: 180 },
+      ],
+    }).out;
+    expect(fan.classifyPoint([-12, 0, 0.5])).toBe("inside"); // the copy at 180°
+    expect(fan.classifyPoint([0, 12, 0.5])).toBe("inside"); // and at 90°
+    const both = build(plate([{ op: "mirror", id: "m", target: "base", normal: [1, 0, 0], origin: [20, 0, 0], keepOriginal: true }])).out;
+    expect(both.measure().bounds.size[0]).toBeCloseTo(80, 6);
+    expect(both.measure().solidCount).toBe(1);
+  });
+
+  test("extrude between start and end, with expressions and no distance", () => {
+    const { out } = build({
+      params: { lo: 2, hi: "lo + 3" },
+      steps: [{ op: "extrude", id: "e", profile: { plane: "XY", outer: { kind: "circle", radius: 2 } }, options: { start: "lo", end: "hi" } }],
+    });
+    expect(out.measure().bounds.min[2]).toBeCloseTo(2, 6);
+    expect(out.measure().bounds.max[2]).toBeCloseTo(5, 6);
+  });
+});
+
+describe("MCP server", () => {
+  async function call(h: ReturnType<typeof createMcpHandler>, name: string, args: Record<string, unknown>) {
+    const res = await h.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const out = res?.result as { content: { type: string; text?: string }[]; isError?: boolean };
+    return { text: out.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), isError: Boolean(out.isError) };
+  }
+
+  test("build_recipe stores the model under a modelId; a failing patch is not stored", async () => {
+    const h = createMcpHandler();
+    const first = await call(h, "build_recipe", { recipe: { name: "my part", params: { w: 10 }, steps: [{ op: "box", id: "b", size: ["w", 5, 5] }] } });
+    expect(first.text).toContain('Stored as modelId "my-part"');
+    expect(first.text).not.toContain("JSON:");
+    const bad = await call(h, "build_recipe", {
+      modelId: "my-part",
+      patches: [{ kind: "upsertStep", step: { op: "fillet", id: "f", target: "b", edges: { atZ: 99 }, radius: 1 } }],
+    });
+    expect(bad.isError).toBe(true);
+    expect(h.getModel("my-part")?.steps.map((s) => s.id)).toEqual(["b"]);
+  });
+
+  test("read_manual returns files or just the named sections", async () => {
+    const h = createMcpHandler();
+    const sections = await call(h, "read_manual", { sections: ["hole", "loopSpec"] });
+    expect(sections.text).toStartWith("### `hole`");
+    expect(sections.text).toContain("### loopSpec");
+    expect(sections.text.length).toBeLessThan(12_000);
+    expect((await call(h, "read_manual", { file: "SKILL.md" })).text).toContain("Workflow");
+    expect((await call(h, "read_manual", { sections: ["nope"] })).isError).toBe(true);
+  });
+});
+
+describe("fixes from the manual's bug list", () => {
+  test("extrusion2020 is one solid with closed walls (2020 and 2040)", () => {
+    for (const profile of ["2020", "2040"] as const) {
+      const rail = runRecipe({ steps: [{ op: "part", id: "rail", kind: "extrusion2020", length: 30, profile }] }).outputs[0];
+      const m = rail.measure();
+      expect({ profile, solids: m.solidCount, manifold: m.isManifold }).toEqual({ profile, solids: 1, manifold: true });
+      expect(rail.classifyPoint([profile === "2040" ? -10 : 0, 9.5, 15])).toBe("outside"); // slot mouth
+      expect(rail.classifyPoint([profile === "2040" ? -14 : 4, 9.5, 15])).toBe("inside"); // lip
+      expect(rail.classifyPoint([profile === "2040" ? -4.5 : 5.5, 5.5, 15])).toBe("inside"); // diagonal web
+    }
+  });
+
+  test("runRecipe validates: duplicate ids and unknown ops are VALIDATION_ERRORs with paths", () => {
+    expect(() =>
+      runRecipe({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, { op: "box", id: "a", size: [2, 2, 2] }] }),
+    ).toThrow(/\$\.steps\[1\]\.id: Duplicate step id "a"/);
+    expect(() => runRecipe({ steps: [{ op: "magic", id: "m" }] } as never)).toThrow(/Unknown op "magic"/);
+    // callers that validated already can skip it (here an unknown field gets through)
+    const loose = { steps: [{ op: "box", id: "a", size: [1, 1, 1], note: "x" }] } as never;
+    expect(() => runRecipe(loose)).toThrow(/Unknown property "note"/);
+    expect(runRecipe(loose, { validate: false }).outputs).toHaveLength(1);
+  });
+
+  test("a cone with its point at the bottom", () => {
+    const cone = runRecipe({ steps: [{ op: "cone", id: "c", baseRadius: 0, topRadius: 5, height: 10 }] }).outputs[0];
+    const m = cone.measure();
+    expect(m.volume).toBeCloseTo((Math.PI * 25 * 10) / 3, 3);
+    expect(m.bounds.min[2]).toBeCloseTo(0, 6);
+    expect(cone.classifyPoint([4, 0, 9.5])).toBe("inside");
+    expect(cone.classifyPoint([4, 0, 1])).toBe("outside");
+  });
+
+  test("a translate sweep that runs along its profile's plane says why", () => {
+    const sweep = (end: number) => ({
+      steps: [
+        {
+          op: "sweep" as const,
+          id: "s",
+          profile: { plane: { origin: [20, 0, 0], x: [1, 0, 0], y: [0, 0, 1] }, outer: { kind: "rect" as const, width: 4, height: 2 } },
+          path: [{ kind: "arc" as const, center: [0, 0, 0], axis: [0, 0, 1], reference: [1, 0, 0], radius: 20, start: 0, end }],
+          options: { frame: "translate" as const },
+        },
+      ],
+    });
+    expect(() => runRecipe(sweep(Math.PI / 2) as never)).toThrow(
+      expect.objectContaining({ code: "GEOMETRY_ERROR", message: expect.stringContaining("runs along the profile's plane") }),
+    );
+    expect(runRecipe(sweep(Math.PI / 3) as never).outputs[0].measure().solidCount).toBe(1);
+  });
+
+  test("a value of the wrong form names the forms, or the part that is out of range", () => {
+    const issues = (step: Record<string, unknown>) =>
+      validateRecipe({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, step] }).errors.map((e) => `${e.path}: ${e.message}`);
+    expect(issues({ op: "style", id: "s", target: "a", color: [300, 0, 0] })).toEqual(["$.steps[1].color[0]: Number 300 must be <= 255"]);
+    expect(issues({ op: "style", id: "s", target: "a", color: 5 })).toEqual([
+      "$.steps[1].color: Expected string, or an array of 3 numbers; got number 5",
+    ]);
+  });
+
+  test("outputs without a name given on purpose are called by their output id", () => {
+    const res = runRecipe({
+      steps: [
+        { op: "box", id: "outer", size: [10, 10, 10] },
+        { op: "box", id: "boss", size: [2, 2, 12] },
+        { op: "union", id: "case", bodies: ["outer", "boss"] },
+        { op: "part", id: "b", kind: "bearing", designation: "608" },
+        { op: "style", id: "lid", target: "outer", name: "Lid" },
+        { op: "fillet", id: "lidRounded", target: "lid", edges: "vertical", radius: 1 },
+      ],
+      outputs: ["case", "b", "lidRounded"],
+    });
+    expect(res.outputs.map((o) => o.name)).toEqual(["case", "Bearing_608", "Lid"]);
+  });
+
+  test("build_recipe lists more faces on request", async () => {
+    const h = createMcpHandler();
+    const recipe = {
+      steps: [
+        { op: "box", id: "b", size: [40, 40, 5] },
+        { op: "hole", id: "h", target: "b", face: "top", at: [[5, 5], [15, 5], [25, 5], [35, 5], [5, 15], [15, 15], [25, 15], [35, 15], [5, 25], [15, 25], [25, 25], [35, 25], [5, 35], [15, 35], [25, 35], [35, 35], [10, 30], [20, 30], [30, 30], [10, 20], [20, 20], [30, 20]], diameter: 2 },
+      ],
+    };
+    const call = async (args: Record<string, unknown>) => {
+      const res = await h.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
+      return (res?.result as { content: { text?: string }[] }).content[0].text ?? "";
+    };
+    expect(await call({ recipe })).toContain("more faces (raise maxFaces to list them)");
+    const all = await call({ recipe, maxFaces: 100 });
+    expect(all).not.toContain("more faces");
+    expect(all).toContain("F27 ");
+  });
+});

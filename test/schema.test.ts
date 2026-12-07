@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 describe("Recipe JSON Schema & runtime contract", () => {
-  test("CAD_RECIPE_SCHEMA covers all 32 modeling operations with strict per-op schemas", () => {
+  test("CAD_RECIPE_SCHEMA covers all 34 modeling operations with strict per-op schemas", () => {
     expect(CAD_RECIPE_SCHEMA_VERSION).toBe(1);
     const ops = CAD_RECIPE_SCHEMA.definitions.step.oneOf.map((v) => v.properties.op.const);
     expect(ops).toEqual([
@@ -38,6 +38,8 @@ describe("Recipe JSON Schema & runtime contract", () => {
       "chamfer",
       "split",
       "hole",
+      "boss",
+      "pocket",
       "shell",
       "offsetFaces",
       "offsetSolid",
@@ -54,10 +56,10 @@ describe("Recipe JSON Schema & runtime contract", () => {
       "text",
       "style",
     ]);
-    expect(ops).toHaveLength(32);
+    expect(ops).toHaveLength(34);
   });
 
-  test("validates minimal examples for all 30 ops, path loops, and edge/face selectors", () => {
+  test("validates minimal examples for all ops, path loops, and edge/face selectors", () => {
     const comprehensive: CadRecipe = {
       schemaVersion: 1,
       name: "all-ops-contract",
@@ -73,7 +75,7 @@ describe("Recipe JSON Schema & runtime contract", () => {
           id: "s_ext",
           profile: { plane: "XY", outer: { kind: "roundedRect", width: 20, height: 10, radius: 2 } },
           distance: 5,
-          options: { symmetric: true, draftDeg: 2 },
+          options: { draftDeg: 2 },
         },
         {
           op: "revolve",
@@ -147,6 +149,8 @@ describe("Recipe JSON Schema & runtime contract", () => {
         { op: "shell", id: "s_shl", target: "s_box", openFaces: "top", thickness: -2 },
         { op: "offsetFaces", id: "s_of", target: "s_box", faces: "top", distance: 1 },
         { op: "offsetSolid", id: "s_os", target: "s_box", distance: 0.5, round: true },
+        { op: "boss", id: "s_boss", target: "s_box", face: "top", outer: { kind: "circle", radius: 2 }, height: 2 },
+        { op: "pocket", id: "s_pocket", target: "s_box", face: "top", outer: { kind: "circle", radius: 1 }, depth: 1 },
         { op: "draft", id: "s_drf", target: "s_box", faces: { not: "top" }, angleDeg: 3 },
         { op: "translate", id: "s_trn", target: "s_box", by: [1, 2, 3] },
         { op: "rotate", id: "s_rot", target: "s_box", axis: [0, 0, 1], angleDeg: 45 },

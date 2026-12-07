@@ -45,14 +45,19 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 | Message | Cause and fix |
 | --- | --- |
-| `Unknown parameter "w" in expression "w / 2"` | Not in `params`, a case mismatch, or defined after the param that uses it |
-| `Unknown function "atan2" in expression ...` | Only abs, min, max, sqrt, pow, floor, ceil, round, sin, cos, tan exist |
+| `Unknown parameter "w" in expression "w / 2"` | Not in `params`, or a case mismatch (the order of `params` does not matter) |
+| `Parameter cycle: a -> b -> a` | Params that depend on each other in a circle |
+| `Unknown function "log" in expression ...` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) exist |
 | `Trailing characters at 3 in expression "10 mm"` | Units, `^`, implicit multiplication (`2w`) or another unsupported token |
 | `Division by zero in expression "w / n"` | A divisor param is 0 |
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |
 | `shell: thickness must be non-zero` | |
 | `rotate: axis must be a non-zero vector` | |
-| `Corner fillet radius must be >= 0 (got -1)` | A negative path-wide `fillet` (a negative per-point fillet is not an error: that corner stays sharp) |
+| `Corner fillet radius must be >= 0 (got -1)`, `Corner 2: fillet radius must be >= 0` | A negative path-wide or per-point `fillet` |
+| `Corner 1 at [30, -10]: fillet radius 3 does not fit between its segments (at most 2.7)` | Use the radius it names, or longer segments |
+| `roundedRect 20 x 10: radius 5 must be >= 0 and below half the shorter side (5)` | A smaller radius; a full round end is the `slot` loop |
+| `extrude: give \`distance\`, or \`options.start\` and \`options.end\`` | |
+| ``hole: with `face`, `at` takes 2D points [u, v] on the face`` | And without `face`, `at` takes 3D world points |
 | `hole: specify a positive diameter or standard metric size (e.g. 'M3')` | Neither `diameter` nor `size` |
 | ``hole: `counterbore: true` requires a metric `size` `` | Use `{ diameter, depth }` with a plain `diameter`; same for countersink |
 | `hole: depth must be > 0 (got 0)` | |
@@ -74,7 +79,9 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 | Message | Cause and fix |
 | --- | --- |
-| `fillet: selector matched 0 edges` (`chamfer`, `offsetFaces`, `draft` the same) | See [selectors.md](selectors.md#when-a-selector-misses) |
+| `fillet: selector matched 0 edges` (`chamfer`, `offsetFaces`, `draft`, `shell` the same) | The hint lists the body's flat edge heights and radii (for faces: its planar faces with normals and positions). See [selectors.md](selectors.md#when-a-selector-misses) |
+| `pocket: the face selector matched faces on different planes (F4 and F9)` (`hole`, `boss`) | `face` must name one plane: narrow it with `{ near: [x, y, z] }` |
+| `pocket: face F6 (cylinder) is not planar` | Features on a face need a flat face |
 | `edge index out of range: 99 (solid has 12 edges, E0..E11)` | An index list from an older state of the model |
 | `chamferAsymmetric: edge 1 is not adjacent to any selected alongFace` | `alongFaces` must border every selected edge |
 
@@ -106,14 +113,15 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | `revolve: sweep::rotational: the profile crosses the revolution axis ...` | Keep the profile on one side of the axis |
 | `revolve: solidcore failed (status 1001)` | The axis does not lie in the profile's plane |
 | `sweep: the sweep path's pieces 0 and 1 do not meet` | End of one piece != start of the next (arc end points come from the formula, compute them) |
-| `sweep: solidcore failed (status 1001)` | A sharp corner in the path, or `frame: "translate"` on a curved path |
+| `sweep: solidcore failed (status 1001)` | A sharp corner in the path: put an arc between the lines. The hint names what to change for the `frame` in use |
+| `sweep: with frame "translate" the path runs along the profile's plane` | A translate sweep keeps the profile's orientation; where the path turns into the profile's plane the solid has no thickness. Use `frame: "follow"` |
+| `sweep: not supported yet: a sweep kept upright along a path that runs along the up direction` | `frame: "upright"` with the path along `up`: choose another `up`, or `follow` |
 | `sweep: the body is not a closed solid facing out: ...` | The profile's plane contains the path direction |
 | `sweep: the sweep's section reaches 12 in from the path, past the centre of its arc 1 of radius 10` | The profile is wider than the bend radius allows: a larger arc radius or a smaller profile |
 | `sweep: not supported yet: a sweep kept upright along a path that runs along the up direction` | `frame: "upright"` with a path along `up`; use the default frame |
 | `loft: ... cannot cap a planar loft (coplanar profiles)` | Two sections on one plane |
 | `loft: solidcore failed (status 1001)` | Sections that don't match (a hole in only some sections) |
 | `screwSweep: ... the profile crosses the axis on a plane through it ...` | Move the profile off the axis |
-| `cone: invalid argument` | `baseRadius` 0 (only `topRadius` may be 0) |
 
 ```json recipe-error=GEOMETRY_ERROR
 {
@@ -124,34 +132,50 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 }
 ```
 
-A recipe with an unknown `op` that skipped validation fails with a JavaScript message such as `Step "m" (magic): magic: undefined is not an object`: validate first.
+Every build validates the recipe first: an unknown `op`, a misspelled field or a duplicate id is a `VALIDATION_ERROR` with its path, before any geometry.
 
-## Mistakes without an error
+## Warnings: built, but most likely wrong
 
-These build "successfully". Only the numbers show them.
+The build succeeds and the summary ends with `Warnings (built, but most likely not what the recipe means)`, one line per step (`RecipeResult.warnings` in the API). Fix them like errors.
+
+| Warning | What happened | Fix |
+| --- | --- | --- |
+| `removed nothing: the tool does not overlap the body` (`subtract`) | The tool is beside, above or below the body | Check the tool's position and size |
+| `the hole at [...] drills away from the body` | `at` on a surface, `direction` pointing out of the material (`at` on the bottom, default direction down): only the 0.5 mm lead-in is cut | Reverse `direction`, or drill on a `face` |
+| `the blind hole at [...] starts in the air` | `at` above the surface; `depth` counts from `at`, so the hole is shallower | Put `at` on the surface, or drill on a `face` |
+| `the holes drilled nothing` | Every hole of the step misses the body | Check `at` and `direction` |
+| `removed nothing: the profile lies outside the face` (`pocket`) | The loop is placed beside the face, or the face is not the one meant (after a boss, `top` is the boss's top) | Check the loop's `center` and the face selector (`{ near: [x, y, z] }`) |
+| `the boss does not touch the body` | The loop is placed beside the face | Check the loop's `center` |
+| `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point | Embed by 0.5 mm (`stack` `offset: -0.5`) |
+| `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | The mirror plane is off the body's face | Put the plane on the face the halves share |
+
+## Mistakes the engine refuses
+
+These used to build something else than the recipe said; now they are errors that say what to do:
+
+- a `shell` whose `openFaces` selector matches nothing (`openFaces: []` still makes a closed hollow on purpose);
+- a `roundedRect` radius of half the shorter side or more, a `path` corner fillet that does not fit between its segments (the message names the largest that fits), a negative per-point fillet;
+- a field the `part` kind does not use, or the other kind's `mode`;
+- `extrude` `start` without `end` (or the reverse), `draftDeg` with `symmetric` or `start`/`end`;
+- an asymmetric `chamfer` (`distance2` or `angleDeg`) without `alongFaces`, or with `followTangent`;
+- `patternCircular` with both `angleDeg` and `endAngleDeg`; a `hole` with both `face` and `direction`;
+- a face selector for `hole`/`pocket`/`boss` `face` that matches faces on different planes.
+
+## Mistakes without a warning
+
+Only the numbers (or the preview) show these:
 
 | What happened | How it shows | Fix |
 | --- | --- | --- |
-| A `subtract` tool or `hole` that misses the body (wrong side, wrong height, a blind hole's `at` too far above the surface) | Volume unchanged | Put `at` on the surface; check signs |
-| A blind hole whose `at` is above the surface | Shallower than `depth` (depth counts from `at`) | Put `at` on the surface |
-| A hole drilled the wrong way (`at` on the bottom, default direction down) | Volume drops by only a 0.5 mm deep disc | `direction: [0, 0, 1]` from below |
-| A through hole in a hollow part | The far wall is drilled too | Give `depth` |
-| Bodies that don't overlap, or touch along a line, joined with `union` | `solids: 2`, maybe `manifold: no` | Embed by 0.5 mm |
-| `shell` whose `openFaces` matched nothing | Closed box with a sealed void; volume far too small for a solid, the outside looks unchanged | Fix the face selector |
-| `XZ`/`FRONT` profile drawn with v as height | The part hangs below z = 0 | Custom plane `{ x: [1,0,0], y: [0,0,1] }` |
-| `sin(30)` meant as degrees | Odd sizes | `sin(30 * PI / 180)` |
-| A `roundedRect` radius or `path` fillet too large | Smaller radius than asked | Check the corner size |
+| A through hole (or a `pocket` without `depth`) in a hollow part | The far wall is cut too | Give `depth` |
+| A selector that picks an existing but wrong edge or face | A fillet or cut in the wrong place | Check the face and edge list; combine selectors with `and` |
+| `XZ`/`FRONT` profile drawn with v as height | The part hangs below z = 0 | Custom plane `{ x: [1,0,0], y: [0,0,1] }`, or build on a `face` |
+| `sin(30)` meant as degrees | Odd sizes | `sind(30)` |
 | A hole loop outside the outer loop | Ignored | Check profile coordinates |
-| A field the part `kind` doesn't use (`height` on a bearing), or the other kind's `mode` (`cutout` on a bearing) | Ignored, default used (an unknown `mode` such as `hollow` is a validation error) | Read the kind's options in [parts.md](parts.md) |
-| `extrude` `options.start` without `end` | Ignored, `distance` used | Give both |
-| `chamfer` with `distance2` or `angleDeg` and no `alongFaces` | Legs swapped on some edges | Give `alongFaces` |
-| `patternCircular` with a partial `angleDeg` | Copies at `angleDeg * i / count`, the end angle is left empty | `angleDeg = gap * count` |
+| `patternCircular` with a partial `angleDeg` | Copies at `angleDeg * i / count`, the end angle is left empty | `endAngleDeg` (both ends included) |
 | `{ near: point }` without `maxDistance` / with a large one | Picks the nearest edge or face however far / every one within the distance | A `maxDistance` smaller than the gap to the next edge |
-| A negative per-point `path` fillet (e.g. `"r - wall"` below 0) | That corner is sharp | Keep the expression >= 0 |
-| `extrude` with `draftDeg` and `symmetric`, `start`/`end` | Those are ignored: `0..distance` | Draft from the plane, then `translate` |
 | `text` `stroke` below 0.4 | Strokes are 0.4 mm wide | Use larger letters |
 | Unsupported text characters | Gaps in the text | Use A-Z, 0-9, `- _ . : / + ( )` |
-| Duplicate ids when a host builds without validating | The later step replaces the earlier body | Validate first |
 
 ## Order of operations
 

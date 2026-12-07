@@ -1,5 +1,11 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { attachStepContext, BuildCancelledError, ValidationError } from "./errors.js";
+import {
+  attachStepContext,
+  BuildCancelledError,
+  GeometryError,
+  TopologySelectorError,
+  ValidationError,
+} from "./errors.js";
 import type { HoleFit, MetricSize } from "./holes.js";
 import {
   bearing,
@@ -18,6 +24,8 @@ import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./sel
 import { releaseFromScopes } from "./scope.js";
 import { type AxisAlign, Solid, type StackSide } from "./solid.js";
 import { summarizeScene } from "./summary.js";
+import { assertValidRecipe } from "./schema.js";
+import { planeFromOriginNormal } from "./workplane.js";
 import type {
   Curve3Spec,
   ExtrudeOptions,
@@ -52,6 +60,15 @@ const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
   floor: Math.floor,
   ceil: Math.ceil,
   round: Math.round,
+  // Degrees: sin(30) means radians, the classic slip in a CAD file that is otherwise all degrees
+  sind: (deg) => Math.sin((deg * Math.PI) / 180),
+  cosd: (deg) => Math.cos((deg * Math.PI) / 180),
+  tand: (deg) => Math.tan((deg * Math.PI) / 180),
+  asind: (x) => (Math.asin(x) * 180) / Math.PI,
+  acosd: (x) => (Math.acos(x) * 180) / Math.PI,
+  atand: (x) => (Math.atan(x) * 180) / Math.PI,
+  atan2d: (y, x) => (Math.atan2(y, x) * 180) / Math.PI,
+  clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),
 };
 
 const MATH_CONSTS: Record<string, number> = {
@@ -59,6 +76,237 @@ const MATH_CONSTS: Record<string, number> = {
   TAU: Math.PI * 2,
   E: Math.E,
 };
+
+/**
+ * The 2D frame on a planar face: its origin is the world origin projected onto the face's plane,
+ * u points right and v up as seen from outside (on a top face u = +X, v = +Y; on the front face,
+ * normal -Y, u = +X, v = +Z), the normal points out of the material.
+ */
+function faceFrame(
+  target: Solid,
+  spec: FaceSelectorSpec,
+  params: Record<string, number>,
+  op: string,
+): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
+  const topo = target.topology();
+  const faces = resolveFaceSpec(topo, spec, params).resolve().map((i) => topo.faces[i]);
+  if (faces.length === 0) {
+    throw new TopologySelectorError("face", `${op}: face selector matched 0 faces`, { op });
+  }
+  const planar = faces.filter((f) => f.normal);
+  const first = planar[0];
+  if (!first?.normal) {
+    throw new TopologySelectorError("face", `${op}: face F${faces[0].index} (${faces[0].kind}) is not planar`, {
+      op,
+      hint: "Features on a face need a flat face (top, bottom, a side wall).",
+    });
+  }
+  const n = first.normal;
+  const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const offset = dot(first.center, n);
+  const other = planar.find((f) => f.normal && (dot(f.normal, n) < 1 - 1e-6 || Math.abs(dot(f.center, n) - offset) > 1e-3));
+  if (other) {
+    throw new TopologySelectorError(
+      "face",
+      `${op}: the face selector matched faces on different planes (F${first.index} and F${other.index})`,
+      { op, hint: "Pick one plane, e.g. `{ near: [x, y, z] }` or `{ and: [\"top\", ...] }`." },
+    );
+  }
+  const frame = planeFromOriginNormal([n[0] * offset, n[1] * offset, n[2] * offset], n);
+  return { origin: frame.origin, x: frame.x, y: frame.y, normal: frame.normal };
+}
+
+/** The world point of `[u, v]` on a face frame. */
+function onFrame(frame: { origin: Vec3; x: Vec3; y: Vec3 }, [u, v]: Vec2): Vec3 {
+  return [
+    frame.origin[0] + u * frame.x[0] + v * frame.y[0],
+    frame.origin[1] + u * frame.x[1] + v * frame.y[1],
+    frame.origin[2] + u * frame.x[2] + v * frame.y[2],
+  ];
+}
+
+/** What a body has, in a line or two, for the hint of a selector that matched nothing. */
+function describeTopology(topo: TopologyInfo, entity: "edge" | "face"): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  const distinct = (values: number[], max: number) => {
+    const out = [...new Set(values.map(r))].sort((a, b) => a - b);
+    return out.length > max ? `${out.slice(0, max).join(", ")}, ...` : out.join(", ");
+  };
+  if (entity === "edge") {
+    const flatZ = topo.edges
+      .filter((e) => Math.abs(e.start[2] - e.end[2]) < 1e-3 && Math.abs(e.midpoint[2] - e.start[2]) < 1e-3)
+      .map((e) => e.start[2]);
+    const radii = topo.edges.filter((e) => e.radius !== undefined).map((e) => e.radius as number);
+    const lines = topo.edges.filter((e) => e.kind === "line").length;
+    return `The body has ${topo.edges.length} edges (${lines} straight, ${radii.length} circles/arcs); flat edges at z = ${distinct(flatZ, 10) || "-"}; radii ${distinct(radii, 8) || "-"}.`;
+  }
+  const planar = topo.faces
+    .filter((f) => f.normal)
+    .slice(0, 12)
+    .map((f) => `F${f.index} n=[${(f.normal as number[]).map(r).join(",")}] at [${f.center.map(r).join(",")}]`);
+  const curved = topo.faces.length - topo.faces.filter((f) => f.normal).length;
+  return `The body has ${topo.faces.length} faces; planar: ${planar.join("; ")}${topo.faces.filter((f) => f.normal).length > 12 ? "; ..." : ""}${curved ? `; ${curved} curved` : ""}.`;
+}
+
+const NAMED_PLANE_NORMALS: Record<string, Vec3> = {
+  XY: [0, 0, 1],
+  TOP: [0, 0, 1],
+  XZ: [0, 1, 0],
+  FRONT: [0, 1, 0],
+  YZ: [1, 0, 0],
+  RIGHT: [1, 0, 0],
+};
+
+/**
+ * A `translate` sweep keeps the profile's orientation, so where the path runs along the
+ * profile's plane the solid has no thickness: refuse that with the reason instead of the
+ * kernel's "not a closed solid".
+ */
+function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): void {
+  const n =
+    typeof plane === "string"
+      ? NAMED_PLANE_NORMALS[plane]
+      : ([
+          plane.x[1] * plane.y[2] - plane.x[2] * plane.y[1],
+          plane.x[2] * plane.y[0] - plane.x[0] * plane.y[2],
+          plane.x[0] * plane.y[1] - plane.x[1] * plane.y[0],
+        ] as Vec3);
+  if (!n) return;
+  const tangents: Vec3[] = [];
+  for (const piece of path) {
+    if (piece.kind === "line") {
+      tangents.push([piece.end[0] - piece.start[0], piece.end[1] - piece.start[1], piece.end[2] - piece.start[2]]);
+    } else if (piece.kind === "arc") {
+      const a = piece.axis;
+      const r = piece.reference;
+      const b: Vec3 = [a[1] * r[2] - a[2] * r[1], a[2] * r[0] - a[0] * r[2], a[0] * r[1] - a[1] * r[0]];
+      for (let k = 0; k <= 16; k++) {
+        const t = piece.start + ((piece.end - piece.start) * k) / 16;
+        const c = Math.cos(t);
+        const si = Math.sin(t);
+        tangents.push([-si * r[0] + c * b[0], -si * r[1] + c * b[1], -si * r[2] + c * b[2]]);
+      }
+    }
+  }
+  for (const t of tangents) {
+    const len = Math.hypot(t[0], t[1], t[2]);
+    const nl = Math.hypot(n[0], n[1], n[2]);
+    if (len > 0 && Math.abs((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) / (len * nl)) < 0.1) {
+      throw new GeometryError(
+        "sweep: with frame \"translate\" the path runs along the profile's plane (the profile keeps its orientation, so the solid has no thickness there)",
+        { op: "sweep", hint: "Use frame \"follow\" (the default): the profile turns with the path." },
+      );
+    }
+  }
+}
+
+/** A volume change below this fraction counts as none (a cut that removed nothing). */
+const VOLUME_EPS = 1e-6;
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+function unit(v: Vec3): Vec3 {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+/** Warnings for a built step whose result is most likely not what the recipe means. */
+function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => Solid): string[] {
+  switch (step.op) {
+    case "subtract": {
+      const before = get(step.target).measure().volume;
+      if (Math.abs(before - result.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
+        return ["removed nothing: the tool does not overlap the body (check its position and size)"];
+      }
+      return [];
+    }
+    case "pocket": {
+      const before = get(step.target).measure().volume;
+      if (Math.abs(before - result.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
+        return ["removed nothing: the profile lies outside the face (u, v are world coordinates projected onto the face)"];
+      }
+      return [];
+    }
+    case "boss": {
+      const before = get(step.target).measure().solidCount;
+      if (result.measure().solidCount > before) {
+        return ["the boss does not touch the body: check the profile's position on the face"];
+      }
+      return [];
+    }
+    case "union": {
+      const most = Math.max(...step.bodies.map((id) => get(id).measure().solidCount));
+      const count = result.measure().solidCount;
+      if (count > most) {
+        return [
+          `the bodies do not all touch: the result is ${count} separate solids. Let each added body overlap by about 0.5 mm (a line or point contact does not join)`,
+        ];
+      }
+      return [];
+    }
+    case "mirror": {
+      if (!step.keepOriginal) return [];
+      const original = get(step.target).measure().solidCount;
+      const count = result.measure().solidCount;
+      if (count > original) {
+        return [
+          `the original and its mirror image do not touch: the result is ${count} separate solids (move the mirror plane onto the body's face)`,
+        ];
+      }
+      return [];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * Evaluates the recipe's parameters in dependency order, so a parameter may refer to one
+ * written after it (JSON objects from tools and models often come in any key order).
+ * Overrides replace a parameter's expression; a cycle is a `ValidationError`.
+ */
+export function resolveParams(
+  raw: Readonly<Record<string, NumExpr>>,
+  overrides: Readonly<Record<string, number>> = {},
+): Record<string, number> {
+  const params: Record<string, number> = {};
+  const state = new Map<string, "busy" | "done">();
+  const scope: Record<string, number> = new Proxy(params, {
+    has: (target, key) => typeof key === "string" && (Object.hasOwn(target, key) || Object.hasOwn(raw, key)),
+    get: (target, key) => {
+      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
+        resolve(key);
+      }
+      return Reflect.get(target, key);
+    },
+    getOwnPropertyDescriptor: (target, key) => {
+      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
+        resolve(key);
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const chain: string[] = [];
+  function resolve(key: string): void {
+    if (state.get(key) === "done") return;
+    if (state.get(key) === "busy") {
+      throw new ValidationError(
+        `Parameter cycle: ${[...chain.slice(chain.indexOf(key)), key].join(" -> ")}`,
+        { op: "params", hint: "A parameter cannot depend on itself, directly or through others." },
+      );
+    }
+    state.set(key, "busy");
+    chain.push(key);
+    params[key] = Object.hasOwn(overrides, key) ? overrides[key] : evalNumber(raw[key], scope);
+    chain.pop();
+    state.set(key, "done");
+  }
+  for (const key of Object.keys(raw)) resolve(key);
+  for (const [key, val] of Object.entries(overrides)) {
+    if (!Object.hasOwn(params, key)) params[key] = val;
+  }
+  return params;
+}
 
 export function evalNumber(expr: NumExpr, params: Record<string, number>): number {
   if (typeof expr === "number") {
@@ -227,12 +475,18 @@ export type EdgeSelectorSpec =
   | "bottom"
   | "lines"
   | "circles"
+  | "sharp"
   | number[]
   | { axis: AxisName }
   | { perp: AxisName }
   | { max: AxisName }
   | { min: AxisName }
   | { atZ: NumExpr; tol?: number }
+  | { atX: NumExpr; tol?: number }
+  | { atY: NumExpr; tol?: number }
+  | { longerThan: NumExpr }
+  | { shorterThan: NumExpr }
+  | { of: FaceSelectorSpec }
   | { radius: NumExpr; tol?: number }
   | { near: Vec3Expr; maxDistance?: NumExpr }
   | { within: [Vec3Expr, Vec3Expr] }
@@ -267,6 +521,7 @@ function resolveEdgeSpec(
   topo: TopologyInfo,
   spec: EdgeSelectorSpec,
   params: Record<string, number>,
+  solid?: Solid,
 ): EdgeQuery {
   const all = new EdgeQuery(topo.edges);
   if (Array.isArray(spec)) {
@@ -289,6 +544,16 @@ function resolveEdgeSpec(
         return all.lines();
       case "circles":
         return all.circles();
+      case "sharp": {
+        // Edges whose faces meet at an angle: the ones a fillet or chamfer can round
+        if (!solid) {
+          throw new ValidationError('The "sharp" edge selector needs a body', { op: "selector" });
+        }
+        const smooth = solid.smoothEdges();
+        return all.indices(
+          ...topo.edges.filter((e, i) => smooth[i] === false && e.faces.length === 2).map((e) => e.index),
+        );
+      }
     }
   }
   if (typeof spec !== "object" || spec === null) {
@@ -299,6 +564,16 @@ function resolveEdgeSpec(
   if ("max" in spec) return all.max(spec.max);
   if ("min" in spec) return all.min(spec.min);
   if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
+  if ("atX" in spec) return all.atX(evalNumber(spec.atX, params), spec.tol);
+  if ("atY" in spec) return all.atY(evalNumber(spec.atY, params), spec.tol);
+  if ("longerThan" in spec) return all.longerThan(evalNumber(spec.longerThan, params));
+  if ("shorterThan" in spec) return all.shorterThan(evalNumber(spec.shorterThan, params));
+  if ("of" in spec) {
+    // The edges bounding the selected faces
+    const faces = resolveFaceSpec(topo, spec.of, params).resolve();
+    const edges = new Set(faces.flatMap((f) => topo.faces[f]?.edges ?? []));
+    return all.indices(...[...edges].sort((a, b) => a - b));
+  }
   if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
   if ("near" in spec) {
     return all.near(
@@ -312,18 +587,18 @@ function resolveEdgeSpec(
   if ("and" in spec) {
     return spec.and.reduce<EdgeQuery>(
       (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params) : acc.and(resolveEdgeSpec(topo, sub, params)),
+        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.and(resolveEdgeSpec(topo, sub, params, solid)),
       all,
     );
   }
   if ("or" in spec) {
     return spec.or.reduce<EdgeQuery>(
       (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params) : acc.or(resolveEdgeSpec(topo, sub, params)),
+        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.or(resolveEdgeSpec(topo, sub, params, solid)),
       new EdgeQuery(topo.edges, []),
     );
   }
-  if ("not" in spec) return resolveEdgeSpec(topo, spec.not, params).not();
+  if ("not" in spec) return resolveEdgeSpec(topo, spec.not, params, solid).not();
   throw new ValidationError(`Invalid edge selector: ${JSON.stringify(spec)}`, { op: "selector" });
 }
 
@@ -454,8 +729,9 @@ export type RecipeStep =
       op: "extrude";
       id: string;
       profile: RecipeProfileSpec;
-      distance: NumExpr;
-      options?: ExtrudeOptions;
+      /** Required unless `options` gives `start` and `end`. */
+      distance?: NumExpr;
+      options?: { start?: NumExpr; end?: NumExpr; symmetric?: boolean; draftDeg?: NumExpr };
     }
   | {
       op: "revolve";
@@ -517,7 +793,10 @@ export type RecipeStep =
       op: "hole";
       id: string;
       target: string;
-      at: Vec3Expr | Vec3Expr[];
+      /** World points; with `face`, 2D points [u, v] on that face. */
+      at: Vec3Expr | Vec3Expr[] | Vec2Expr | Vec2Expr[];
+      /** Drill into this planar face: `at` is 2D on it and the direction is into the material. */
+      face?: FaceSelectorSpec;
       direction?: Vec3Expr;
       diameter?: NumExpr;
       size?: MetricSize;
@@ -525,6 +804,24 @@ export type RecipeStep =
       depth?: NumExpr;
       counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
       countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
+    }
+  | {
+      op: "boss";
+      id: string;
+      target: string;
+      face: FaceSelectorSpec;
+      outer: RecipeLoopSpec;
+      holes?: RecipeLoopSpec[];
+      height: NumExpr;
+    }
+  | {
+      op: "pocket";
+      id: string;
+      target: string;
+      face: FaceSelectorSpec;
+      outer: RecipeLoopSpec;
+      holes?: RecipeLoopSpec[];
+      depth?: NumExpr;
     }
   | { op: "shell"; id: string; target: string; openFaces: FaceSelectorSpec; thickness: NumExpr }
   | { op: "offsetFaces"; id: string; target: string; faces: FaceSelectorSpec; distance: NumExpr }
@@ -542,7 +839,7 @@ export type RecipeStep =
   | { op: "translate"; id: string; target: string; by: Vec3Expr }
   | { op: "rotate"; id: string; target: string; axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr }
   | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
-  | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr }
+  | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr; keepOriginal?: boolean }
   | {
       op: "align";
       id: string;
@@ -579,6 +876,7 @@ export type RecipeStep =
       axis?: Vec3Expr;
       origin?: Vec3Expr;
       angleDeg?: NumExpr;
+      endAngleDeg?: NumExpr;
     }
   | {
       op: "part";
@@ -720,10 +1018,20 @@ export interface RecipeCacheStats {
   misses: number;
 }
 
+/** Something that built but is most likely not what the recipe meant (a cut that removed nothing). */
+export interface RecipeWarning {
+  stepId: string;
+  op: string;
+  message: string;
+}
+
 export interface RecipeResult {
   params: Record<string, number>;
   solids: Record<string, Solid>;
   outputs: Solid[];
+  /** Per-step warnings, in step order (also for steps taken from the cache). */
+  warnings: RecipeWarning[];
+  /** The scene summary, with the warnings at the end. */
   summary: string;
   cacheStats: RecipeCacheStats;
   dispose(): void;
@@ -737,6 +1045,7 @@ export interface RecipeResult {
  */
 export class RecipeCache {
   readonly #entries = new Map<string, Solid>();
+  readonly #warnings = new Map<string, string[]>();
   readonly #maxEntries: number;
 
   constructor(maxEntries = 64) {
@@ -760,7 +1069,14 @@ export class RecipeCache {
     return val;
   }
 
-  set(key: string, solid: Solid): void {
+  /** The warnings the step had when it was built (a cache hit reports them again). */
+  warningsFor(key: string): string[] {
+    return this.#warnings.get(key) ?? [];
+  }
+
+  set(key: string, solid: Solid, warnings: readonly string[] = []): void {
+    if (warnings.length > 0) this.#warnings.set(key, [...warnings]);
+    else this.#warnings.delete(key);
     // The cache owns its entries: an enclosing `withScope()` must not dispose them on exit.
     releaseFromScopes(solid);
     const existing = this.#entries.get(key);
@@ -774,6 +1090,7 @@ export class RecipeCache {
       if (oldestKey === undefined) break;
       const oldest = this.#entries.get(oldestKey);
       this.#entries.delete(oldestKey);
+      this.#warnings.delete(oldestKey);
       oldest?.dispose();
     }
   }
@@ -783,6 +1100,7 @@ export class RecipeCache {
       if (!s.isDisposed) s.dispose();
     }
     this.#entries.clear();
+    this.#warnings.clear();
   }
 
   dispose(): void {
@@ -810,6 +1128,8 @@ function stepDependencies(step: RecipeStep): string[] {
     case "chamfer":
     case "split":
     case "hole":
+    case "boss":
+    case "pocket":
     case "shell":
     case "offsetFaces":
     case "offsetSolid":
@@ -879,14 +1199,25 @@ function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec 
         height: evalNumber(spec.height, p),
         center: spec.center ? evalVec2(spec.center, p) : [0, 0],
       };
-    case "roundedRect":
+    case "roundedRect": {
+      const width = evalNumber(spec.width, p);
+      const height = evalNumber(spec.height, p);
+      const radius = evalNumber(spec.radius, p);
+      // The kernel would shrink a radius that does not fit: say so instead
+      if (radius < 0 || radius >= Math.min(width, height) / 2) {
+        throw new ValidationError(
+          `roundedRect ${width} x ${height}: radius ${radius} must be >= 0 and below half the shorter side (${Math.min(width, height) / 2})`,
+          { op: "profile", hint: "For a full round end use the `slot` loop; else a smaller radius." },
+        );
+      }
       return {
         kind: "roundedRect",
-        width: evalNumber(spec.width, p),
-        height: evalNumber(spec.height, p),
-        radius: evalNumber(spec.radius, p),
+        width,
+        height,
+        radius,
         center: spec.center ? evalVec2(spec.center, p) : [0, 0],
       };
+    }
     case "circle":
       return {
         kind: "circle",
@@ -950,6 +1281,12 @@ export interface RunRecipeOptions {
   paramOverrides?: Record<string, number>;
   /** Optional step-level LRU cache to reuse unchanged upstream `Solid`s across rebuilds. */
   cache?: RecipeCache;
+  /**
+   * Validate the recipe first (schema, step references, duplicate ids, field rules), as
+   * `validateRecipe` does; an invalid recipe throws `ValidationError` with the paths. Default
+   * `true`; `false` for callers that already validated (it is cheap next to the geometry).
+   */
+  validate?: boolean;
 }
 
 /** Options of `runRecipeAsync()`. */
@@ -969,10 +1306,13 @@ export function runRecipe(
   recipe: CadRecipe,
   paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {},
 ): RecipeResult {
-  const opts: RunRecipeOptions =
-    "paramOverrides" in paramOverridesOrOpts || "cache" in paramOverridesOrOpts
-      ? (paramOverridesOrOpts as RunRecipeOptions)
-      : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
+  // Options, or (the older form) the overrides themselves: overrides are all numbers
+  const isOptions =
+    ["paramOverrides", "cache", "validate"].some((k) => k in paramOverridesOrOpts) ||
+    Object.values(paramOverridesOrOpts).some((v) => typeof v !== "number");
+  const opts: RunRecipeOptions = isOptions
+    ? (paramOverridesOrOpts as RunRecipeOptions)
+    : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
   const run = evaluateRecipe(recipe, opts);
   for (;;) {
     const next = run.next();
@@ -1051,26 +1391,34 @@ function* evaluateRecipe(
       { op: "runRecipe" },
     );
   }
+  if (opts.validate !== false) {
+    assertValidRecipe(recipe);
+  }
   if (!Array.isArray(recipe.steps) || recipe.steps.length === 0) {
     throw new ValidationError("Recipe must include at least one step", { op: "runRecipe" });
   }
   const paramOverrides = opts.paramOverrides ?? {};
   const cache = opts.cache;
 
-  const params: Record<string, number> = {};
-  for (const [key, raw] of Object.entries(recipe.params ?? {})) {
-    params[key] = Object.hasOwn(paramOverrides, key)
-      ? paramOverrides[key]
-      : evalNumber(raw, params);
-  }
-  for (const [key, val] of Object.entries(paramOverrides)) {
-    if (!Object.hasOwn(params, key)) params[key] = val;
-  }
+  const params = resolveParams(recipe.params ?? {}, paramOverrides);
 
   const solids: Record<string, Solid> = {};
   const stepKeys: Record<string, string> = {};
   const owned: Solid[] = [];
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
+  const warnings: RecipeWarning[] = [];
+  /** Whether a body's name was given on purpose (`style` name, a part's or text's own name). */
+  const namedOnPurpose: Record<string, boolean> = {};
+  const noteName = (step: RecipeStep) => {
+    const first = stepDependencies(step)[0];
+    namedOnPurpose[step.id] =
+      (step.op === "style" && step.name !== undefined) ||
+      step.op === "part" ||
+      step.op === "text" ||
+      (first !== undefined && namedOnPurpose[first] === true);
+  };
+  /** The current step's warnings (cached with its body). */
+  let stepWarnings: string[] = [];
 
   const getSolid = (id: string, stepId: string): Solid => {
     const s = Object.hasOwn(solids, id) ? solids[id] : undefined;
@@ -1086,6 +1434,8 @@ function* evaluateRecipe(
   try {
     for (const step of recipe.steps) {
       yield step.id;
+      stepWarnings = [];
+      noteName(step);
       try {
         const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys) : "";
         if (cache) {
@@ -1096,6 +1446,9 @@ function* evaluateRecipe(
             const copy = cached.clone();
             solids[step.id] = copy;
             owned.push(copy);
+            for (const message of cache.warningsFor(cacheKey)) {
+              warnings.push({ stepId: step.id, op: step.op, message });
+            }
             continue;
           }
           cacheStats.misses++;
@@ -1150,10 +1503,21 @@ function* evaluateRecipe(
             break;
           }
           case "extrude": {
+            const o = step.options ?? {};
+            const start = o.start !== undefined ? evalNumber(o.start, params) : undefined;
+            const end = o.end !== undefined ? evalNumber(o.end, params) : undefined;
+            if (step.distance === undefined && (start === undefined || end === undefined)) {
+              throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
+            }
             result = Solid.extrude(
               resolveProfile(step.profile, params),
-              evalNumber(step.distance, params),
-              step.options,
+              step.distance !== undefined ? evalNumber(step.distance, params) : (end as number) - (start as number),
+              {
+                start,
+                end,
+                symmetric: o.symmetric,
+                draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, params) : undefined,
+              },
             );
             break;
           }
@@ -1167,7 +1531,24 @@ function* evaluateRecipe(
             break;
           }
           case "sweep": {
-            result = Solid.sweep(resolveProfile(step.profile, params), step.path, step.options);
+            const profile = resolveProfile(step.profile, params);
+            if (step.options?.frame === "translate") checkTranslateSweep(profile.plane ?? "XY", step.path);
+            try {
+              result = Solid.sweep(profile, step.path, step.options);
+            } catch (err) {
+              // The kernel says what failed; say what to change
+              const frame = step.options?.frame ?? "follow";
+              const hint =
+                frame === "upright"
+                  ? "frame \"upright\" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame \"follow\"."
+                  : frame === "translate"
+                    ? "frame \"translate\" keeps the profile's orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame \"follow\"."
+                    : "With frame \"follow\": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile's plane must cross the path, not contain its direction.";
+              if (err instanceof GeometryError) {
+                throw new GeometryError(err.message, { op: "sweep", hint: err.hint ?? hint });
+              }
+              throw err;
+            }
             break;
           }
           case "loft": {
@@ -1217,7 +1598,7 @@ function* evaluateRecipe(
           }
           case "fillet": {
             const target = getSolid(step.target, step.id);
-            const edges = resolveEdgeSpec(target.topology(), step.edges, params).resolve();
+            const edges = resolveEdgeSpec(target.topology(), step.edges, params, target).resolve();
             result = target.fillet(edges, evalNumber(step.radius, params), {
               followTangent: step.followTangent,
             });
@@ -1226,7 +1607,7 @@ function* evaluateRecipe(
           case "chamfer": {
             const target = getSolid(step.target, step.id);
             const topo = target.topology();
-            const edges = resolveEdgeSpec(topo, step.edges, params).resolve();
+            const edges = resolveEdgeSpec(topo, step.edges, params, target).resolve();
             const d1 = evalNumber(step.distance, params);
             if (step.distance2 !== undefined || step.angleDeg !== undefined) {
               const alongFaces =
@@ -1261,10 +1642,31 @@ function* evaluateRecipe(
           case "hole": {
             const target = getSolid(step.target, step.id);
             const rawAt = step.at;
-            const points: Vec3[] = Array.isArray(rawAt[0])
-              ? (rawAt as Vec3Expr[]).map((p) => evalVec3(p, params))
-              : [evalVec3(rawAt as Vec3Expr, params)];
-            const dir = step.direction ? evalVec3(step.direction, params) : undefined;
+            const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
+            let points: Vec3[];
+            let dir: Vec3 | undefined;
+            if (step.face !== undefined) {
+              // On a face: `at` is 2D on it, the drill goes into the material
+              if (step.direction !== undefined) {
+                throw new ValidationError("hole: with `face` the direction is into the face; leave out `direction`", { op: "hole" });
+              }
+              const frame = faceFrame(target, step.face, params, "hole");
+              points = rawPoints.map((pt) => {
+                if (pt.length !== 2) {
+                  throw new ValidationError("hole: with `face`, `at` takes 2D points [u, v] on the face", { op: "hole" });
+                }
+                return onFrame(frame, evalVec2(pt as Vec2Expr, params));
+              });
+              dir = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
+            } else {
+              points = rawPoints.map((pt) => {
+                if (pt.length !== 3) {
+                  throw new ValidationError("hole: `at` takes 3D world points [x, y, z] (2D points need `face`)", { op: "hole" });
+                }
+                return evalVec3(pt as Vec3Expr, params);
+              });
+              dir = step.direction ? evalVec3(step.direction, params) : undefined;
+            }
             const diameter =
               step.diameter !== undefined ? evalNumber(step.diameter, params) : undefined;
             const depth = step.depth !== undefined ? evalNumber(step.depth, params) : undefined;
@@ -1287,6 +1689,7 @@ function* evaluateRecipe(
                 : step.countersink;
             let acc = target.clone();
             try {
+              const d = unit(dir ?? [0, 0, -1]);
               for (const pt of points) {
                 const next = acc.hole({
                   at: pt,
@@ -1300,6 +1703,26 @@ function* evaluateRecipe(
                 });
                 acc.dispose();
                 acc = next;
+                const where = `[${pt.map(round2).join(", ")}]`;
+                const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
+                const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
+                if (ahead === "outside" && behind === "inside") {
+                  // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
+                  stepWarnings.push(
+                    `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
+                  );
+                } else if (depth !== undefined && ahead === "outside") {
+                  stepWarnings.push(
+                    `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
+                  );
+                }
+              }
+              // One volume check for the whole step (per hole it would cost a measure each)
+              const before = target.measure().volume;
+              if (Math.abs(before - acc.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
+                stepWarnings.push(
+                  "the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)",
+                );
               }
               result = acc;
             } catch (err) {
@@ -1308,9 +1731,66 @@ function* evaluateRecipe(
             }
             break;
           }
+          case "boss": {
+            // A profile on a face, extruded outward and joined (starting just inside the face)
+            const target = getSolid(step.target, step.id);
+            const frame = faceFrame(target, step.face, params, "boss");
+            const height = evalNumber(step.height, params);
+            if (height <= 0) throw new ValidationError(`boss: height must be > 0 (got ${height})`, { op: "boss" });
+            const feature = Solid.extrude(
+              {
+                plane: { origin: frame.origin, x: frame.x, y: frame.y },
+                outer: resolveLoop(step.outer, params),
+                holes: step.holes?.map((h) => resolveLoop(h, params)),
+              },
+              height,
+              { start: -0.05, end: height },
+            );
+            try {
+              result = target.union(feature);
+            } finally {
+              feature.dispose();
+            }
+            break;
+          }
+          case "pocket": {
+            // A profile on a face, cut into the material (from just outside the face)
+            const target = getSolid(step.target, step.id);
+            const frame = faceFrame(target, step.face, params, "pocket");
+            let depth: number;
+            if (step.depth !== undefined) {
+              depth = evalNumber(step.depth, params);
+              if (depth <= 0) throw new ValidationError(`pocket: depth must be > 0 (got ${depth})`, { op: "pocket" });
+            } else {
+              const size = target.measure().bounds.size;
+              depth = Math.hypot(size[0], size[1], size[2]) + 10;
+            }
+            const tool = Solid.extrude(
+              {
+                plane: { origin: frame.origin, x: frame.x, y: frame.y },
+                outer: resolveLoop(step.outer, params),
+                holes: step.holes?.map((h) => resolveLoop(h, params)),
+              },
+              -(depth + 0.5),
+              { start: -depth, end: 0.5 },
+            );
+            try {
+              result = target.subtract(tool);
+            } finally {
+              tool.dispose();
+            }
+            break;
+          }
           case "shell": {
             const target = getSolid(step.target, step.id);
             const faces = resolveFaceSpec(target.topology(), step.openFaces, params).resolve();
+            // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
+            if (faces.length === 0 && !(Array.isArray(step.openFaces) && step.openFaces.length === 0)) {
+              throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
+                op: "shell",
+                hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
+              });
+            }
             result = target.shell(faces, evalNumber(step.thickness, params));
             break;
           }
@@ -1356,10 +1836,20 @@ function* evaluateRecipe(
             break;
           }
           case "mirror": {
-            result = getSolid(step.target, step.id).mirror(
+            const original = getSolid(step.target, step.id);
+            const image = original.mirror(
               evalVec3(step.normal, params),
               step.origin ? evalVec3(step.origin, params) : undefined,
             );
+            if (step.keepOriginal) {
+              try {
+                result = original.union(image);
+              } finally {
+                image.dispose();
+              }
+            } else {
+              result = image;
+            }
             break;
           }
           case "align": {
@@ -1388,10 +1878,25 @@ function* evaluateRecipe(
           }
           case "patternCircular": {
             const base = getSolid(step.target, step.id);
-            result = base.patternCircular(evalNumber(step.count, params), {
+            if (step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
+              throw new ValidationError("patternCircular: give `angleDeg` or `endAngleDeg`, not both", {
+                op: "patternCircular",
+              });
+            }
+            const count = Math.round(evalNumber(step.count, params));
+            // endAngleDeg includes both ends: spread over end * count / (count - 1)
+            const angleDeg =
+              step.endAngleDeg !== undefined
+                ? count > 1
+                  ? (evalNumber(step.endAngleDeg, params) * count) / (count - 1)
+                  : 0
+                : step.angleDeg !== undefined
+                  ? evalNumber(step.angleDeg, params)
+                  : undefined;
+            result = base.patternCircular(count, {
               axis: step.axis ? evalVec3(step.axis, params) : undefined,
               origin: step.origin ? evalVec3(step.origin, params) : undefined,
-              angleDeg: step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : undefined,
+              angleDeg,
             });
             break;
           }
@@ -1510,13 +2015,29 @@ function* evaluateRecipe(
             throw err;
           }
         }
+        stepWarnings.push(...checkStepResult(step, result, (id) => getSolid(id, step.id)));
         if (cache) {
-          cache.set(cacheKey, result.clone());
+          cache.set(cacheKey, result.clone(), stepWarnings);
+        }
+        for (const message of stepWarnings) {
+          warnings.push({ stepId: step.id, op: step.op, message });
         }
         solids[step.id] = result;
         owned.push(result);
       } catch (err) {
-        throw attachStepContext(err, step.id, step.op);
+        // A selector that found nothing: say what the body has, so the next try can aim
+        let e = err;
+        if (err instanceof TopologySelectorError && "target" in step && typeof step.target === "string") {
+          const target = Object.hasOwn(solids, step.target) ? solids[step.target] : undefined;
+          if (target && !target.isDisposed) {
+            const what = describeTopology(target.topology(), err.entity);
+            e = new TopologySelectorError(err.entity, err.message, {
+              op: err.op,
+              hint: [err.hint, what].filter(Boolean).join(" "),
+            });
+          }
+        }
+        throw attachStepContext(e, step.id, step.op);
       }
     }
 
@@ -1526,8 +2047,19 @@ function* evaluateRecipe(
         : recipe.steps.length > 0
           ? [recipe.steps[recipe.steps.length - 1].id]
           : [];
-    const outputs = outputIds.map((id) => getSolid(id, "outputs"));
-    const summary = summarizeScene(outputs);
+    // An output without a name given on purpose is called by its id in `outputs` (else a
+    // union of "outer" and "boss" would be exported as "outer")
+    const outputs = outputIds.map((id) => {
+      const body = getSolid(id, "outputs");
+      if (namedOnPurpose[id] || body.name === id) return body;
+      const named = body.withName(id);
+      owned.push(named);
+      return named;
+    });
+    const summary =
+      warnings.length > 0
+        ? `${summarizeScene(outputs)}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`).join("\n")}`
+        : summarizeScene(outputs);
 
     const dispose = () => {
       for (const s of owned) s.dispose();
@@ -1537,6 +2069,7 @@ function* evaluateRecipe(
       params,
       solids,
       outputs,
+      warnings,
       summary,
       cacheStats,
       dispose,

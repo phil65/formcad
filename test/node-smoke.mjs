@@ -228,6 +228,6 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
     assert.equal(lines[0].id, 1);
     assert.equal(lines[0].result.serverInfo.name, "formcad");
     assert.equal(lines[1].id, 2);
-    assert.equal(lines[1].result.tools.length, 8);
+    assert.equal(lines[1].result.tools.length, 9);
   });
 });

@@ -59,7 +59,7 @@ export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): stri
         lines.push(`    ${summarizeFace(f)}`);
       }
       if (topo.faces.length > maxFaces) {
-        lines.push(`    ... +${topo.faces.length - maxFaces} more faces`);
+        lines.push(`    ... +${topo.faces.length - maxFaces} more faces (raise maxFaces to list them)`);
       }
     }
 
@@ -69,7 +69,7 @@ export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): stri
         lines.push(`    ${summarizeEdge(e)}`);
       }
       if (topo.edges.length > maxEdges) {
-        lines.push(`    ... +${topo.edges.length - maxEdges} more edges`);
+        lines.push(`    ... +${topo.edges.length - maxEdges} more edges (raise maxEdges to list them)`);
       }
     }
   }

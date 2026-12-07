@@ -298,6 +298,10 @@ describe("Agent guide split", () => {
       and: { spec: { and: [{ max: "z" }, { axis: "x" }] } },
       or: { spec: { or: [{ max: "z" }, { min: "z" }] } },
       not: { spec: { not: "vertical" } },
+      sharp: { spec: "sharp" },
+      longerThan: { spec: { longerThan: 15 } },
+      shorterThan: { spec: { shorterThan: 25 } },
+      of: { spec: { of: "top" } },
     };
     const faceExamples: Record<string, Example> = {
       all: { spec: "all" },

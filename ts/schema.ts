@@ -54,7 +54,7 @@ export const CAD_RECIPE_SCHEMA = {
     params: {
       type: "object",
       description:
-        "Named numeric parameters in millimetres, degrees or counts, evaluated in order. A value is a number or an expression over the parameters listed before it. Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`).",
+        "Named numeric parameters in millimetres, degrees or counts. A value is a number or an expression over the other parameters, in any order (they are evaluated by dependency; a cycle is an error). Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`).",
       additionalProperties: { $ref: "#/definitions/numExpr" },
     },
     steps: {
@@ -75,7 +75,7 @@ export const CAD_RECIPE_SCHEMA = {
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
-        "A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, sqrt, pow, floor, ceil, round, sin, cos, tan (radians); constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `\"width / 2 - wall\"`.",
+        "A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `\"width / 2 - wall\"`.",
     },
     vec2Expr: {
       type: "array",
@@ -419,27 +419,27 @@ export const CAD_RECIPE_SCHEMA = {
       type: "object",
       additionalProperties: false,
       description:
-        "Extrusion options; plain numbers only (no expressions). A non-zero `draftDeg` switches to a different extrusion: it then ignores `start`, `end` and `symmetric` (always `0..distance`), and fails (`extrude: invalid argument`) for a negative `distance` or a profile with holes.",
+        "Extrusion options (numbers or expressions). `draftDeg` runs from the plane (`0..distance`): it cannot be combined with `start`/`end` or `symmetric` (an error), and fails (`extrude: invalid argument`) for a negative `distance` or a profile with holes.",
       properties: {
         start: {
-          type: "number",
+          $ref: "#/definitions/numExpr",
           description:
-            "Start offset along the plane normal, mm. Only used together with `end` (and must be smaller than it); then `distance` is ignored, but still required. Ignored with `draftDeg`.",
+            "Start offset along the plane normal, mm. Goes with `end` (giving one without the other is an error) and must be smaller than it; then leave out `distance`.",
         },
         end: {
-          type: "number",
-          description: "End offset along the plane normal, mm, greater than `start`. Only used together with `start`.",
+          $ref: "#/definitions/numExpr",
+          description: "End offset along the plane normal, mm, greater than `start`. Goes with `start`.",
         },
         symmetric: {
           type: "boolean",
           default: false,
-          description: "Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). Ignored with `draftDeg`.",
+          description: "Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). Not with `draftDeg`.",
         },
         draftDeg: {
-          type: "number",
+          $ref: "#/definitions/numExpr",
           default: 0,
           description:
-            "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; ignores `start`, `end` and `symmetric`.",
+            "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; not with `start`, `end` or `symmetric`.",
         },
       },
     },
@@ -470,7 +470,7 @@ export const CAD_RECIPE_SCHEMA = {
       oneOf: [
         {
           type: "string",
-          enum: ["all", "vertical", "horizontal", "top", "bottom", "lines", "circles"],
+          enum: ["all", "vertical", "horizontal", "top", "bottom", "lines", "circles", "sharp"],
           enumDescriptions: [
             "every edge",
             "straight edges parallel to Z",
@@ -479,6 +479,7 @@ export const CAD_RECIPE_SCHEMA = {
             "edges lying entirely at the lowest Z of all edges",
             "straight edges",
             "circular edges (full circles and arcs)",
+            "edges whose two faces meet at an angle (the kernel's exact test): leaves out the smooth edges between a fillet and its faces, which cannot be filleted again. Combine it: `{ and: [\"sharp\", { of: \"top\" }] }`",
           ],
         },
         {
@@ -524,6 +525,48 @@ export const CAD_RECIPE_SCHEMA = {
             atZ: { $ref: "#/definitions/numExpr", description: "The Z value, mm." },
             tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
           },
+        },
+        {
+          type: "object",
+          required: ["atX"],
+          additionalProperties: false,
+          description: "Edges lying entirely at one X (all three of start, midpoint and end).",
+          properties: {
+            atX: { $ref: "#/definitions/numExpr", description: "The X value, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
+        },
+        {
+          type: "object",
+          required: ["atY"],
+          additionalProperties: false,
+          description: "Edges lying entirely at one Y.",
+          properties: {
+            atY: { $ref: "#/definitions/numExpr", description: "The Y value, mm." },
+            tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },
+          },
+        },
+        {
+          type: "object",
+          required: ["longerThan"],
+          additionalProperties: false,
+          description: "Edges longer than a length.",
+          properties: { longerThan: { $ref: "#/definitions/numExpr", description: "The length, mm." } },
+        },
+        {
+          type: "object",
+          required: ["shorterThan"],
+          additionalProperties: false,
+          description: "Edges shorter than a length.",
+          properties: { shorterThan: { $ref: "#/definitions/numExpr", description: "The length, mm." } },
+        },
+        {
+          type: "object",
+          required: ["of"],
+          additionalProperties: false,
+          description:
+            "The edges bounding the faces a face selector picks: `{ of: \"top\" }` = the outline of the top face (and of any hole in it), `{ of: { near: [0, 0, 10] } }` = the edges of the face nearest that point.",
+          properties: { of: { $ref: "#/definitions/faceSelector", description: "Which faces." } },
         },
         {
           type: "object",
@@ -590,7 +633,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     faceSelector: {
       description:
-        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error for `offsetFaces`, `draft` and `chamfer` `alongFaces`, but NOT for `shell` `openFaces` (the shell is then closed).",
+        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
       oneOf: [
         {
           type: "string",
@@ -776,7 +819,7 @@ export const CAD_RECIPE_SCHEMA = {
             id: STEP_ID,
             baseRadius: {
               $ref: "#/definitions/numExpr",
-              description: "Bottom radius, > 0, mm (0 fails; rotate a cone for a point at the bottom).",
+              description: "Bottom radius, >= 0, mm (0 = pointed at the bottom; not both radii 0).",
             },
             topRadius: { $ref: "#/definitions/numExpr", description: "Top radius, >= 0, mm (0 = pointed)." },
             height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
@@ -820,7 +863,7 @@ export const CAD_RECIPE_SCHEMA = {
         },
         {
           type: "object",
-          required: ["op", "id", "profile", "distance"],
+          required: ["op", "id", "profile"],
           additionalProperties: false,
           description:
             "Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters).",
@@ -842,7 +885,7 @@ export const CAD_RECIPE_SCHEMA = {
             distance: {
               $ref: "#/definitions/numExpr",
               description:
-                "Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required, but ignored when `options` has `start` and `end` (without `draftDeg`).",
+                "Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required unless `options` gives `start` and `end` (then leave it out).",
             },
             options: { $ref: "#/definitions/extrudeOptions", description: "Symmetric, explicit range or draft." },
           },
@@ -1124,26 +1167,38 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "at"],
           additionalProperties: false,
           description:
-            "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. The drill starts at `at` (0.5 mm before it) and runs along `direction`.",
+            "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z).",
           examples: [
-            { op: "hole", id: "drilled", target: "base", at: [[-12, 0, 10], [12, 0, 10]], size: "M3", counterbore: true },
+            { op: "hole", id: "drilled", target: "base", face: "top", at: [[-12, 0], [12, 0]], size: "M3", counterbore: true },
+            { op: "hole", id: "sideHole", target: "base", face: "front", at: [0, 5], diameter: 4, depth: 6 },
+            { op: "hole", id: "worldHole", target: "base", at: [0, 0, 10], diameter: 3 },
           ],
           properties: {
             op: { const: "hole", description: "Hole." },
             id: STEP_ID,
             target: TARGET_REF,
+            face: {
+              $ref: "#/definitions/faceSelector",
+              description:
+                "Drill into this planar face (one plane; matching faces on different planes is an error). `at` is then 2D `[u, v]` on it and the direction is into the material; no `direction`.",
+            },
             at: {
               oneOf: [
+                { $ref: "#/definitions/vec2Expr" },
                 { $ref: "#/definitions/vec3Expr" },
-                { type: "array", minItems: 1, items: { $ref: "#/definitions/vec3Expr" } },
+                {
+                  type: "array",
+                  minItems: 1,
+                  items: { oneOf: [{ $ref: "#/definitions/vec2Expr" }, { $ref: "#/definitions/vec3Expr" }] },
+                },
               ],
               description:
-                "Entry point `[x, y, z]` on the surface, or a list of them. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error.",
+                "With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. None of these is an error.",
             },
             direction: {
               $ref: "#/definitions/vec3Expr",
               default: [0, 0, -1],
-              description: "Drilling direction, into the material (default straight down, for holes from the top face).",
+              description: "Drilling direction, into the material (default straight down, for holes from the top face). Not with `face`.",
             },
             diameter: {
               $ref: "#/definitions/numExpr",
@@ -1191,6 +1246,43 @@ export const CAD_RECIPE_SCHEMA = {
               description:
                 "`true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`.",
             },
+          },
+        },
+        {
+          type: "object",
+          required: ["op", "id", "target", "face", "outer", "height"],
+          additionalProperties: false,
+          description:
+            "Raises a profile from a planar face of the body and joins it: a boss, a rib, a pad. The extrusion starts just inside the face, so it always joins. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.",
+          examples: [{ op: "boss", id: "post", target: "base", face: "top", outer: { kind: "circle", radius: 4, center: [-10, 0] }, height: 6 }],
+          properties: {
+            op: { const: "boss", description: "Boss on a face." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            face: { $ref: "#/definitions/faceSelector", description: "The planar face it stands on (one plane)." },
+            outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
+            holes: { type: "array", items: { $ref: "#/definitions/loopSpec" }, description: "Openings inside the outline." },
+            height: { $ref: "#/definitions/numExpr", description: "How far it stands out of the face, > 0, mm." },
+          },
+        },
+        {
+          type: "object",
+          required: ["op", "id", "target", "face", "outer"],
+          additionalProperties: false,
+          description:
+            "Cuts a profile into a planar face of the body: a pocket to `depth`, or through everything behind the face without it. The cut starts just outside the face. `[u, v]` are world coordinates projected onto the face: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z). Loops are placed by their `center`.",
+          examples: [
+            { op: "pocket", id: "recess", target: "base", face: "top", outer: { kind: "circle", radius: 8 }, depth: 2 },
+            { op: "pocket", id: "window", target: "base", face: "front", outer: { kind: "rect", width: 12, height: 4, center: [0, 5] } },
+          ],
+          properties: {
+            op: { const: "pocket", description: "Pocket or cut-out on a face." },
+            id: STEP_ID,
+            target: TARGET_REF,
+            face: { $ref: "#/definitions/faceSelector", description: "The planar face it is cut into (one plane)." },
+            outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
+            holes: { type: "array", items: { $ref: "#/definitions/loopSpec" }, description: "Islands left standing inside the outline." },
+            depth: { $ref: "#/definitions/numExpr", description: "Depth from the face, > 0, mm. Omit to cut through everything behind the face (note: in a hollow part also the far wall)." },
           },
         },
         {
@@ -1335,14 +1427,22 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "normal"],
           additionalProperties: false,
           description:
-            "Mirrors a body across a plane. The result is only the mirrored copy: `union` it with the original for a symmetric part.",
-          examples: [{ op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] }],
+            "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half).",
+          examples: [
+            { op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] },
+            { op: "mirror", id: "bothHalves", target: "base", normal: [1, 0, 0], origin: [20, 0, 0], keepOriginal: true },
+          ],
           properties: {
             op: { const: "mirror", description: "Mirror." },
             id: STEP_ID,
             target: TARGET_REF,
             normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
             origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the mirror plane." },
+            keepOriginal: {
+              type: "boolean",
+              default: false,
+              description: "`true` = the result is the original and its mirror image joined (they should touch or overlap).",
+            },
           },
         },
         {
@@ -1430,8 +1530,11 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "count"],
           additionalProperties: false,
           description:
-            "Repeats a body around an axis and unions the copies. Copy i is rotated by `angleDeg * i / count`, so a partial `angleDeg` does not put a copy at its end.",
-          examples: [{ op: "patternCircular", id: "ringOfHoles", target: "tool", count: 4 }],
+            "Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two.",
+          examples: [
+            { op: "patternCircular", id: "ringOfHoles", target: "tool", count: 4 },
+            { op: "patternCircular", id: "fan", target: "tool", count: 3, endAngleDeg: 180 },
+          ],
           properties: {
             op: { const: "patternCircular", description: "Circular pattern." },
             id: STEP_ID,
@@ -1442,7 +1545,11 @@ export const CAD_RECIPE_SCHEMA = {
             angleDeg: {
               $ref: "#/definitions/numExpr",
               default: 360,
-              description: "Angle the copies are spread over, degrees.",
+              description: "Angle the copies are spread over, degrees (the last copy sits one step before it).",
+            },
+            endAngleDeg: {
+              $ref: "#/definitions/numExpr",
+              description: "Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`.",
             },
           },
         },
@@ -1451,7 +1558,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "kind"],
           additionalProperties: false,
           description:
-            "A standard mechanical part, built at the origin (see each `kind`). Fields a kind does not use are ignored without an error.",
+            "A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error.",
           examples: [
             { op: "part", id: "boss", kind: "heatSetBoss", size: "M3", height: 8 },
             { op: "part", id: "nutTrap", kind: "hexNutTrap", size: "M3", slotLength: 8 },
@@ -1471,7 +1578,7 @@ export const CAD_RECIPE_SCHEMA = {
                 "CUTTER: ISO 4032 hex nut pocket on z = 0..depth, optional side slot and bolt bore; subtract it (uses size, depth, clearance, slotLength, slotDirection, throughHoleDepth)",
                 "ball bearing dummy (`mode: solid`, z = 0..width) or a CUTTER seat (`mode: pocket`, z = 0..width + 0.1) (uses designation, mode, clearance, shoulder, throughBoreDepth)",
                 "NEMA motor plate (`mode: plate`) or a 5-hole CUTTER (`mode: cutout`) on z = 0..thickness (uses size, mode, thickness, plateSize, cornerRadius)",
-                "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore). In 0.7.5 it comes out as 5 separate solids (core and four corners): use it as a dummy or reference, not as a printed part",
+                "aluminium T-slot extrusion along z = 0..length (uses profile, length, slotWidth, centerBore). (B-type 6 mm slots with tapered cavities, one solid)",
                 "right-triangle rib in the XZ plane, x = 0..width, z = 0..height, centred in Y (uses width, height, thickness, tipFlat)",
               ],
               description: "Which part. Every kind is centred on the Z axis except `gussetRib`.",
@@ -1693,6 +1800,34 @@ function resolveRef(root: JsonSchemaNode, ref: string): JsonSchemaNode {
   return target;
 }
 
+/** A short name for one allowed form of a field, for messages. */
+function formName(root: JsonSchemaNode, node: JsonSchemaNode): string {
+  const n = node.$ref ? resolveRef(root, node.$ref) : node;
+  const ref = node.$ref?.split("/").pop();
+  if (n.enum) return `one of ${n.enum.map((x) => JSON.stringify(x)).join(" | ")}`;
+  if (n.const !== undefined) return JSON.stringify(n.const);
+  if (n.type === "array") {
+    const items = n.items as JsonSchemaNode | undefined;
+    const item = items ? formName(root, items) : "values";
+    const plural = /^(string|number|integer|boolean)$/.test(item) ? `${item}s` : item;
+    const count = n.minItems !== undefined && n.minItems === n.maxItems ? `${n.minItems} ` : "";
+    return `an array of ${count}${plural}`;
+  }
+  if (n.type === "object") {
+    const required = (n.required as string[] | undefined) ?? [];
+    return required.length > 0 ? `an object with ${required.map((r) => `\`${r}\``).join(", ")}` : "an object";
+  }
+  if (n.oneOf) return n.oneOf.map((v) => formName(root, v)).join(" or ");
+  if (typeof n.type === "string") return ref && !["numExpr"].includes(ref) ? `${ref} (${n.type})` : n.type;
+  return ref ?? "a value";
+}
+
+function describeValue(val: unknown): string {
+  if (Array.isArray(val)) return `an array of ${val.length}`;
+  if (val === null) return "null";
+  return typeof val === "object" ? "an object" : `${typeof val} ${JSON.stringify(val)}`;
+}
+
 function validateNode(
   root: JsonSchemaNode,
   node: JsonSchemaNode,
@@ -1731,21 +1866,30 @@ function validateNode(
     }
 
     let matchCount = 0;
-    let bestErrors: RecipeValidationIssue[] | null = null;
+    // The closest form: one whose own type fits and that only fails further in (a component
+    // out of range) beats one that fails at this level (the wrong type)
+    let best: { errors: RecipeValidationIssue[]; deep: boolean } | null = null;
     for (const variant of candidates) {
       const sub: RecipeValidationIssue[] = [];
       validateNode(root, variant, val, path, sub);
       if (sub.length === 0) {
         matchCount++;
-      } else if (!bestErrors || sub.length < bestErrors.length) {
-        bestErrors = sub;
+        continue;
+      }
+      const deep = sub.every((e) => e.path !== path);
+      if (!best || (deep && !best.deep) || (deep === best.deep && sub.length < best.errors.length)) {
+        best = { errors: sub, deep };
       }
     }
     if (matchCount === 1) return;
     if (matchCount > 1) {
       out.push({ path, message: "Value matched multiple schema variants" });
-    } else if (bestErrors) {
-      out.push(...bestErrors);
+    } else if (best?.deep) {
+      out.push(...best.errors);
+    } else if (best) {
+      // No form has the right shape: name them all
+      const forms = candidates.map((c) => formName(root, c));
+      out.push({ path, message: `Expected ${forms.join(", or ")}; got ${describeValue(val)}` });
     }
     return;
   }
@@ -1876,6 +2020,74 @@ function collectStepRefs(step: Record<string, unknown>): string[] {
  * Validates any unknown JSON value against `CAD_RECIPE_SCHEMA` plus semantic graph checks
  * (unique step IDs and valid body references).
  */
+/** The fields each standard part `kind` reads, besides `op`, `id` and `kind`. */
+const PART_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  heatSetBoss: ["size", "height", "outerDiameter", "holeDepth", "baseFlange"],
+  hexNutTrap: ["size", "depth", "clearance", "slotLength", "slotDirection", "throughHoleDepth"],
+  bearing: ["designation", "mode", "clearance", "shoulder", "throughBoreDepth"],
+  stepperMount: ["size", "thickness", "plateSize", "cornerRadius", "mode"],
+  extrusion2020: ["length", "profile", "slotWidth", "centerBore"],
+  gussetRib: ["width", "height", "thickness", "tipFlat"],
+};
+
+const PART_MODES: Readonly<Record<string, readonly string[]>> = {
+  bearing: ["solid", "pocket"],
+  stepperMount: ["plate", "cutout"],
+};
+
+/**
+ * Field combinations the engine would otherwise ignore or resolve arbitrarily: each is an error,
+ * so a recipe never builds something other than what it says.
+ */
+function fieldRules(step: Record<string, unknown>, path: string): RecipeValidationIssue[] {
+  const issues: RecipeValidationIssue[] = [];
+  const has = (o: unknown, k: string) =>
+    o !== null && typeof o === "object" && (o as Record<string, unknown>)[k] !== undefined;
+  if (step.op === "part" && typeof step.kind === "string" && PART_FIELDS[step.kind]) {
+    const allowed = new Set(["op", "id", "kind", ...PART_FIELDS[step.kind]]);
+    for (const key of Object.keys(step)) {
+      if (!allowed.has(key)) {
+        issues.push({
+          path: `${path}.${key}`,
+          message: `\`${key}\` is not used by part kind "${step.kind}" (it reads: ${PART_FIELDS[step.kind].join(", ")})`,
+        });
+      }
+    }
+    const modes = PART_MODES[step.kind];
+    if (step.mode !== undefined && !modes?.includes(String(step.mode))) {
+      issues.push({
+        path: `${path}.mode`,
+        message: `Part kind "${step.kind}" has ${modes ? `modes ${modes.map((m) => `"${m}"`).join(", ")}` : "no mode"}, got ${JSON.stringify(step.mode)}`,
+      });
+    }
+  }
+  if (step.op === "extrude" && step.options && typeof step.options === "object") {
+    const o = step.options;
+    if (has(o, "start") !== has(o, "end")) {
+      issues.push({ path: `${path}.options`, message: "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)" });
+    }
+    if (has(o, "draftDeg") && (has(o, "symmetric") || has(o, "start") || has(o, "end"))) {
+      issues.push({ path: `${path}.options.draftDeg`, message: "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then `translate`" });
+    }
+  }
+  if (step.op === "hole" && step.face !== undefined && step.direction !== undefined) {
+    issues.push({ path: `${path}.direction`, message: "With `face` the hole drills into the face: leave out `direction`" });
+  }
+  if (step.op === "patternCircular" && step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
+    issues.push({ path: `${path}.endAngleDeg`, message: "Give `angleDeg` or `endAngleDeg`, not both" });
+  }
+  if (step.op === "chamfer") {
+    const asymmetric = step.distance2 !== undefined || step.angleDeg !== undefined;
+    if (asymmetric && step.alongFaces === undefined) {
+      issues.push({ path: `${path}.alongFaces`, message: "An asymmetric chamfer (`distance2` or `angleDeg`) needs `alongFaces`: the face that takes `distance` (without it the legs land on either side)" });
+    }
+    if (asymmetric && step.followTangent !== undefined) {
+      issues.push({ path: `${path}.followTangent`, message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)" });
+    }
+  }
+  return issues;
+}
+
 export function validateRecipe(input: unknown): RecipeValidationResult {
   const errors: RecipeValidationIssue[] = [];
   validateNode(CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, input, "$", errors);
@@ -1897,6 +2109,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
             });
           }
         }
+        errors.push(...fieldRules(stepObj, `$.steps[${i}]`));
         if (typeof stepObj.id === "string" && stepObj.id.length > 0) {
           if (defined.has(stepObj.id)) {
             errors.push({
@@ -1932,8 +2145,14 @@ export function assertValidRecipe(input: unknown): asserts input is CadRecipe {
       .slice(0, 5)
       .map((e) => `${e.path}: ${e.message}`)
       .join("; ");
+    // The step of the first issue, so callers can point at it (`stepId`, like build errors)
+    const index = /^\$\.steps\[(\d+)\]/.exec(res.errors[0].path)?.[1];
+    const steps = (input as { steps?: unknown } | null)?.steps;
+    const step = index !== undefined && Array.isArray(steps) ? (steps[Number(index)] as { id?: unknown }) : undefined;
+    const stepId = typeof step?.id === "string" ? step.id : undefined;
     throw new ValidationError(`Invalid recipe (${res.errors.length} issue${res.errors.length === 1 ? "" : "s"}): ${summary}`, {
       op: "validateRecipe",
+      ...(stepId ? { stepId } : {}),
       hint: "Validate your recipe against `CAD_RECIPE_SCHEMA` or call `validateRecipe(recipe)` for full issue details.",
     });
   }

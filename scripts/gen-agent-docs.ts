@@ -35,7 +35,7 @@ export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] 
   { title: "Booleans", ops: ["union", "subtract", "intersect"] },
   {
     title: "Features on a body",
-    ops: ["fillet", "chamfer", "hole", "shell", "split", "offsetFaces", "offsetSolid", "draft"],
+    ops: ["fillet", "chamfer", "hole", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"],
   },
   { title: "Transforms", ops: ["translate", "rotate", "scale", "mirror"] },
   { title: "Placement", ops: ["align", "stack"] },

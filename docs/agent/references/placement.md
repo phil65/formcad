@@ -54,7 +54,7 @@ The post stands centred on the plate (z 5.5..18), the tab sits on the plate's to
 | `translate` | `by: [dx, dy, dz]` | |
 | `rotate` | `axis`, `angleDeg`, `origin` (default `[0, 0, 0]`) | Right-hand rule: +90° about Z takes +X to +Y. Rotation is about an axis **through `origin`**: to turn a part in place, give its centre as `origin`. |
 | `scale` | `factor` (> 0), `center` (default `[0, 0, 0]`) | Uniform only. Scaling about the origin also moves an off-centre part. |
-| `mirror` | `normal`, `origin` (default `[0, 0, 0]`) | The result is **only the mirrored copy**. Union it with the original for a symmetric part. |
+| `mirror` | `normal`, `origin` (default `[0, 0, 0]`), `keepOriginal` | The result is **only the mirrored copy**, unless `keepOriginal: true` joins it with the original (a symmetric part from one half). |
 
 A symmetric part from one half:
 
@@ -62,15 +62,14 @@ A symmetric part from one half:
 {
   "steps": [
     { "op": "extrude", "id": "half", "distance": 10,
-      "profile": { "outer": { "kind": "path", "fillet": 3,
+      "profile": { "outer": { "kind": "path", "fillet": 2.5,
         "points": [{ "at": [0, -10], "fillet": 0 }, [30, -10], [30, -4], [18, 10], { "at": [0, 10], "fillet": 0 }] } } },
-    { "op": "mirror", "id": "otherHalf", "target": "half", "normal": [1, 0, 0] },
-    { "op": "union", "id": "whole", "bodies": ["half", "otherHalf"] }
+    { "op": "mirror", "id": "whole", "target": "half", "normal": [1, 0, 0], "keepOriginal": true }
   ]
 }
 ```
 
-The two halves share the face x = 0 and merge into one solid. The corners on the mirror plane stay sharp (`"fillet": 0`): rounded there, the seam would get notches.
+`keepOriginal` joins the mirror image with the original: the two halves share the face x = 0 and merge into one solid (without it the result is only the mirrored copy, to `union` yourself). The corners on the mirror plane stay sharp (`"fillet": 0`): rounded there, the seam would get notches.
 
 Standing a flat-built part up: build a plate in XY, then `rotate` it 90° about X (`axis [1, 0, 0]`): its +Y edge goes to +Z, its thickness (Z) goes to -Y. Then place it with `align` or `stack`.
 
@@ -79,7 +78,9 @@ Standing a flat-built part up: build a plate in XY, then `rotate` it 90° about 
 `patternLinear` and `patternCircular` copy a body and union the copies into one body. Copy 0 is the original.
 
 - `patternLinear`: `count` copies along `step` (the offset between neighbours); add `count2` and `step2` for a grid.
-- `patternCircular`: `count` copies around `axis` through `origin` (default the Z axis). Copy i is rotated by `angleDeg * i / count`. With the default 360° they are evenly spaced. **With a partial angle the last copy is not at `angleDeg`**: 3 copies over `angleDeg: 180` sit at 0°, 60° and 120°. For copies at 0°, 90° and 180° use `count: 3, angleDeg: 270`, i.e. `angleDeg = gap * count`.
+- `patternCircular`: `count` copies around `axis` through `origin` (default the Z axis), spread one of two ways:
+  - `angleDeg` (default 360): copy i at `angleDeg * i / count`, evenly around a full circle. **With a partial angle the last copy is not at `angleDeg`**: 3 copies over `angleDeg: 180` sit at 0°, 60° and 120°.
+  - `endAngleDeg`: from 0 to that angle, both ends included: 3 copies with `endAngleDeg: 180` sit at 0°, 90° and 180°.
 - Counts take expressions and are rounded.
 - Copies that do not touch stay separate solids in one body (`solids: N`). That is right for a cutter; for a finished part make them overlap something.
 
@@ -137,6 +138,6 @@ Bolt circle around a centre other than the origin: put the first copy at `[cx + 
 }
 ```
 
-- Without `style`, a body carries the name of the first step in its chain (`housingRaw` here; the bearing would be `Bearing_608`, as parts and text bring their own names), and `union` keeps the name and colour of its first body.
+- Without `style`, an output is named by its id in `outputs` (a union of `outer` and `boss` output as `case` is called `case`). A name given on purpose stays through later steps: a `style` name, and the own names of parts and text (the bearing would be `Bearing_608`). `union` keeps the colour of its first body.
 - Colours are `"#rgb"`, `"#rrggbb"` or `[r, g, b]` (0..255); names of colours (`"red"`) are errors.
 - The bearing dummy comes with its own grey colour; `style` without `color` keeps it.

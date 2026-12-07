@@ -28,7 +28,8 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 **Verify** every build against the plan. The build summary lists per output body its size and bounds, volume, `manifold` and `solids`, then faces (`F3 plane ... n=[0, 0, 1]`) and edges (`E7 circle ... r=3mm`):
 
 - size and bounds as planned (a wrong axis or sign shows here first);
-- the volume dropped by each cut (a miss reports no error);
+- the Warnings at the end of the summary: a cut or hole that removed nothing, a hole drilled away from the body, bodies that do not touch (they built, but are most likely not what you meant);
+- the volume dropped by each cut;
 - `solids: 1` and `manifold: yes` for a one-piece part;
 - a preview image for the final look, with the camera on the side that shows the features (holes in a wall are hidden in some views): the default four-view sheet shows front, right, top and iso, `six-view` adds back and left; for any other angle use `layout: "single"` with a `view`.
 
@@ -58,14 +59,15 @@ formcad mcp                                 # stdio MCP server
 
 | Tool | Use |
 | --- | --- |
-| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `measurements`, `drawing`, `exports: [{ path }]`, `includeTopology` (default true), `material` |
+| `read_manual` | This manual: a whole `file`, or only the reference `sections` you need (`["hole", "pocket", "loopSpec"]`): far shorter than all of operations.md |
+| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `measurements`, `drawing`, `exports: [{ path }]`, `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
 | `validate_recipe` | Schema check only |
 | `get_recipe_schema` | The JSON Schema with all descriptions (large; the references cover the same) |
 | `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, an existing STEP file |
 
-Iterating with a `modelId`: send the `recipe` once with a `modelId` (`build_recipe` arguments):
+Iterating with a `modelId`: send the `recipe` once (`build_recipe` stores it under the `modelId` you give, else under the recipe's `name`, and says which):
 
 ```json build_recipe
 {
@@ -74,7 +76,7 @@ Iterating with a `modelId`: send the `recipe` once with a `modelId` (`build_reci
     "params": { "w": 40, "d": 30, "t": 5 },
     "steps": [
       { "op": "box", "id": "body", "size": ["w", "d", "t"], "center": [true, true, false] },
-      { "op": "hole", "id": "holes", "target": "body", "at": [[-12, 0, "t"], [12, 0, "t"]], "size": "M3" }
+      { "op": "hole", "id": "holes", "target": "body", "face": "top", "at": [[-12, 0], [12, 0]], "size": "M3" }
     ]
   }
 }
@@ -90,37 +92,41 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
     { "kind": "upsertStep", "afterStepId": "body",
       "step": { "op": "fillet", "id": "rounded", "target": "body", "edges": "vertical", "radius": 3 } },
     { "kind": "upsertStep",
-      "step": { "op": "hole", "id": "holes", "target": "rounded", "at": [[-12, 0, "t"], [12, 0, "t"]], "size": "M3" } }
+      "step": { "op": "hole", "id": "holes", "target": "rounded", "face": "top", "at": [[-12, 0], [12, 0]], "size": "M3" } }
   ],
   "preview": { "layout": "single", "view": "iso" }
 }
 ```
 
 - `upsertStep` replaces the step with that `id` in place, or inserts it after `afterStepId` (or at the end). It does not rewire other steps: a step inserted in the middle of a chain is only used once the next step targets it. `removeStep` (`stepId`), `setOutputs` (`outputs`) and `setName` (`name`) complete the set; removing a step that others refer to is rejected.
-- Patches are checked against the schema first: an invalid patch is rejected and nothing is stored. A valid patch is stored **before** the build, so a patch that makes the build fail stays in the model: fix it with the next patch.
+- Patches are checked against the schema first. A call that fails (an invalid patch, or a build error) stores nothing: the model stays as it was, and the next call patches that.
+- The other tools (`render_preview_png`, `compare_variants`, ...) take the `modelId` too: no need to send the recipe again.
 - `measurements: [{ faceA, faceB }]` (face indices of output 0 from the summary; `bodyA`/`bodyB` for other outputs) gives the plane-to-plane distance of parallel faces, the axis distance of parallel cylinders, and the angle.
 - One call can build, preview, measure and export: combine them to save round trips.
 
 ## Reading errors
 
-The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the message only and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: read the face and edge list), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
+The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the message only and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: the hint says which edge heights, radii and planar faces the body has), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
+
+**Warnings** come with a successful build, at the end of the summary (`step "cut" (subtract): removed nothing ...`): the step built, but most likely not as meant. Fix them like errors.
 
 ## Red flags
 
 | Thought | Instead |
 | --- | --- |
-| "The build succeeded, so it's right" | Compare size, volume and `solids` with the plan; misses don't raise errors. |
+| "The build succeeded, so it's right" | Read the Warnings, and compare size, volume and `solids` with the plan: a selector that picks the wrong existing edge raises nothing. |
 | "I'll draw the side profile on `XZ`" | `XZ` maps sketch v to -Z. Use `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }`. |
-| "`sin(30)`" | Trig is in radians: `sin(30 * PI / 180)`. No `^`, no units. |
-| "Fillet everything at the end" | Outside fillets before `shell`, fillets before holes. After a fillet, `vertical`/`lines` also catch its tangent seam lines (`no blend (Smooth)`). |
+| "`sin(30)`" | `sin` is in radians: use `sind(30)` (also `cosd`, `tand`, `atan2d`). No `^`, no units. |
+| "Fillet everything at the end" | Outside fillets before `shell`, fillets before holes. After a fillet, `vertical`/`lines` also catch its tangent seam lines (`no blend (Smooth)`): add `"sharp"` (`{ "and": ["sharp", ...] }`). |
 | "Union the boss, it touches the plate" | Embed it 0.5 mm (`stack` `offset: -0.5`). Line contact gives `solids: 2`. |
-| "The hole is at the top of the part" | `at` must lie on the entry surface and `direction` must point into the material; a through hole also drills every wall behind. |
+| "The hole is at the top of the part" | Drill on a `face` (`"face": "top", "at": [[u, v]]`): it goes into the material by itself. A through hole also drills every wall behind: give `depth` in hollow parts. |
+| "After the boss I pocket the `top` face" | `top` is the highest face, now the boss's top. Pick the face with `{ "near": [x, y, z] }`. |
 | "Select the edge by index" | Indices change with every edit. Use `top`, `{ radius }`, `{ atZ }`, `{ within }`, combined with `and`. |
-| "`openFaces: ['top', 'front']`" | Not a selector: `{ "or": ["top", "front"] }`. A shell with no open face is closed, without an error. |
+| "`openFaces: ['top', 'front']`" | Not a selector: `{ "or": ["top", "front"] }`. A selector that matches nothing is an error; `openFaces: []` makes a closed hollow. |
 | "Make the label say MOTOR CONTROLLER BOARD V3" | Text costs about a second per letter. Keep it short. |
 | "`shell` the loft" | Fails on lofts: subtract a smaller loft. |
-| "The mirror step gives me both halves" | `mirror` returns only the copy; `union` it with the original. |
-| "patternCircular over 180° for 3 copies at 0/90/180" | Copies sit at `angleDeg * i / count`: use `angleDeg: 270`. |
+| "The mirror step gives me both halves" | Only with `"keepOriginal": true`; else it returns only the copy. |
+| "patternCircular over 180° for 3 copies at 0/90/180" | `angleDeg` leaves its end empty: use `"endAngleDeg": 180` (both ends included). |
 
 ## References
 

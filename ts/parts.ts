@@ -402,39 +402,43 @@ export function extrusion2020(options: Extrusion2020Options): Solid {
     }
     let body = sk.extrude(length);
 
-    // Cut T-slots cleanly into each exterior face using standard 6mm mouth + 11mm inner T-pocket
-    const mouthDepth = 2.0;
-    const pocketW = Math.min(11.0, slotW + 4.8);
-    const pocketDepth = 4.2;
+    // B-type 6 mm slot as on standard 2020 profiles: a 1.8 mm lip on each side of the mouth,
+    // an 11 mm wide cavity behind it whose floor tapers at 45 degrees toward the core. The
+    // taper leaves a diagonal web from the core to each corner (1.7 mm), so the profile stays
+    // one solid; rectangular pockets would meet in the corners and cut them off.
+    const lip = 1.8;
+    const cavityHalf = 5.5;
+    const straight = 1.5;
+    const floorHalf = 2.8;
+    const mouthHalf = Math.min(slotW / 2, cavityHalf - 0.5);
+    const floorDepth = lip + straight + (cavityHalf - floorHalf);
+    // (u along the face, d into the profile); the mouth starts 0.5 mm outside for a clean cut
+    const slot: Vec2[] = [
+      [-mouthHalf, -0.5],
+      [mouthHalf, -0.5],
+      [mouthHalf, lip],
+      [cavityHalf, lip],
+      [cavityHalf, lip + straight],
+      [floorHalf, floorDepth],
+      [-floorHalf, floorDepth],
+      [-cavityHalf, lip + straight],
+      [-cavityHalf, lip],
+      [-mouthHalf, lip],
+    ];
+    const cutter = (toXY: (u: number, d: number) => Vec2) =>
+      Solid.extrude(
+        { plane: "XY", outer: { kind: "polygon", points: slot.map(([u, d]) => toXY(u, d)) } },
+        length + 2,
+      ).translate(0, 0, -1);
 
-    const cutSlotY = (cx: number, signY: 1 | -1) => {
-      const yFace = signY * 10;
-      const mouth = Solid.box(slotW, mouthDepth + 1.0, length + 2, {
-        center: [true, true, false],
-      }).translate(cx, yFace - signY * (mouthDepth / 2 - 0.5), -1);
-      const pocket = Solid.box(pocketW, pocketDepth, length + 2, {
-        center: [true, true, false],
-      }).translate(cx, yFace - signY * (mouthDepth + pocketDepth / 2 - 0.1), -1);
-      body = body.subtract(mouth).subtract(pocket);
-    };
-
-    const cutSlotX = (signX: 1 | -1) => {
-      const xFace = signX * (totalW / 2);
-      const mouth = Solid.box(mouthDepth + 1.0, slotW, length + 2, {
-        center: [true, true, false],
-      }).translate(xFace - signX * (mouthDepth / 2 - 0.5), 0, -1);
-      const pocket = Solid.box(pocketDepth, pocketW, length + 2, {
-        center: [true, true, false],
-      }).translate(xFace - signX * (mouthDepth + pocketDepth / 2 - 0.1), 0, -1);
-      body = body.subtract(mouth).subtract(pocket);
-    };
-
+    const cutters: Solid[] = [];
     for (const cx of cells) {
-      cutSlotY(cx, 1);
-      cutSlotY(cx, -1);
+      cutters.push(cutter((u, d) => [cx + u, totalD / 2 - d]));
+      cutters.push(cutter((u, d) => [cx - u, -totalD / 2 + d]));
     }
-    cutSlotX(1);
-    cutSlotX(-1);
+    cutters.push(cutter((u, d) => [totalW / 2 - d, -u]));
+    cutters.push(cutter((u, d) => [-totalW / 2 + d, u]));
+    body = body.subtract(Solid.unionAll(cutters));
 
     return body
       .withName(options.name ?? `Extrusion_${profile}`)

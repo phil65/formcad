@@ -323,6 +323,18 @@ export class Solid {
     ensureInit("cone");
     const base = opts.origin ?? [0, 0, 0];
     const oz = base[2] - (opts.center ? height / 2 : 0);
+    if (baseRadius === 0 && topRadius > 0 && Number.isFinite(height) && height > 0) {
+      // The kernel takes the point only at the top: build it upside down and mirror it
+      // about its mid-height, so the point sits at the bottom
+      const upsideDown = new Solid(
+        wrapWasmCall("cone", () => WasmSolid.makeCone(base[0], base[1], oz, topRadius, 0, height)),
+      );
+      try {
+        return upsideDown.mirror([0, 0, 1], [base[0], base[1], oz + height / 2]);
+      } finally {
+        upsideDown.dispose();
+      }
+    }
     return new Solid(
       wrapWasmCall("cone", () =>
         WasmSolid.makeCone(base[0], base[1], oz, baseRadius, topRadius, height),
@@ -500,6 +512,20 @@ export class Solid {
   // ---------------------------------------------------------------------------
   // B-Rep Local Operations
   // ---------------------------------------------------------------------------
+
+  /**
+   * Whether each edge's two faces meet tangentially all along it (the kernel's exact test,
+   * tolerance in degrees): `true` smooth, `false` an angle (or a one-face edge), `null` undecided.
+   * Default: every edge.
+   */
+  smoothEdges(edges?: number[], angleDeg = 2.9): (boolean | null)[] {
+    const indices = edges ?? this.topology().edges.map((e) => e.index);
+    if (indices.length === 0) return [];
+    const flags = wrapWasmCall("smoothEdges", () =>
+      this._raw.edgesSmooth(new Uint32Array(indices), angleDeg * DEG_TO_RAD),
+    );
+    return Array.from(flags, (f) => (f === 1 ? true : f === 0 ? false : null));
+  }
 
   /** Follows smooth tangent edge chains starting from the selected edges (tolerance in degrees). */
   tangentChain(edges: number[] | EdgeSelectorFn, angleDeg = 2.9): number[] {
@@ -738,6 +764,13 @@ export class Solid {
    */
   shell(openFaces: number[] | FaceSelectorFn, thickness: number): Solid {
     const indices = resolveFaceIndices(this.topology(), openFaces);
+    // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
+    if (indices.length === 0 && !Array.isArray(openFaces)) {
+      throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
+        op: "shell",
+        hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
+      });
+    }
     return new Solid(
       wrapWasmCall("shell", () => this._raw.shellFaces(new Uint32Array(indices), thickness)),
     );

@@ -14,7 +14,7 @@ function drilledPlate(n: number) {
       id: `c${i}`,
       radius: 2,
       height: 30,
-      at: [5 + (i % 8) * 24, 5 + Math.floor(i / 8) * 30, -5],
+      origin: [5 + (i % 8) * 24, 5 + Math.floor(i / 8) * 30, -5],
     });
     steps.push({ op: "subtract", id: `s${i}`, target: `s${i - 1}`, tool: `c${i}` });
   }

@@ -239,6 +239,7 @@ describe("Built-in FormCAD MCP Server", () => {
     const listResp = await mcp.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = (listResp?.result as { tools: { name: string }[] }).tools.map((t) => t.name);
     expect(tools).toEqual([
+      "read_manual",
       "get_recipe_schema",
       "validate_recipe",
       "build_recipe",
@@ -294,7 +295,7 @@ describe("Built-in FormCAD MCP Server", () => {
       params: { name: "build_recipe", arguments: { recipe } },
     });
     const buildText2 = (build2?.result as { content: { text: string }[] }).content[0].text;
-    expect(buildText2).toContain('"hits": 2');
+    expect(buildText2).toContain("cache: 2 hits");
 
     // render_drawing_svg
     const svgResp = await mcp.handleRequest({

@@ -90,6 +90,8 @@ export {
   type RecipeProfileSpec,
   type RecipeResult,
   type RecipeStep,
+  type RecipeWarning,
+  resolveParams,
   type RunRecipeAsyncOptions,
   type RunRecipeOptions,
   runRecipe,

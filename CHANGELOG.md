@@ -2,6 +2,35 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+Driven by a small agent eval (`eval/`) and the bug list from writing the agent manual: fewer ways for an agent to build something else than the recipe says, and less to send and read per call.
+
+### Added
+- **Build warnings**: `RecipeResult.warnings` (`{ stepId, op, message }`, also at the end of `summary`, the MCP build result and the CLI) for steps that built but most likely not as meant: a `subtract` or `pocket` that removed nothing, a hole drilled away from the body, a blind hole started in the air, holes that drilled nothing, a `union` (or `mirror` `keepOriginal`) whose bodies don't touch, a `boss` that doesn't touch. They are cached with the step.
+- **Features on a face**: `hole` `face` (then `at` is 2D `[u, v]` on that planar face and the drill goes into the material), and the new operations `boss` (raise a loop from a face and join it) and `pocket` (cut a loop into a face, to `depth` or through). Face coordinates are world coordinates projected onto the face (top: u = x, v = y; front: u = x, v = z).
+- Edge selectors `"sharp"` (faces meeting at an angle, the kernel's exact tangency test: leaves out the smooth seams of earlier fillets), `{ of: faceSelector }` (the edges bounding those faces), `{ atX }`, `{ atY }`, `{ longerThan }`, `{ shorterThan }`; `Solid.smoothEdges()`.
+- Expression functions `sind`, `cosd`, `tand`, `asind`, `acosd`, `atand`, `atan2d` (degrees) and `clamp`.
+- `patternCircular` `endAngleDeg` (copies from 0 to that angle, both ends included); `mirror` `keepOriginal` (the original and its image joined).
+- `runRecipe` / `runRecipeAsync` option `validate` (default `true`); `resolveParams()`.
+- MCP: `read_manual` (a manual file, or only the reference sections of named operations and value types); `build_recipe` `maxFaces` / `maxEdges`.
+- `eval/`: an agent eval (three tasks, deterministic graders, recorded runs).
+
+### Changed
+- `params` are evaluated by dependency, in any order (models send JSON keys in any order); a cycle is an error.
+- `runRecipe` validates the recipe first: a duplicate id, an unknown op or a misspelled field is a `VALIDATION_ERROR` with its path instead of a replaced body or a JavaScript error.
+- Errors instead of silent changes: a `shell` whose `openFaces` selector matches nothing (`openFaces: []` still makes a closed hollow), a `roundedRect` radius of half the shorter side or more, a `path` corner fillet that does not fit (the message names the largest that does) or is negative, a field the `part` kind does not use or the other kind's `mode`, `extrude` `start` without `end`, `draftDeg` with `symmetric` or `start`/`end`, an asymmetric `chamfer` without `alongFaces` or with `followTangent`.
+- A selector that matches nothing says in its hint what the body has (flat edge heights and radii, or its planar faces).
+- Validation messages for fields with several forms name the forms, or the part of the closest form that failed (`color[0]: Number 300 must be <= 255`).
+- `extrude` `options` take expressions; `distance` may be left out when `start` and `end` are given.
+- Outputs without a name given on purpose are named by their id in `outputs` (a union of `outer` and `boss` output as `case` is `case`, not `outer`).
+- MCP: `build_recipe` stores the model under a `modelId` (the given one, else the recipe's name) and says which; a failing call stores nothing (a broken patch no longer stays in the model); the build result no longer repeats the summaries as JSON.
+
+### Fixed
+- `extrusion2020` is one solid: B-type 6 mm slots with tapered cavities and diagonal webs (it was 5 separate solids).
+- `cone` with `baseRadius: 0` (point at the bottom) works.
+- A `translate` sweep whose path runs along the profile's plane fails with a message that says so, and sweep errors carry a hint for the `frame` in use.
+
 ## [0.7.6] - 2026-12-07
 
 ### Added

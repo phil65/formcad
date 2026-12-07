@@ -11,6 +11,7 @@ import {
   export3mfAssembly,
   exportGlbAssembly,
   exportStepAssembly,
+  exportStlAssembly,
   importStep,
   init,
   type Solid,
@@ -91,18 +92,14 @@ function packSolids(
   let exported: Uint8Array | string | undefined;
   if (options.exportFormat === "step") {
     exported = exportStepAssembly(solids, `${options.baseName}.step`);
-  } else if (options.exportFormat === "stl") {
-    if (solids.length === 1) {
-      exported = solids[0].toStl(options.chordTolerance);
-    } else if (solids.length > 1) {
-      exported = export3mfAssembly(solids, options.chordTolerance);
-    }
+  } else if (options.exportFormat === "stl" && solids.length > 0) {
+    exported = exportStlAssembly(solids, options.chordTolerance);
   } else if (options.exportFormat === "3mf") {
     exported = export3mfAssembly(solids, options.chordTolerance);
   } else if (options.exportFormat === "glb") {
     exported = exportGlbAssembly(solids, { chordTolerance: options.chordTolerance });
   } else if (options.exportFormat === "svg" && solids.length > 0) {
-    exported = projectFourViewSvg(solids[0], { title: options.baseName });
+    exported = projectFourViewSvg(solids, { title: options.baseName });
   }
 
   const transfer: Transferable[] = [];

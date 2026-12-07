@@ -6,7 +6,7 @@ import {
   createWebSocketTransport,
   rejectAllPermissions,
 } from "acp-web";
-import { init } from "./dist/index.js";
+import { CAD_AGENT_GUIDE, init } from "./dist/index.js";
 import { createMcpHandler } from "./dist/mcp.js";
 
 const STORAGE_KEY = "formcad:acp-web:settings:v1";
@@ -123,13 +123,14 @@ const CAD_SYSTEM_PROMPT = `You are FormCAD AI, an expert mechanical CAD engineer
 
 Every time you call \`build_recipe\`, the 3D B-Rep viewport, parameter sliders, and Recipe JSON editor update LIVE for the user!
 
-Key workflow rules:
+Playground workflow rules:
 1. The user's currently open model is always seeded as \`modelId: "active"\`. Call \`get_active_recipe\` first if you need to inspect its exact steps/parameters before editing.
 2. Call \`get_recipe_schema\` if you are unsure of any FormCAD op syntax.
-3. Prefer \`modelId: "active"\` + \`patches\` (\`setParams\`, \`upsertStep\`, \`removeStep\`, \`setOutputs\`) for edits to the current model, or pass a complete \`recipe\` with \`modelId: "active"\` when designing a brand-new part from scratch.
-4. Always pass \`preview: true\` on \`build_recipe\` so you receive a 4-view shaded PNG render and can visually verify your geometry before answering!
-5. Prefer \`align\`, \`stack\` (with \`offset: -0.5\` for clean boolean overlaps), \`path\` (filleted 2D contours), and \`hole\` (ISO metric M2..M8, optional \`counterbore: true\`) over manual coordinate math.
-6. Check DFM printability warnings returned by \`build_recipe\` and mention key dimensions & mass/volume concisely in your reply.`;
+3. Target \`modelId: "active"\` when patching the current model or passing a complete \`recipe\` for a new part from scratch.
+4. Always include \`preview: true\` on \`build_recipe\` to visually verify your geometry before answering.
+5. Check DFM printability warnings returned by \`build_recipe\` and mention key dimensions & mass/volume concisely in your reply.
+
+${CAD_AGENT_GUIDE}`;
 
 const STARTER_PROMPTS = [
   {

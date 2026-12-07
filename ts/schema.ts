@@ -6,7 +6,7 @@ export const CAD_RECIPE_SCHEMA_VERSION = 1 as const;
 
 /**
  * Complete JSON Schema (draft-07) describing a declarative `CadRecipe` document,
- * including per-operation property schemas for all 27 modeling ops.
+ * including per-operation property schemas for all modeling ops.
  * Useful for editor validation, autocomplete, and LLM tool/skill contracts.
  */
 export const CAD_RECIPE_SCHEMA = {

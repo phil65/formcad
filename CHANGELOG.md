@@ -2,6 +2,16 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `exportStlAssembly(solids, chordTolerance)` to combine multiple solids into a single binary STL file.
+- Exported `CAD_AGENT_GUIDE` from the package index (`ts/agent-guide.ts`), used by the MCP server and built upon by the playground AI system prompt.
+
+### Fixed
+- `formcad/worker` with `exportFormat: "stl"` and multiple solids now returns a combined binary STL instead of 3MF bytes.
+- `projectFourViewSvg()` now accepts a single `Solid` or an array of `Solid`s with combined bounds/dimensions (keeping single-solid output unchanged), and `formcad/worker` with `exportFormat: "svg"` projects all output solids instead of only `solids[0]`.
+
 ## [0.7.3] - 2026-12-06
 
 ### Changed

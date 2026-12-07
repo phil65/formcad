@@ -1,3 +1,4 @@
+export { CAD_AGENT_GUIDE } from "./agent-guide.js";
 export {
   analyzeAssembly,
   analyzePrintability,
@@ -128,6 +129,7 @@ export {
   export3mfAssembly,
   exportGlbAssembly,
   exportStepAssembly,
+  exportStlAssembly,
   importStep,
   init,
   isInitialized,

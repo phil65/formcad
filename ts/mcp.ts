@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+import { CAD_AGENT_GUIDE } from "./agent-guide.js";
 import { analyzeAssembly, MATERIALS, type MaterialName } from "./analyze.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
@@ -60,19 +61,6 @@ const MCP_META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
 const MCP_META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 /** MCP error code for a request naming a protocol version this server does not speak. */
 const MCP_UNSUPPORTED_PROTOCOL_VERSION = -32022;
-
-const AGENT_CHEATSHEET = [
-  "FormCAD Agent Modeling Quick-Start:",
-  "- Units: millimetres (mm), right-handed Z-up, angles in degrees.",
-  "- Prefer `align` and `stack` steps instead of manual coordinate math (`{ op: 'stack', id, target, on, side: 'top', offset: -0.5 }` embeds 0.5mm for clean boolean union).",
-  "- Use `{ kind: 'path', points: [{ at: [x,y], fillet: r }, ...], fillet: defaultR }` for filleted 2D contours.",
-  "- Use `{ op: 'hole', target, at, size: 'M3', counterbore: true }` for standard ISO 273 metric fasteners (M2..M8).",
-  "- Use `{ op: 'part', id, kind: 'heatSetBoss' | 'hexNutTrap' | 'bearing' | 'stepperMount' | 'extrusion2020' | 'gussetRib', ... }` for zero-math standard hardware & mechanical parts.",
-  "- Use `{ op: 'text', id, text: 'REV 1', height: 6, depth: 1.0 }` to create 3D B-Rep embossed (union) or engraved (subtract) text labels.",
-  "- Use `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) on `build_recipe` to iterate cleanly without re-sending the entire recipe JSON.",
-  "- Combine `preview: true` (inline 4-view shaded PNG image), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
-  "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
-].join("\n");
 
 const PREVIEW_OPTIONS_SCHEMA = {
   oneOf: [
@@ -501,7 +489,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       switch (name) {
         case "get_recipe_schema": {
           return textResult(
-            `${AGENT_CHEATSHEET}\n\nSchema version: ${CAD_RECIPE_SCHEMA_VERSION}\n\n${JSON.stringify(CAD_RECIPE_SCHEMA, null, 2)}`,
+            `${CAD_AGENT_GUIDE}\n\nSchema version: ${CAD_RECIPE_SCHEMA_VERSION}\n\n${JSON.stringify(CAD_RECIPE_SCHEMA, null, 2)}`,
           );
         }
 
@@ -884,7 +872,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           result: {
             supportedVersions: [MCP_PROTOCOL_VERSION],
             capabilities: { tools: {} },
-            instructions: AGENT_CHEATSHEET,
+            instructions: CAD_AGENT_GUIDE,
             _meta: { [MCP_META_SERVER_INFO]: { name: "formcad", version: version() } },
           },
         };
@@ -904,7 +892,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "formcad", version: version() },
-            instructions: AGENT_CHEATSHEET,
+            instructions: CAD_AGENT_GUIDE,
           },
         };
       }

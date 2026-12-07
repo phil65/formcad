@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
+  CAD_AGENT_GUIDE,
+  type CadRecipe,
   evalNumber,
+  exportStlAssembly,
   init,
   liveSolidCount,
   RecipeCache,
@@ -10,6 +13,7 @@ import {
   ValidationError,
   withScope,
 } from "../ts/index.js";
+import { startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();
@@ -158,5 +162,125 @@ describe("MCP 2026-07-28 handshake", () => {
       mcp.handleRequest({ jsonrpc: "2.0", id: 4, method: "initialize", params: v ? { protocolVersion: v } : {} });
     expect(((await init("2025-06-18"))?.result as { protocolVersion: string }).protocolVersion).toBe("2025-06-18");
     expect(((await init("2024-11-05"))?.result as { protocolVersion: string }).protocolVersion).toBe("2025-11-25");
+  });
+
+  test("CAD_AGENT_GUIDE is exported and equals MCP server instructions", async () => {
+    expect(typeof CAD_AGENT_GUIDE).toBe("string");
+    expect(CAD_AGENT_GUIDE.length).toBeGreaterThan(50);
+
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+
+    const discover = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "server/discover",
+      params: { _meta: { [META]: "2026-07-28" } },
+    });
+    expect((discover?.result as { instructions: string }).instructions).toBe(CAD_AGENT_GUIDE);
+
+    const legacy = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25" },
+    });
+    expect((legacy?.result as { instructions: string }).instructions).toBe(CAD_AGENT_GUIDE);
+  });
+});
+
+describe("Multi-body STL and SVG worker exports", () => {
+  const twoBodyRecipe: CadRecipe = {
+    name: "two-boxes",
+    steps: [
+      { op: "box", id: "left", size: [20, 10, 10] },
+      { op: "box", id: "right", size: [20, 10, 10], origin: [30, 0, 0] },
+    ],
+    outputs: ["left", "right"],
+  };
+
+  function createInProcessWorkerRunner() {
+    const g = globalThis as unknown as {
+      onmessage?: ((event: MessageEvent<WorkerRequest>) => Promise<void> | void) | null;
+      postMessage?: (msg: WorkerResponse, transfer?: Transferable[]) => void;
+    };
+    const prevOnMessage = g.onmessage;
+    const prevPostMessage = g.postMessage;
+    startCadWorker();
+    const handler = g.onmessage;
+    g.onmessage = prevOnMessage;
+
+    return async (req: WorkerRequest): Promise<WorkerResponse> => {
+      try {
+        let received: WorkerResponse | undefined;
+        const done = new Promise<WorkerResponse>((resolve) => {
+          g.postMessage = (msg: WorkerResponse) => {
+            received = msg;
+            resolve(msg);
+          };
+        });
+        await handler?.({ data: req } as MessageEvent<WorkerRequest>);
+        return received ?? (await done);
+      } finally {
+        g.postMessage = prevPostMessage;
+      }
+    };
+  }
+
+  test("exportStlAssembly and worker exportFormat 'stl' emit a single binary STL combining all bodies", async () => {
+    const before = liveSolidCount();
+
+    using res = runRecipe(twoBodyRecipe);
+    const stlA = res.outputs[0].toStl();
+    const stlB = res.outputs[1].toStl();
+    const countA = new DataView(stlA.buffer, stlA.byteOffset, stlA.byteLength).getUint32(80, true);
+    const countB = new DataView(stlB.buffer, stlB.byteOffset, stlB.byteLength).getUint32(80, true);
+    const expectedCount = countA + countB;
+
+    const combined = exportStlAssembly(res.outputs);
+    expect(combined[0] === 0x50 && combined[1] === 0x4b).toBe(false); // not ZIP ("PK")
+    expect(new DataView(combined.buffer, combined.byteOffset, combined.byteLength).getUint32(80, true)).toBe(
+      expectedCount,
+    );
+    expect(combined.byteLength).toBe(84 + expectedCount * 50);
+
+    // Empty and single-solid edge cases
+    const empty = exportStlAssembly([]);
+    expect(empty.byteLength).toBe(84);
+    expect(new DataView(empty.buffer).getUint32(80, true)).toBe(0);
+    expect(exportStlAssembly([res.outputs[0]])).toEqual(stlA);
+
+    res.dispose();
+    expect(liveSolidCount()).toBe(before);
+
+    const sendToWorker = createInProcessWorkerRunner();
+    const reply = await sendToWorker({
+      id: 1,
+      kind: "runRecipe",
+      recipe: twoBodyRecipe,
+      exportFormat: "stl",
+    });
+    expect(reply.ok).toBe(true);
+    if (!reply.ok) throw new Error(reply.error);
+    expect(reply.exported).toBeInstanceOf(Uint8Array);
+    const bytes = reply.exported as Uint8Array;
+    expect(bytes[0] === 0x50 && bytes[1] === 0x4b).toBe(false); // not a ZIP ("PK" magic)
+    const workerTriCount = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
+    expect(workerTriCount).toBe(expectedCount);
+    expect(bytes.byteLength).toBe(84 + expectedCount * 50);
+
+    // Reusing the same worker hits RecipeCache and exports multi-body SVG covering both bodies
+    const svgReply = await sendToWorker({
+      id: 2,
+      kind: "runRecipe",
+      recipe: twoBodyRecipe,
+      exportFormat: "svg",
+    });
+    expect(svgReply.ok).toBe(true);
+    if (!svgReply.ok) throw new Error(svgReply.error);
+    expect(typeof svgReply.exported).toBe("string");
+    const svg = svgReply.exported as string;
+    expect(svg).toContain(">50 mm</text>");
+    expect(svg).toContain("BBOX: 50 × 10 × 10 mm");
   });
 });

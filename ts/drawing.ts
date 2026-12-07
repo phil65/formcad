@@ -1,5 +1,6 @@
+import { ValidationError } from "./errors.js";
 import type { Solid } from "./solid.js";
-import type { Vec3 } from "./types.js";
+import type { MeasureInfo, Vec3 } from "./types.js";
 
 export type OrthographicView = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso";
 
@@ -46,18 +47,124 @@ function extractInnerSvg(svg: string): { viewBox: string; inner: string } {
   return { viewBox: vb, inner };
 }
 
-function collectCylinderCallouts(solid: Solid): string[] {
-  const topo = solid.topology();
+function collectCylinderCallouts(solids: readonly Solid[]): string[] {
   const counts = new Map<string, number>();
-  for (const f of topo.faces) {
-    if (f.kind !== "cylinder" || f.radius === undefined || f.radius <= 0) continue;
-    const dia = fmtMm(f.radius * 2);
-    counts.set(dia, (counts.get(dia) ?? 0) + 1);
+  for (const solid of solids) {
+    const topo = solid.topology();
+    for (const f of topo.faces) {
+      if (f.kind !== "cylinder" || f.radius === undefined || f.radius <= 0) continue;
+      const dia = fmtMm(f.radius * 2);
+      counts.set(dia, (counts.get(dia) ?? 0) + 1);
+    }
   }
   return Array.from(counts.entries())
     .sort((a, b) => Number(a[0]) - Number(b[0]))
     .slice(0, 6)
     .map(([dia, count]) => `${count}× Ø${dia} mm`);
+}
+
+function combineMeasures(solids: readonly Solid[]): {
+  size: [number, number, number];
+  volume: number;
+  area: number;
+  faces: number;
+  edges: number;
+} {
+  if (solids.length === 1) {
+    const m = solids[0].measure();
+    return {
+      size: m.bounds.size,
+      volume: m.volume,
+      area: m.area,
+      faces: m.counts.faces,
+      edges: m.counts.edges,
+    };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  let volume = 0;
+  let area = 0;
+  let faces = 0;
+  let edges = 0;
+  for (const solid of solids) {
+    const m: MeasureInfo = solid.measure();
+    if (m.bounds.min[0] < minX) minX = m.bounds.min[0];
+    if (m.bounds.min[1] < minY) minY = m.bounds.min[1];
+    if (m.bounds.min[2] < minZ) minZ = m.bounds.min[2];
+    if (m.bounds.max[0] > maxX) maxX = m.bounds.max[0];
+    if (m.bounds.max[1] > maxY) maxY = m.bounds.max[1];
+    if (m.bounds.max[2] > maxZ) maxZ = m.bounds.max[2];
+    volume += m.volume;
+    area += m.area;
+    faces += m.counts.faces;
+    edges += m.counts.edges;
+  }
+  return {
+    size: [Math.max(0, maxX - minX), Math.max(0, maxY - minY), Math.max(0, maxZ - minZ)],
+    volume,
+    area,
+    faces,
+    edges,
+  };
+}
+
+function projectViewCombined(
+  solids: readonly Solid[],
+  view: OrthographicView,
+  showHidden: boolean,
+): { viewBox: string; inner: string; widthMm: number; heightMm: number } {
+  if (solids.length === 1) {
+    const proj = solids[0].projectSvg(view, { showHidden });
+    const { viewBox, inner } = extractInnerSvg(proj.svg);
+    return { viewBox, inner, widthMm: proj.widthMm, heightMm: proj.heightMm };
+  }
+  const projections = solids.map((s) => s.projectSvg(view, { showHidden }));
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const inners: string[] = [];
+  for (const proj of projections) {
+    const [[x0, y0], [x1, y1]] = proj.bounds2d;
+    if (Number.isFinite(x0) && x0 < minX) minX = x0;
+    if (Number.isFinite(y0) && y0 < minY) minY = y0;
+    if (Number.isFinite(x1) && x1 > maxX) maxX = x1;
+    if (Number.isFinite(y1) && y1 > maxY) maxY = y1;
+    inners.push(extractInnerSvg(proj.svg).inner);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 10;
+    maxY = 10;
+  }
+  const widthMm = Math.max(maxX - minX, 1e-3);
+  const heightMm = Math.max(maxY - minY, 1e-3);
+  const pad = Math.max(widthMm, heightMm) * 0.08;
+  const vx = minX - pad;
+  const vy = minY - pad;
+  const vw = widthMm + pad * 2;
+  const vh = heightMm + pad * 2;
+  const viewBox = `${vx.toFixed(3)} ${vy.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`;
+
+  const strokeW = Math.max(Math.max(vw, vh) * 0.0045, 0.12);
+  const dash = strokeW * 3.2;
+  const normalized = inners.map((chunk) =>
+    chunk
+      .replace(
+        /stroke="#94a3b8" stroke-width="[^"]+" stroke-dasharray="[^"]+"/g,
+        `stroke="#94a3b8" stroke-width="${(strokeW * 0.72).toFixed(3)}" stroke-dasharray="${dash.toFixed(3)} ${dash.toFixed(3)}"`,
+      )
+      .replace(
+        /stroke="#0f172a" stroke-width="[^"]+"/g,
+        `stroke="#0f172a" stroke-width="${strokeW.toFixed(3)}"`,
+      ),
+  );
+  return { viewBox, inner: normalized.join("\n"), widthMm, heightMm };
 }
 
 function renderPanelDimensions(
@@ -120,9 +227,15 @@ function renderPanelDimensions(
  * and a title block with bounding box, volume, and cylindrical diameter callouts.
  */
 export function projectFourViewSvg(
-  solid: Solid,
+  solidOrSolids: Solid | readonly Solid[],
   options: FourViewDrawingOptions = {},
 ): string {
+  const solids: readonly Solid[] = Array.isArray(solidOrSolids) ? solidOrSolids : [solidOrSolids];
+  if (solids.length === 0) {
+    throw new ValidationError("projectFourViewSvg requires at least one Solid.", {
+      op: "projectFourViewSvg",
+    });
+  }
   const showHidden = options.showHidden ?? true;
   const showDimensions = options.dimensions ?? true;
   const views: { label: string; view: OrthographicView; col: number; row: number; ortho: boolean }[] = [
@@ -142,21 +255,22 @@ export function projectFourViewSvg(
   const footerH = showDimensions ? 34 : 0;
   const totalW = cellW * 2;
   const totalH = cellH * 2 + titleH + footerH;
-  const m = solid.measure();
+  const m = combineMeasures(solids);
+  const defaultLabel =
+    solids.length === 1 ? solids[0].name || "Part" : `Assembly (${solids.length} bodies)`;
   const title =
     options.title ??
-    `${solid.name || "Part"} — ${m.bounds.size.map((n) => fmtMm(n)).join(" × ")} mm (${(m.volume / 1000).toFixed(2)} cm³)`;
+    `${defaultLabel} — ${m.size.map((n) => fmtMm(n)).join(" × ")} mm (${(m.volume / 1000).toFixed(2)} cm³)`;
 
   const panels = views.map(({ label, view, col, row, ortho }) => {
-    const proj = solid.projectSvg(view, { showHidden });
-    const { viewBox, inner } = extractInnerSvg(proj.svg);
+    const { viewBox, inner, widthMm, heightMm } = projectViewCombined(solids, view, showHidden);
     const x = col * cellW;
     const y = titleH + row * cellH;
     const drawW = cellW - padLeft - padRight;
     const drawH = cellH - padTop - padBottom;
     const dims =
       showDimensions && ortho
-        ? renderPanelDimensions(padLeft, padTop, drawW, drawH, proj.widthMm, proj.heightMm, viewBox)
+        ? renderPanelDimensions(padLeft, padTop, drawW, drawH, widthMm, heightMm, viewBox)
         : "";
     return [
       `  <g transform="translate(${x}, ${y})">`,
@@ -174,12 +288,12 @@ export function projectFourViewSvg(
 
   const footerLines: string[] = [];
   if (showDimensions) {
-    const callouts = collectCylinderCallouts(solid);
+    const callouts = collectCylinderCallouts(solids);
     const specText = [
-      `BBOX: ${m.bounds.size.map((n) => fmtMm(n)).join(" × ")} mm`,
+      `BBOX: ${m.size.map((n) => fmtMm(n)).join(" × ")} mm`,
       `VOL: ${(m.volume / 1000).toFixed(2)} cm³`,
       `AREA: ${fmtMm(m.area)} mm²`,
-      `FACES/EDGES: ${m.counts.faces}F / ${m.counts.edges}E`,
+      `FACES/EDGES: ${m.faces}F / ${m.edges}E`,
       ...(callouts.length > 0 ? [`CYLINDERS: ${callouts.join(", ")}`] : []),
     ].join("   |   ");
     const fy = titleH + cellH * 2;

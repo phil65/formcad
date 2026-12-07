@@ -1089,6 +1089,36 @@ export function exportStepAssembly(solids: readonly Solid[], fileName = "assembl
   );
 }
 
+/** Exports multiple `Solid`s into a single binary STL containing the triangles of all bodies. */
+export function exportStlAssembly(solids: readonly Solid[], chordTolerance?: number): Uint8Array {
+  if (solids.length === 0) {
+    const empty = new Uint8Array(84);
+    empty.set(new TextEncoder().encode("formcad binary STL"), 0);
+    return empty;
+  }
+  if (solids.length === 1) {
+    return solids[0].toStl(chordTolerance);
+  }
+  const parts = solids.map((s) => s.toStl(chordTolerance));
+  let totalTriangles = 0;
+  let payloadBytes = 0;
+  for (const part of parts) {
+    const view = new DataView(part.buffer, part.byteOffset, part.byteLength);
+    totalTriangles += view.getUint32(80, true);
+    payloadBytes += part.byteLength - 84;
+  }
+  const out = new Uint8Array(84 + payloadBytes);
+  out.set(parts[0].subarray(0, 80), 0);
+  new DataView(out.buffer).setUint32(80, totalTriangles, true);
+  let offset = 84;
+  for (const part of parts) {
+    const tris = part.subarray(84);
+    out.set(tris, offset);
+    offset += tris.byteLength;
+  }
+  return out;
+}
+
 /** Exports multiple named/colored `Solid`s into a single multi-color 3MF archive. */
 export function export3mfAssembly(solids: readonly Solid[], chordTolerance?: number): Uint8Array {
   const entries: ExportMeshEntry[] = solids.map((s, idx) => ({

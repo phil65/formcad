@@ -121,6 +121,29 @@ describe("Dimensioned 2D engineering drawing sheets", () => {
     plate.dispose();
     expect(liveSolidCount()).toBe(before);
   });
+
+  test("projectFourViewSvg covers multiple side-by-side solids with combined dimensions and preserves single-solid output", () => {
+    const before = liveSolidCount();
+    using left = withScope(() => Solid.box(20, 12, 10).withName("Left"));
+    using right = withScope(() => Solid.box(20, 12, 10, { origin: [30, 0, 0] }).withName("Right"));
+
+    // Single-solid array matches single-solid call verbatim
+    expect(projectFourViewSvg([left], { title: "Single" })).toBe(
+      projectFourViewSvg(left, { title: "Single" }),
+    );
+
+    const combined = projectFourViewSvg([left, right], { title: "SideBySide" });
+    // Combined X span: [0..20] + [30..50] => 50 mm overall width
+    expect(combined).toContain(">50 mm</text>");
+    expect(combined).toContain("BBOX: 50 × 12 × 10 mm");
+    expect(combined).toContain("FACES/EDGES: 12F / 24E");
+
+    expect(() => projectFourViewSvg([])).toThrow();
+
+    right.dispose();
+    left.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
 });
 
 describe("formcad/three adapter, caliper math & shareable URLs", () => {

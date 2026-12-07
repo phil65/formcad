@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "types": ["bun"]
   },
-  "include": ["ts/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+  "include": ["ts/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "eval/**/*.ts"]
 }

@@ -1,0 +1,85 @@
+{
+  "label": "baseline",
+  "model": "google/gemini-3.8-flash",
+  "formcad": "0.7.6",
+  "results": [
+    {
+      "id": "plate",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 5,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "operations.md",
+        "parts.md"
+      ],
+      "promptTokens": 115873,
+      "completionTokens": 3830,
+      "costUsd": 0.0538647,
+      "seconds": 38.5
+    },
+    {
+      "id": "enclosure",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": true,
+      "checksPassed": 35,
+      "checksTotal": 35,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 8,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 5
+      },
+      "builds": 5,
+      "buildErrors": {
+        "VALIDATION_ERROR": 3
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "operations.md",
+        "examples.md"
+      ],
+      "promptTokens": 237750,
+      "completionTokens": 9026,
+      "costUsd": 0.09192765,
+      "seconds": 90.2
+    },
+    {
+      "id": "box-lid",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 25,
+      "checksTotal": 25,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 8,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 3,
+        "render_preview_png": 2
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "errors-and-traps.md",
+        "operations.md"
+      ],
+      "promptTokens": 225770,
+      "completionTokens": 6615,
+      "costUsd": 0.09757500000000001,
+      "seconds": 65.6
+    }
+  ]
+}

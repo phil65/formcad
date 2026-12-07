@@ -1,0 +1,16 @@
+{
+  "name": "enclosure",
+  "params": { "length": 70, "width": 50, "height": 30, "wall": 2, "bx": "length / 2 - 6", "by": "width / 2 - 6" },
+  "steps": [
+    { "op": "box", "id": "outer", "size": ["length", "width", "height"], "center": [true, true, false] },
+    { "op": "fillet", "id": "rounded", "target": "outer", "edges": "vertical", "radius": 4 },
+    { "op": "shell", "id": "shellBody", "target": "rounded", "openFaces": "top", "thickness": "-wall" },
+    { "op": "cylinder", "id": "boss", "radius": 3, "height": "20 - wall + 0.5", "origin": ["-bx", "-by", "wall - 0.5"] },
+    { "op": "patternLinear", "id": "bosses", "target": "boss", "count": 2, "step": ["2 * bx", 0, 0], "count2": 2, "step2": [0, "2 * by", 0] },
+    { "op": "union", "id": "withBosses", "bodies": ["shellBody", "bosses"] },
+    { "op": "hole", "id": "bossHoles", "target": "withBosses", "diameter": 2.5, "depth": 10,
+      "at": [["bx", "by", 20], ["-bx", "by", 20], ["bx", "-by", 20], ["-bx", "-by", 20]] },
+    { "op": "hole", "id": "enclosure", "target": "bossHoles", "diameter": 8, "depth": "wall + 1",
+      "at": [0, "-width / 2", "height / 2"], "direction": [0, 1, 0] }
+  ]
+}

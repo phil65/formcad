@@ -1,0 +1,12 @@
+{
+  "name": "plate",
+  "params": { "length": 80, "width": 50, "thickness": 5, "hx": "length / 2 - 8", "hy": "width / 2 - 8" },
+  "steps": [
+    { "op": "box", "id": "raw", "size": ["length", "width", "thickness"], "center": [true, true, false] },
+    { "op": "fillet", "id": "rounded", "target": "raw", "edges": "vertical", "radius": 5 },
+    { "op": "cylinder", "id": "pocketTool", "radius": 15, "height": 3, "origin": [0, 0, "thickness - 2"] },
+    { "op": "subtract", "id": "pocketed", "target": "rounded", "tool": "pocketTool" },
+    { "op": "hole", "id": "plate", "target": "pocketed", "diameter": 4.5,
+      "at": [["hx", "hy", "thickness"], ["-hx", "hy", "thickness"], ["hx", "-hy", "thickness"], ["-hx", "-hy", "thickness"]] }
+  ]
+}

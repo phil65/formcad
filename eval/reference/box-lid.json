@@ -1,0 +1,18 @@
+{
+  "name": "box-lid",
+  "params": { "length": 60, "width": 40, "height": 25, "wall": 2, "clearance": 0.3, "lid": 2, "lip": 4, "lipWall": 1.5,
+              "lipL": "length - 2 * wall - 2 * clearance", "lipW": "width - 2 * wall - 2 * clearance" },
+  "steps": [
+    { "op": "box", "id": "outer", "size": ["length", "width", "height"], "center": [true, true, false] },
+    { "op": "shell", "id": "boxBody", "target": "outer", "openFaces": "top", "thickness": "-wall" },
+    { "op": "style", "id": "box", "target": "boxBody", "name": "Box" },
+    { "op": "box", "id": "plate", "size": ["length", "width", "lid"], "center": [true, true, false], "origin": [0, 0, "height"] },
+    { "op": "extrude", "id": "lipRing", "distance": "lip + 0.5",
+      "profile": { "plane": { "origin": [0, 0, "height - lip"], "x": [1, 0, 0], "y": [0, 1, 0] },
+                   "outer": { "kind": "rect", "width": "lipL", "height": "lipW" },
+                   "holes": [{ "kind": "rect", "width": "lipL - 2 * lipWall", "height": "lipW - 2 * lipWall" }] } },
+    { "op": "union", "id": "lidBody", "bodies": ["plate", "lipRing"] },
+    { "op": "style", "id": "lid", "target": "lidBody", "name": "Lid" }
+  ],
+  "outputs": ["box", "lid"]
+}

@@ -9,9 +9,25 @@ grading uses no LLM, so a recipe always gets the same grade.
 bun eval/check-reference.ts          # the graders pass on the reference recipes (no API calls)
 bun eval/regrade.ts <label>          # grade a recorded run's final recipes with the current graders
 OPENROUTER_API_KEY=... bun eval/run.ts --label <name> [--model google/gemini-3.8-flash] [--tasks plate,enclosure]
+bun eval/run.ts --agent acp --model haiku --label <name>   # Claude Code on your Claude login
+bun eval/run.ts --agent acp --agent-cmd "<acp agent>" --label <name>
 ```
 
-The agent gets formcad's MCP tools (in process, `browserMode`) and `CAD_AGENT_GUIDE` as system
+Two kinds of agent:
+
+- `--agent openrouter` (default): the runner calls the model over OpenRouter's chat API itself,
+  with formcad's tools as functions. Reports LLM calls and the billed cost.
+- `--agent acp`: the runner starts a local ACP agent over stdio (`--agent-cmd`, default
+  `claude-agent-acp`; [acp-web](https://github.com/phil65/acp-web)'s `createStdioTransport`) in an
+  empty temporary directory and serves it formcad's tools over ACP (MCP over ACP, in process).
+  `--model` picks a value of the agent's model option (`haiku`, `sonnet`, ...). For Claude Code
+  `ANTHROPIC_API_KEY` is removed, so it runs on the Claude subscription login, and its built-in
+  tools, user and project settings (skills, CLAUDE.md, MCP config) are off and its system prompt is
+  replaced. It gets the same tools, manual and instructions as the OpenRouter agent and nothing else.
+  The agent makes its own model requests, so there is no LLM call count and no cost; a task stops
+  after `--max-tool-calls` (40) or `--timeout` (900 s).
+
+Every agent gets formcad's MCP tools (in process, `browserMode`) and `CAD_AGENT_GUIDE` as system
 prompt. For the manual it uses the server's own `read_manual` tool (formcad >= 0.8: whole files or
 single operation sections); for older versions the runner adds a `read_manual` that returns whole
 files. The report header and every task result record which one ran (`manualTool`: `server` or
@@ -39,6 +55,7 @@ cost) across runs only where the difference is clear.
 | `baseline` | 0.7.6 | harness (whole files) | Before the agent API overhaul. Graded when recorded with the first graders; `regrade.ts` passes it on the stricter ones too |
 | `overhaul` | 0.8.0 | server (files or sections) | After the overhaul |
 | `patch-hint` | 0.8.0 | server (files, sections or examples) | `build_recipe` spells out the patch call; single examples |
+| `haiku` | 0.8.0 | server | `--agent acp --model haiku` (Claude Haiku 5.5 through claude-agent-acp) |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -63,3 +80,11 @@ parameters).
 In patch-hint the enclosure agent changed its stored model with patches (`upsertStep`,
 `setOutputs`) for the first time, and two agents read the one example they needed instead of all
 of examples.md. No build failed.
+
+### Claude Haiku 5.5 over ACP (`haiku`)
+
+2/3 tasks, 97/98 checks, 4 builds (1 failed), 203,196 tokens, 72 s, no API cost. Haiku reads one
+or two batches of sections and builds once, with a single preview. In the enclosure it drilled the
+front hole with `face: "front"` and no `depth`: on the hollow body the hole goes through the back
+wall too, which built without a warning, and its final answer said the hole was checked. Its one
+failed build was `openFaces: { kind: "top" }` (for `"top"`).

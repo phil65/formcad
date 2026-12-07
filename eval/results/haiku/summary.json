@@ -1,0 +1,94 @@
+{
+  "label": "haiku",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.8.0",
+  "results": [
+    {
+      "id": "plate",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[hole,pocket,loopSpec,fillet]"
+      ],
+      "promptTokens": 48414,
+      "completionTokens": 1515,
+      "costUsd": null,
+      "seconds": 11
+    },
+    {
+      "id": "enclosure",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": false,
+      "checksPassed": 47,
+      "checksTotal": 48,
+      "failedChecks": [
+        {
+          "name": "enclosure: back wall (no hole) [0, 24, 15] inside",
+          "detail": "got outside"
+        }
+      ],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {
+        "VALIDATION_ERROR": 1
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "[shell,hole,extrude,cylinder,subtract,union]"
+      ],
+      "promptTokens": 71940,
+      "completionTokens": 6393,
+      "costUsd": null,
+      "seconds": 36.8
+    },
+    {
+      "id": "box-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 28,
+      "checksTotal": 28,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,union,extrude,loopSpec,style]",
+        "[profileSpec,translate,planeSpec,extrudeOptions]"
+      ],
+      "promptTokens": 70317,
+      "completionTokens": 4617,
+      "costUsd": null,
+      "seconds": 24.4
+    }
+  ]
+}

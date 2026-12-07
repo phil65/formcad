@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { CAD_MODELING_EXAMPLE } from "../ts/agent-guide.js";
 import {
   CAD_AGENT_GUIDE,
+  CAD_MCP_WORKFLOW_GUIDE,
+  CAD_MODELING_GUIDE,
+  CAD_RECIPE_SCHEMA,
   type CadRecipe,
   evalNumber,
   exportStlAssembly,
@@ -11,6 +15,7 @@ import {
   Solid,
   TopologySelectorError,
   ValidationError,
+  validateRecipe,
   withScope,
 } from "../ts/index.js";
 import { startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
@@ -187,6 +192,82 @@ describe("MCP 2026-07-28 handshake", () => {
     });
     expect((legacy?.result as { instructions: string }).instructions).toBe(CAD_AGENT_GUIDE);
   });
+});
+
+describe("Agent guide split", () => {
+  test("CAD_AGENT_GUIDE is the modelling guide plus the MCP workflow; only the latter names MCP tools", () => {
+    expect(CAD_AGENT_GUIDE).toBe(`${CAD_MODELING_GUIDE}\n\n${CAD_MCP_WORKFLOW_GUIDE}`);
+    for (const mcpTerm of ["build_recipe", "modelId", "patches", "preview"]) {
+      expect(CAD_MODELING_GUIDE).not.toContain(mcpTerm);
+      expect(CAD_MCP_WORKFLOW_GUIDE).toContain(mcpTerm);
+    }
+  });
+
+  test("every op and part kind the modelling guide names exists in the recipe schema", () => {
+    const schema = JSON.stringify(CAD_RECIPE_SCHEMA);
+    const ops = new Set([...schema.matchAll(/"op":\{"const":"(\w+)"\}/g)].map((m) => m[1]));
+    expect(ops.size).toBeGreaterThan(20);
+    const named = [...CAD_MODELING_GUIDE.matchAll(/op: '(\w+)'|"op":"(\w+)"/g)].map((m) => m[1] ?? m[2]);
+    expect(named.length).toBeGreaterThan(5);
+    for (const op of named) expect(ops.has(op)).toBe(true);
+    const kinds = /kind: ('\w+'(?: \| '\w+')+)/.exec(CAD_MODELING_GUIDE)![1].match(/\w+/g)!;
+    expect(kinds.length).toBe(6);
+    for (const kind of kinds) expect(schema).toContain(`"${kind}"`);
+  });
+
+  test("the guide's example recipe is valid and builds", () => {
+    expect(CAD_MODELING_GUIDE).toContain(JSON.stringify(CAD_MODELING_EXAMPLE));
+    const recipe = JSON.parse(JSON.stringify(CAD_MODELING_EXAMPLE)) as CadRecipe;
+    expect(validateRecipe(recipe)).toEqual({ valid: true, errors: [] });
+    const before = liveSolidCount();
+    using res = runRecipe(recipe);
+    const body = res.outputs[0];
+    const { size, max } = body.measure().bounds;
+    expect(size[0]).toBeCloseTo(60, 3);
+    expect(size[1]).toBeCloseTo(40, 3);
+    expect(max[2]).toBeGreaterThan(5 + 7); // the boss stands on the plate
+    // the engraving cut into the plate
+    expect(res.solids.engraved.measure().volume).toBeLessThan(res.solids.drilled.measure().volume - 1);
+    expect(body.measure().solidCount).toBe(1);
+    expect(body.color).toBeDefined();
+    res.dispose();
+    expect(liveSolidCount()).toBe(before);
+  }, 15_000);
+
+  test("the guide's other snippets and selector forms build", () => {
+    const recipe: CadRecipe = {
+      steps: [
+        {
+          op: "extrude",
+          id: "plate",
+          profile: {
+            outer: {
+              kind: "path",
+              points: [{ at: [0, 0], fillet: 2 }, [50, 0], [50, 30], [0, 30]],
+              fillet: 5,
+            },
+          },
+          distance: 4,
+        },
+        { op: "box", id: "block", size: [20, 20, 10] },
+        { op: "stack", id: "onTop", target: "block", on: "plate", side: "top", offset: -0.5 },
+        { op: "union", id: "joined", bodies: ["plate", "onTop"] },
+        { op: "box", id: "cube", size: [20, 20, 20] },
+        { op: "fillet", id: "f1", target: "cube", edges: "vertical", radius: 2 },
+        { op: "chamfer", id: "c1", target: "f1", edges: { and: [{ max: "z" }, { not: "circles" }] }, distance: 0.5 },
+        { op: "box", id: "tub", size: [20, 20, 10] },
+        { op: "shell", id: "cup", target: "tub", openFaces: "top", thickness: 1.5 },
+        { op: "style", id: "lid", target: "cup", color: "#3b82f6", name: "lid" },
+      ],
+      outputs: ["joined", "c1", "lid"],
+    };
+    expect(validateRecipe(recipe)).toEqual({ valid: true, errors: [] });
+    using res = runRecipe(recipe);
+    expect(res.outputs).toHaveLength(3);
+    expect(res.outputs[2].name).toBe("lid");
+    for (const s of res.outputs) expect(s.measure().volume).toBeGreaterThan(0);
+    expect(res.outputs[0].measure().solidCount).toBe(1); // stacked with overlap: one body
+  }, 15_000);
 });
 
 describe("Multi-body STL and SVG worker exports", () => {

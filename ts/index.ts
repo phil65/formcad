@@ -1,4 +1,4 @@
-export { CAD_AGENT_GUIDE } from "./agent-guide.js";
+export { CAD_AGENT_GUIDE, CAD_MCP_WORKFLOW_GUIDE, CAD_MODELING_GUIDE } from "./agent-guide.js";
 export {
   analyzeAssembly,
   analyzePrintability,

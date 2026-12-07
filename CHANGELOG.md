@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `CAD_MODELING_GUIDE` (host-neutral recipe-writing guide, now with selectors, expressions and a complete example recipe) and `CAD_MCP_WORKFLOW_GUIDE` (MCP tool workflow); `CAD_AGENT_GUIDE` is both.
+
 ## [0.7.4] - 2026-12-07
 
 ### Added

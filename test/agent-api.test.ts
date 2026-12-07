@@ -512,7 +512,9 @@ describe("through cuts in hollow parts, and wrapped values", () => {
     const pocket = build(
       hollow([{ op: "pocket", id: "p", target: "open", face: "front", outer: { kind: "rect", width: 6, height: 4, center: [0, 5] } }]),
     ).res;
-    expect(pocket.warnings.map((w) => w.message.split(":")[0])).toEqual(["the pocket without `depth` goes through 2 walls with air between them (at [0, 5] on the face)"]);
+    expect(pocket.warnings.map((w) => w.message.split(":")[0])).toEqual([
+      "the pocket without depth (probed at [0, 5] on the face) goes through 2 walls with air between them",
+    ]);
   });
 
   test("with a depth, or through one wall, no warning", () => {
@@ -533,5 +535,65 @@ describe("through cuts in hollow parts, and wrapped values", () => {
     );
     // A real mistake inside an object form keeps its precise message
     expect(issues({ op: "shell", id: "s", target: "base", openFaces: { normal: [0, 0] }, thickness: -1 })[0]).toContain("at least 3 items");
+  });
+
+  test("review: a path pocket, and a ring pocket probed in the ring, not on its island", () => {
+    const path = build(
+      hollow([{ op: "pocket", id: "p", target: "open", face: "front", outer: { kind: "path", fillet: 0.5, points: [[-3, 3], [3, 3], [3, 7], [-3, 7]] } }]),
+    ).res;
+    expect(path.warnings.map((w) => w.stepId)).toEqual(["p"]);
+    const ring = build(
+      hollow([
+        {
+          op: "pocket",
+          id: "p",
+          target: "open",
+          face: "front",
+          outer: { kind: "circle", radius: 4.5, center: [0, 5] },
+          holes: [{ kind: "circle", radius: 2.5, center: [0, 5] }],
+        },
+      ]),
+    ).res;
+    const [u, v] = /probed at \[([-\d.]+), ([-\d.]+)\]/.exec(ring.warnings[0].message)!.slice(1).map(Number);
+    const r = Math.hypot(u, v - 5);
+    expect(r).toBeGreaterThan(2.5);
+    expect(r).toBeLessThan(4.5);
+  });
+
+  test("review: a hole starting inside a wall counts that wall; one drilled away warns once", () => {
+    // 3 mm walls: the front wall is y = -15..-12; `at` 1.5 mm inside it
+    const thick = plate([
+      { op: "shell", id: "open", target: "base", openFaces: "top", thickness: -3 },
+      { op: "hole", id: "h", target: "open", at: [0, -13.5, 5], direction: [0, 1, 0], diameter: 2 },
+    ]);
+    expect(build(thick).res.warnings[0].message).toContain("goes through 2 walls");
+    // On the inside of the front wall, drilling into the cavity: "drills away", not also "2 walls"
+    // for the front wall behind `at`
+    const away = build(hollow([{ op: "hole", id: "h", target: "open", at: [0, -14, 5], direction: [0, 1, 0], diameter: 2 }])).res;
+    expect(away.warnings.map((w) => w.message.split(":")[0])).toEqual(["the hole at [0, -14, 5] drills away from the body"]);
+  });
+
+  test("review: with a narrow air gap the first-wall depth stops short of the second wall", () => {
+    // Two 2 mm walls (y = -15..-13 and -12.7..-10.7) on a floor: 0.3 mm of air between them
+    const { res } = build({
+      steps: [
+        { op: "box", id: "floor", size: [20, 10, 1], origin: [-10, -15, 0] },
+        { op: "box", id: "w1", size: [20, 2, 10], origin: [-10, -15, 0] },
+        { op: "box", id: "w2", size: [20, 2, 10], origin: [-10, -12.7, 0] },
+        { op: "union", id: "u", bodies: ["floor", "w1", "w2"] },
+        { op: "hole", id: "h", target: "u", face: { near: [0, -15, 5] }, at: [0, 5], diameter: 2 },
+      ],
+    });
+    const depth = Number(/first wall only give `depth: ([\d.]+)`/.exec(res.warnings[0].message)![1]);
+    expect(depth).toBeGreaterThan(2);
+    expect(depth).toBeLessThan(2.3);
+  });
+
+  test("review: a wrapped value only for a lone key no object form knows", () => {
+    const issues = (step: Record<string, unknown>) =>
+      validateRecipe({ steps: [{ op: "box", id: "base", size: [1, 1, 1] }, step] }).errors.map((e) => e.message).join(" ");
+    expect(issues({ op: "shell", id: "s", target: "base", openFaces: { not: "top", tol: 0.01 }, thickness: -1 })).not.toContain("itself");
+    expect(issues({ op: "fillet", id: "f", target: "base", edges: { of: "top", axis: "z" }, radius: 0.1 })).not.toContain("itself");
+    expect(issues({ op: "shell", id: "s", target: "base", openFaces: { kind: "top", extra: 1 }, thickness: -1 })).not.toContain("itself");
   });
 });

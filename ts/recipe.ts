@@ -168,29 +168,69 @@ function wallsAlong(target: Solid, mesh: { positions: Float32Array; indices: Uin
     const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
     if (t > -0.5) hits.push(t); // from the 0.5 mm lead-in on
   }
+  // The start of the lead-in is a boundary too: a hole starting inside material has its first
+  // wall from there
+  hits.push(-0.5);
   hits.sort((x, y) => x - y);
   const cuts = hits.filter((t, i) => i === 0 || t - hits[i - 1] > 1e-3);
   const walls: { start: number; end: number }[] = [];
+  // Only air of at least a sliver's width separates two walls
+  let airSinceLastWall = true;
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const mid = (cuts[i] + cuts[i + 1]) / 2;
-    if (cuts[i + 1] - cuts[i] < 0.05) continue; // a sliver between two mesh crossings of one surface
-    if (target.classifyPoint([at[0] + d[0] * mid, at[1] + d[1] * mid, at[2] + d[2] * mid]) !== "inside") continue;
+    const [a, b] = [cuts[i], cuts[i + 1]];
+    if (b <= 1e-3) continue; // behind `at`: not drilled
+    if (b - a < 0.05) continue; // a sliver between two mesh crossings: decides nothing
+    const mid = (a + b) / 2;
+    if (target.classifyPoint([at[0] + d[0] * mid, at[1] + d[1] * mid, at[2] + d[2] * mid]) !== "inside") {
+      airSinceLastWall = true;
+      continue;
+    }
     const last = walls[walls.length - 1];
-    if (last && Math.abs(last.end - cuts[i]) < 1e-3) last.end = cuts[i + 1];
-    else walls.push({ start: Math.max(0, cuts[i]), end: cuts[i + 1] });
+    if (last && !airSinceLastWall) last.end = b;
+    else walls.push({ start: Math.max(0, a), end: b });
+    airSinceLastWall = false;
   }
   return walls;
 }
 
-/** A point inside a loop to probe from: its `center`, else the mean of its points. */
-function loopProbePoint(loop: LoopSpec): Vec2 {
-  const l = loop as { center?: readonly number[]; points?: readonly unknown[] };
-  if (l.center) return [l.center[0], l.center[1]];
-  const pts = (l.points ?? [])
-    .map((p) => (Array.isArray(p) ? p : (p as { at?: number[] }).at))
-    .filter((p): p is number[] => Array.isArray(p) && typeof p[0] === "number");
-  if (pts.length === 0) return [0, 0];
-  return [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+/**
+ * The warning for a cut without `depth` that passes several walls, with the depth for the first
+ * wall (past it, but short of the next) and the one for all.
+ */
+function throughWallsWarning(what: string, walls: { start: number; end: number }[]): string {
+  const end = walls[0].end;
+  const next = walls[1].start;
+  const want = Math.min(end + 0.5, (end + next) / 2);
+  let first = Math.ceil(want * 10) / 10;
+  if (first >= next) first = Math.round(want * 100) / 100;
+  const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
+  return `${what} goes through ${walls.length} walls with air between them: without \`depth\` it cuts everything along its axis. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``;
+}
+
+/**
+ * A face point `[u, v]` inside the region a pocket cuts (inside its outer loop, outside its holes,
+ * whatever their shape): the grid point nearest the region's middle where the cutting tool is,
+ * 0.25 mm above the face. Undefined if no grid point hits it.
+ */
+function pocketProbePoint(tool: Solid, frame: { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 }): Vec2 | undefined {
+  const { min, max } = tool.measure().bounds;
+  const rel = (p: Vec3, axis: Vec3) => (p[0] - frame.origin[0]) * axis[0] + (p[1] - frame.origin[1]) * axis[1] + (p[2] - frame.origin[2]) * axis[2];
+  const corners: Vec3[] = [];
+  for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
+  const us = corners.map((c) => rel(c, frame.x));
+  const vs = corners.map((c) => rel(c, frame.y));
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const n = 9;
+  const grid: Vec2[] = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) grid.push([u0 + ((i + 0.5) * (u1 - u0)) / n, v0 + ((j + 0.5) * (v1 - v0)) / n]);
+  const [cu, cv] = [(u0 + u1) / 2, (v0 + v1) / 2];
+  grid.sort((a, b) => Math.hypot(a[0] - cu, a[1] - cv) - Math.hypot(b[0] - cu, b[1] - cv));
+  for (const g of grid) {
+    const p = onFrame(frame, g);
+    const above: Vec3 = [p[0] + frame.normal[0] * 0.25, p[1] + frame.normal[1] * 0.25, p[2] + frame.normal[2] * 0.25];
+    if (tool.classifyPoint(above) === "inside") return g;
+  }
+  return undefined;
 }
 
 /** The world point of `[u, v]` on a face frame. */
@@ -1794,7 +1834,8 @@ function* evaluateRecipe(
                 const where = `[${pt.map(round2).join(", ")}]`;
                 const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
                 const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
-                if (ahead === "outside" && behind === "inside") {
+                const drillsAway = ahead === "outside" && behind === "inside";
+                if (drillsAway) {
                   // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
                   stepWarnings.push(
                     `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
@@ -1804,15 +1845,9 @@ function* evaluateRecipe(
                     `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
                   );
                 }
-                if (mesh) {
+                if (mesh && !drillsAway) {
                   const walls = wallsAlong(target, mesh, pt, d);
-                  if (walls.length > 1) {
-                    const first = Math.ceil((walls[0].end + 0.5) * 10) / 10;
-                    const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
-                    stepWarnings.push(
-                      `the through hole at ${where} goes through ${walls.length} walls with air between them: a hole without \`depth\` cuts everything along its axis. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``,
-                    );
-                  }
+                  if (walls.length > 1) stepWarnings.push(throughWallsWarning(`the through hole at ${where}`, walls));
                 }
               }
               // One volume check for the whole step (per hole it would cost a measure each)
@@ -1863,29 +1898,29 @@ function* evaluateRecipe(
               const size = target.measure().bounds.size;
               depth = Math.hypot(size[0], size[1], size[2]) + 10;
             }
-            const outer = resolveLoop(step.outer, params);
-            if (step.depth === undefined) {
-              // Through everything behind the face: in a hollow part also the far wall
-              const [u, v] = loopProbePoint(outer);
-              const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, [u, v]), [-frame.normal[0], -frame.normal[1], -frame.normal[2]]);
-              if (walls.length > 1) {
-                const first = Math.ceil((walls[0].end + 0.5) * 10) / 10;
-                const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
-                stepWarnings.push(
-                  `the pocket without \`depth\` goes through ${walls.length} walls with air between them (at [${round2(u)}, ${round2(v)}] on the face): it cuts everything behind the face. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``,
-                );
-              }
-            }
             const tool = Solid.extrude(
               {
                 plane: { origin: frame.origin, x: frame.x, y: frame.y },
-                outer,
+                outer: resolveLoop(step.outer, params),
                 holes: step.holes?.map((h) => resolveLoop(h, params)),
               },
               -(depth + 0.5),
               { start: -depth, end: 0.5 },
             );
             try {
+              if (step.depth === undefined) {
+                // Through everything behind the face: in a hollow part also the far wall
+                const probe = pocketProbePoint(tool, frame);
+                if (probe) {
+                  const into: Vec3 = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
+                  const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, probe), into);
+                  if (walls.length > 1) {
+                    stepWarnings.push(
+                      throughWallsWarning(`the pocket without depth (probed at [${round2(probe[0])}, ${round2(probe[1])}] on the face)`, walls),
+                    );
+                  }
+                }
+              }
               result = target.subtract(tool);
             } finally {
               tool.dispose();

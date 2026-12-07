@@ -1832,11 +1832,23 @@ function wrappedPlainValue(
   val: unknown,
 ): { key: string; value: unknown } | undefined {
   if (!val || typeof val !== "object" || Array.isArray(val)) return undefined;
+  // Only a lone key that no object form knows: `{ not: "top" }` or `{ of: "top" }` are object
+  // forms with a meaning of their own
+  const entries = Object.entries(val as Record<string, unknown>).filter(([, v]) => v !== undefined);
+  if (entries.length !== 1) return undefined;
+  const objectKeys = new Set<string>();
+  const collect = (c: JsonSchemaNode) => {
+    const n = c.$ref ? resolveRef(root, c.$ref) : c;
+    if (n.properties) for (const k of Object.keys(n.properties)) objectKeys.add(k);
+    n.oneOf?.forEach(collect);
+  };
+  candidates.forEach(collect);
+  if (objectKeys.has(entries[0][0])) return undefined;
   const plain = candidates.filter((c) => {
     const n = c.$ref ? resolveRef(root, c.$ref) : c;
     return n.type !== "object" && !(n.oneOf && n.oneOf.every((v) => (v.$ref ? resolveRef(root, v.$ref) : v).type === "object"));
   });
-  for (const [key, value] of Object.entries(val as Record<string, unknown>)) {
+  for (const [key, value] of entries) {
     if (typeof value !== "string" && typeof value !== "number") continue;
     for (const c of plain) {
       const sub: RecipeValidationIssue[] = [];

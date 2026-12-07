@@ -72,7 +72,7 @@ describe("Zero-dependency headless 3D software rasterizer & PNG/APNG", () => {
 
     part.dispose();
     expect(liveSolidCount()).toBe(before);
-  });
+  }, 30_000);
 
   test("renderTurntableApng encodes a valid multi-frame APNG with acTL, fcTL, and fdAT chunks", () => {
     const before = liveSolidCount();

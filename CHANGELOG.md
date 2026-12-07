@@ -13,6 +13,9 @@ All notable changes to **FormCAD** are documented in this file.
 ### Changed
 - `startCadWorker` runs requests strictly one after another (it now awaits between steps) and handles `cancel` messages; `WorkerRequest` includes `WorkerCancelRequest`.
 
+### Fixed
+- `RecipeCache` keys no longer grow with chained steps: a step's key embedded its dependencies' full keys as escaped JSON, doubling per chained step, so a recipe with about 20+ dependent steps (e.g. a plate with 23 subtracted holes) ran out of memory with a cache. Keys are now fixed-size digests.
+
 ## [0.7.4] - 2026-12-07
 
 ### Added

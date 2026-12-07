@@ -848,7 +848,26 @@ function computeStepCacheKey(
   const usedParams: Record<string, number> = {};
   collectUsedParams(step, params, usedParams);
   const deps = stepDependencies(step).map((id) => [id, stepKeys[id] ?? id]);
-  return JSON.stringify({ step, usedParams, deps });
+  // Digest, not the JSON itself: a key embeds its dependencies' keys, so raw JSON keys would
+  // grow (and re-escape) with every chained step, doubling per step and exhausting memory.
+  return digestKey(JSON.stringify({ step, usedParams, deps }));
+}
+
+/** cyrb53, run twice with different seeds: a 106-bit hex digest, collisions negligible. */
+function digestKey(text: string): string {
+  const cyrb53 = (seed: number): string => {
+    let h1 = 0xdeadbeef ^ seed;
+    let h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+  };
+  return `${cyrb53(0)}${cyrb53(0x9e3779b9)}`;
 }
 
 function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec {

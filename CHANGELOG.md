@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.8.1] - 2026-12-07
 
 From the first eval run with Claude Haiku 5.5 over ACP.
 

@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.8.2] - 2026-12-07
 
 ### Changed
 - solidcore updated from f2debd0 (2026-12-06) to baa8e4c (2026-12-07), 182 upstream commits: fillet, boolean, shell, offset and STEP import robustness fixes and speed-ups. No API change for formcad; all golden parts unchanged.

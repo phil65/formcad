@@ -144,6 +144,8 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `the hole at [...] drills away from the body` | `at` on a surface, `direction` pointing out of the material (`at` on the bottom, default direction down): only the 0.5 mm lead-in is cut | Reverse `direction`, or drill on a `face` |
 | `the blind hole at [...] starts in the air` | `at` above the surface; `depth` counts from `at`, so the hole is shallower | Put `at` on the surface, or drill on a `face` |
 | `the holes drilled nothing` | Every hole of the step misses the body | Check `at` and `direction` |
+| `the through hole at [...] goes through 2 walls with air between them` | A hole without `depth` cuts everything along its axis: in a hollow part the far wall too | Give the `depth` the warning names for the first wall; if all walls are meant (an axle through both), give the depth it names for all |
+| `the pocket without \`depth\` goes through 2 walls` | The same for a `pocket` without `depth` | The same |
 | `removed nothing: the profile lies outside the face` (`pocket`) | The loop is placed beside the face, or the face is not the one meant (after a boss, `top` is the boss's top) | Check the loop's `center` and the face selector (`{ near: [x, y, z] }`) |
 | `the boss does not touch the body` | The loop is placed beside the face | Check the loop's `center` |
 | `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point | Embed by 0.5 mm (`stack` `offset: -0.5`) |

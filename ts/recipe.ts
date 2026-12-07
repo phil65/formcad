@@ -139,6 +139,60 @@ function rimInMaterial(target: Solid, at: Vec3, d: Vec3, radius: number): boolea
   return false;
 }
 
+/**
+ * The stretches of material along a ray from `at` in direction `d` (distances from `at`): the
+ * walls a through hole passes. The mesh gives the candidate surface crossings; the exact B-rep
+ * classifies the middle of each stretch between two crossings, so a ray through mesh edges or
+ * vertices still counts right.
+ */
+function wallsAlong(target: Solid, mesh: { positions: Float32Array; indices: Uint32Array }, at: Vec3, d: Vec3): { start: number; end: number }[] {
+  const { positions: P, indices: I } = mesh;
+  const hits: number[] = [];
+  for (let i = 0; i < I.length; i += 3) {
+    const a = I[i] * 3;
+    const b = I[i + 1] * 3;
+    const c = I[i + 2] * 3;
+    // Möller-Trumbore
+    const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2];
+    const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
+    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-12) continue; // parallel to the triangle
+    const inv = 1 / det;
+    const tx = at[0] - P[a], ty = at[1] - P[a + 1], tz = at[2] - P[a + 2];
+    const u = (tx * px + ty * py + tz * pz) * inv;
+    if (u < -1e-6 || u > 1 + 1e-6) continue;
+    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+    const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+    if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+    const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+    if (t > -0.5) hits.push(t); // from the 0.5 mm lead-in on
+  }
+  hits.sort((x, y) => x - y);
+  const cuts = hits.filter((t, i) => i === 0 || t - hits[i - 1] > 1e-3);
+  const walls: { start: number; end: number }[] = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const mid = (cuts[i] + cuts[i + 1]) / 2;
+    if (cuts[i + 1] - cuts[i] < 0.05) continue; // a sliver between two mesh crossings of one surface
+    if (target.classifyPoint([at[0] + d[0] * mid, at[1] + d[1] * mid, at[2] + d[2] * mid]) !== "inside") continue;
+    const last = walls[walls.length - 1];
+    if (last && Math.abs(last.end - cuts[i]) < 1e-3) last.end = cuts[i + 1];
+    else walls.push({ start: Math.max(0, cuts[i]), end: cuts[i + 1] });
+  }
+  return walls;
+}
+
+/** A point inside a loop to probe from: its `center`, else the mean of its points. */
+function loopProbePoint(loop: LoopSpec): Vec2 {
+  const l = loop as { center?: readonly number[]; points?: readonly unknown[] };
+  if (l.center) return [l.center[0], l.center[1]];
+  const pts = (l.points ?? [])
+    .map((p) => (Array.isArray(p) ? p : (p as { at?: number[] }).at))
+    .filter((p): p is number[] => Array.isArray(p) && typeof p[0] === "number");
+  if (pts.length === 0) return [0, 0];
+  return [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+}
+
 /** The world point of `[u, v]` on a face frame. */
 function onFrame(frame: { origin: Vec3; x: Vec3; y: Vec3 }, [u, v]: Vec2): Vec3 {
   return [
@@ -1721,6 +1775,9 @@ function* evaluateRecipe(
               // The hole's radius, to tell a hole started in the air from one enlarging a bore
               const holeRadius =
                 (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
+              // A through hole (no depth) cuts everything along its axis: tessellate once to find
+              // the walls it passes, so drilling one wall of a hollow part through both is seen
+              const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
               for (const pt of points) {
                 const next = acc.hole({
                   at: pt,
@@ -1746,6 +1803,16 @@ function* evaluateRecipe(
                   stepWarnings.push(
                     `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
                   );
+                }
+                if (mesh) {
+                  const walls = wallsAlong(target, mesh, pt, d);
+                  if (walls.length > 1) {
+                    const first = Math.ceil((walls[0].end + 0.5) * 10) / 10;
+                    const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
+                    stepWarnings.push(
+                      `the through hole at ${where} goes through ${walls.length} walls with air between them: a hole without \`depth\` cuts everything along its axis. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``,
+                    );
+                  }
                 }
               }
               // One volume check for the whole step (per hole it would cost a measure each)
@@ -1796,10 +1863,23 @@ function* evaluateRecipe(
               const size = target.measure().bounds.size;
               depth = Math.hypot(size[0], size[1], size[2]) + 10;
             }
+            const outer = resolveLoop(step.outer, params);
+            if (step.depth === undefined) {
+              // Through everything behind the face: in a hollow part also the far wall
+              const [u, v] = loopProbePoint(outer);
+              const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, [u, v]), [-frame.normal[0], -frame.normal[1], -frame.normal[2]]);
+              if (walls.length > 1) {
+                const first = Math.ceil((walls[0].end + 0.5) * 10) / 10;
+                const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
+                stepWarnings.push(
+                  `the pocket without \`depth\` goes through ${walls.length} walls with air between them (at [${round2(u)}, ${round2(v)}] on the face): it cuts everything behind the face. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``,
+                );
+              }
+            }
             const tool = Solid.extrude(
               {
                 plane: { origin: frame.origin, x: frame.x, y: frame.y },
-                outer: resolveLoop(step.outer, params),
+                outer,
                 holes: step.holes?.map((h) => resolveLoop(h, params)),
               },
               -(depth + 0.5),

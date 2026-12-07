@@ -350,7 +350,7 @@ Drills round holes: through, blind, counterbored or countersunk, by metric size 
 | `diameter` | [number \| expr](#numexpr) |  |  | Hole diameter, mm; overrides `size`. One of `diameter` or `size` is required. |
 | `size` | [metric size](#metricsize) |  |  | Metric screw size; diameter from `fit`. |
 | `fit` | [fit](#holefit) |  | `"normal"` | Clearance class for `size`. |
-| `depth` | [number \| expr](#numexpr) |  |  | Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`. |
+| `depth` | [number \| expr](#numexpr) |  |  | Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5. |
 | `counterbore` | boolean \| { diameter, depth } |  |  | `true` = the socket-head counterbore of `size` (M3: 6.2 mm wide, 3.2 mm deep; needs `size`), or `{ diameter, depth }`. |
 | `counterbore.diameter` | [number \| expr](#numexpr) | yes |  | Counterbore diameter, mm. |
 | `counterbore.depth` | [number \| expr](#numexpr) | yes |  | Counterbore depth from `at`, mm. |
@@ -423,7 +423,7 @@ Cuts a profile into a planar face of the body: a pocket to `depth`, or through e
 | `face` | [face selector](#faceselector) | yes |  | The planar face it is cut into (one plane). |
 | `outer` | [loop](#loopspec) | yes |  | Outline on the face, in face coordinates. |
 | `holes` | [loop](#loopspec)[] |  |  | Islands left standing inside the outline. |
-| `depth` | [number \| expr](#numexpr) |  |  | Depth from the face, > 0, mm. Omit to cut through everything behind the face (note: in a hollow part also the far wall). |
+| `depth` | [number \| expr](#numexpr) |  |  | Depth from the face, > 0, mm. Omit to cut through everything behind the face: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5. |
 
 Examples:
 

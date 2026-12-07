@@ -495,3 +495,43 @@ describe("regressions from the reviews", () => {
     expect(h.getModel("bad")).toBeUndefined();
   });
 });
+
+describe("through cuts in hollow parts, and wrapped values", () => {
+  // 40 x 30 x 10, open top, 1 mm walls: the front wall is y = -15..-14, the back wall y = 14..15
+  const hollow = (steps: CadRecipe["steps"]) =>
+    plate([{ op: "shell", id: "open", target: "base", openFaces: "top", thickness: -1 }, ...steps]);
+
+  test("a hole or pocket without depth through two walls warns, with the depths for one or all", () => {
+    const { res, out } = build(hollow([{ op: "hole", id: "h", target: "open", face: "front", at: [0, 5], diameter: 3 }]));
+    expect(res.warnings).toEqual([
+      { stepId: "h", op: "hole", message: expect.stringContaining("goes through 2 walls") },
+    ]);
+    expect(res.warnings[0].message).toContain("`depth: 1.5`");
+    expect(res.warnings[0].message).toContain("`depth: 30.5`");
+    expect(out.classifyPoint([0, 14.5, 5])).toBe("outside"); // the back wall was drilled too
+    const pocket = build(
+      hollow([{ op: "pocket", id: "p", target: "open", face: "front", outer: { kind: "rect", width: 6, height: 4, center: [0, 5] } }]),
+    ).res;
+    expect(pocket.warnings.map((w) => w.message.split(":")[0])).toEqual(["the pocket without `depth` goes through 2 walls with air between them (at [0, 5] on the face)"]);
+  });
+
+  test("with a depth, or through one wall, no warning", () => {
+    for (const depth of [1.5, 30.5]) {
+      const { res, out } = build(hollow([{ op: "hole", id: "h", target: "open", face: "front", at: [0, 5], diameter: 3, depth }]));
+      expect(res.warnings).toEqual([]);
+      expect(out.classifyPoint([0, 14.5, 5])).toBe(depth > 30 ? "outside" : "inside");
+    }
+    // A solid block: one wall however long
+    expect(build(plate([{ op: "hole", id: "h", target: "base", face: "front", at: [0, 5], diameter: 3 }])).res.warnings).toEqual([]);
+  });
+
+  test("an object around a valid plain value names the plain value", () => {
+    const issues = (step: Record<string, unknown>) =>
+      validateRecipe({ steps: [{ op: "box", id: "base", size: [1, 1, 1] }, step] }).errors.map((e) => e.message);
+    expect(issues({ op: "shell", id: "s", target: "base", openFaces: { kind: "top" }, thickness: -1 })[0]).toStartWith(
+      'Give "top" itself, not `{ kind: "top" }`',
+    );
+    // A real mistake inside an object form keeps its precise message
+    expect(issues({ op: "shell", id: "s", target: "base", openFaces: { normal: [0, 0] }, thickness: -1 })[0]).toContain("at least 3 items");
+  });
+});

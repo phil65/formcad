@@ -2,6 +2,15 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+From the first eval run with Claude Haiku 5.5 over ACP.
+
+### Added
+- Build warning for a `hole` or `pocket` without `depth` that passes through more than one wall with air between them (a hole through the front wall of an enclosure that also drills the back wall). It names the `depth` for the first wall and the one for all walls.
+- A value wrapped in an object (`openFaces: { kind: "top" }`) gets the message `Give "top" itself, not { kind: "top" }` instead of what the closest object form misses.
+- `eval/`: `--agent acp` runs a local ACP agent (Claude Code through `claude-agent-acp`, on the subscription login) with the same tools, manual and instructions; acp-web as dev dependency.
+
 ## [0.8.0] - 2026-12-07
 
 Driven by a small agent eval (`eval/`) and the bug list from writing the agent manual: fewer ways for an agent to build something else than the recipe says, and less to send and read per call.

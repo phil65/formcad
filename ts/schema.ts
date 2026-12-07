@@ -1208,7 +1208,7 @@ export const CAD_RECIPE_SCHEMA = {
             fit: { $ref: "#/definitions/holeFit", default: "normal", description: "Clearance class for `size`." },
             depth: {
               $ref: "#/definitions/numExpr",
-              description: "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`.",
+              description: "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5.",
             },
             counterbore: {
               oneOf: [
@@ -1282,7 +1282,7 @@ export const CAD_RECIPE_SCHEMA = {
             face: { $ref: "#/definitions/faceSelector", description: "The planar face it is cut into (one plane)." },
             outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
             holes: { type: "array", items: { $ref: "#/definitions/loopSpec" }, description: "Islands left standing inside the outline." },
-            depth: { $ref: "#/definitions/numExpr", description: "Depth from the face, > 0, mm. Omit to cut through everything behind the face (note: in a hollow part also the far wall)." },
+            depth: { $ref: "#/definitions/numExpr", description: "Depth from the face, > 0, mm. Omit to cut through everything behind the face: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5." },
           },
         },
         {
@@ -1822,6 +1822,31 @@ function formName(root: JsonSchemaNode, node: JsonSchemaNode): string {
   return ref ?? "a value";
 }
 
+/**
+ * For an object that fits no form: one of its own values that is itself a valid non-object form
+ * (`{ kind: "top" }` holding "top"), else undefined.
+ */
+function wrappedPlainValue(
+  root: JsonSchemaNode,
+  candidates: readonly JsonSchemaNode[],
+  val: unknown,
+): { key: string; value: unknown } | undefined {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return undefined;
+  const plain = candidates.filter((c) => {
+    const n = c.$ref ? resolveRef(root, c.$ref) : c;
+    return n.type !== "object" && !(n.oneOf && n.oneOf.every((v) => (v.$ref ? resolveRef(root, v.$ref) : v).type === "object"));
+  });
+  for (const [key, value] of Object.entries(val as Record<string, unknown>)) {
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    for (const c of plain) {
+      const sub: RecipeValidationIssue[] = [];
+      validateNode(root, c, value, "", sub);
+      if (sub.length === 0) return { key, value };
+    }
+  }
+  return undefined;
+}
+
 function describeValue(val: unknown): string {
   if (Array.isArray(val)) return `an array of ${val.length}`;
   if (val === null) return "null";
@@ -1882,7 +1907,16 @@ function validateNode(
       }
     }
     if (matchCount === 1) return;
-    if (matchCount > 1) {
+    // An object wrapped around a valid plain value (`{ kind: "top" }` for "top"): say so, not
+    // what the closest object form misses
+    const wrapped = matchCount === 0 ? wrappedPlainValue(root, candidates, val) : undefined;
+    if (wrapped) {
+      const forms = candidates.map((c) => formName(root, c));
+      out.push({
+        path,
+        message: `Give ${JSON.stringify(wrapped.value)} itself, not \`{ ${wrapped.key}: ${JSON.stringify(wrapped.value)} }\` (expected ${forms.join(", or ")})`,
+      });
+    } else if (matchCount > 1) {
       out.push({ path, message: "Value matched multiple schema variants" });
     } else if (best?.deep) {
       out.push(...best.errors);

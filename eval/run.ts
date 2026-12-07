@@ -236,7 +236,11 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
           }
           if (name === "read_manual") {
             result.manualReads.push(
-              Array.isArray(args.sections) && args.sections.length > 0 ? `[${args.sections.join(",")}]` : String(args.file ?? ""),
+              Array.isArray(args.sections) && args.sections.length > 0
+                ? `[${args.sections.join(",")}]`
+                : Array.isArray(args.examples) && args.examples.length > 0
+                  ? `example [${args.examples.join(",")}]`
+                  : String(args.file ?? ""),
             );
           }
           if (name === "build_recipe" && !isError) {
@@ -282,7 +286,7 @@ function report(results: TaskResult[]) {
   const lines = [
     `# Eval ${opts.label}`,
     "",
-    `Model \`${opts.model}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files or single sections)" : "the harness's read_manual (whole files only)"}.`,
+    `Model \`${opts.model}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files, single sections or examples)" : "the harness's read_manual (whole files only)"}.`,
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; $${sum((r) => r.costUsd).toFixed(3)}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",

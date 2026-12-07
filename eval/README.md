@@ -38,23 +38,28 @@ cost) across runs only where the difference is clear.
 | --- | --- | --- | --- |
 | `baseline` | 0.7.6 | harness (whole files) | Before the agent API overhaul. Graded when recorded with the first graders; `regrade.ts` passes it on the stricter ones too |
 | `overhaul` | 0.8.0 | server (files or sections) | After the overhaul |
+| `patch-hint` | 0.8.0 | server (files, sections or examples) | `build_recipe` spells out the patch call; single examples |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
 
-### baseline → overhaul (gemini-3.8-flash, one run per task)
+### baseline → overhaul → patch-hint (gemini-3.8-flash, one run per task)
 
-| | baseline (0.7.6) | overhaul (0.8.0) |
-| --- | --- | --- |
-| Tasks passed / checks | 3/3, all (98/98 when regraded) | 3/3, 98/98 |
-| Builds (failed) | 10 (3) | 8 (1) |
-| First build ok | 2/3 | 3/3 |
-| LLM calls | 21 | 29 |
-| Tokens | 598,864 | 527,231 |
-| Cost | $0.243 | $0.226 |
+| | baseline (0.7.6) | overhaul | patch-hint |
+| --- | --- | --- | --- |
+| Tasks passed / checks | 3/3, all (98/98 when regraded) | 3/3, 98/98 | 3/3, 98/98 |
+| Builds (failed) | 10 (3) | 8 (1) | 7 (0) |
+| First build ok | 2/3 | 3/3 | 3/3 |
+| LLM calls | 21 | 29 | 20 |
+| Tokens | 598,864 | 527,231 | 335,353 |
+| Cost | $0.243 | $0.226 | $0.191 |
 
 The failed builds in the baseline were parameters in the "wrong" key order (now resolved by
 dependency); the one in the overhaul is a step without its `target`. The agents read single
 sections instead of all of operations.md, but make more calls: in box-lid the agent spent 6 calls
 on section previews and asked `read_manual` for a tool's name (now answered with the tool's
 parameters).
+
+In patch-hint the enclosure agent changed its stored model with patches (`upsertStep`,
+`setOutputs`) for the first time, and two agents read the one example they needed instead of all
+of examples.md. No build failed.

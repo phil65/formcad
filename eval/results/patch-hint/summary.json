@@ -1,0 +1,89 @@
+{
+  "label": "patch-hint",
+  "model": "google/gemini-3.8-flash",
+  "formcad": "0.8.0",
+  "results": [
+    {
+      "id": "plate",
+      "manualTool": "server",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 5,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 1,
+        "compare_variants": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,fillet,hole,pocket,loopSpec]",
+        "[faceSelector]"
+      ],
+      "promptTokens": 52339,
+      "completionTokens": 3189,
+      "costUsd": 0.0362469,
+      "seconds": 30.1
+    },
+    {
+      "id": "enclosure",
+      "manualTool": "server",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": true,
+      "checksPassed": 48,
+      "checksTotal": 48,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 5,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[shell,fillet,hole,box,cylinder]",
+        "example [enclosure with lid]"
+      ],
+      "promptTokens": 97211,
+      "completionTokens": 6507,
+      "costUsd": 0.07465650000000001,
+      "seconds": 49.5
+    },
+    {
+      "id": "box-lid",
+      "manualTool": "server",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 28,
+      "checksTotal": 28,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": 10,
+      "toolCalls": {
+        "read_manual": 5,
+        "build_recipe": 4
+      },
+      "builds": 4,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[shell,box,style]",
+        "example [enclosure with lid]",
+        "[union]",
+        "errors-and-traps.md",
+        "[loopSpec,profileSpec]"
+      ],
+      "promptTokens": 168086,
+      "completionTokens": 8021,
+      "costUsd": 0.080111925,
+      "seconds": 69.3
+    }
+  ]
+}

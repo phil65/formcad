@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.7.6] - 2026-12-07
 
 ### Added
 - Agent manual in `docs/agent/` (shipped in the npm package): `SKILL.md`, an Agent Skill (`name: formcad`) with the plan, build and verify workflow for formcad's CLI and MCP tools, red flags and a map of the references; and host-neutral references in `docs/agent/references/`: the recipe language (`recipes.md`), every operation (`operations.md`, generated from the schema), profiles, planes and paths, selectors, placement and patterns, holes, standard parts and text, error messages with their fixes and the mistakes that raise none, build times, and eight worked examples. The test suite builds every recipe in the manual (and checks the stated sizes) and runs its MCP calls.

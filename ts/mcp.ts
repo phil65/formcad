@@ -34,6 +34,7 @@ import {
   type Solid,
   version,
 } from "./solid.js";
+import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
 import { formatStepTrace, summarizeScene } from "./summary.js";
 import { measureBetweenFaces } from "./three.js";
 
@@ -282,6 +283,14 @@ const MCP_TOOLS = [
           type: "boolean",
           description:
             "List every step in one line: its body's size, min corner, volume, and the volume it added or removed against its first input (default true; false leaves it out). Shows which step did not do what the plan says.",
+        },
+        paramCheck: {
+          oneOf: [
+            { type: "boolean" },
+            { type: "object", additionalProperties: { type: "number" } },
+          ],
+          description:
+            "Builds the recipe once more with every numeric param +20 % (angles and counts kept) and reports what breaks there: the build fails, an `expect` with param expressions no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
         },
         maxFaces: {
           type: "integer",
@@ -647,6 +656,28 @@ function textResult(text: string, isError = false) {
 /** Tool arguments that carry a whole recipe (a JSON object). */
 const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
 
+/**
+ * `build_recipe`'s param check as text: `undefined` when it is off or has nothing to vary. It
+ * never throws: a check that can't run says so in its line, the build stands.
+ */
+function runParamCheck(
+  recipe: CadRecipe,
+  option: unknown,
+  opts: Omit<ParamCheckOptions, "values">,
+): string | undefined {
+  if (option === false) return undefined;
+  const values =
+    option && typeof option === "object" && !Array.isArray(option)
+      ? (option as Record<string, number>)
+      : undefined;
+  if (!values && !hasNumericParams(recipe)) return undefined;
+  try {
+    return checkParams(recipe, { ...opts, values })?.summary;
+  } catch (err) {
+    return `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`;
+  }
+}
+
 function formatToolError(err: unknown): string {
   if (err instanceof FormCadError) {
     const parts = [`[${err.code}] ${err.message}`];
@@ -925,6 +956,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   : res.outputs[0].projectSvg(view, { showHidden: dOpts.showHidden ?? true }).svg;
             }
 
+            const paramCheckText = runParamCheck(recipe, args.paramCheck, {
+              paramOverrides,
+              assets: stepAssets,
+              base: res,
+            });
+
             // The summaries once, then only what they don't say (no JSON copy of them)
             const lines = [
               summary,
@@ -938,6 +975,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ...(res.stepTrace ? ["", formatStepTrace(res.stepTrace)] : []),
               "",
               analysis.summary,
+              ...(paramCheckText ? ["", paramCheckText] : []),
               "",
               resent
                 ? `Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`); retyping a recipe is how steps lose fields.`

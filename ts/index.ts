@@ -63,6 +63,14 @@ export {
   type MetricFastenerSpec,
   type MetricSize,
 } from "./holes.js";
+export {
+  checkParams,
+  defaultParamVariant,
+  hasNumericParams,
+  type ParamCheckIssue,
+  type ParamCheckOptions,
+  type ParamCheckResult,
+} from "./param-check.js";
 export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.js";
 export {
   bearing,

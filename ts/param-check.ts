@@ -1,0 +1,457 @@
+/// <reference lib="esnext.disposable" preserve="true" />
+/**
+ * The parameter check: builds a recipe once more at changed parameter values and says what went
+ * wrong there (the variant fails, `expect` no longer holds, outputs now overlap, an output stayed
+ * put while the rest moved). A model can look right at its given values and still have a plain
+ * number where an expression belongs; this is how an agent finds out without rebuilding by hand.
+ */
+import { FormCadError, GeometryError, ValidationError } from "./errors.js";
+import {
+  type CadRecipe,
+  type NumExpr,
+  type RecipeStep,
+  type RecipeWarning,
+  resolveParams,
+  runRecipe,
+} from "./recipe.js";
+import type { Solid } from "./solid.js";
+import type { BoundsInfo } from "./types.js";
+
+/** How much the default variant scales every numeric parameter. */
+const DEFAULT_FACTOR = 1.2;
+/** Two bounds coordinates closer than this are equal, mm. */
+const TOL = 0.01;
+/** At most this many issue lines; the rest are counted. */
+const MAX_LINES = 6;
+
+export interface ParamCheckOptions {
+  /**
+   * The parameter values to check, instead of the default variant (every numeric parameter
+   * +20 %, angles and integer counts kept). Names must be parameters of the recipe.
+   */
+  values?: Readonly<Record<string, number>>;
+  /** The overrides the base build used (`runRecipe`'s `paramOverrides`); the variant starts from them. */
+  paramOverrides?: Readonly<Record<string, number>>;
+  /** Named STEP assets for `importStep` steps, as for `runRecipe`. */
+  assets?: Readonly<Record<string, string>>;
+  /**
+   * The base build's outputs and warnings when the caller has built the recipe already (they
+   * stay the caller's: nothing here disposes them). Without it the recipe is built here first.
+   */
+  base?: { readonly outputs: readonly Solid[]; readonly warnings: readonly RecipeWarning[] };
+}
+
+export interface ParamCheckIssue {
+  /**
+   * `error`: the variant fails to build; `outputs`: it has another number of outputs;
+   * `warning`: a build warning (or an `expect` mismatch) only at the variant's values;
+   * `overlap`: two outputs that were apart now intersect; `relation`: two outputs whose
+   * bounds lined up (or one on an origin plane) no longer do; `unchanged`: an output stayed
+   * exactly as it was while the others changed.
+   */
+  kind: "error" | "outputs" | "warning" | "overlap" | "relation" | "unchanged";
+  message: string;
+}
+
+export interface ParamCheckResult {
+  /** The parameters the variant changed, with the values it used. */
+  values: Record<string, number>;
+  /** How the values were chosen: `"all params +20%"` (the default) or `"given values"`. */
+  variant: string;
+  /** Numeric parameters the default variant left alone: angles, and integers used as counts. */
+  kept: string[];
+  issues: ParamCheckIssue[];
+  /** A few lines for an agent: one line when nothing is wrong. */
+  summary: string;
+}
+
+const IDENT = /[A-Za-z_][A-Za-z0-9_]*/g;
+const ANGLE_KEY = /deg$|angle/i;
+const COUNT_KEY = /^count\d*$/;
+
+function identifiers(expr: unknown, names: ReadonlySet<string>): string[] {
+  if (typeof expr !== "string") return [];
+  return (expr.match(IDENT) ?? []).filter((id) => names.has(id));
+}
+
+/** The parameters referenced in angle fields (`angleDeg`, ...) and in pattern counts, with the parameters they are computed from. */
+function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<string> } {
+  const raw = recipe.params ?? {};
+  const names = new Set(Object.keys(raw));
+  const angles = new Set<string>();
+  const counts = new Set<string>();
+  const mark = (value: unknown, into: Set<string>) => {
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) for (const id of identifiers(item, names)) into.add(id);
+  };
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    for (const [key, value] of Object.entries(node)) {
+      if (ANGLE_KEY.test(key)) mark(value, angles);
+      else if (COUNT_KEY.test(key)) mark(value, counts);
+      walk(value);
+    }
+  };
+  walk(recipe.steps);
+  // A parameter computed from others passes its use on to them
+  for (const set of [angles, counts]) {
+    const queue = [...set];
+    while (queue.length > 0) {
+      const name = queue.pop() as string;
+      for (const id of identifiers(raw[name], names)) {
+        if (!set.has(id)) {
+          set.add(id);
+          queue.push(id);
+        }
+      }
+    }
+  }
+  return { angles, counts };
+}
+
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/**
+ * The default variant of `checkParams`: every parameter the recipe gives as a plain number (or
+ * that `paramOverrides` sets) scaled by +20 %. Parameters written as expressions are left out:
+ * they follow the others. Angles (used in a `...Deg` / `angle` field) are kept, a changed angle
+ * turns parts out of place; so are integers used as pattern counts (a changed count is a
+ * different design, not a drift). Zeros stay zero.
+ */
+export function defaultParamVariant(
+  recipe: CadRecipe,
+  paramOverrides: Readonly<Record<string, number>> = {},
+): { values: Record<string, number>; kept: string[] } {
+  const raw = recipe.params ?? {};
+  const base = resolveParams(raw, paramOverrides);
+  const { angles, counts } = paramKinds(recipe);
+  const values: Record<string, number> = {};
+  const kept: string[] = [];
+  for (const name of Object.keys(raw)) {
+    const numeric = typeof raw[name] === "number" || Object.hasOwn(paramOverrides, name);
+    if (!numeric) continue;
+    const v = base[name];
+    if (angles.has(name) || (counts.has(name) && Number.isInteger(v))) {
+      kept.push(name);
+      continue;
+    }
+    if (v === 0) continue;
+    values[name] = round6(v * DEFAULT_FACTOR);
+  }
+  return { values, kept };
+}
+
+/** Whether the recipe has a parameter given as a plain number (what the default variant changes). */
+export function hasNumericParams(recipe: CadRecipe): boolean {
+  return Object.values(recipe.params ?? {}).some((v) => typeof v === "number");
+}
+
+/**
+ * The recipe with the `expect` checks that use no parameter left out: a plain volume or size
+ * can't hold at other values, so at the variant it would only be noise.
+ */
+function withParametricExpects(recipe: CadRecipe): CadRecipe {
+  const names = new Set(Object.keys(recipe.params ?? {}));
+  const usesParam = (v: NumExpr | readonly NumExpr[] | undefined): boolean =>
+    v !== undefined && (Array.isArray(v) ? v : [v]).some((item) => identifiers(item, names).length > 0);
+  let changed = false;
+  const steps = recipe.steps.map((step): RecipeStep => {
+    const expect = step.expect;
+    if (!expect) return step;
+    const next = { ...expect };
+    if (next.size && !usesParam(next.size)) delete next.size;
+    if (next.min && !usesParam(next.min)) delete next.min;
+    if (next.volume !== undefined) {
+      const approx = typeof next.volume === "object" ? next.volume.approx : next.volume;
+      if (!usesParam(approx)) delete next.volume;
+    }
+    if (Object.keys(next).length === Object.keys(expect).length) return step;
+    changed = true;
+    return { ...step, expect: next } as RecipeStep;
+  });
+  return changed ? { ...recipe, steps } : recipe;
+}
+
+const fmt = (v: number) => {
+  const r = Math.round(v * 100) / 100;
+  return String(r === 0 ? 0 : r);
+};
+
+/** A warning without its numbers, to tell a new warning from one the base build had too. */
+const warningKey = (w: RecipeWarning) => `${w.stepId}|${w.message.replace(/-?\d+(\.\d+)?/g, "#")}`;
+
+function oneLineError(err: unknown): string {
+  const message = (err instanceof Error ? err.message : String(err)).split("\n")[0];
+  if (err instanceof FormCadError) {
+    const step = err.stepId && !message.includes(`"${err.stepId}"`) ? ` (step "${err.stepId}")` : "";
+    return `[${err.code}] ${message}${step}`;
+  }
+  return message;
+}
+
+function boxesOverlap(a: BoundsInfo, b: BoundsInfo): boolean {
+  return [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-6 && b.min[i] < a.max[i] - 1e-6);
+}
+
+/** The volume two bodies share (0 when their boxes are apart or the kernel can't intersect them). */
+function overlapVolume(a: Solid, b: Solid): number {
+  if (!boxesOverlap(a.measure().bounds, b.measure().bounds)) return 0;
+  try {
+    const inter = a.intersect(b);
+    try {
+      const v = inter.measure().volume;
+      return v > 1e-4 ? v : 0;
+    } finally {
+      inter.dispose();
+    }
+  } catch (err) {
+    if (err instanceof GeometryError) return 0;
+    throw err;
+  }
+}
+
+interface OutputShape {
+  name: string;
+  bounds: BoundsInfo;
+  volume: number;
+}
+
+const AXES = ["x", "y", "z"] as const;
+const FEATURES = ["min", "max", "centre"] as const;
+type Feature = (typeof FEATURES)[number];
+
+function feature(b: BoundsInfo, axis: number, f: Feature): number {
+  return f === "min" ? b.min[axis] : f === "max" ? b.max[axis] : (b.min[axis] + b.max[axis]) / 2;
+}
+
+const HINT = "check for a plain number that should be an expression";
+
+/** ` ("Left wheel" x centre stayed at -36)` when one of the two outputs did not move along `axis` (off the origin plane). */
+function centreStayed(
+  base: readonly OutputShape[],
+  variant: readonly OutputShape[],
+  pair: readonly number[],
+  axis: number,
+): string {
+  for (const k of pair) {
+    const c0 = feature(base[k].bounds, axis, "centre");
+    const c1 = feature(variant[k].bounds, axis, "centre");
+    // a centre on the origin plane stays there when the part is centred: that says nothing
+    if (Math.abs(c0) > TOL && Math.abs(c1 - c0) <= TOL) return ` ("${base[k].name}" ${AXES[axis]} centre stayed at ${fmt(c1)})`;
+  }
+  return "";
+}
+
+/**
+ * Lines up the outputs' bounds at the given values and at the variant's: two outputs whose
+ * coordinates were equal (a wheel flush with the axle end, a lid on its box) and no longer are,
+ * or an output that sat on an origin plane and left it. One line per pair of outputs, naming the
+ * one that stayed put when the other moved. Outputs marked in `skip` are left out.
+ */
+function relationIssues(
+  base: readonly OutputShape[],
+  variant: readonly OutputShape[],
+  skip: readonly boolean[],
+): ParamCheckIssue[] {
+  const issues: ParamCheckIssue[] = [];
+  const withPair = new Set<number>();
+  for (let i = 0; i < base.length; i++) {
+    if (skip[i]) continue;
+    for (let j = i + 1; j < base.length; j++) {
+      if (skip[j]) continue;
+      let found: string | undefined;
+      let foundRank = Number.POSITIVE_INFINITY;
+      for (let axis = 0; axis < 3; axis++) {
+        for (const fi of FEATURES) {
+          for (const fj of FEATURES) {
+            const a0 = feature(base[i].bounds, axis, fi);
+            const b0 = feature(base[j].bounds, axis, fj);
+            if (Math.abs(a0 - b0) > TOL) continue;
+            if (Math.abs(a0) <= TOL && Math.abs(b0) <= TOL) continue; // both on the origin plane: checked below
+            const a1 = feature(variant[i].bounds, axis, fi);
+            const b1 = feature(variant[j].bounds, axis, fj);
+            if (Math.abs(a1 - b1) <= TOL) continue;
+            const aStayed = Math.abs(a1 - a0) <= TOL;
+            const bStayed = Math.abs(b1 - b0) <= TOL;
+            // a pair where one stayed put says most; then min / max before the centres
+            const rank = (aStayed !== bStayed ? 0 : 2) + (fi === "centre" || fj === "centre" ? 1 : 0);
+            if (rank >= foundRank) continue;
+            const A = `"${base[i].name}" ${AXES[axis]} ${fi}`;
+            const B = `"${base[j].name}" ${AXES[axis]} ${fj}`;
+            const [stay, stayV, move, moveV] = aStayed ? [A, a1, B, b1] : [B, b1, A, a1];
+            found =
+              aStayed !== bStayed
+                ? `${stay} stayed at ${fmt(stayV)} while ${move} moved to ${fmt(moveV)} (equal at the given values): ${HINT}`
+                : `${A} and ${B} were equal (${fmt(a0)}), now ${fmt(a1)} and ${fmt(b1)}${centreStayed(base, variant, [i, j], axis)}: ${HINT}`;
+            foundRank = rank;
+          }
+        }
+      }
+      if (found) {
+        issues.push({ kind: "relation", message: found });
+        withPair.add(i).add(j);
+      }
+    }
+  }
+  for (let i = 0; i < base.length; i++) {
+    if (skip[i] || withPair.has(i)) continue;
+    outer: for (let axis = 0; axis < 3; axis++) {
+      for (const f of FEATURES) {
+        const v0 = feature(base[i].bounds, axis, f);
+        const v1 = feature(variant[i].bounds, axis, f);
+        if (Math.abs(v0) <= TOL && Math.abs(v1) > TOL) {
+          issues.push({
+            kind: "relation",
+            message: `"${base[i].name}" ${AXES[axis]} ${f} was 0, now ${fmt(v1)}: ${HINT}`,
+          });
+          break outer;
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+function sameShape(a: OutputShape, b: OutputShape): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+  return (
+    near(a.volume, b.volume) &&
+    [0, 1, 2].every((i) => near(a.bounds.min[i], b.bounds.min[i]) && near(a.bounds.max[i], b.bounds.max[i]))
+  );
+}
+
+const shapeOf = (s: Solid): OutputShape => {
+  const m = s.measure();
+  return { name: s.name, bounds: m.bounds, volume: m.volume };
+};
+
+function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
+  const keptNote = result.kept.length > 0 ? `; kept ${result.kept.join(", ")}` : "";
+  if (result.issues.length === 0) {
+    return `Param check (${result.variant}${keptNote}): ok`;
+  }
+  const values = Object.entries(result.values)
+    .map(([k, v]) => `${k}=${fmt(v)}`)
+    .join(", ");
+  const n = result.issues.length;
+  const lines = [
+    `Param check (${result.variant}: ${values}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`,
+    ...result.issues.slice(0, MAX_LINES).map((issue) => `  - ${issue.message}`),
+  ];
+  if (n > MAX_LINES) lines.push(`  - ... ${n - MAX_LINES} more`);
+  lines.push("  (paramOverrides with these values builds the variant to look at it)");
+  return lines.join("\n");
+}
+
+/**
+ * Builds `recipe` once more at changed parameter values and compares the result with the
+ * base build: the variant fails, has warnings (an `expect` that uses parameters, evaluated with
+ * the new values) the base build didn't, outputs that were apart now overlap, outputs that lined
+ * up no longer do, or an output stayed exactly as it was while the others changed. That last pair
+ * is what a plain number where an expression belongs looks like.
+ *
+ * Returns `null` when there is nothing to vary (no numeric parameters and no `values`). A
+ * variant that fails to build is an issue, not an exception; unknown names in `values` are a
+ * `ValidationError`. The variant uses no cache and frees every solid it makes.
+ */
+export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}): ParamCheckResult | null {
+  const paramOverrides = options.paramOverrides ?? {};
+  let values: Record<string, number>;
+  let kept: string[] = [];
+  let variant: string;
+  if (options.values) {
+    const names = Object.keys(recipe.params ?? {});
+    for (const [name, value] of Object.entries(options.values)) {
+      if (!names.includes(name)) {
+        throw new ValidationError(
+          `paramCheck: "${name}" is not a parameter of the recipe (${names.length > 0 ? names.join(", ") : "it has none"})`,
+          { op: "checkParams" },
+        );
+      }
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new ValidationError(`paramCheck: "${name}" must be a finite number`, { op: "checkParams" });
+      }
+    }
+    values = { ...options.values };
+    variant = "given values";
+  } else {
+    ({ values, kept } = defaultParamVariant(recipe, paramOverrides));
+    variant = "all params +20%";
+  }
+  if (Object.keys(values).length === 0) return null;
+
+  const finish = (issues: ParamCheckIssue[]): ParamCheckResult => {
+    const result = { values, variant, kept, issues };
+    return { ...result, summary: formatSummary(result) };
+  };
+
+  const ownBase = options.base
+    ? undefined
+    : runRecipe(recipe, { paramOverrides, assets: options.assets });
+  try {
+    const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
+    let res: ReturnType<typeof runRecipe>;
+    try {
+      res = runRecipe(withParametricExpects(recipe), {
+        paramOverrides: { ...paramOverrides, ...values },
+        assets: options.assets,
+        validate: false,
+      });
+    } catch (err) {
+      return finish([{ kind: "error", message: `the build fails: ${oneLineError(err)}` }]);
+    }
+    try {
+      const issues: ParamCheckIssue[] = [];
+      const known = new Set(base.warnings.map(warningKey));
+      for (const w of res.warnings) {
+        if (!known.has(warningKey(w))) {
+          issues.push({ kind: "warning", message: `step "${w.stepId}" (${w.op}): ${w.message}` });
+        }
+      }
+      if (res.outputs.length !== base.outputs.length) {
+        issues.push({
+          kind: "outputs",
+          message: `${res.outputs.length} outputs instead of ${base.outputs.length}`,
+        });
+        return finish(issues);
+      }
+      for (let i = 0; i < res.outputs.length; i++) {
+        for (let j = i + 1; j < res.outputs.length; j++) {
+          const v = overlapVolume(res.outputs[i], res.outputs[j]);
+          if (v > 0 && overlapVolume(base.outputs[i], base.outputs[j]) === 0) {
+            issues.push({
+              kind: "overlap",
+              message: `"${res.outputs[i].name}" and "${res.outputs[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,
+            });
+          }
+        }
+      }
+      const before = base.outputs.map(shapeOf);
+      const after = res.outputs.map(shapeOf);
+      const unchanged = before.map((b, i) => sameShape(b, after[i]));
+      if (unchanged.every(Boolean)) {
+        issues.push({
+          kind: "unchanged",
+          message: `no output changed: the steps don't use the changed params (${HINT})`,
+        });
+      } else {
+        for (let i = 0; i < before.length; i++) {
+          if (unchanged[i]) {
+            issues.push({ kind: "unchanged", message: `"${before[i].name}": unchanged when params change: ${HINT}` });
+          }
+        }
+        // an unchanged output already has its line
+        issues.push(...relationIssues(before, after, unchanged));
+      }
+      return finish(issues);
+    } finally {
+      res.dispose();
+    }
+  } finally {
+    ownBase?.dispose();
+  }
+}

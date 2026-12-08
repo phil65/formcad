@@ -137,7 +137,7 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 
 - `size` and `min` (the bounding box min corner) compare within 0.05 mm; `solids` exactly.
 - `volume` is a number (within 5 %) or `{ approx, tol }`, `tol` in mm³ or as a percentage (`"10%"`).
-- Values may be expressions over `params`. Then they follow a parameter change, and the check still holds after one; plain numbers check that one size only.
+- Values may be expressions over `params`. Then they follow a parameter change, and the check still holds after one; plain numbers check that one size only. With expressions the [param check](#the-param-check) tests them at other values too: a `min` written as an expression (`["axleLength / 2 - wheelWidth", ...]`) catches a part placed with a plain number.
 - Put it on the steps that matter: after a union (one solid, the size), after the cuts (the volume), and on every output body.
 - Changing `expect` rebuilds nothing: it is not part of the step's cache key.
 
@@ -176,3 +176,20 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 - A `union` adds less than the added body when they overlap (the 0.5 mm embedding). It never adds more.
 - `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
 - `[1 warning]` marks steps with a warning; the warnings themselves are listed above the trace.
+
+## The param check
+
+A model can look right at its given values and still have a plain number where an expression belongs: a wheel moved by `36` instead of `"axleLength / 2 - wheelWidth / 2"` sits at the axle end until the axle gets longer. MCP `build_recipe` therefore builds every recipe with numeric params once more, at changed values, and adds one section at the end:
+
+```text
+Param check (all params +20%: axleLength=96, axleDia=7.2, wheelDia=48, wheelWidth=9.6, clearance=0.24): 2 issues
+  - "Axle" x min and "Left wheel" x min were equal (-40), now -48 and -40.8 ("Left wheel" x centre stayed at -36): check for a plain number that should be an expression
+  - "Axle" x max and "Right wheel" x max were equal (40), now 48 and 40.8 ("Right wheel" x centre stayed at 36): check for a plain number that should be an expression
+  (paramOverrides with these values builds the variant to look at it)
+```
+
+- The default variant scales every param given as a plain number by +20 %. Params written as expressions follow the others; angles (used in a `...Deg` field) and integer params used as pattern `count`s stay as they are.
+- It reports: the variant fails to build (the error, one line); warnings only the variant has, `expect` included (its values evaluated with the new params; an `expect` value without any param is left out there); outputs that were apart and now overlap; outputs whose bounds lined up (a face flush with another output's, a common centre, an origin plane) and no longer do; outputs that did not change at all while others did.
+- When nothing is wrong it is one line: `Param check (all params +20%): ok`.
+- `paramCheck: { "axleLength": 120 }` checks those values instead; `paramCheck: false` turns it off. It never fails the build and is not stored: the model, the cache and the result stay those of the given values.
+- In code: `checkParams(recipe, { base, paramOverrides, values })` returns the same as data (`issues`, `values`, `summary`).

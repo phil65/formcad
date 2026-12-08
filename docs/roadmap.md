@@ -57,6 +57,31 @@ formcad tracks them itself. springrep (see [kernel.md](kernel.md)) names every f
 that made it, a model to look at. The biggest of these three, and it depends on what the kernel can
 report.
 
+## Partial results when a step fails
+
+**Idea:** `runRecipe(recipe, { partialOnError: true })` would not throw on a geometry or selector
+error at step K. It would return the bodies of steps 1..K-1, the failing step and its error, and
+the step trace up to the failure. `outputs` would stay empty (exports and the BOM rely on it); the
+last good body would sit in its own field. MCP `build_recipe` would then show a summary of that body
+next to the error, and a viewer could show it instead of a blank screen. Validation errors happen
+before any step and would not be covered; a cancelled build would still throw.
+
+**Measured (2026-12-08):** in every recorded eval run, every failed build was a `VALIDATION_ERROR`
+(schema or expression), none a `GEOMETRY_ERROR` or `TOPOLOGY_SELECTOR_ERROR`. That holds for the
+three original tasks (`baseline` to `haiku-warnings`) and for the three harder ones added for this
+check (`bracket`: fillets after a union; `axle-wheels`: rotated parts and patterns around X;
+`sliding-lid`: cuts into several walls): `haiku-0.9`, 6 tasks, 1 failed build (a recipe sent as a
+string), and its first attempt, 5 tasks, 1 failed build (a misspelt key). The failures that cost
+agents something built cleanly but were wrong (a hole through the back wall, a lid overlapping its
+box, wheels that did not follow a parameter); the step trace and `expect` target those.
+
+**Not built.** The error already names the step and, for a selector, lists what the body has.
+
+**Reconsider** when eval runs show runtime errors: tasks where a selector or a fillet fails on a
+body the agent cannot see (imported STEP, long chains), or a model that fails more often than
+Haiku. A host viewer can get most of it today without the option: build the recipe cut off before
+the failing step (`steps.slice(0, k)`), which the cache makes cheap.
+
 ## Smaller traps still documented instead of removed
 
 - `XZ` / `FRONT` map sketch v to -Z (`errors-and-traps.md`): a named plane whose v points up would

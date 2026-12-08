@@ -167,6 +167,30 @@
         max-height: 90px;
         overflow: auto;
       }
+      .step-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 150px;
+        overflow: auto;
+        font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .step-list li {
+        display: flex;
+        gap: 8px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        cursor: pointer;
+        color: #94a3b8;
+      }
+      .step-list li:hover { background: #151c28; }
+      .step-list li.active { background: #1e2a3f; color: #e2e8f0; }
+      .step-list li .op { color: var(--muted); }
+      .step-list li .dv { margin-left: auto; }
+      .step-list li.warn .dv::after { content: " ⚠"; color: #f59e0b; }
+      .step-note { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 1em; }
+      .step-tools { display: flex; gap: 6px; align-items: center; }
+      .step-tools label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
       .summary {
         max-height: 145px;
         overflow: auto;
@@ -671,6 +695,18 @@
           <div id="errorBanner" class="error-banner"></div>
         </div>
 
+        <div class="section" id="stepsSection">
+          <div class="section-title">
+            <span>Steps</span>
+            <div class="step-tools">
+              <label title="Show what the selected step added (green) and removed (red) against its first input"><input type="checkbox" id="stepDeltaToggle" /> Delta</label>
+              <button id="stepFinalBtn" title="Show the outputs again">Final</button>
+            </div>
+          </div>
+          <ol id="stepList" class="step-list"></ol>
+          <div id="stepNote" class="step-note">Click a step to see its body.</div>
+        </div>
+
         <div class="section">
           <div class="section-title">
             <span>Exact B-Rep Inspector</span>
@@ -749,6 +785,7 @@
         decodeRecipeHash,
         disposeThreeObject,
         encodeRecipeHash,
+        formatPickForAgent,
         measureBetweenFaces,
       } from "./dist/three.js";
       import { createCadWorkerClient } from "./dist/worker.js";
@@ -826,11 +863,15 @@
       function getCurrentSelectionSummary() {
         if (selectedPicks.length === 0) return "";
         if (selectedPicks.length === 1 && selectedPicks[0].face) {
-          const f = selectedPicks[0].face;
-          const bits = [`${selectedPicks[0].body.name || "Body"} F${f.index} (${f.kind})`];
-          if (f.radius !== undefined) bits.push(`Ø=${fmt(f.radius * 2, 2)}mm`);
-          bits.push(`center=[${f.center.map((x) => fmt(x, 1)).join(",")}]`);
-          return bits.join(" ");
+          // What a recipe can use as it is (world point, normal, a near selector); the index last
+          const p = selectedPicks[0];
+          return formatPickForAgent({
+            point: p.point,
+            face: p.face,
+            normal: p.normal,
+            bodyName: p.body.name || undefined,
+            stepId: previewStepId ?? undefined,
+          });
         }
         if (selectedPicks.length === 2 && selectedPicks[0].face && selectedPicks[1].face) {
           const meas = measureBetweenFaces(selectedPicks[0].face, selectedPicks[1].face);
@@ -920,7 +961,14 @@
         const face = body?.topology?.faces?.[faceId];
         if (!body || faceId === undefined) return;
 
-        const pick = { body, faceId, face };
+        const n = hit.face?.normal;
+        const pick = {
+          body,
+          faceId,
+          face,
+          point: [hit.point.x, hit.point.y, hit.point.z],
+          normal: n ? [n.x, n.y, n.z] : undefined,
+        };
         if (measureMode || e.shiftKey) {
           if (selectedPicks.length === 1) {
             selectedPicks = [selectedPicks[0], pick];
@@ -1010,6 +1058,13 @@
       const redoBtn = document.getElementById("redoBtn");
       const materialSelect = document.getElementById("materialSelect");
       const designAroundBtn = document.getElementById("designAroundBtn");
+
+      const stepList = document.getElementById("stepList");
+      const stepNote = document.getElementById("stepNote");
+      const stepDeltaToggle = document.getElementById("stepDeltaToggle");
+      const stepFinalBtn = document.getElementById("stepFinalBtn");
+      /** The step shown in the viewport instead of the outputs (null: the outputs). */
+      let previewStepId = null;
 
       let currentParams = {};
       let lastBodies = [];
@@ -1214,7 +1269,73 @@
         if (viewMode === "2d" && typeof res.exported === "string") {
           drawingPane.innerHTML = res.exported;
         }
+        renderStepList(res);
       }
+
+      function fmtVolume(v) {
+        return Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : fmt(v, 1);
+      }
+
+      /** The step list from the build's trace; a diff of two recipes has none. */
+      function renderStepList(res) {
+        stepList.replaceChildren();
+        if (!res.stepTrace) {
+          stepNote.textContent = "No step list for a diff of two recipes.";
+          return;
+        }
+        res.stepTrace.forEach((t, i) => {
+          const li = document.createElement("li");
+          li.dataset.stepId = t.id;
+          if (t.id === previewStepId) li.classList.add("active");
+          if (t.warnings.length > 0) li.classList.add("warn");
+          const change =
+            t.volumeDelta !== undefined
+              ? `${t.volumeDelta >= 0 ? "+" : "−"}${fmtVolume(Math.abs(t.volumeDelta))}`
+              : fmtVolume(t.volume);
+          li.title = [
+            `${t.bounds.size.map((v) => fmt(v, 2)).join(" × ")} mm at [${t.bounds.min.map((v) => fmt(v, 2)).join(", ")}]`,
+            `${fmtVolume(t.volume)} mm³, ${t.solidCount} solid${t.solidCount === 1 ? "" : "s"}`,
+            `${fmt(t.durationMs, 1)} ms${t.cached ? " (cached)" : ""}`,
+            ...t.warnings,
+          ].join("\n");
+          const label = document.createElement("span");
+          label.textContent = `${i} ${t.id}`;
+          const op = document.createElement("span");
+          op.className = "op";
+          op.textContent = t.op;
+          const dv = document.createElement("span");
+          dv.className = "dv";
+          dv.textContent = `${change} mm³`;
+          li.append(label, op, dv);
+          stepList.append(li);
+        });
+        if (res.preview) {
+          const delta = res.preview.mode === "delta";
+          stepNote.textContent =
+            res.preview.note ??
+            (delta
+              ? `Step "${res.preview.stepId}": green added, red removed, grey kept.`
+              : `Step "${res.preview.stepId}": its body. Final shows the outputs.`);
+        } else {
+          stepNote.textContent = "Click a step to see its body.";
+        }
+        stepList.querySelector("li.active")?.scrollIntoView({ block: "nearest" });
+      }
+
+      stepList.addEventListener("click", (e) => {
+        const li = e.target.closest("li");
+        if (!li) return;
+        previewStepId = li.dataset.stepId === previewStepId ? null : li.dataset.stepId;
+        rebuild();
+      });
+      stepDeltaToggle.addEventListener("change", () => {
+        if (previewStepId) rebuild();
+      });
+      stepFinalBtn.addEventListener("click", () => {
+        if (!previewStepId) return;
+        previewStepId = null;
+        rebuild();
+      });
 
       async function rebuild() {
         importedStep = null;
@@ -1228,6 +1349,8 @@
           return;
         }
         showError("");
+        // A step that the edit removed: back to the outputs
+        if (previewStepId && !recipe.steps?.some((s) => s.id === previewStepId)) previewStepId = null;
         const baseline = diffMode ? resolveDiffBaseline() : null;
         setStatus(baseline ? "Computing B-Rep diff…" : "Evaluating B-Rep…", "busy");
         const t0 = performance.now();
@@ -1245,6 +1368,9 @@
                 includeAnalysis: true,
                 material: materialSelect.value,
                 exportFormat: viewMode === "2d" ? "svg" : undefined,
+                includeStepTrace: true,
+                previewStepId: previewStepId ?? undefined,
+                previewMode: stepDeltaToggle.checked ? "delta" : "solid",
               });
           if (seq !== buildSeq) return;
           applyWorkerResult(res, Math.round(performance.now() - t0));

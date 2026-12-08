@@ -20,7 +20,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - the parameters (overall size, wall, hole size, clearances);
 - placement: the part on z = 0, centred in X and Y;
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
-- the expected bounding box, and roughly the volume;
+- the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
 - the world point of every hole and every edge or face you will select.
 
 **Build** in stages, a few steps at a time for anything non-trivial: base and additions, then fillets and shell, then holes and patterns. A failing step names itself (`Step "x" (op): ...`): fix that step, don't rewrite the recipe.

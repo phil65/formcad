@@ -117,6 +117,30 @@ An output is named by its id in `outputs` (or the last step's id), unless a name
    7. text, then `style`.
 4. **Expected numbers:** the bounding box after each stage, and roughly the volume (a box minus holes is easy to estimate). Write down the world point of every hole and every edge or face you will select.
 
+## Expected numbers in the recipe
+
+Write the numbers of the plan into the recipe: `expect` on a step says what its body should measure, and the build checks it every time. A mismatch is a warning like the others (`step "part" (union): expected 1 solid, got 2`).
+
+```json recipe size=60x40x18
+{
+  "params": { "w": 60, "d": 40, "t": 10, "bossH": 8 },
+  "steps": [
+    { "op": "box", "id": "plate", "size": ["w", "d", "t"], "center": [true, true, false] },
+    { "op": "cylinder", "id": "bossRaw", "radius": 8, "height": "bossH + 0.5", "origin": [0, 0, "t - 0.5"] },
+    { "op": "union", "id": "joined", "bodies": ["plate", "bossRaw"],
+      "expect": { "size": ["w", "d", "t + bossH"], "solids": 1 } },
+    { "op": "hole", "id": "part", "target": "joined", "face": "top", "at": [0, 0], "diameter": 6,
+      "expect": { "volume": { "approx": "w * d * t + PI * 64 * bossH - PI * 9 * (t + bossH)", "tol": "1%" } } }
+  ]
+}
+```
+
+- `size` and `min` (the bounding box min corner) compare within 0.05 mm; `solids` exactly.
+- `volume` is a number (within 5 %) or `{ approx, tol }`, `tol` in mm³ or as a percentage (`"10%"`).
+- Values may be expressions over `params`. Then they follow a parameter change, and the check still holds after one; plain numbers check that one size only.
+- Put it on the steps that matter: after a union (one solid, the size), after the cuts (the volume), and on every output body.
+- Changing `expect` rebuilds nothing: it is not part of the step's cache key.
+
 ## Checking a build
 
 The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, plus a face and edge listing (`F0 plane ... n=[0, 0, 1]`, `E3 line ... mid=[...]`). Compare it with your plan:

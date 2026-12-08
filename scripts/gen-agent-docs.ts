@@ -238,7 +238,7 @@ function fence(value: unknown, tag = "json step"): string {
 // ---------------------------------------------------------------------------------------------
 
 function renderOperation(op: string, node: SchemaNode): string {
-  const parts = [`### \`${op}\``, "", node.description ?? "", "", propertyTable(node, ["op", "id"])];
+  const parts = [`### \`${op}\``, "", node.description ?? "", "", propertyTable(node, ["op", "id", "expect"])];
   const notes = enumNotes(node);
   if (notes) parts.push("", notes);
   const examples = node.examples ?? [];
@@ -359,7 +359,7 @@ export function renderOperationsReference(): string {
     "",
     `Every operation of the recipe language: what it makes, each field with its type, default and meaning, and an example. The JSON Schema (\`CAD_RECIPE_SCHEMA\`, \`formcad schema\`) carries the same text.`,
     "",
-    "Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \\| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation) and `id` (the unique name of the body it creates), left out of the tables.",
+    "Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \\| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation), `id` (the unique name of the body it creates) and an optional `expect` (what its body should measure, see [stepExpect](#stepexpect)), left out of the tables.",
     "",
     "The examples are single steps. They refer to two bodies, `base` and `tool`, which these steps make:",
     "",

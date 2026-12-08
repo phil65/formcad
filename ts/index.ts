@@ -111,10 +111,12 @@ export {
   type RecipeWarning,
   resolveParams,
   type RunRecipeAsyncOptions,
+  type RecipeStepCommon,
   type RunRecipeOptions,
   runRecipe,
   runRecipeAsync,
   stepDependencies,
+  type StepExpect,
   type StepTraceEntry,
 } from "./recipe.js";
 export {

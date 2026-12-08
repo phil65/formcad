@@ -48,20 +48,6 @@ mating for agents, and explicit placement is easier for them to check than solve
 screws; an axle with two wheels) and count where agents go wrong today. If the failures are
 placement drift and long copy chains, stage 1 is worth it.
 
-## Expected size and volume in the recipe
-
-The manual tells agents to plan the expected size and volume and compare them after the build. Let
-the recipe carry the plan and the build check it, e.g. on a step or an output:
-
-```json
-"expect": { "size": [60, 40, 12], "volume": { "approx": 21000, "tol": "10%" }, "solids": 1 }
-```
-
-A mismatch becomes a named warning (like the 0.8 build warnings). It turns planning advice into a
-machine check and guards later parameter edits. Small: schema, one check per step, a manual section.
-0.8's warnings cover many silent mistakes already; this catches the rest (a wrong size that built
-cleanly).
-
 ## Selecting by feature instead of by point or index
 
 Agents pick edges and faces by world point (`near`) or by index from the summary; both break when the

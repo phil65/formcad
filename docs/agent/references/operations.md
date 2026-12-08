@@ -4,7 +4,7 @@
 
 Every operation of the recipe language: what it makes, each field with its type, default and meaning, and an example. The JSON Schema (`CAD_RECIPE_SCHEMA`, `formcad schema`) carries the same text.
 
-Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation) and `id` (the unique name of the body it creates), left out of the tables.
+Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation), `id` (the unique name of the body it creates) and an optional `expect` (what its body should measure, see [stepExpect](#stepexpect)), left out of the tables.
 
 The examples are single steps. They refer to two bodies, `base` and `tool`, which these steps make:
 
@@ -880,6 +880,19 @@ The value types the operations share.
 ### numExpr
 
 A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `"width / 2 - wall"`.
+
+### stepExpect
+
+Optional on every step: what its body should measure. The build compares, and a mismatch becomes a warning (`expected size 60 x 40 x 12, got 60 x 40 x 10`). Write the numbers of your plan here: the build checks them on every rebuild, also after a parameter change. Values may be expressions over `params`. Put it on the step whose body you output to check the result.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `size` | [[x, y, z]](#vec3expr) |  |  | Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm. |
+| `min` | [[x, y, z]](#vec3expr) |  |  | Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits). |
+| `volume` | [number \| expr](#numexpr) \| { approx, tol } |  |  | Volume, mm³: a number (within 5 %) or `{ approx, tol }`. |
+| `volume.approx` | [number \| expr](#numexpr) | yes |  | Expected volume, mm³. |
+| `volume.tol` | number \| string |  | `"5%"` | Allowed difference: mm³ (a number) or a percentage of `approx` (`"10%"`). |
+| `solids` | integer |  |  | Number of separate solids in the body (1 for a one-piece part). |
 
 ### vec2Expr
 

@@ -12,6 +12,11 @@ const STEP_ID = {
     "Unique name of the body this step creates. Later steps refer to it (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`) and `outputs` lists it. Case-sensitive; a duplicate id is a validation error.",
 } as const;
 
+const STEP_EXPECT = {
+  $ref: "#/definitions/stepExpect",
+  description: "What this step's body should measure; a mismatch is a build warning.",
+} as const;
+
 const TARGET_REF = {
   type: "string",
   minLength: 1,
@@ -76,6 +81,47 @@ export const CAD_RECIPE_SCHEMA = {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
         "A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `\"width / 2 - wall\"`.",
+    },
+    stepExpect: {
+      type: "object",
+      additionalProperties: false,
+      description:
+        "Optional on every step: what its body should measure. The build compares, and a mismatch becomes a warning (`expected size 60 x 40 x 12, got 60 x 40 x 10`). Write the numbers of your plan here: the build checks them on every rebuild, also after a parameter change. Values may be expressions over `params`. Put it on the step whose body you output to check the result.",
+      examples: [{ size: [60, 40, 12], volume: { approx: 21000, tol: "10%" }, solids: 1 }],
+      properties: {
+        size: {
+          $ref: "#/definitions/vec3Expr",
+          description: "Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm.",
+        },
+        min: {
+          $ref: "#/definitions/vec3Expr",
+          description: "Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits).",
+        },
+        volume: {
+          oneOf: [
+            { $ref: "#/definitions/numExpr" },
+            {
+              type: "object",
+              required: ["approx"],
+              additionalProperties: false,
+              properties: {
+                approx: { $ref: "#/definitions/numExpr", description: "Expected volume, mm³." },
+                tol: {
+                  oneOf: [{ type: "number", minimum: 0 }, { type: "string", minLength: 1 }],
+                  default: "5%",
+                  description: "Allowed difference: mm³ (a number) or a percentage of `approx` (`\"10%\"`).",
+                },
+              },
+            },
+          ],
+          description: "Volume, mm³: a number (within 5 %) or `{ approx, tol }`.",
+        },
+        solids: {
+          type: "integer",
+          minimum: 0,
+          description: "Number of separate solids in the body (1 for a one-piece part).",
+        },
+      },
     },
     vec2Expr: {
       type: "array",
@@ -768,6 +814,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "box", description: "Box primitive." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             size: { $ref: "#/definitions/vec3Expr", description: "`[dx, dy, dz]`, each > 0, mm." },
             origin: {
               $ref: "#/definitions/vec3Expr",
@@ -794,6 +841,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "cylinder", description: "Cylinder primitive." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             radius: { $ref: "#/definitions/numExpr", description: "Radius (not diameter), > 0, mm." },
             height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
             origin: {
@@ -817,6 +865,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "cone", description: "Cone primitive." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             baseRadius: {
               $ref: "#/definitions/numExpr",
               description: "Bottom radius, >= 0, mm (0 = pointed at the bottom; not both radii 0).",
@@ -840,6 +889,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "sphere", description: "Sphere primitive." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             radius: { $ref: "#/definitions/numExpr", description: "Radius, > 0, mm." },
             center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
           },
@@ -853,6 +903,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "torus", description: "Torus primitive." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             majorRadius: {
               $ref: "#/definitions/numExpr",
               description: "Distance from the centre to the tube centre, mm (> minorRadius).",
@@ -881,6 +932,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "extrude", description: "Extrusion." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             profile: { $ref: "#/definitions/profileSpec", description: "The region to extrude." },
             distance: {
               $ref: "#/definitions/numExpr",
@@ -910,6 +962,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "revolve", description: "Revolution." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
               description:
@@ -941,6 +994,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "sweep", description: "Sweep." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
               description: "The cross-section; its plane must not contain the path's start direction.",
@@ -974,6 +1028,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "loft", description: "Loft." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             sections: {
               type: "array",
               minItems: 2,
@@ -1012,6 +1067,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "screwSweep", description: "Helical sweep." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
               description:
@@ -1041,6 +1097,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "union", description: "Union." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             bodies: {
               type: "array",
               minItems: 1,
@@ -1059,6 +1116,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "subtract", description: "Subtraction." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             tool: {
               oneOf: [
@@ -1078,6 +1136,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "intersect", description: "Intersection." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             a: { type: "string", minLength: 1, description: "Id of the first body (its colour, and a name given on purpose, carry over)." },
             b: { type: "string", minLength: 1, description: "Id of the second body." },
           },
@@ -1091,6 +1150,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "fillet", description: "Edge fillet." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             edges: { $ref: "#/definitions/edgeSelector", description: "Edges to round." },
             radius: {
@@ -1114,6 +1174,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "chamfer", description: "Edge chamfer." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             edges: { $ref: "#/definitions/edgeSelector", description: "Edges to bevel." },
             distance: {
@@ -1151,6 +1212,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "split", description: "Plane split." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             origin: { $ref: "#/definitions/vec3Expr", description: "A point on the cutting plane." },
             normal: { $ref: "#/definitions/vec3Expr", description: "Plane normal." },
@@ -1176,6 +1238,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "hole", description: "Hole." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             face: {
               $ref: "#/definitions/faceSelector",
@@ -1258,6 +1321,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "boss", description: "Boss on a face." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             face: { $ref: "#/definitions/faceSelector", description: "The planar face it stands on (one plane)." },
             outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
@@ -1278,6 +1342,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "pocket", description: "Pocket or cut-out on a face." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             face: { $ref: "#/definitions/faceSelector", description: "The planar face it is cut into (one plane)." },
             outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
@@ -1295,6 +1360,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "shell", description: "Shell." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             openFaces: {
               $ref: "#/definitions/faceSelector",
@@ -1317,6 +1383,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "offsetFaces", description: "Face offset." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             faces: { $ref: "#/definitions/faceSelector", description: "Faces to move." },
             distance: {
@@ -1334,6 +1401,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "offsetSolid", description: "Solid offset." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             distance: {
               $ref: "#/definitions/numExpr",
@@ -1358,6 +1426,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "draft", description: "Draft." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             faces: {
               $ref: "#/definitions/faceSelector",
@@ -1389,6 +1458,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "translate", description: "Translation." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             by: { $ref: "#/definitions/vec3Expr", description: "Offset `[dx, dy, dz]`, mm." },
           },
@@ -1402,6 +1472,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "rotate", description: "Rotation." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction (non-zero)." },
             angleDeg: { $ref: "#/definitions/numExpr", description: "Angle in degrees." },
@@ -1417,6 +1488,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "scale", description: "Uniform scale." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             factor: { $ref: "#/definitions/numExpr", description: "Scale factor, > 0." },
             center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Fixed point of the scaling." },
@@ -1435,6 +1507,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "mirror", description: "Mirror." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
             origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the mirror plane." },
@@ -1455,6 +1528,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "align", description: "Bounding-box alignment." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             to: { type: "string", minLength: 1, description: "Id of the reference body (not moved)." },
             x: { $ref: "#/definitions/axisAlign", description: "Alignment along X." },
@@ -1477,6 +1551,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "stack", description: "Stacking." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             on: { type: "string", minLength: 1, description: "Id of the body to stack on (not moved)." },
             side: { $ref: "#/definitions/stackSide", description: "Side of `on` to place against." },
@@ -1510,6 +1585,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "patternLinear", description: "Linear pattern." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             count: { $ref: "#/definitions/numExpr", description: "Copies along `step`, >= 1 (rounded)." },
             step: { $ref: "#/definitions/vec3Expr", description: "Offset between neighbouring copies, mm." },
@@ -1538,6 +1614,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "patternCircular", description: "Circular pattern." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             count: { $ref: "#/definitions/numExpr", description: "Number of copies including the original, >= 1 (rounded)." },
             axis: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Rotation axis." },
@@ -1570,6 +1647,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "part", description: "Standard part." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             kind: {
               type: "string",
               enum: ["heatSetBoss", "hexNutTrap", "bearing", "stepperMount", "extrusion2020", "gussetRib"],
@@ -1692,6 +1770,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "text", description: "3D text." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             text: {
               type: "string",
               minLength: 1,
@@ -1745,6 +1824,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "style", description: "Name and colour." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             target: TARGET_REF,
             name: {
               type: "string",
@@ -1764,6 +1844,7 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "importStep", description: "Import an existing B-Rep solid from STEP." },
             id: STEP_ID,
+            expect: STEP_EXPECT,
             asset: {
               type: "string",
               minLength: 1,

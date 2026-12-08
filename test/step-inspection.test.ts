@@ -121,3 +121,64 @@ describe("MCP build_recipe trace", () => {
     expect(text).toContain("#4 drilled (subtract)");
   });
 });
+
+describe("expect", () => {
+  const withExpect = (expectSpec: Record<string, unknown>, params: Record<string, number> = {}): CadRecipe => ({
+    params: { w: 40, d: 30, t: 10, ...params },
+    steps: [
+      { op: "box", id: "base", size: ["w", "d", "t"], center: [true, true, false] },
+      { op: "cylinder", id: "pin", radius: 4, height: 20, origin: [0, 0, -5] },
+      { op: "subtract", id: "drilled", target: "base", tool: "pin", expect: expectSpec as never },
+    ],
+  });
+
+  test("a body that measures as expected gives no warning", () => {
+    using res = runRecipe(
+      withExpect({ size: ["w", "d", "t"], min: ["-w / 2", "-d / 2", 0], volume: "w * d * t - PI * 16 * t", solids: 1 }),
+    );
+    expect(res.warnings).toEqual([]);
+  });
+
+  test("each mismatch is a named warning", () => {
+    using res = runRecipe(
+      withExpect({ size: [40, 30, 12], min: [0, 0, 0], volume: { approx: 12000, tol: "1%" }, solids: 2 }),
+    );
+    expect(res.warnings.map((w) => [w.stepId, w.op, w.message])).toEqual([
+      ["drilled", "subtract", "expected size 40 x 30 x 12, got 40 x 30 x 10"],
+      ["drilled", "subtract", "expected min corner [0, 0, 0], got [-20, -15, 0]"],
+      ["drilled", "subtract", "expected volume 12000 mm³ ± 120, got 11497.35 mm³ (-4.19 %)"],
+      ["drilled", "subtract", "expected 2 solids, got 1"],
+    ]);
+    expect(res.summary).toContain('step "drilled" (subtract): expected size 40 x 30 x 12');
+  });
+
+  test("tolerances: mm³ or a percentage, 5 % by default", () => {
+    const v = 12000 - Math.PI * 160;
+    using inDefault = runRecipe(withExpect({ volume: v * 1.04 }));
+    expect(inDefault.warnings).toEqual([]);
+    using outDefault = runRecipe(withExpect({ volume: v * 1.06 }));
+    expect(outDefault.warnings.length).toBe(1);
+    using absolute = runRecipe(withExpect({ volume: { approx: v + 3, tol: 2 } }));
+    expect(absolute.warnings[0].message).toMatch(/± 2,/);
+  });
+
+  test("expressions follow a parameter change; plain numbers do not", () => {
+    using follows = runRecipe(withExpect({ size: ["w", "d", "t"] }), { paramOverrides: { w: 60 } });
+    expect(follows.warnings).toEqual([]);
+    using fixed = runRecipe(withExpect({ size: [40, 30, 10] }), { paramOverrides: { w: 60 } });
+    expect(fixed.warnings[0].message).toBe("expected size 40 x 30 x 10, got 60 x 30 x 10");
+  });
+
+  test("changing expect rebuilds nothing, and a cache hit is checked again", () => {
+    using cache = new RecipeCache(16);
+    runRecipe(withExpect({ solids: 1 }), { cache }).dispose();
+    using res = runRecipe(withExpect({ solids: 3 }), { cache });
+    expect(res.cacheStats.hits).toBe(3);
+    expect(res.warnings.map((w) => w.message)).toEqual(["expected 3 solids, got 1"]);
+  });
+
+  test("the schema rejects unknown fields and a malformed tolerance", () => {
+    expect(() => runRecipe(withExpect({ sizes: [1, 2, 3] }))).toThrow(/sizes/);
+    expect(() => runRecipe(withExpect({ volume: { approx: 100, tol: "ten" } }))).toThrow(/"ten" is neither a number nor a percentage/);
+  });
+});

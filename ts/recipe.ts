@@ -380,6 +380,56 @@ function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => S
   }
 }
 
+const SIZE_TOL = 0.05;
+
+function fmtNum(v: number): string {
+  return String(round2(v));
+}
+
+function fmtVec3(v: readonly number[]): string {
+  return v.map(fmtNum).join(" x ");
+}
+
+/** Parses a volume tolerance: a number of mm³, or a percentage string of `approx`. */
+function volumeTolerance(tol: number | string | undefined, approx: number): number {
+  if (tol === undefined) return Math.abs(approx) * 0.05;
+  if (typeof tol === "number") return tol;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*%\s*$/.exec(tol);
+  if (!m) throw new ValidationError(`expect.volume.tol: "${tol}" is neither a number nor a percentage like "10%"`, { op: "expect" });
+  return (Math.abs(approx) * Number(m[1])) / 100;
+}
+
+/** The warnings of a step whose body does not measure what its `expect` says. */
+function checkExpect(expect: StepExpect, body: Solid, params: Record<string, number>): string[] {
+  const m = body.measure();
+  const out: string[] = [];
+  if (expect.size) {
+    const want = evalVec3(expect.size, params);
+    if (want.some((v, i) => Math.abs(v - m.bounds.size[i]) > SIZE_TOL)) {
+      out.push(`expected size ${fmtVec3(want)}, got ${fmtVec3(m.bounds.size)}`);
+    }
+  }
+  if (expect.min) {
+    const want = evalVec3(expect.min, params);
+    if (want.some((v, i) => Math.abs(v - m.bounds.min[i]) > SIZE_TOL)) {
+      out.push(`expected min corner [${want.map(fmtNum).join(", ")}], got [${m.bounds.min.map(fmtNum).join(", ")}]`);
+    }
+  }
+  if (expect.volume !== undefined) {
+    const spec = typeof expect.volume === "object" ? expect.volume : { approx: expect.volume };
+    const approx = evalNumber(spec.approx, params);
+    const tol = volumeTolerance(spec.tol, approx);
+    if (Math.abs(m.volume - approx) > tol) {
+      const rel = approx !== 0 ? ` (${m.volume > approx ? "+" : ""}${round2(((m.volume - approx) / approx) * 100)} %)` : "";
+      out.push(`expected volume ${fmtNum(approx)} mm³ ± ${fmtNum(tol)}, got ${fmtNum(m.volume)} mm³${rel}`);
+    }
+  }
+  if (expect.solids !== undefined && m.solidCount !== expect.solids) {
+    out.push(`expected ${expect.solids} solid${expect.solids === 1 ? "" : "s"}, got ${m.solidCount}`);
+  }
+  return out;
+}
+
 /**
  * Evaluates the recipe's parameters in dependency order, so a parameter may refer to one
  * written after it (JSON objects from tools and models often come in any key order).
@@ -818,7 +868,31 @@ export interface RecipeProfileSpec {
   holes?: RecipeLoopSpec[];
 }
 
-export type RecipeStep =
+/** What a step's body should measure (`expect` on any step); a mismatch is a build warning. */
+export interface StepExpect {
+  /** Bounding box size, mm (each within 0.05 mm). */
+  size?: Vec3Expr;
+  /** Bounding box min corner, mm (each within 0.05 mm). */
+  min?: Vec3Expr;
+  /** Volume, mm³: a number (within 5 %) or `{ approx, tol }` (`tol` in mm³ or `"10%"`). */
+  volume?: NumExpr | { approx: NumExpr; tol?: number | string };
+  /** Number of separate solids. */
+  solids?: number;
+}
+
+/** Fields every step has besides its operation's own. */
+export interface RecipeStepCommon {
+  /** What the step's body should measure; checked on every build. */
+  expect?: StepExpect;
+}
+
+/** Adds the common fields to each operation's step type, as one plain object type per op. */
+type WithStepCommon<S> = S extends unknown
+  ? { [K in keyof (S & RecipeStepCommon)]: (S & RecipeStepCommon)[K] }
+  : never;
+
+/** One operation of a recipe; `op` names it. */
+export type RecipeStep = WithStepCommon<
   | {
       op: "box";
       id: string;
@@ -1061,7 +1135,8 @@ export type RecipeStep =
       bodyName?: string;
       /** When `true`, unions all bodies in the STEP file into a single solid. */
       combine?: boolean;
-    };
+    }
+>;
 
 /** Returns the distinct external STEP asset names referenced by `{ op: "importStep", asset }` steps. */
 export function collectRecipeAssets(recipe: CadRecipe): string[] {
@@ -1363,8 +1438,10 @@ function computeStepCacheKey(
   stepKeys: Record<string, string>,
   assets?: Readonly<Record<string, string>>,
 ): string {
+  // `expect` only checks the body, so it is not part of the key (editing it rebuilds nothing)
+  const { expect: _expect, ...geometry } = step;
   const usedParams: Record<string, number> = {};
-  collectUsedParams(step, params, usedParams);
+  collectUsedParams(geometry, params, usedParams);
   const deps = stepDependencies(step).map((id) => [id, stepKeys[id] ?? id]);
   let assetDigest: string | undefined;
   if (step.op === "importStep") {
@@ -1378,7 +1455,7 @@ function computeStepCacheKey(
   }
   // Digest, not the JSON itself: a key embeds its dependencies' keys, so raw JSON keys would
   // grow (and re-escape) with every chained step, doubling per step and exhausting memory.
-  return digestKey(JSON.stringify({ step, usedParams, deps, assetDigest }));
+  return digestKey(JSON.stringify({ step: geometry, usedParams, deps, assetDigest }));
 }
 
 /** cyrb53, run twice with different seeds: a 106-bit hex digest, collisions negligible. */
@@ -1648,6 +1725,8 @@ function* evaluateRecipe(
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
   /** Records a built (or cached) step: its warnings, and its trace entry. */
   const finishStep = (step: RecipeStep, body: Solid, fromCache: boolean, started: number) => {
+    // Checked on every build, not cached: changing `expect` does not rebuild the body
+    if (step.expect) stepWarnings.push(...checkExpect(step.expect, body, params));
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message });
     }
@@ -1695,7 +1774,7 @@ function* evaluateRecipe(
           if (cached) {
             cacheStats.hits++;
             // Measured on the cache's own body, the measurement stays with it for later hits
-            if (trace) cached.measure();
+            if (trace || step.expect) cached.measure();
             const copy = cached.clone();
             solids[step.id] = copy;
             owned.push(copy);
@@ -2330,7 +2409,7 @@ function* evaluateRecipe(
         }
         stepWarnings.push(...checkStepResult(step, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
-        if (trace) result.measure();
+        if (trace || step.expect) result.measure();
         if (cache) {
           cache.set(cacheKey, result.clone(), stepWarnings);
         }

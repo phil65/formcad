@@ -371,6 +371,10 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       _meta: { claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true } } },
     });
     sessionId = session.sessionId;
+    // Claude Code starts in "auto" mode, where a server-side classifier decides each tool call and
+    // sometimes gives no verdict (the call fails). "default" asks the client, which approves all.
+    const mode = session.configOptions?.find((o) => o.configId === "mode" && o.type === "select");
+    if (mode && mode.currentValue !== "default") await client.setConfigOption(sessionId, mode.configId, "default");
     if (MODEL) {
       const option = session.configOptions?.find(
         (o) => o.type === "select" && (o.options as { value?: string; options?: { value: string }[] }[]).some((x) => x.value === MODEL || x.options?.some((y) => y.value === MODEL)),

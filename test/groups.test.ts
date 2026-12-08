@@ -16,6 +16,8 @@ import {
   treeBodies,
   validateRecipe,
 } from "../ts/index.js";
+import { applyRigid, rigidFromMatrix, rotationRigid } from "../ts/assembly.js";
+import { exportStepProducts, Solid } from "../ts/solid.js";
 import { settleGc } from "./fixtures/settle-gc.js";
 
 beforeAll(async () => {
@@ -389,4 +391,62 @@ describe("no leaked solids", () => {
 
 test("the same body listed twice in outputs by itself is still allowed", () => {
   expect(validateRecipe({ steps: [{ op: "box", id: "b", size: [1, 1, 1] }], outputs: ["b", "b"] }).valid).toBe(true);
+});
+
+describe("review fixes", () => {
+  test("applyRigid keeps a tiny rotation and treats a near-identity matrix as no turn", () => {
+    using bar = Solid.box(1000, 1, 1, { origin: [0, 0, 0] });
+    // 1e-4 degrees: the far end moves 1.7 µm in y; acos of the trace alone rounded it to 0
+    using turned = applyRigid(bar, rotationRigid([0, 0, 1], 1e-4));
+    using want = bar.rotate([0, 0, 1], 1e-4);
+    expect(turned.measure().bounds.max[1]).toBeCloseTo(want.measure().bounds.max[1], 9);
+    expect(turned.measure().bounds.max[1]).toBeGreaterThan(1 + 1e-6);
+    // A diagonal-only perturbation (no skew part): no axis to turn about, no NaN
+    using moved = applyRigid(bar, rigidFromMatrix([0.999999, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1]));
+    expect(round(moved.measure().bounds.min)).toEqual([5, 0, 0]);
+  });
+
+  test("exportStepTree refuses a tree with duplicate or fractional indices", () => {
+    using res = runRecipe(LID);
+    const tree = structuredClone(res.tree);
+    const bodies = treeBodies(tree);
+    bodies[1].index = bodies[0].index;
+    expect(() => exportStepTree(res.outputs, tree, "x.step")).toThrow(/each of the 6 solids once/);
+    bodies[1].index = 0.5;
+    expect(() => exportStepTree(res.outputs, tree, "x.step")).toThrow(/each of the 6 solids once/);
+  });
+
+  test("exportStepProducts reports bad references and cycles as errors", () => {
+    using box = Solid.box(1, 1, 1);
+    const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    expect(() => exportStepProducts([], 0)).toThrow(/root 0 is not a product/);
+    expect(() =>
+      exportStepProducts([{ name: "a", bodies: [box], children: [{ product: 3, placement: id, name: "x" }] }], 0),
+    ).toThrow(/places product 3/);
+    expect(() =>
+      exportStepProducts(
+        [
+          { name: "a", bodies: [box], children: [{ product: 1, placement: id, name: "b" }] },
+          { name: "b", bodies: [], children: [{ product: 0, placement: id, name: "a" }] },
+        ],
+        0,
+      ),
+    ).toThrow();
+  });
+
+  test("an assembly in metres imports its placements scaled like its geometry", () => {
+    using res = runRecipe(LID);
+    const metres = exportStepTree(res.outputs, res.tree, "lid.step").replace("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT($,.METRE.)");
+    expect(metres).toContain("SI_UNIT($,.METRE.)");
+    const back = importStep(metres);
+    try {
+      expect(back.length).toBe(6);
+      const key = (mins: number[][]) => mins.map((m) => m.join(",")).sort();
+      expect(key(back.map((s) => round(s.measure().bounds.min)))).toEqual(
+        key(res.outputs.map((s) => round(s.measure().bounds.min.map((v) => v * 1000)))),
+      );
+    } finally {
+      for (const s of back) s.dispose();
+    }
+  });
 });

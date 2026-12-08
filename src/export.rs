@@ -156,7 +156,10 @@ pub fn export_step_products(
 
 /// Where the product structure places each read solid (by its entity id), when the file is an
 /// assembly: `None` for a file whose every solid is placed once and unmoved (a plain list of
-/// parts), so such a file reads exactly as it always did.
+/// parts), so such a file reads exactly as it always did. Also `None` when the product structure
+/// can't be read or expanded: the solids then read as they did before assemblies were placed
+/// (each once, in its own frame), rather than failing a file whose geometry is fine. Placements
+/// come in millimetres, like the solids (`product::read` applies each context's length unit).
 fn assembly_placements(
     ex: &solidcore_step::p21::Exchange,
     items: &[u64],

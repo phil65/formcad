@@ -1230,6 +1230,21 @@ pub fn export_step_products(
 ) -> Result<String, String> {
     let entries: Vec<StepProductEntry> = serde_json::from_str(products_json)
         .map_err(|e| err_validation("exportStepProducts", e))?;
+    // Bad references are the caller's mistake (the writer refuses them too, cycles included)
+    if root >= entries.len() {
+        return Err(err_validation(
+            "exportStepProducts",
+            format!("root {root} is not a product (there are {})", entries.len()),
+        ));
+    }
+    for (i, p) in entries.iter().enumerate() {
+        if let Some(c) = p.children.iter().find(|c| c.product >= entries.len()) {
+            return Err(err_validation(
+                "exportStepProducts",
+                format!("product {i} places product {}, which does not exist", c.product),
+            ));
+        }
+    }
     let mut items = Vec::with_capacity(entries.len());
     for p in entries {
         let mut bodies = Vec::with_capacity(p.bodies.len());

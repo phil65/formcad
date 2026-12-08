@@ -98,17 +98,20 @@ function isZero(v: readonly number[]): boolean {
   return v.every((x) => Math.abs(x) <= EPS);
 }
 
-/** The rotation of `m` as an axis and an angle in degrees (axis `[0, 0, 1]` for none). */
-function axisAngle(m: Rigid): { axis: Vec3; angleDeg: number } {
+/**
+ * The rotation of `m` as an axis and an angle in degrees, or `undefined` when it turns by no
+ * measurable angle. The angle comes from `atan2` of the sine and cosine parts, so a tiny turn
+ * keeps its angle (an `acos` of the trace alone rounds it to 0).
+ */
+function axisAngle(m: Rigid): { axis: Vec3; angleDeg: number } | undefined {
   const r = m.r;
-  const cos = Math.max(-1, Math.min(1, (r[0] + r[4] + r[8] - 1) / 2));
-  const angle = Math.acos(cos);
-  if (angle <= 1e-12) return { axis: [0, 0, 1], angleDeg: 0 };
-  let axis: Vec3;
-  if (Math.PI - angle > 1e-6) {
-    axis = [r[7] - r[5], r[2] - r[6], r[3] - r[1]];
-  } else {
-    // Half a turn: R = 2 a aᵀ - I, so the axis is the largest column of R + I
+  const skew: Vec3 = [r[7] - r[5], r[2] - r[6], r[3] - r[1]]; // 2 sin(angle) * axis
+  const sin2 = Math.hypot(skew[0], skew[1], skew[2]);
+  const cos = (r[0] + r[4] + r[8] - 1) / 2;
+  const angle = Math.atan2(sin2 / 2, cos);
+  let axis: Vec3 = skew;
+  if (Math.PI - angle <= 1e-6) {
+    // Half a turn: the skew part vanishes; R = 2 a aT - I, so the axis is the largest column of R + I
     const cols: Vec3[] = [
       [r[0] + 1, r[3], r[6]],
       [r[1], r[4] + 1, r[7]],
@@ -117,6 +120,7 @@ function axisAngle(m: Rigid): { axis: Vec3; angleDeg: number } {
     axis = cols.reduce((best, c) => (Math.hypot(...c) > Math.hypot(...best) ? c : best));
   }
   const len = Math.hypot(axis[0], axis[1], axis[2]);
+  if (!(len > 0) || !(angle > 0)) return undefined;
   return { axis: [axis[0] / len, axis[1] / len, axis[2] / len], angleDeg: (angle * 180) / Math.PI };
 }
 
@@ -125,8 +129,9 @@ export function applyRigid(solid: Solid, m: Rigid): Solid {
   if (isIdentityRotation(m)) {
     return isZero(m.t) ? solid.clone() : solid.translate(m.t[0], m.t[1], m.t[2]);
   }
-  const { axis, angleDeg } = axisAngle(m);
-  const turned = solid.rotate(axis, angleDeg, [0, 0, 0]);
+  const turn = axisAngle(m);
+  if (!turn) return isZero(m.t) ? solid.clone() : solid.translate(m.t[0], m.t[1], m.t[2]);
+  const turned = solid.rotate(turn.axis, turn.angleDeg, [0, 0, 0]);
   if (isZero(m.t)) return turned;
   try {
     return turned.translate(m.t[0], m.t[1], m.t[2]);
@@ -268,9 +273,10 @@ export function asmSolids(node: AsmNode): Solid[] {
 
 /**
  * The node with every body replaced by `fn(body)` (new solids, handed to `own` at once so an
- * error disposes them), the rest of the tree as it is. @internal
+ * error disposes them), the rest of the tree as it is: definitions and placements stay, so `fn`
+ * must be a rigid move (only `moveAsm` uses it, which also updates the placement).
  */
-export function mapAsm(node: AsmNode, fn: (s: Solid) => Solid, own: (s: Solid) => void): AsmNode {
+function mapAsm(node: AsmNode, fn: (s: Solid) => Solid, own: (s: Solid) => void): AsmNode {
   if (node.kind === "body") {
     const solid = fn(node.solid);
     own(solid);
@@ -372,9 +378,14 @@ export function publishAsm(nodes: readonly AsmNode[], sink: Solid[], parentPath 
 
 function checkTree(outputs: readonly Solid[], tree: readonly OutputNode[], op: string): void {
   const bodies = treeBodies(tree);
-  if (bodies.length !== outputs.length || bodies.some((b) => !(b.index >= 0 && b.index < outputs.length))) {
+  const indices = new Set(bodies.map((b) => b.index));
+  if (
+    bodies.length !== outputs.length ||
+    indices.size !== bodies.length ||
+    bodies.some((b) => !Number.isInteger(b.index) || b.index < 0 || b.index >= outputs.length)
+  ) {
     throw new ValidationError(
-      `${op}: the tree has ${bodies.length} bodies for ${outputs.length} solids (pass a recipe result's \`outputs\` with its \`tree\`)`,
+      `${op}: the tree's bodies must point at each of the ${outputs.length} solids once (it has ${bodies.length} bodies, indices ${[...indices].join(", ")}); pass a recipe result's \`outputs\` with its \`tree\``,
       { op },
     );
   }

@@ -30,8 +30,11 @@ import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
 import { registerScopedSolid } from "./scope.js";
 import {
+  checkTopologyIndices,
   type EdgeSelectorFn,
+  FaceQuery,
   type FaceSelectorFn,
+  FaceSurfaceIndex,
   resolveEdgeIndices,
   resolveFaceIndices,
 } from "./selectors.js";
@@ -472,6 +475,7 @@ export class Solid {
   #disposed = false;
   #topoCache: TopologyInfo | null = null;
   #measureCache: MeasureInfo | null = null;
+  #faceSurfaceCache: FaceSurfaceIndex | null = null;
 
   /** @internal */
   constructor(raw: KernelSolidHandle) {
@@ -497,6 +501,7 @@ export class Solid {
       this.#disposed = true;
       this.#topoCache = null;
       this.#measureCache = null;
+      this.#faceSurfaceCache = null;
       this.#raw.free();
     }
   }
@@ -711,6 +716,7 @@ export class Solid {
     const copy = new Solid(wrapWasmCall("clone", () => this._raw.clone_solid()));
     copy.#measureCache = this.#measureCache;
     copy.#topoCache = this.#topoCache;
+    copy.#faceSurfaceCache = this.#faceSurfaceCache;
     return copy;
   }
 
@@ -820,7 +826,7 @@ export class Solid {
     const mode = options.mode ?? "distance";
     let alongIdx: number[] = [];
     if (options.alongFaces !== undefined) {
-      const pickedFaces = new Set(resolveFaceIndices(topo, options.alongFaces));
+      const pickedFaces = new Set(resolveFaceIndices(topo, options.alongFaces, () => this.faceSurfaces()));
       if (pickedFaces.size === 0) {
         throw new TopologySelectorError(
           "face",
@@ -888,7 +894,7 @@ export class Solid {
    */
   workplane(faceSelector: number[] | FaceSelectorFn): Workplane {
     const topo = this.topology();
-    const indices = resolveFaceIndices(topo, faceSelector);
+    const indices = resolveFaceIndices(topo, faceSelector, () => this.faceSurfaces());
     if (indices.length === 0) {
       throw new TopologySelectorError("face", "workplane: selector matched 0 faces", {
         op: "workplane",
@@ -984,7 +990,7 @@ export class Solid {
    * Negative `thickness` walls inward (standard enclosure); positive walls outward.
    */
   shell(openFaces: number[] | FaceSelectorFn, thickness: number): Solid {
-    const indices = resolveFaceIndices(this.topology(), openFaces);
+    const indices = resolveFaceIndices(this.topology(), openFaces, () => this.faceSurfaces());
     // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
     if (indices.length === 0 && !Array.isArray(openFaces)) {
       throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
@@ -998,7 +1004,7 @@ export class Solid {
   }
 
   offsetFaces(faces: number[] | FaceSelectorFn, distance: number): Solid {
-    const indices = resolveFaceIndices(this.topology(), faces);
+    const indices = resolveFaceIndices(this.topology(), faces, () => this.faceSurfaces());
     if (indices.length === 0) {
       throw new TopologySelectorError("face", "offsetFaces: selector matched 0 faces", {
         op: "offsetFaces",
@@ -1018,7 +1024,7 @@ export class Solid {
     angleDeg: number,
     options: { neutralOrigin?: Vec3; neutralNormal?: Vec3; pull?: Vec3 } = {},
   ): Solid {
-    const indices = resolveFaceIndices(this.topology(), faces);
+    const indices = resolveFaceIndices(this.topology(), faces, () => this.faceSurfaces());
     if (indices.length === 0) {
       throw new TopologySelectorError("face", "draft: selector matched 0 faces", { op: "draft" });
     }
@@ -1204,6 +1210,28 @@ export class Solid {
       );
     }
     return this.#topoCache;
+  }
+
+  /**
+   * @internal The body's face surfaces for `near` face selectors (built from one tessellation
+   * on first use, then cached).
+   */
+  faceSurfaces(): FaceSurfaceIndex {
+    if (!this.#faceSurfaceCache) {
+      this.#faceSurfaceCache = new FaceSurfaceIndex(this.topology().faces, this.tessellate());
+    }
+    return this.#faceSurfaceCache;
+  }
+
+  /**
+   * Distance from `point` to face `face` (its surface within its edges), mm: what a `near` face
+   * selector measures. Exact on planes, cylinders and spheres; near a curved edge (a hole's rim)
+   * and on other curved faces within the meshing tolerance (about 1/1000 of the body's diagonal).
+   */
+  distanceToFace(face: number, point: Vec3): number {
+    const faces = this.topology().faces;
+    checkTopologyIndices("face", [face], faces.length);
+    return new FaceQuery(faces, faces, () => this.faceSurfaces()).distanceTo(faces[face], point);
   }
 
   classifyPoint(point: Vec3): "inside" | "outside" | "on_boundary" {

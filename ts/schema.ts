@@ -687,7 +687,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     faceSelector: {
       description:
-        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
+        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
       oneOf: [
         {
           type: "string",
@@ -777,7 +777,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["near"],
           additionalProperties: false,
           description:
-            "Without `maxDistance`: the one face whose centre is nearest the point. With it: every face whose centre lies within that distance.",
+            "Measures the distance from the point to the face itself (its surface within its edges; a point on the face is at 0), exact on planes, cylinders and spheres, else within the meshing tolerance (about 1/1000 of the body's size). Without `maxDistance`: the one nearest face (a tie within 0.001 mm, e.g. a point on an edge, goes to the face whose centre is nearer). With it: every face within that distance.",
           properties: {
             near: { $ref: "#/definitions/vec3Expr", description: "World point." },
             maxDistance: { $ref: "#/definitions/numExpr", description: "Radius around the point, mm." },

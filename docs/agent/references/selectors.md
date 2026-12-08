@@ -14,7 +14,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 
 - **Edges** are matched by their start, midpoint and end points. `top`, `bottom`, `{ max: axis }`, `{ min: axis }` and `{ atZ }` need all three at that coordinate, so a slanted edge that only touches the top is not a top edge. `{ near }` and `{ within }` use the midpoint only.
 - A closed circle (the rim of a hole, the end of a cylinder) has its midpoint on the circle opposite its start, not at its centre. `{ near: centre }` therefore finds some other edge. Pick circles with `{ radius: r }` (combined with `top`, `{ atZ }` ...).
-- **Faces** are matched by their centre (area centroid) and, for planes, their outward normal. The centroid of a face with a hole can lie in the hole.
+- **Faces**: `{ near }` measures the distance from the point to the face itself (its surface within its edges), so any point on the face is at distance 0. It is exact on planes, cylinders and spheres; on other curved faces, and close to a curved edge of a face (a hole's rim), it is within the meshing tolerance (about 1/1000 of the body's size). A point on an edge touches both faces: without `maxDistance` the face whose centre is nearer wins (faces within 0.001 mm of each other count as a tie), with `maxDistance` both match. The other position forms (`{ max }`, `{ min }`, `{ atZ }`) compare the face centre (area centroid), which for a face with a hole can lie in the hole; planes are also matched by their outward normal.
 - Coordinates are compared with a tolerance of 0.001 mm (`tol` changes it where a form has one); the named face sides (`top`, `bottom`, `front`, `back`, `left`, `right`) use 0.01 mm, so two upward faces less than 0.01 mm apart in height are both `top`. A height computed slightly off (`19.9` for 20) matches nothing.
 - `top`/`bottom`/`front`/`back`/`left`/`right` as **face** selectors mean "the planar face(s) facing that way at the extreme coordinate": on a stepped part only the highest step is `top`, and **after a boss, `top` is the boss's top face**. For a feature on the lower face, pick it with `{ near: [x, y, z] }`. `{ normal: [0, 0, 1] }` gives every upward face.
 - `largest`/`smallest` give exactly one face; on a tie, the one listed first.
@@ -51,7 +51,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 | `{ radius: r }` | the wall of a hole or boss | |
 | `"planar"`, `"cylindrical"` | all faces of a kind | |
 | `"largest"`, `"smallest"` | one face by area | ties pick the first |
-| `{ near: [x, y, z] }` | the face whose centre is nearest | with `maxDistance`: every face whose centre is within it |
+| `{ near: [x, y, z] }` | the face nearest a point, measured to the face itself: a point on the face picks it | with `maxDistance`: every face within it (both faces for a point on their edge) |
 | `[0, 5]` | by index | last resort |
 
 ## Combining

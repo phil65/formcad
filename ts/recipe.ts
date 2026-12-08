@@ -113,7 +113,7 @@ function faceFrame(
   op: string,
 ): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
   const topo = target.topology();
-  const faces = resolveFaceSpec(topo, spec, params).resolve().map((i) => topo.faces[i]);
+  const faces = resolveFaceSpec(topo, spec, params, target).resolve().map((i) => topo.faces[i]);
   if (faces.length === 0) {
     throw new TopologySelectorError("face", `${op}: face selector matched 0 faces`, { op });
   }
@@ -769,7 +769,7 @@ function resolveEdgeSpec(
   if ("shorterThan" in spec) return all.shorterThan(evalNumber(spec.shorterThan, params));
   if ("of" in spec) {
     // The edges bounding the selected faces
-    const faces = resolveFaceSpec(topo, spec.of, params).resolve();
+    const faces = resolveFaceSpec(topo, spec.of, params, solid).resolve();
     const edges = new Set(faces.flatMap((f) => topo.faces[f]?.edges ?? []));
     return all.indices(...[...edges].sort((a, b) => a - b));
   }
@@ -805,8 +805,9 @@ function resolveFaceSpec(
   topo: TopologyInfo,
   spec: FaceSelectorSpec,
   params: Record<string, number>,
+  solid?: Solid,
 ): FaceQuery {
-  const all = new FaceQuery(topo.faces);
+  const all = new FaceQuery(topo.faces, topo.faces, solid ? () => solid.faceSurfaces() : undefined);
   if (Array.isArray(spec)) {
     checkTopologyIndices("face", spec, topo.faces.length);
     return all.indices(...spec);
@@ -854,18 +855,18 @@ function resolveFaceSpec(
   if ("and" in spec) {
     return spec.and.reduce<FaceQuery>(
       (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params) : acc.and(resolveFaceSpec(topo, sub, params)),
+        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.and(resolveFaceSpec(topo, sub, params, solid)),
       all,
     );
   }
   if ("or" in spec) {
     return spec.or.reduce<FaceQuery>(
       (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params) : acc.or(resolveFaceSpec(topo, sub, params)),
-      new FaceQuery(topo.faces, []),
+        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.or(resolveFaceSpec(topo, sub, params, solid)),
+      all.where(() => false),
     );
   }
-  if ("not" in spec) return resolveFaceSpec(topo, spec.not, params).not();
+  if ("not" in spec) return resolveFaceSpec(topo, spec.not, params, solid).not();
   throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
 }
 
@@ -2260,7 +2261,7 @@ function* evaluateRecipe(
             if (step.distance2 !== undefined || step.angleDeg !== undefined) {
               const alongFaces =
                 step.alongFaces !== undefined
-                  ? resolveFaceSpec(topo, step.alongFaces, params).resolve()
+                  ? resolveFaceSpec(topo, step.alongFaces, params, target).resolve()
                   : undefined;
               result = target.chamferAsymmetric(
                 edges,
@@ -2455,7 +2456,7 @@ function* evaluateRecipe(
           }
           case "shell": {
             const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.openFaces, params).resolve();
+            const faces = resolveFaceSpec(target.topology(), step.openFaces, params, target).resolve();
             // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
             if (faces.length === 0 && !(Array.isArray(step.openFaces) && step.openFaces.length === 0)) {
               throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
@@ -2468,7 +2469,7 @@ function* evaluateRecipe(
           }
           case "offsetFaces": {
             const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.faces, params).resolve();
+            const faces = resolveFaceSpec(target.topology(), step.faces, params, target).resolve();
             result = target.offsetFaces(faces, evalNumber(step.distance, params));
             break;
           }
@@ -2479,7 +2480,7 @@ function* evaluateRecipe(
           }
           case "draft": {
             const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.faces, params).resolve();
+            const faces = resolveFaceSpec(target.topology(), step.faces, params, target).resolve();
             result = target.draft(faces, evalNumber(step.angleDeg, params), {
               neutralOrigin: step.neutralOrigin ? evalVec3(step.neutralOrigin, params) : undefined,
               neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, params) : undefined,

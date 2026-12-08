@@ -1170,7 +1170,7 @@ Chooses edges of the target body by geometry. Matching nothing is an error (`sel
 
 ### faceSelector
 
-Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. Positions compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).
+Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).
 
 | Form | Matches |
 | --- | --- |
@@ -1191,7 +1191,7 @@ Chooses faces of the target body by geometry. The named sides (`top` ... `right`
 | `{ min: "x" \| "y" \| "z" }` | Faces (any kind) whose centre has the smallest coordinate along an axis. |
 | `{ atZ: n, tol?: number }` | Faces whose centre lies at a height (any kind and orientation). `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ radius: n, tol?: number }` | Cylinder (and other round) faces of a radius. `tol`: Tolerance, mm (plain number). Default 0.001. |
-| `{ near: [x, y, z], maxDistance?: n }` | Without `maxDistance`: the one face whose centre is nearest the point. With it: every face whose centre lies within that distance. `maxDistance`: Radius around the point, mm. |
+| `{ near: [x, y, z], maxDistance?: n }` | Measures the distance from the point to the face itself (its surface within its edges; a point on the face is at 0), exact on planes, cylinders and spheres, else within the meshing tolerance (about 1/1000 of the body's size). Without `maxDistance`: the one nearest face (a tie within 0.001 mm, e.g. a point on an edge, goes to the face whose centre is nearer). With it: every face within that distance. `maxDistance`: Radius around the point, mm. |
 | `{ and: [selector, ...] }` | Faces matched by every selector in the list (intersection). |
 | `{ or: [selector, ...] }` | Faces matched by any selector in the list (union). Use this to open several faces of a shell. |
 | `{ not: selector }` | Every face the selector does not match. |

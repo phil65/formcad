@@ -313,7 +313,8 @@ function fmtPoint(v: readonly [number, number, number]): string {
 
 /**
  * Describes a picked point for an agent's prompt, leading with what a recipe can use as it is:
- * the world point, the face kind and normal, a `near` face selector at the face's centre, and the
+ * the world point, the face kind and normal, a `near` face selector at the picked point (a face
+ * `near` measures to the face itself, so a point on the face finds it), and the
  * `hole` fields that drill there. The face index (`F7`) comes last: it changes with every edit
  * of the model, so it is only a hint for reading the current summary.
  */
@@ -342,11 +343,11 @@ export function formatPickForAgent(pick: AgentPick): string {
   const first = parts.join(", ");
   const hints: string[] = [];
   if (face) {
-    const nearSel = `{ "near": ${fmtPoint(face.center)} }`;
+    const nearSel = `{ "near": ${fmtPoint(pick.point)} }`;
     hints.push(
       face.radius !== undefined
         ? `Face selector: { "and": [{ "radius": ${fmt(face.radius)} }, ${nearSel}] }`
-        : `Face selector: ${nearSel} (the face's centre)`,
+        : `Face selector: ${nearSel}`,
     );
   }
   if (n && (!face || face.kind === "plane")) {

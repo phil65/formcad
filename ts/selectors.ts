@@ -1,5 +1,5 @@
 import { TopologySelectorError } from "./errors.js";
-import type { EdgeInfo, FaceInfo, TopologyInfo, Vec3 } from "./types.js";
+import type { EdgeInfo, FaceInfo, MeshData, TopologyInfo, Vec3 } from "./types.js";
 
 export type AxisName = "x" | "y" | "z" | "X" | "Y" | "Z";
 
@@ -47,6 +47,206 @@ function edgeDirection(e: EdgeInfo): [number, number, number] | null {
   if (l <= 1e-9) return null;
   return [dx / l, dy / l, dz / l];
 }
+
+/** Squared distance from `p` to the triangle `a b c` (closest point on the triangle, Ericson). */
+function closestOnTriangle(p: Vec3, pos: Float32Array, ia: number, ib: number, ic: number, out: number[]): void {
+  const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
+  const abx = pos[ib] - ax, aby = pos[ib + 1] - ay, abz = pos[ib + 2] - az;
+  const acx = pos[ic] - ax, acy = pos[ic + 1] - ay, acz = pos[ic + 2] - az;
+  const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az;
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  const set = (u: number, v: number) => {
+    out[0] = ax + u * abx + v * acx;
+    out[1] = ay + u * aby + v * acy;
+    out[2] = az + u * abz + v * acz;
+  };
+  if (d1 <= 0 && d2 <= 0) return set(0, 0);
+  const bpx = apx - abx, bpy = apy - aby, bpz = apz - abz;
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return set(1, 0);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return set(d1 / (d1 - d3), 0);
+  const cpx = apx - acx, cpy = apy - acy, cpz = apz - acz;
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return set(0, 1);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return set(0, d2 / (d2 - d6));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    return set(1 - w, w);
+  }
+  const denom = 1 / (va + vb + vc);
+  set(vb * denom, vc * denom);
+}
+
+/**
+ * Distances from a point to the faces of a body, from its tessellation (each triangle carries
+ * its face): the closest point on the face's triangles, moved onto the exact surface for planes,
+ * cylinders and spheres. Exact (float precision) on those surfaces; near a curved edge of a face
+ * (a hole's rim) and on other curved faces as close as the meshing tolerance (about 1/1000 of
+ * the body's diagonal).
+ */
+export class FaceSurfaceIndex {
+  readonly #faces: readonly FaceInfo[];
+  readonly #pos: Float32Array;
+  /** Per face: its triangles' first position offsets (3 per triangle). */
+  readonly #tris: Uint32Array[];
+  /** Per face: min x, y, z, max x, y, z of its triangles. */
+  readonly #boxes: Float64Array;
+  /** How far an exact curved surface can lie outside its triangles' box. */
+  readonly #margin: number;
+
+  constructor(faces: readonly FaceInfo[], mesh: Pick<MeshData, "positions" | "indices" | "faceIds">) {
+    this.#faces = faces;
+    this.#pos = mesh.positions;
+    const n = faces.length;
+    const counts = new Uint32Array(n);
+    for (const f of mesh.faceIds) if (f < n) counts[f]++;
+    this.#tris = Array.from(counts, (c) => new Uint32Array(c * 3));
+    const fill = new Uint32Array(n);
+    const boxes = new Float64Array(n * 6);
+    for (let i = 0; i < n; i++) boxes.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], i * 6);
+    const pos = mesh.positions;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let t = 0; t < mesh.faceIds.length; t++) {
+      const f = mesh.faceIds[t];
+      if (f >= n) continue;
+      const list = this.#tris[f];
+      for (let k = 0; k < 3; k++) {
+        const o = mesh.indices[t * 3 + k] * 3;
+        list[fill[f]++] = o;
+        for (let a = 0; a < 3; a++) {
+          const v = pos[o + a];
+          if (v < boxes[f * 6 + a]) boxes[f * 6 + a] = v;
+          if (v > boxes[f * 6 + 3 + a]) boxes[f * 6 + 3 + a] = v;
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
+    }
+    this.#boxes = boxes;
+    this.#margin = Number.isFinite(hi - lo) ? (hi - lo) * 0.005 + 1e-6 : 0;
+  }
+
+  /** Whether the mesh has triangles for face `face` (a face the mesher refused has none). */
+  has(face: number): boolean {
+    return (this.#tris[face]?.length ?? 0) > 0;
+  }
+
+  /** A lower bound of the distance from `p` to face `face` (its box, widened by the margin). */
+  bound(face: number, p: Vec3): number {
+    const b = this.#boxes;
+    const o = face * 6;
+    let sq = 0;
+    for (let a = 0; a < 3; a++) {
+      const d = Math.max(b[o + a] - p[a], 0, p[a] - b[o + 3 + a]);
+      sq += d * d;
+    }
+    return Math.max(0, Math.sqrt(sq) - this.#margin);
+  }
+
+  /** Distance from `p` to face `face`, mm; `Infinity` for a face without triangles. */
+  distance(face: number, p: Vec3): number {
+    const list = this.#tris[face];
+    if (!list || list.length === 0) return Infinity;
+    const f = this.#faces[face];
+    const q = this.#closest(list, p);
+    if (f && SNAPPABLE.has(f.kind)) {
+      // `p` straight onto the exact surface: the answer when that point lies on the face
+      const c = snapToSurface(f, p);
+      if (dist3(this.#closest(list, c), c) <= this.#deviation(face)) return dist3(c, p);
+    }
+    return dist3(snapToSurface(f, q), p);
+  }
+
+  /** The closest point to `p` on the triangles `list`. */
+  #closest(list: Uint32Array, p: Vec3): Vec3 {
+    const q = [0, 0, 0];
+    const best: [number, number, number] = [0, 0, 0];
+    let bestSq = Infinity;
+    for (let i = 0; i < list.length; i += 3) {
+      closestOnTriangle(p, this.#pos, list[i], list[i + 1], list[i + 2], q);
+      const sq = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+      if (sq < bestSq) {
+        bestSq = sq;
+        best[0] = q[0];
+        best[1] = q[1];
+        best[2] = q[2];
+      }
+    }
+    return best;
+  }
+
+  readonly #deviations = new Map<number, number>();
+
+  /**
+   * How far the exact surface of a face strays from its triangles (sampled at triangle centres
+   * and edge midpoints, with headroom), at least the float precision of the mesh.
+   */
+  #deviation(face: number): number {
+    let dev = this.#deviations.get(face);
+    if (dev !== undefined) return dev;
+    const f = this.#faces[face];
+    const list = this.#tris[face];
+    const pos = this.#pos;
+    dev = 0;
+    for (let i = 0; i < list.length; i += 3) {
+      const [a, b, c] = [list[i], list[i + 1], list[i + 2]];
+      const samples: Vec3[] = [
+        [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3],
+        [(pos[a] + pos[b]) / 2, (pos[a + 1] + pos[b + 1]) / 2, (pos[a + 2] + pos[b + 2]) / 2],
+        [(pos[b] + pos[c]) / 2, (pos[b + 1] + pos[c + 1]) / 2, (pos[b + 2] + pos[c + 2]) / 2],
+        [(pos[c] + pos[a]) / 2, (pos[c + 1] + pos[a + 1]) / 2, (pos[c + 2] + pos[a + 2]) / 2],
+      ];
+      for (const x of samples) dev = Math.max(dev, dist3(snapToSurface(f, x), x));
+    }
+    dev = dev * 1.5 + this.#margin * 0.002;
+    this.#deviations.set(face, dev);
+    return dev;
+  }
+}
+
+/** Face kinds whose exact surface the topology gives (plane, cylinder, sphere). */
+const SNAPPABLE = new Set(["plane", "cylinder", "sphere"]);
+
+/** A point near a face's surface moved onto it, for the kinds whose surface the topology gives. */
+function snapToSurface(f: FaceInfo | undefined, q: Vec3): Vec3 {
+  if (!f) return q;
+  if (f.kind === "plane" && f.normal && f.origin) {
+    const n = norm3(f.normal);
+    const d = (q[0] - f.origin[0]) * n[0] + (q[1] - f.origin[1]) * n[1] + (q[2] - f.origin[2]) * n[2];
+    return [q[0] - d * n[0], q[1] - d * n[1], q[2] - d * n[2]];
+  }
+  if (f.kind === "cylinder" && f.origin && f.axis && f.radius !== undefined) {
+    const a = norm3(f.axis);
+    const rel: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
+    const t = dot3(rel, a);
+    const radial: Vec3 = [rel[0] - t * a[0], rel[1] - t * a[1], rel[2] - t * a[2]];
+    const l = Math.hypot(radial[0], radial[1], radial[2]);
+    if (l < 1e-9) return q;
+    const k = f.radius / l;
+    return [f.origin[0] + t * a[0] + radial[0] * k, f.origin[1] + t * a[1] + radial[1] * k, f.origin[2] + t * a[2] + radial[2] * k];
+  }
+  if (f.kind === "sphere" && f.origin && f.radius !== undefined) {
+    const rel: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
+    const l = Math.hypot(rel[0], rel[1], rel[2]);
+    if (l < 1e-9) return q;
+    const k = f.radius / l;
+    return [f.origin[0] + rel[0] * k, f.origin[1] + rel[1] * k, f.origin[2] + rel[2] * k];
+  }
+  return q;
+}
+
+/** Faces whose surface distances differ by less than this count as equally near (mm). */
+export const FACE_NEAR_TIE = 1e-3;
+
+/** Where `FaceQuery.near` gets face surfaces from: called once, on the first `near`. */
+export type FaceSurfaceSource = () => FaceSurfaceIndex;
 
 export class EdgeQuery {
   readonly #all: readonly EdgeInfo[];
@@ -243,10 +443,30 @@ export class EdgeQuery {
 export class FaceQuery {
   readonly #all: readonly FaceInfo[];
   readonly #items: readonly FaceInfo[];
+  /** Shared by a query and every query made from it, so the surfaces are fetched once. */
+  #surfaces: { source?: FaceSurfaceSource; index?: FaceSurfaceIndex };
 
-  constructor(all: readonly FaceInfo[], items: readonly FaceInfo[] = all) {
+  /**
+   * `surfaces` gives `near` the body's face surfaces (`Solid` passes its own); without it `near`
+   * can only measure to the face centres (area centroids).
+   */
+  constructor(all: readonly FaceInfo[], items: readonly FaceInfo[] = all, surfaces?: FaceSurfaceSource) {
     this.#all = all;
     this.#items = items;
+    this.#surfaces = { source: surfaces };
+  }
+
+  /** A query over `items` of the same body. */
+  #with(items: readonly FaceInfo[]): FaceQuery {
+    const q = new FaceQuery(this.#all, items);
+    q.#surfaces = this.#surfaces;
+    return q;
+  }
+
+  #surfaceIndex(): FaceSurfaceIndex | undefined {
+    const s = this.#surfaces;
+    if (!s.index && s.source) s.index = s.source();
+    return s.index;
   }
 
   get items(): readonly FaceInfo[] {
@@ -258,7 +478,7 @@ export class FaceQuery {
   }
 
   where(pred: (face: FaceInfo) => boolean): FaceQuery {
-    return new FaceQuery(this.#all, this.#items.filter(pred));
+    return this.#with(this.#items.filter(pred));
   }
 
   planar(): FaceQuery {
@@ -340,7 +560,7 @@ export class FaceQuery {
     for (let i = 1; i < this.#items.length; i++) {
       if (this.#items[i].area > best.area) best = this.#items[i];
     }
-    return new FaceQuery(this.#all, [best]);
+    return this.#with([best]);
   }
 
   smallest(): FaceQuery {
@@ -349,24 +569,48 @@ export class FaceQuery {
     for (let i = 1; i < this.#items.length; i++) {
       if (this.#items[i].area < best.area) best = this.#items[i];
     }
-    return new FaceQuery(this.#all, [best]);
+    return this.#with([best]);
   }
 
+  /**
+   * Faces by their distance from `point` to the face itself (its surface within its edges;
+   * without surfaces, see the constructor, to its centre). Without `maxDistance`: the one nearest
+   * face; faces within `FACE_NEAR_TIE` of the nearest (a point on an edge touches both faces) are
+   * a tie, which the face whose centre is nearer wins. With `maxDistance`: every face within it.
+   */
   near(point: Vec3, maxDistance?: number): FaceQuery {
     if (this.#items.length === 0) return this;
+    const index = this.#surfaceIndex();
+    const centre = (f: FaceInfo) => dist3(f.center, point);
+    const surface = (f: FaceInfo) => (index?.has(f.index) ? index.distance(f.index, point) : centre(f));
     if (maxDistance !== undefined) {
-      return this.where((f) => dist3(f.center, point) <= maxDistance);
+      return this.where(
+        (f) => !(index?.has(f.index) && index.bound(f.index, point) > maxDistance) && surface(f) <= maxDistance,
+      );
     }
-    let best = this.#items[0];
-    let bestD = dist3(best.center, point);
-    for (let i = 1; i < this.#items.length; i++) {
-      const d = dist3(this.#items[i].center, point);
-      if (d < bestD) {
-        bestD = d;
-        best = this.#items[i];
-      }
+    // Nearest boxes first; stop once a box is farther than the nearest face found so far
+    const order = this.#items
+      .map((f) => ({ f, bound: index?.has(f.index) ? index.bound(f.index, point) : 0 }))
+      .sort((a, b) => a.bound - b.bound);
+    const found: { f: FaceInfo; d: number }[] = [];
+    let bestD = Infinity;
+    for (const { f, bound } of order) {
+      if (bound > bestD + FACE_NEAR_TIE) break;
+      const d = surface(f);
+      found.push({ f, d });
+      if (d < bestD) bestD = d;
     }
-    return new FaceQuery(this.#all, [best]);
+    let best: FaceInfo | undefined;
+    for (const { f, d } of found) {
+      if (d <= bestD + FACE_NEAR_TIE && (!best || centre(f) < centre(best))) best = f;
+    }
+    return this.#with(best ? [best] : []);
+  }
+
+  /** Distance from `point` to face `face` as `near` measures it, mm. */
+  distanceTo(face: FaceInfo, point: Vec3): number {
+    const index = this.#surfaceIndex();
+    return index?.has(face.index) ? index.distance(face.index, point) : dist3(face.center, point);
   }
 
   indices(...ids: number[]): FaceQuery {
@@ -376,10 +620,7 @@ export class FaceQuery {
 
   and(other: FaceQuery): FaceQuery {
     const set = new Set(other.#items.map((f) => f.index));
-    return new FaceQuery(
-      this.#all,
-      this.#items.filter((f) => set.has(f.index)),
-    );
+    return this.#with(this.#items.filter((f) => set.has(f.index)));
   }
 
   or(other: FaceQuery): FaceQuery {
@@ -391,15 +632,12 @@ export class FaceQuery {
         merged.push(f);
       }
     }
-    return new FaceQuery(this.#all, merged);
+    return this.#with(merged);
   }
 
   not(): FaceQuery {
     const set = new Set(this.#items.map((f) => f.index));
-    return new FaceQuery(
-      this.#all,
-      this.#all.filter((f) => !set.has(f.index)),
-    );
+    return this.#with(this.#all.filter((f) => !set.has(f.index)));
   }
 }
 
@@ -436,13 +674,15 @@ export function resolveEdgeIndices(
   return ids;
 }
 
+/** `surfaces`: the body's face surfaces for `near` (see `FaceQuery`). */
 export function resolveFaceIndices(
   topo: TopologyInfo,
   selector: number[] | FaceSelectorFn,
+  surfaces?: FaceSurfaceSource,
 ): number[] {
   const ids = Array.isArray(selector)
     ? selector
-    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new FaceQuery(topo.faces)));
+    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new FaceQuery(topo.faces, topo.faces, surfaces)));
   checkTopologyIndices("face", ids, topo.faces.length);
   return ids;
 }

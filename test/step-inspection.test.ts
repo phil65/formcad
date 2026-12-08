@@ -213,7 +213,7 @@ describe("formatPickForAgent", () => {
     const top = faces.find((f) => f.kind === "plane" && f.normal?.[2] === 1 && f.center[2] === 20)!;
     const text = formatPickForAgent({ point: [-12.345, 4, 20], face: top, bodyName: body.name });
     expect(text.startsWith('Point [-12.35, 4, 20] on "drilled", planar face, normal [0, 0, 1] (faces +Z, top).')).toBe(true);
-    expect(text).toContain(`Face selector: { "near": [${top.center.map((v) => Number(v.toFixed(2))).join(", ")}] }`);
+    expect(text).toContain('Face selector: { "near": [-12.35, 4, 20] }.');
     expect(text).toContain('Hole here: "at": [-12.35, 4, 20], "direction": [0, 0, -1]');
     expect(text.endsWith(`Face index F${top.index} in the current build (changes with every edit).`)).toBe(true);
 
@@ -221,7 +221,7 @@ describe("formatPickForAgent", () => {
     using again = runRecipe({
       steps: [
         ...recipe.steps,
-        { op: "pocket", id: "p", target: "drilled", face: { near: top.center }, outer: { kind: "circle", radius: 3, center: [-10, 0] }, depth: 1 },
+        { op: "pocket", id: "p", target: "drilled", face: { near: [-12.35, 4, 20] }, outer: { kind: "circle", radius: 3, center: [-10, 0] }, depth: 1 },
       ],
     });
     expect(again.warnings).toEqual([]);

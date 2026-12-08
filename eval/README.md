@@ -61,6 +61,7 @@ cost) across runs only where the difference is clear.
 | `haiku-trace` | 0.9.0 + step trace, `expect` | server | Haiku again: `build_recipe` takes `trace`, steps take `expect` |
 | `haiku-expect` | 0.10.1 + trace on by default (88f9aa0) | server | Haiku again, the short guide mentions `expect` and `trace` |
 | `haiku-paramcheck`, `-1` .. `-3` | 0.10.1 + param check | server | Haiku again: `build_recipe` builds every recipe once more with the params +20 %; three extra axle-wheels runs |
+| `haiku-groups`, `-2`, `-3` | 0.10.1 + part groups (8fb4f87) | server | Haiku with the `group` step (one line in the short guide); `-2` and `-3` only axle-wheels and sliding-lid |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -197,3 +198,24 @@ this n. What the replay over the recorded recipes shows is that it would have ca
 parameter mistakes the earlier runs made, at the price of a second build per call (fewer tokens
 and less time here than haiku-expect, noise at one run per task).
 
+### Part groups (`haiku-groups`, `-2`, `-3`)
+
+| | haiku-expect | haiku-groups | haiku-groups-2 | haiku-groups-3 |
+| --- | --- | --- | --- | --- |
+| Tasks passed / checks | 5/6, 202/204 | 6/6, 204/204 | 2/2, 77/77 | 2/2, 77/77 |
+| axle-wheels / sliding-lid | 39/41, 36/36 | 41/41, 36/36 | 41/41, 36/36 | 41/41, 36/36 |
+| Builds (failed) | 10 (0) | 7 (1) | 2 (0) | 3 (0) |
+| Recipes with a `group` | - | 0/6 | 0/2 | 0/2 |
+| Tokens | 569,115 | 502,365 | 136,621 | 250,013 |
+
+With `group` in the schema, the manual and one line of `CAD_AGENT_GUIDE`, Haiku never used it: in
+five of the six multi-part runs it read the `group` section (asked for it with the other sections
+it planned to use), then built the parts as before, each placed by its own `translate` with
+parameter expressions, and output them one by one. Placement held under the changed-parameter
+checks in all six multi-part runs (the axle-wheels drift of haiku-expect did not come back), so
+these tasks gave groups nothing to fix: three parts with one move each are as easy to write
+without a group, and the prompts ask for named single parts, not a sub-assembly. The one failed
+build was the enclosure recipe sent as a JSON string again (`VALIDATION_ERROR`). n = 3 runs on two
+tasks; whether agents pick groups up needs a task where they pay off (a sub-assembly that moves as
+a whole when a parameter changes, or a part repeated as separate copies: four screws, four
+wheels), which none of the six tasks is.

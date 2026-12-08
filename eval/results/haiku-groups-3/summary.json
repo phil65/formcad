@@ -1,0 +1,63 @@
+{
+  "label": "haiku-groups-3",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "axle-wheels",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Axle with two wheels as three parts",
+      "pass": true,
+      "checksPassed": 41,
+      "checksTotal": 41,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 3,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,subtract,patternCircular,chamfer,translate,rotate,group,style,outputs]",
+        "[cylinder,subtract,patternCircular,chamfer,translate,group,style]",
+        "[rotate,edgeSelector]"
+      ],
+      "promptTokens": 142245,
+      "completionTokens": 7539,
+      "costUsd": null,
+      "seconds": 69.1
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box with a sliding lid in grooves",
+      "pass": true,
+      "checksPassed": 36,
+      "checksTotal": 36,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,union,translate,extrude,style,group,outputs]",
+        "[box,subtract,union,translate,extrude,group,style]"
+      ],
+      "promptTokens": 85613,
+      "completionTokens": 14616,
+      "costUsd": null,
+      "seconds": 66.6
+    }
+  ]
+}

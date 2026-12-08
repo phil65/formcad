@@ -7,8 +7,15 @@ whether a change helps agents (add a task that needs it, run it before and after
 ## Part groups and assemblies: built (both stages)
 
 Built as designed (`group` step, placement of groups, the output tree, STEP product trees with
-instances, BOM counts, 3MF components, GLB nodes); see the CHANGELOG and `placement.md`. What was
-left out, and why:
+instances, BOM counts, 3MF components, GLB nodes); see the CHANGELOG and `placement.md`.
+
+**Measured (haiku-groups, 2026-12-09):** Haiku read the `group` section but did not use it on
+axle-wheels and sliding-lid (3 runs each, all passing, placement followed the parameters). Those
+tasks are three or two parts with one move each. Next: an eval task where groups pay off (a lid
+sub-assembly with pins and magnets that moves with a parameter, four screws as separate parts) to
+see whether agents reach for them and whether it saves placement errors.
+
+What was left out, and why:
 
 - **3MF and GLB don't share instance meshes.** 3MF makes each top-level group one object of
   components (nested groups flattened, every body its own mesh); GLB gets a node per group with the

@@ -405,13 +405,13 @@ function checkExpect(expect: StepExpect, body: Solid, params: Record<string, num
   const out: string[] = [];
   if (expect.size) {
     const want = evalVec3(expect.size, params);
-    if (want.some((v, i) => Math.abs(v - m.bounds.size[i]) > SIZE_TOL)) {
+    if (want.some((v, i) => !(Math.abs(v - m.bounds.size[i]) <= SIZE_TOL))) {
       out.push(`expected size ${fmtVec3(want)}, got ${fmtVec3(m.bounds.size)}`);
     }
   }
   if (expect.min) {
     const want = evalVec3(expect.min, params);
-    if (want.some((v, i) => Math.abs(v - m.bounds.min[i]) > SIZE_TOL)) {
+    if (want.some((v, i) => !(Math.abs(v - m.bounds.min[i]) <= SIZE_TOL))) {
       out.push(`expected min corner [${want.map(fmtNum).join(", ")}], got [${m.bounds.min.map(fmtNum).join(", ")}]`);
     }
   }
@@ -419,7 +419,7 @@ function checkExpect(expect: StepExpect, body: Solid, params: Record<string, num
     const spec = typeof expect.volume === "object" ? expect.volume : { approx: expect.volume };
     const approx = evalNumber(spec.approx, params);
     const tol = volumeTolerance(spec.tol, approx);
-    if (Math.abs(m.volume - approx) > tol) {
+    if (!(Math.abs(m.volume - approx) <= tol)) { // NaN fails, not passes
       const rel = approx !== 0 ? ` (${m.volume > approx ? "+" : ""}${round2(((m.volume - approx) / approx) * 100)} %)` : "";
       out.push(`expected volume ${fmtNum(approx)} mm³ ± ${fmtNum(tol)}, got ${fmtNum(m.volume)} mm³${rel}`);
     }
@@ -2453,6 +2453,7 @@ function* evaluateRecipe(
             throw err;
           }
         }
+        owned.push(result); // owned before anything below can throw, so an error disposes it
         stepWarnings.push(...checkStepResult(step, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
@@ -2460,7 +2461,6 @@ function* evaluateRecipe(
           cache.set(cacheKey, result.clone(), stepWarnings);
         }
         solids[step.id] = result;
-        owned.push(result);
         finishStep(step, result, false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim

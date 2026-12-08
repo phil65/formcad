@@ -35,6 +35,7 @@ import {
   type StepTraceEntry,
   yieldToEventLoop,
 } from "./recipe.js";
+import { assertValidRecipe } from "./schema.js";
 import { summarizeScene } from "./summary.js";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo, Vec3 } from "./types.js";
 
@@ -286,8 +287,11 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       await init(wasmUrl);
       throwIfCancelled();
       if (req.kind === "runRecipe") {
-        if (req.previewStepId !== undefined) stepDeltaBase(req.recipe, req.previewStepId); // before the build
+        // Validated here so an unknown preview step fails before the build, with a ValidationError
+        assertValidRecipe(req.recipe);
+        if (req.previewStepId !== undefined) stepDeltaBase(req.recipe, req.previewStepId);
         const res = await runRecipeAsync(req.recipe, {
+          validate: false,
           paramOverrides: req.paramOverrides,
           assets: req.assets,
           cache,

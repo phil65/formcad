@@ -405,6 +405,18 @@ export function version(): string {
  * - Unreferenced solids are also freed automatically on garbage collection via `FinalizationRegistry`,
  *   though explicit disposal or `withScope()` is recommended for tight loops and large models.
  */
+/**
+ * Freezes a parsed measurement or topology: copies of a body and the recipe cache share the same
+ * object, so a caller changing it would change every later build's numbers.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const v of Object.values(value)) deepFreeze(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 export class Solid {
   readonly #raw: KernelSolidHandle;
   #disposed = false;
@@ -1156,18 +1168,18 @@ export class Solid {
 
   measure(): MeasureInfo {
     if (!this.#measureCache) {
-      this.#measureCache = JSON.parse(
-        wrapWasmCall("measure", () => this._raw.measureJson()),
-      ) as MeasureInfo;
+      this.#measureCache = deepFreeze(
+        JSON.parse(wrapWasmCall("measure", () => this._raw.measureJson())) as MeasureInfo,
+      );
     }
     return this.#measureCache;
   }
 
   topology(): TopologyInfo {
     if (!this.#topoCache) {
-      this.#topoCache = JSON.parse(
-        wrapWasmCall("topology", () => this._raw.topologyJson()),
-      ) as TopologyInfo;
+      this.#topoCache = deepFreeze(
+        JSON.parse(wrapWasmCall("topology", () => this._raw.topologyJson())) as TopologyInfo,
+      );
     }
     return this.#topoCache;
   }

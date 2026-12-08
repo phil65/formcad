@@ -93,6 +93,17 @@ describe("step trace", () => {
     expect(second.cacheStats.hits).toBe(plate.steps.length);
   });
 
+  test("a shared measurement can't be changed by a caller", () => {
+    using cache = new RecipeCache(16);
+    runRecipe(plate, { cache, trace: true }).dispose();
+    using res = runRecipe(plate, { cache, trace: true });
+    const bounds = res.stepTrace![0].bounds;
+    expect(() => {
+      (bounds.min as number[])[0] += 5;
+    }).toThrow(TypeError);
+    expect(Object.isFrozen(res.solids.base.topology())).toBe(true);
+  });
+
   test("runRecipeAsync records it too, and nothing leaks", async () => {
     const before = liveSolidCount();
     const res = await runRecipeAsync(plate, { trace: true });
@@ -266,6 +277,12 @@ describe("worker: step trace and step preview", () => {
     expect(res.preview!.note).toMatch(/"pinMoved" \(translate\) does not change a body in place/);
     expect(res.diff).toBeUndefined();
     expect(res.bodies.map((b) => b.name)).toEqual(["pin"]);
+  }, 15_000);
+
+  test("an invalid recipe with previewStepId is a ValidationError, not a TypeError", async () => {
+    using cad = client();
+    const broken = { steps: [{ op: "union", id: "u" }] } as unknown as CadRecipe;
+    await expect(cad.runRecipe(broken, { previewStepId: "u" })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
   }, 15_000);
 
   test("an unknown previewStepId is an error naming the steps", async () => {

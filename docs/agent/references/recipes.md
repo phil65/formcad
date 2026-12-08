@@ -129,3 +129,26 @@ The build summary gives, per output body, its size, bounds, volume, area, `manif
 - **Selectors:** read the face and edge listing to see what `top`, `{ max: "x" }` or `{ near: ... }` will find. See [selectors.md](selectors.md).
 
 When a build fails, the error names the step (`Step "rounded" (fillet): ...`); [errors-and-traps.md](errors-and-traps.md) lists the messages and their fixes.
+
+## The step trace
+
+The summary describes the outputs only. To see what each step did, build with `trace: true` (MCP `build_recipe`; `runRecipe(recipe, { trace: true })` gives `stepTrace`). It adds one line per step:
+
+```text
+Steps (size, min corner, volume; in brackets the change against the step's first input):
+  #0 outer (box): 70 x 50 x 30 at [-35, -25, 0], 105000 mm³
+  #1 rounded (fillet): 70 x 50 x 30 at [-35, -25, 0], 104588 mm³ (-412)
+  #2 shellBody (shell): 70 x 50 x 30 at [-35, -25, 0], 19676 mm³ (-84912)
+  #3 boss (cylinder): 6 x 6 x 18.5 at [-32, -22, 1.5], 523 mm³
+  #4 bosses (patternLinear): 64 x 44 x 18.5 at [-32, -22, 1.5], 2092 mm³ (+1569) 4 solids
+  #5 withBosses (union): 70 x 50 x 30 at [-35, -25, 0], 21712 mm³ (+2036)
+  #6 bossHoles (hole): 70 x 50 x 30 at [-35, -25, 0], 21516 mm³ (-196)
+  #7 enclosure (hole): 70 x 50 x 30 at [-35, -25, 0], 21415 mm³ (-101)
+```
+
+- Size and min corner are the step's bounding box: a part built in the wrong place or along the wrong axis shows at the step that put it there.
+- The bracket is the volume change against the step's **first input** (`target`, the first of `bodies`). Steps that make a body from nothing (`box`, `extrude`, `part`) have none.
+- Compare every change with the plan. One 8 mm hole through a 2 mm wall removes about π · 4² · 2 ≈ 100 mm³; `-201` means it went through the far wall too. `(±0)` on a cut means it missed (the build also warns), `(+...)` on a cut means the wrong body was cut.
+- A `union` adds less than the added body when they overlap (the 0.5 mm embedding). It never adds more.
+- `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
+- `[1 warning]` marks steps with a warning; the warnings themselves are listed above the trace.

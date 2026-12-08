@@ -27,6 +27,7 @@ import { summarizeScene } from "./summary.js";
 import { assertValidRecipe } from "./schema.js";
 import { planeFromOriginNormal } from "./workplane.js";
 import type {
+  BoundsInfo,
   Curve3Spec,
   ExtrudeOptions,
   LoopSpec,
@@ -1169,12 +1170,35 @@ export interface RecipeWarning {
   message: string;
 }
 
+/** What one step made (`runRecipe(recipe, { trace: true })`): one entry per step, in step order. */
+export interface StepTraceEntry {
+  id: string;
+  op: RecipeStep["op"];
+  /** The bodies the step reads, in reference order; the first is its primary input. */
+  deps: string[];
+  /** Time spent on the step in this run, ms (a cache hit only copies the body). */
+  durationMs: number;
+  /** Whether the body came from the `RecipeCache`. */
+  cached: boolean;
+  /** Volume of the step's body, mm³. */
+  volume: number;
+  /** `volume` minus the volume of `deps[0]` (absent for steps without an input). */
+  volumeDelta?: number;
+  bounds: BoundsInfo;
+  solidCount: number;
+  /** The step's warnings (also in `RecipeResult.warnings`). */
+  warnings: string[];
+}
+
 export interface RecipeResult {
   params: Record<string, number>;
+  /** Every step's body by step id, intermediate ones too (disposed with the result). */
   solids: Record<string, Solid>;
   outputs: Solid[];
   /** Per-step warnings, in step order (also for steps taken from the cache). */
   warnings: RecipeWarning[];
+  /** One entry per step, when the build ran with `trace: true`. */
+  stepTrace?: StepTraceEntry[];
   /** The scene summary, with the warnings at the end. */
   summary: string;
   cacheStats: RecipeCacheStats;
@@ -1256,7 +1280,12 @@ export class RecipeCache {
   }
 }
 
-function stepDependencies(step: RecipeStep): string[] {
+/**
+ * The ids of the bodies a step reads, in reference order: `target` first, then tools, the
+ * `union` bodies, `intersect`'s `a` and `b`, `align`'s `to`, `stack`'s `on`. Empty for steps that
+ * make a body from nothing (primitives, profiles, parts, imports).
+ */
+export function stepDependencies(step: RecipeStep): string[] {
   switch (step.op) {
     case "union":
       return step.bodies;
@@ -1471,6 +1500,12 @@ export interface RunRecipeOptions {
    * `{ op: "importStep", asset: "board.step" }` steps.
    */
   assets?: Readonly<Record<string, string>>;
+  /**
+   * Record what each step made in `RecipeResult.stepTrace`: volume, bounds, solid count, the
+   * volume change against its first input, warnings, time and cache hits. Measuring every step
+   * costs a little; a cached body keeps its measurement, so a warm rebuild measures only what changed.
+   */
+  trace?: boolean;
 }
 
 /** Options of `runRecipeAsync()`. */
@@ -1497,6 +1532,7 @@ export function runRecipe(
     ("paramOverrides" in o && typeof o.paramOverrides !== "number") ||
     ("cache" in o && typeof o.cache !== "number") ||
     ("validate" in o && typeof o.validate === "boolean") ||
+    ("trace" in o && typeof o.trace === "boolean") ||
     ("assets" in o && typeof o.assets !== "number");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
@@ -1520,14 +1556,14 @@ export async function runRecipeAsync(
   recipe: CadRecipe,
   options: RunRecipeAsyncOptions = {},
 ): Promise<RecipeResult> {
-  const { signal, paramOverrides, cache, validate, assets } = options;
+  const { signal, paramOverrides, cache, validate, assets, trace } = options;
   const cancelled = (stepId?: string) =>
     new BuildCancelledError(
       stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
       { op: "runRecipe", stepId, cause: signal?.reason },
     );
   if (signal?.aborted) throw cancelled();
-  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets });
+  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace });
   let next = run.next(); // validates, stops before the first step
   while (!next.done) {
     await yieldToEventLoop();
@@ -1536,6 +1572,8 @@ export async function runRecipeAsync(
   }
   return next.value;
 }
+
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 /**
  * Resolves after a macrotask, so pending messages and timers run first. Prefers `setImmediate`
@@ -1607,6 +1645,30 @@ function* evaluateRecipe(
   };
   /** The current step's warnings (cached with its body). */
   let stepWarnings: string[] = [];
+  const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
+  /** Records a built (or cached) step: its warnings, and its trace entry. */
+  const finishStep = (step: RecipeStep, body: Solid, fromCache: boolean, started: number) => {
+    for (const message of stepWarnings) {
+      warnings.push({ stepId: step.id, op: step.op, message });
+    }
+    if (trace) {
+      const m = body.measure();
+      const deps = stepDependencies(step);
+      const first = deps.length > 0 && Object.hasOwn(solids, deps[0]) ? solids[deps[0]] : undefined;
+      trace.push({
+        id: step.id,
+        op: step.op,
+        deps,
+        durationMs: now() - started,
+        cached: fromCache,
+        volume: m.volume,
+        ...(first ? { volumeDelta: m.volume - first.measure().volume } : {}),
+        bounds: m.bounds,
+        solidCount: m.solidCount,
+        warnings: [...stepWarnings],
+      });
+    }
+  };
 
   const getSolid = (id: string, stepId: string): Solid => {
     const s = Object.hasOwn(solids, id) ? solids[id] : undefined;
@@ -1624,6 +1686,7 @@ function* evaluateRecipe(
       yield step.id;
       stepWarnings = [];
       noteName(step);
+      const started = trace ? now() : 0;
       try {
         const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys, opts.assets) : "";
         if (cache) {
@@ -1631,12 +1694,13 @@ function* evaluateRecipe(
           const cached = cache.get(cacheKey);
           if (cached) {
             cacheStats.hits++;
+            // Measured on the cache's own body, the measurement stays with it for later hits
+            if (trace) cached.measure();
             const copy = cached.clone();
             solids[step.id] = copy;
             owned.push(copy);
-            for (const message of cache.warningsFor(cacheKey)) {
-              warnings.push({ stepId: step.id, op: step.op, message });
-            }
+            stepWarnings.push(...cache.warningsFor(cacheKey));
+            finishStep(step, copy, true, started);
             continue;
           }
           cacheStats.misses++;
@@ -2265,14 +2329,14 @@ function* evaluateRecipe(
           }
         }
         stepWarnings.push(...checkStepResult(step, result, (id) => getSolid(id, step.id)));
+        // Before the copy: `clone()` keeps the measurement, so the cached body has it too
+        if (trace) result.measure();
         if (cache) {
           cache.set(cacheKey, result.clone(), stepWarnings);
         }
-        for (const message of stepWarnings) {
-          warnings.push({ stepId: step.id, op: step.op, message });
-        }
         solids[step.id] = result;
         owned.push(result);
+        finishStep(step, result, false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim
         let e = err;
@@ -2320,6 +2384,7 @@ function* evaluateRecipe(
       solids,
       outputs,
       warnings,
+      ...(trace ? { stepTrace: trace } : {}),
       summary,
       cacheStats,
       dispose,

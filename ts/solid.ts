@@ -644,8 +644,12 @@ export class Solid {
     return new Solid(wrapWasmCall("withColor", () => this._raw.withColor(r, g, b)));
   }
 
+  /** A copy of the body; it keeps this body's measurement and topology (same geometry). */
   clone(): Solid {
-    return new Solid(wrapWasmCall("clone", () => this._raw.clone_solid()));
+    const copy = new Solid(wrapWasmCall("clone", () => this._raw.clone_solid()));
+    copy.#measureCache = this.#measureCache;
+    copy.#topoCache = this.#topoCache;
+    return copy;
   }
 
   // ---------------------------------------------------------------------------

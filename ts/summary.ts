@@ -1,3 +1,4 @@
+import type { StepTraceEntry } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, FaceInfo } from "./types.js";
 
@@ -80,4 +81,33 @@ export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): stri
 /** Summarizes a multi-body CAD scene. */
 export function summarizeScene(solids: readonly Solid[], options: SummaryOptions = {}): string {
   return solids.map((s) => summarizeSolid(s, options)).join("\n\n");
+}
+
+function fmtVolume(v: number): string {
+  return Math.abs(v) >= 100 ? Math.round(v).toString() : fmt(v, 1);
+}
+
+/**
+ * One short line per step of a build trace (`runRecipe(recipe, { trace: true }).stepTrace`):
+ * size, min corner, volume and the volume change against the step's first input, the solid
+ * count when it is not 1, and a mark on steps with warnings. Meant for agents: it shows which
+ * step added or removed how much, without a picture.
+ */
+export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
+  const lines = trace.map((t, i) => {
+    const size = t.bounds.size.map((v) => fmt(v, 2)).join(" x ");
+    const parts = [`#${i} ${t.id} (${t.op}): ${size} at ${fmtVec(t.bounds.min, 2)}, ${fmtVolume(t.volume)} mm³`];
+    if (t.volumeDelta !== undefined) {
+      const d = t.volumeDelta;
+      const none = Math.abs(d) <= 1e-6 * Math.max(1, Math.abs(t.volume - d));
+      parts.push(none ? "(±0)" : `(${d > 0 ? "+" : ""}${fmtVolume(d)})`);
+    }
+    if (t.solidCount !== 1) parts.push(`${t.solidCount} solids`);
+    if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
+    return `  ${parts.join(" ")}`;
+  });
+  return [
+    "Steps (size, min corner, volume; in brackets the change against the step's first input):",
+    ...lines,
+  ].join("\n");
 }

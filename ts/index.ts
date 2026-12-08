@@ -114,6 +114,8 @@ export {
   type RunRecipeOptions,
   runRecipe,
   runRecipeAsync,
+  stepDependencies,
+  type StepTraceEntry,
 } from "./recipe.js";
 export {
   encodeApngRgb,
@@ -172,7 +174,7 @@ export {
   version,
   type WasmSource,
 } from "./solid.js";
-export { summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
+export { formatStepTrace, summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
 export {
   decodeRecipeHash,
   encodeRecipeHash,

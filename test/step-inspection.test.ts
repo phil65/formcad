@@ -1,0 +1,123 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import {
+  type CadRecipe,
+  formatStepTrace,
+  init,
+  liveSolidCount,
+  RecipeCache,
+  runRecipe,
+  runRecipeAsync,
+  stepDependencies,
+} from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
+
+beforeAll(async () => {
+  await init();
+});
+
+/** A 40 x 30 x 10 plate, a fillet, a moved copy of a pin, and the pin cut out of the plate. */
+const plate: CadRecipe = {
+  params: { w: 40, d: 30, t: 10 },
+  steps: [
+    { op: "box", id: "base", size: ["w", "d", "t"], center: [true, true, false] },
+    { op: "fillet", id: "rounded", target: "base", edges: "vertical", radius: 3 },
+    { op: "cylinder", id: "pin", radius: 4, height: 20, origin: [0, 0, -5] },
+    { op: "translate", id: "pinMoved", target: "pin", by: [10, 0, 0] },
+    { op: "subtract", id: "drilled", target: "rounded", tool: "pinMoved" },
+  ],
+};
+
+describe("stepDependencies", () => {
+  test("lists target first, then the other inputs", () => {
+    expect(stepDependencies({ op: "subtract", id: "s", target: "a", tool: ["b", "c"] })).toEqual(["a", "b", "c"]);
+    expect(stepDependencies({ op: "union", id: "u", bodies: ["x", "y"] })).toEqual(["x", "y"]);
+    expect(stepDependencies({ op: "stack", id: "k", target: "a", on: "b", side: "top" })).toEqual(["a", "b"]);
+    expect(stepDependencies({ op: "box", id: "b", size: [1, 1, 1] })).toEqual([]);
+  });
+});
+
+describe("step trace", () => {
+  test("is off by default", () => {
+    using res = runRecipe(plate);
+    expect(res.stepTrace).toBeUndefined();
+  });
+
+  test("records every step: volume, change against the first input, bounds, solids", () => {
+    using res = runRecipe(plate, { trace: true });
+    const trace = res.stepTrace!;
+    expect(trace.map((t) => t.id)).toEqual(["base", "rounded", "pin", "pinMoved", "drilled"]);
+    const [base, rounded, pin, moved, drilled] = trace;
+    expect(base.deps).toEqual([]);
+    expect(base.volume).toBeCloseTo(12000, 3);
+    expect(base.volumeDelta).toBeUndefined();
+    expect(base.bounds.size).toEqual([40, 30, 10]);
+    // four corners of 3 mm: (9 - 9π/4) * 10 each
+    expect(rounded.volumeDelta!).toBeCloseTo(-4 * (9 - (9 * Math.PI) / 4) * 10, 3);
+    expect(moved.deps).toEqual(["pin"]);
+    expect(moved.volumeDelta!).toBeCloseTo(0, 6);
+    expect(moved.bounds.min[0]).toBeCloseTo(6, 6);
+    expect(drilled.deps).toEqual(["rounded", "pinMoved"]);
+    expect(drilled.volumeDelta!).toBeCloseTo(-Math.PI * 16 * 10, 3);
+    expect(drilled.solidCount).toBe(1);
+    expect(pin.cached).toBe(false);
+    for (const t of trace) {
+      expect(t.durationMs).toBeGreaterThanOrEqual(0);
+      expect(t.warnings).toEqual([]);
+    }
+  });
+
+  test("carries the step's warnings", () => {
+    const missed: CadRecipe = {
+      steps: [
+        { op: "box", id: "base", size: [10, 10, 10] },
+        { op: "box", id: "far", size: [2, 2, 2], origin: [50, 0, 0] },
+        { op: "subtract", id: "cut", target: "base", tool: "far" },
+      ],
+    };
+    using res = runRecipe(missed, { trace: true });
+    expect(res.stepTrace![2].warnings[0]).toMatch(/removed nothing/);
+    expect(formatStepTrace(res.stepTrace!)).toContain("#2 cut (subtract): 10 x 10 x 10 at [0, 0, 0], 1000 mm³ (±0) [1 warning]");
+  });
+
+  test("cache hits are marked and keep their measurement", () => {
+    using cache = new RecipeCache(16);
+    const first = runRecipe(plate, { cache, trace: true });
+    const volumes = first.stepTrace!.map((t) => t.volume);
+    first.dispose();
+    using second = runRecipe(plate, { cache, trace: true });
+    expect(second.stepTrace!.every((t) => t.cached)).toBe(true);
+    expect(second.stepTrace!.map((t) => t.volume)).toEqual(volumes);
+    expect(second.cacheStats.hits).toBe(plate.steps.length);
+  });
+
+  test("runRecipeAsync records it too, and nothing leaks", async () => {
+    const before = liveSolidCount();
+    const res = await runRecipeAsync(plate, { trace: true });
+    expect(res.stepTrace!.length).toBe(plate.steps.length);
+    res.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("formatStepTrace: one line per step", () => {
+    using res = runRecipe(plate, { trace: true });
+    const text = formatStepTrace(res.stepTrace!);
+    const lines = text.split("\n");
+    expect(lines.length).toBe(plate.steps.length + 1);
+    expect(lines[1]).toBe("  #0 base (box): 40 x 30 x 10 at [-20, -15, 0], 12000 mm³");
+    expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\)$/);
+  });
+});
+
+describe("MCP build_recipe trace", () => {
+  test("adds the step lines only when asked", async () => {
+    using mcp = createMcpHandler();
+    const call = async (args: Record<string, unknown>) => {
+      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
+      return (r?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
+    };
+    expect(await call({ recipe: plate })).not.toContain("Steps (");
+    const text = await call({ modelId: "p2", recipe: plate, trace: true, includeTopology: false });
+    expect(text).toContain("Steps (size, min corner, volume");
+    expect(text).toContain("#4 drilled (subtract)");
+  });
+});

@@ -34,7 +34,7 @@ import {
   type Solid,
   version,
 } from "./solid.js";
-import { summarizeScene } from "./summary.js";
+import { formatStepTrace, summarizeScene } from "./summary.js";
 import { measureBetweenFaces } from "./three.js";
 
 export interface JsonRpcRequest {
@@ -277,6 +277,11 @@ const MCP_TOOLS = [
         includeTopology: {
           type: "boolean",
           description: "Include face/edge listings in the summary (default true).",
+        },
+        trace: {
+          type: "boolean",
+          description:
+            "List every step in one line: its body's size, min corner, volume, and the volume it added or removed against its first input (default false). Shows which step did not do what the plan says.",
         },
         maxFaces: {
           type: "integer",
@@ -809,7 +814,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
           const stepAssets = await resolveRecipeAssets(recipe);
-          const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
+          const res = runRecipe(recipe, {
+            paramOverrides,
+            assets: stepAssets,
+            cache,
+            validate: false,
+            trace: args.trace === true,
+          });
           try {
             // Told only once the whole call succeeded (measurements, exports, previews too)
             ctx.onSuccess.push(() =>
@@ -912,6 +923,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                     ...res.warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`),
                   ]
                 : []),
+              ...(res.stepTrace ? ["", formatStepTrace(res.stepTrace)] : []),
               "",
               analysis.summary,
               "",

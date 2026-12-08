@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import {
   analyzeAssembly,
   assertValidRecipe,
@@ -128,6 +129,7 @@ describe("Materials, BOM & Declarative part/text ops", () => {
   });
 
   test("declarative recipe part + text ops validate, execute, and work through MCP with material BOM", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const recipe = {
       schemaVersion: 1 as const,

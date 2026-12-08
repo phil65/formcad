@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import { CAD_MODELING_EXAMPLE } from "../ts/agent-guide.js";
 import {
   CAD_AGENT_GUIDE,
@@ -485,6 +486,7 @@ describe("Multi-body STL and SVG worker exports", () => {
   }
 
   test("exportStlAssembly and worker exportFormat 'stl' emit a single binary STL combining all bodies", async () => {
+    await settleGc();
     const before = liveSolidCount();
 
     using res = runRecipe(twoBodyRecipe);

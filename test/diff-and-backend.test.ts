@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -114,6 +115,7 @@ describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
 
 describe("MCP diff_models and build_recipe diff integration", () => {
   test("diffs previous vs current stored modelId, candidate patches, and build_recipe diff:true", async () => {
+    await settleGc();
     const beforeCount = liveSolidCount();
     const mcp = createMcpHandler();
     const baseRecipe: CadRecipe = {

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -197,6 +198,7 @@ describe("Brownfield recipe importStep op, caching, and clearance verification",
 
 describe("MCP & CLI brownfield STEP workflows", () => {
   test("MCP inspect_step registers asset + reports mounting holes, then build_recipe uses importStep", async () => {
+    await settleGc();
     const beforeCount = liveSolidCount();
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-brownfield-"));
     const mcp = createMcpHandler();

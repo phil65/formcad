@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import {
   type CadRecipe,
   formatPickForAgent,
@@ -105,6 +106,7 @@ describe("step trace", () => {
   });
 
   test("runRecipeAsync records it too, and nothing leaks", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const res = await runRecipeAsync(plate, { trace: true });
     expect(res.stepTrace!.length).toBe(plate.steps.length);

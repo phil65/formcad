@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import {
   BuildCancelledError,
   type CadRecipe,
@@ -55,6 +56,7 @@ describe("runRecipeAsync", () => {
     setTimeout(() => {
       timerRan = true;
     }, 0);
+    await settleGc();
     const before = liveSolidCount();
     // a synchronous build of the same size could not let the timer in
     const res = await runRecipeAsync(chain(40));
@@ -64,6 +66,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("an aborted signal stops before the first step", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const reason = new Error("superseded");
     const err = await runRecipeAsync(chain(3), { signal: AbortSignal.abort(reason) }).catch((e) => e);
@@ -74,6 +77,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("an abort right after the call stops before the first step", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const ctrl = new AbortController();
     const pending = runRecipeAsync(chain(10), { signal: ctrl.signal });
@@ -85,6 +89,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("a cancelled build stops at a step boundary and disposes what it built", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const ctrl = new AbortController();
     const pending = runRecipeAsync(chain(10), { signal: ctrl.signal });
@@ -97,6 +102,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("no step runs in the caller's turn, so a surrounding withScope can't adopt the solids", async () => {
+    await settleGc();
     const before = liveSolidCount();
     let pending: Promise<RecipeResult> | undefined;
     withScope(() => {
@@ -109,6 +115,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("a cancelled build leaves only whole steps in the cache; the next build reuses them", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const recipe = chain(10);
     const cache = new RecipeCache(64);
@@ -134,6 +141,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("two builds sharing one small cache never dispose each other's solids", async () => {
+    await settleGc();
     const before = liveSolidCount();
     const sized = (n: number): CadRecipe => {
       const r = chain(n);
@@ -170,6 +178,7 @@ describe("runRecipeAsync", () => {
         { op: "translate", id: "b", target: "missing", by: [1, 0, 0] },
       ],
     };
+    await settleGc();
     const before = liveSolidCount();
     const err = await runRecipeAsync(bad).catch((e) => e);
     expect(err.code).toBe("VALIDATION_ERROR");
@@ -234,6 +243,7 @@ function inProcessWorker() {
 
 describe("startCadWorker cancel messages", () => {
   test("a cancelled running build answers CANCELLED; the next build reuses its finished steps", async () => {
+    await settleGc();
     const before = liveSolidCount();
     using worker = inProcessWorker();
     const recipe = chain(10);
@@ -271,6 +281,7 @@ describe("startCadWorker cancel messages", () => {
   });
 
   test("a cancel that arrives while the result is packed stops before tessellation", async () => {
+    await settleGc();
     const before = liveSolidCount();
     using worker = inProcessWorker();
     // one step: the build itself never yields, the first boundary is before packing

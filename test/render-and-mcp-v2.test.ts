@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -151,6 +152,7 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
   });
 
   test("MCP v2 stateful modelId + patches + inline PNG preview + exports + measurements in ONE call + compare_variants", async () => {
+    await settleGc();
     const before = liveSolidCount();
     using mcp = createMcpHandler();
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-mcp-v2-"));

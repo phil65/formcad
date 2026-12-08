@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { settleGc } from "./fixtures/settle-gc.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -230,6 +231,7 @@ describe("DFM Printability & Assembly Interference Analysis", () => {
 
 describe("Built-in FormCAD MCP Server", () => {
   test("handles initialize, tools/list, validate_recipe, build_recipe, render_drawing_svg, export_model, and inspect_step", async () => {
+    await settleGc();
     const before = liveSolidCount();
     using mcp = createMcpHandler();
 

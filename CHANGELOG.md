@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- MCP: a recipe argument (`recipe`, `beforeRecipe`, `afterRecipe`) sent as a string of JSON is refused with a message saying to pass the object itself (it said `$: Expected type object`). The tool descriptions and `CAD_MCP_WORKFLOW_GUIDE` say so too.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

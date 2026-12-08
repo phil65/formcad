@@ -250,7 +250,7 @@ const MCP_TOOLS = [
       type: "object",
       required: ["recipe"],
       properties: {
-        recipe: { type: "object", description: "Candidate CadRecipe JSON object." },
+        recipe: { type: "object", description: "Candidate CadRecipe, as a JSON object (not a string)." },
       },
       additionalProperties: false,
     },
@@ -267,7 +267,7 @@ const MCP_TOOLS = [
           description:
             "Optional stateful model identifier. Saves `recipe` under this ID or loads & patches an existing model.",
         },
-        recipe: { type: "object", description: "Valid CadRecipe JSON object (optional if `modelId` exists)." },
+        recipe: { type: "object", description: "CadRecipe as a JSON object, not a string (optional if `modelId` exists)." },
         patches: PATCH_ARRAY_SCHEMA,
         paramOverrides: {
           type: "object",
@@ -395,7 +395,7 @@ const MCP_TOOLS = [
       type: "object",
       properties: {
         modelId: { type: "string", description: "Existing stateful modelId to render." },
-        recipe: { type: "object", description: "CadRecipe JSON object (optional if `modelId` exists)." },
+        recipe: { type: "object", description: "CadRecipe as a JSON object, not a string (optional if `modelId` exists)." },
         patches: PATCH_ARRAY_SCHEMA,
         paramOverrides: {
           type: "object",
@@ -459,7 +459,7 @@ const MCP_TOOLS = [
       required: ["variants"],
       properties: {
         modelId: { type: "string" },
-        recipe: { type: "object" },
+        recipe: { type: "object", description: "CadRecipe as a JSON object, not a string (optional if `modelId` exists)." },
         variants: {
           type: "array",
           minItems: 1,
@@ -494,8 +494,8 @@ const MCP_TOOLS = [
           description:
             "Stored modelId to diff against its previous revision (or against `patches` / `afterParamOverrides` without mutating it).",
         },
-        beforeRecipe: { type: "object", description: "Explicit baseline CadRecipe (optional)." },
-        afterRecipe: { type: "object", description: "Explicit updated CadRecipe (optional)." },
+        beforeRecipe: { type: "object", description: "Explicit baseline CadRecipe, a JSON object (optional)." },
+        afterRecipe: { type: "object", description: "Explicit updated CadRecipe, a JSON object (optional)." },
         beforeParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
@@ -558,7 +558,7 @@ const MCP_TOOLS = [
       type: "object",
       properties: {
         modelId: { type: "string" },
-        recipe: { type: "object", description: "Valid CadRecipe JSON object." },
+        recipe: { type: "object", description: "CadRecipe as a JSON object (not a string)." },
         paramOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
@@ -589,7 +589,7 @@ const MCP_TOOLS = [
       required: ["outputPath"],
       properties: {
         modelId: { type: "string" },
-        recipe: { type: "object", description: "Valid CadRecipe JSON object." },
+        recipe: { type: "object", description: "CadRecipe as a JSON object (not a string)." },
         outputPath: {
           type: "string",
           description: "Destination file path ending in .step, .stp, .3mf, .stl, .glb, .svg, .png, or .apng.",
@@ -643,6 +643,9 @@ function contentResult(content: McpContentBlock[], isError = false) {
 function textResult(text: string, isError = false) {
   return contentResult([{ type: "text", text }], isError);
 }
+
+/** Tool arguments that carry a whole recipe (a JSON object). */
+const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
 
 function formatToolError(err: unknown): string {
   if (err instanceof FormCadError) {
@@ -776,6 +779,15 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   }
 
   async function callToolInner(name: string, args: Record<string, unknown>, ctx: CallContext) {
+    // A recipe sent as JSON text instead of an object: say so, not "$: Expected type object"
+    for (const key of RECIPE_ARGS) {
+      if (typeof args[key] === "string") {
+        return textResult(
+          `[VALIDATION_ERROR] \`${key}\` must be a JSON object, not a string: pass the recipe itself ({ "steps": [...] }), not its JSON text.`,
+          true,
+        );
+      }
+    }
     try {
       switch (name) {
         case "get_recipe_schema": {

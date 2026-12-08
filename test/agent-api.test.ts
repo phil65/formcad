@@ -597,3 +597,22 @@ describe("through cuts in hollow parts, and wrapped values", () => {
     expect(issues({ op: "shell", id: "s", target: "base", openFaces: { kind: "top", extra: 1 }, thickness: -1 })).not.toContain("itself");
   });
 });
+
+describe("MCP: a recipe sent as a string", () => {
+  test("is refused with a message that says to pass an object", async () => {
+    using mcp = createMcpHandler();
+    const recipe = { steps: [{ op: "box", id: "b", size: [10, 10, 10] }] };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+      return r?.result as { isError?: boolean; content: { text?: string }[] };
+    };
+    for (const [name, key] of [["build_recipe", "recipe"], ["validate_recipe", "recipe"], ["diff_models", "afterRecipe"]] as const) {
+      const res = await call(name, { [key]: JSON.stringify(recipe), ...(key === "afterRecipe" ? { beforeRecipe: recipe } : {}) });
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toBe(
+        `[VALIDATION_ERROR] \`${key}\` must be a JSON object, not a string: pass the recipe itself ({ "steps": [...] }), not its JSON text.`,
+      );
+    }
+    expect((await call("build_recipe", { recipe })).isError).toBeUndefined();
+  });
+});

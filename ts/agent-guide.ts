@@ -78,6 +78,7 @@ export const CAD_MODELING_GUIDE = [
  */
 export const CAD_MCP_WORKFLOW_GUIDE = [
   "FormCAD MCP workflow:",
+  "- Pass `recipe` (and `beforeRecipe` / `afterRecipe`) as a JSON object, not as a string of JSON.",
   "- `build_recipe` stores the model under a `modelId` (the one you pass, else the recipe's name) and says which: iterate with `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) instead of re-sending the whole recipe (retyping it is how steps lose fields). The other tools take `modelId` too.",
   "- `read_manual` gives a manual file, only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`), or single worked examples (`examples: ['knob']`).",
   "- Combine `preview: true` (inline 4-view shaded PNG image), `diff: true` (when patching a stored model: green added / red removed / ghosted unchanged), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",

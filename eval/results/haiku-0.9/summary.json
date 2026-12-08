@@ -1,0 +1,168 @@
+{
+  "label": "haiku-0.9",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.9.0",
+  "results": [
+    {
+      "id": "plate",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[hole,pocket,loopSpec,extrude]"
+      ],
+      "promptTokens": 54594,
+      "completionTokens": 2258,
+      "costUsd": null,
+      "seconds": 13.2
+    },
+    {
+      "id": "enclosure",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": true,
+      "checksPassed": 48,
+      "checksTotal": 48,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {
+        "VALIDATION_ERROR": 1
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "[box,cylinder,fillet,shell,union,subtract,hole]"
+      ],
+      "promptTokens": 76973,
+      "completionTokens": 4372,
+      "costUsd": null,
+      "seconds": 22.7
+    },
+    {
+      "id": "box-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 28,
+      "checksTotal": 28,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,extrude,translate,subtract,union]"
+      ],
+      "promptTokens": 53611,
+      "completionTokens": 4406,
+      "costUsd": null,
+      "seconds": 22.6
+    },
+    {
+      "id": "bracket",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "L-bracket with rounded bends and holes",
+      "pass": true,
+      "checksPassed": 29,
+      "checksTotal": 29,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[hole,fillet,edgeSelector,extrude,profileSpec,loopSpec]"
+      ],
+      "promptTokens": 64188,
+      "completionTokens": 6652,
+      "costUsd": null,
+      "seconds": 32.7
+    },
+    {
+      "id": "axle-wheels",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Axle with two wheels as three parts",
+      "pass": true,
+      "checksPassed": 41,
+      "checksTotal": 41,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 3,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,subtract,chamfer,patternCircular,translate,rotate,placement]",
+        "placement.md",
+        "[cylinder,subtract,chamfer,edgeSelector]"
+      ],
+      "promptTokens": 85723,
+      "completionTokens": 5539,
+      "costUsd": null,
+      "seconds": 28.8
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box with a sliding lid in grooves",
+      "pass": true,
+      "checksPassed": 36,
+      "checksTotal": 36,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,translate,union]"
+      ],
+      "promptTokens": 91142,
+      "completionTokens": 9814,
+      "costUsd": null,
+      "seconds": 45.7
+    }
+  ]
+}

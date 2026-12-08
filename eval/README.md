@@ -57,6 +57,7 @@ cost) across runs only where the difference is clear.
 | `patch-hint` | 0.8.0 | server (files, sections or examples) | `build_recipe` spells out the patch call; single examples |
 | `haiku` | 0.8.0 | server | `--agent acp --model haiku` (Claude Haiku 5.5 through claude-agent-acp) |
 | `haiku-warnings` | 0.8.1 (solidcore baa8e4c) | server | Haiku again, with the through-wall warning and the `hole` `depth` hint |
+| `haiku-0.9` | 0.9.0 | server | Haiku on six tasks: the three new ones (bracket, axle-wheels, sliding-lid) added |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -97,3 +98,25 @@ enclosure Haiku gave the front hole `depth: "wall + 0.5"` on its own, the wordin
 `depth` description it read: the manual line prevented the mistake before the new warning was
 needed. The one warning shown was the print analysis's overhang note on the lid (its assembled
 orientation), which Haiku explained.
+
+### Six tasks on 0.9.0 (`haiku-0.9`)
+
+The three tasks added for 0.9 are harder: `bracket` (fillets on an L after a union: inside and
+outside bend, corners, holes on two faces, a thickness change that moves the bend), `axle-wheels`
+(three parts: a rod turned onto X, two wheels with a bore, a circular pattern of windows and
+chamfered rims, a change of length and diameter they must follow) and `sliding-lid` (grooves in
+three walls, a cut-down end wall, a lid with clearance on every side).
+
+6/6 tasks, 204/204 checks, 7 builds (1 failed), 459,272 tokens, 166 s. The failed build was a
+`VALIDATION_ERROR`: in the enclosure Haiku sent the recipe as a JSON string instead of an object.
+No build failed with a geometry or selector error. In the sliding lid the first build put the lid
+6.76 mm³ into the box; the assembly check said so (`"Box" and "Lid" intersect`), and the second
+build fixed it. The other warnings were overhang notes.
+
+A first attempt of this run is not kept: Claude Code's "auto" permission mode let a server-side
+classifier decide each tool call, and in the bracket task it gave no verdict four times, so no
+tool ran (the runner now switches the session to "default", where it approves every call). In
+that attempt the other five tasks built; the axle-wheels wheels were placed with plain numbers and
+did not follow `axleLength` (39/41), and one sliding-lid build failed validation (an `" outputs"`
+key with a leading space). Again no geometry or selector error.
+

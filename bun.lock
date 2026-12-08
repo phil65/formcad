@@ -6,7 +6,7 @@
       "name": "formcad",
       "devDependencies": {
         "@types/bun": "^1.4.5",
-        "acp-web": "^0.6.0",
+        "acp-web": "^0.7.1",
         "typescript": "^7.0.2",
       },
     },
@@ -56,7 +56,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
-    "acp-web": ["acp-web@0.6.0", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"], "bin": { "acp-web": "dist/cli.js" } }, "sha512-p1ETo00MA7i7IKn2RQyBdS5LF+ageXPzL+qZfrkDGmqxSXHcYkrfi31r8EmmdGA/ghUefkVRXOpN3J+sEvlhsg=="],
+    "acp-web": ["acp-web@0.7.1", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"], "bin": { "acp-web": "dist/cli.js" } }, "sha512-KIm/z9fy/bgJxxFmltLNFPbZcawa1qbK6G4uad5ty/UOVuGAULY1YismEOjnUT60U4CZDpwfS0dI3U3J4V8YQg=="],
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 

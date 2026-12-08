@@ -696,8 +696,10 @@ export function mountAiDrawer({
         headers: extraHeaders,
         systemPrompt: CAD_SYSTEM_PROMPT,
         mcpHandlers: [playgroundMcp],
-        // Offered as the session's `model` config option (picker in the options bar).
+        // The session's `model` config option (picker in the options bar): the provider's own
+        // list (`/models`, acp-web >= 0.7), the presets until it arrives or when it can't load.
         availableModels: preset?.models ?? [],
+        discoverModels: true,
         maxSteps: 10,
         ...(customFetch ? { fetch: customFetch } : {}),
       });

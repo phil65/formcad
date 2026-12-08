@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.9.1] - 2026-12-08
 
 ### Added
 - `projectViewSvg(solids, { view | direction + up, showHidden, title })`: one view of one or more solids as a standalone SVG at 1:1 in millimetres (`width`/`height` in `mm`), named or along any sight direction.

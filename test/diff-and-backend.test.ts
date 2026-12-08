@@ -21,6 +21,20 @@ beforeAll(async () => {
   await init();
 });
 
+describe("bundler safety", () => {
+  test("no new URL(…, import.meta.url) a bundler would resolve, except the WebAssembly", async () => {
+    // Turbopack, webpack and Vite treat new URL("literal", import.meta.url) as an asset to
+    // bundle: one that names the optional native addon broke browser builds (0.9.0/0.10.0)
+    const dir = path.join(import.meta.dir, "..", "ts");
+    for (const name of await fs.readdir(dir)) {
+      if (!name.endsWith(".ts") || name === "cli.ts" || name === "mcp.ts") continue;
+      const source = await fs.readFile(path.join(dir, name), "utf8");
+      const urls = [...source.matchAll(/new URL\(\s*([`"'][^`"']*[`"'])\s*,\s*import\.meta\.url/g)];
+      for (const [, literal] of urls) expect(`${name}: ${literal}`).toBe(`${name}: "../pkg/formcad_bg.wasm"`);
+    }
+  });
+});
+
 describe("Kernel backend telemetry", () => {
   test("activeBackend reports native or wasm after init()", () => {
     const kind = activeBackend();

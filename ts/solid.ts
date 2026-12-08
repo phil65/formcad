@@ -126,7 +126,7 @@ async function tryLoadNativeBackend(
     import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec),
   ])) as [
     { createRequire(url: string | URL): (id: string) => unknown },
-    { fileURLToPath(url: URL): string },
+    { fileURLToPath(url: string | URL): string },
     { existsSync(p: string): boolean },
   ];
 
@@ -134,13 +134,16 @@ async function tryLoadNativeBackend(
   const candidates: string[] = [];
   if (explicitPath) candidates.push(explicitPath);
   if (envPath) candidates.push(envPath);
-  const pkgRoot = new URL("..", import.meta.url);
-  if (pkgRoot.protocol === "file:") {
+  // Plain paths built at run time: a URL made from a literal and import.meta.url is a file
+  // reference to bundlers (Turbopack, webpack, Vite), which then fail on the addon that
+  // isn't there (or try to bundle a `.node` file) even in a browser build.
+  const moduleUrl = String(import.meta.url);
+  if (moduleUrl.startsWith("file:")) {
+    const modulePath = urlMod.fileURLToPath(moduleUrl);
+    const nativeDir = `${modulePath.replace(/[\\/][^\\/]+[\\/][^\\/]+$/, "")}/native`;
     candidates.push(
-      urlMod.fileURLToPath(
-        new URL(`../native/formcad-${process.platform}-${process.arch}.node`, import.meta.url),
-      ),
-      urlMod.fileURLToPath(new URL("../native/formcad.node", import.meta.url)),
+      `${nativeDir}/formcad-${process.platform}-${process.arch}.node`,
+      `${nativeDir}/formcad.node`,
     );
   }
 

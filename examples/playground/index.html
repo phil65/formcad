@@ -707,9 +707,12 @@
           <div class="hud-group">
             <button id="view3dBtn" class="active" title="Interactive 3D B-Rep viewport">3D View</button>
             <button id="view2dBtn" title="Dimensioned 4-view HLR engineering drawing">2D Drawing</button>
+            <button id="diffBtn" title="Toggle 3D geometric diff (green = added, red = removed, ghost = unchanged) vs baseline/previous edit">Diff</button>
+            <button id="pinBaseBtn" title="Pin the current recipe + parameters as the Diff baseline">Pin Base</button>
             <button id="measureBtn" title="Click 2 B-Rep faces (or Shift+Click) to measure distance & angle">Measure</button>
             <input id="stepFileInput" type="file" accept=".step,.stp" hidden />
             <button id="importStepBtn" title="Import an ISO 10303-21 STEP file">Import STEP</button>
+            <button id="designAroundBtn" style="display:none" title="Generate a parametric brownfield recipe designing an enclosure/mount around the imported STEP">Design Around STEP</button>
             <button id="toggleEdgesBtn" class="active">Edges</button>
             <button id="toggleWireBtn">Wire</button>
             <button id="fitBtn">Fit</button>
@@ -945,14 +948,20 @@
         controls.update();
       }
 
-      function renderBodies(bodies) {
+      function renderBodies(bodies, { isDiff = false } = {}) {
         clearSelection();
         disposeThreeObject(modelGroup);
         pickableMeshes = [];
         for (const body of bodies) {
-          const { group, mesh } = buildThreeBody(THREE, body, { showEdges, wireframe });
+          const isGhost = isDiff && body.name === "Unchanged";
+          const { group, mesh } = buildThreeBody(THREE, body, {
+            showEdges,
+            wireframe,
+            opacity: isGhost ? 0.26 : 1,
+            edgeOpacity: isGhost ? 0.28 : 0.72,
+          });
           modelGroup.add(group);
-          pickableMeshes.push(mesh);
+          if (!isGhost) pickableMeshes.push(mesh);
         }
         if (!hasFittedOnce) {
           fitCamera();
@@ -993,15 +1002,23 @@
       const stepFileInput = document.getElementById("stepFileInput");
       const view3dBtn = document.getElementById("view3dBtn");
       const view2dBtn = document.getElementById("view2dBtn");
+      const diffBtn = document.getElementById("diffBtn");
+      const pinBaseBtn = document.getElementById("pinBaseBtn");
       const measureBtn = document.getElementById("measureBtn");
       const shareBtn = document.getElementById("shareBtn");
       const undoBtn = document.getElementById("undoBtn");
       const redoBtn = document.getElementById("redoBtn");
       const materialSelect = document.getElementById("materialSelect");
+      const designAroundBtn = document.getElementById("designAroundBtn");
 
       let currentParams = {};
       let lastBodies = [];
+      let lastWasDiff = false;
+      let diffMode = false;
+      let diffBaseline = null; // { recipe, params }
       let importedStep = null;
+      const loadedAssets = {};
+      let lastReferenceReport = null;
       let buildSeq = 0;
       let debounceTimer = null;
       const historyStack = [];
@@ -1076,6 +1093,7 @@
           } else {
             res = await cad.runRecipe(parseEditorRecipe(), {
               paramOverrides: currentParams,
+              assets: loadedAssets,
               exportFormat: "svg",
             });
           }
@@ -1138,21 +1156,47 @@
         return JSON.parse(recipeEditor.value);
       }
 
+      function resolveDiffBaseline() {
+        if (diffBaseline) return diffBaseline;
+        if (historyIndex > 0 && historyStack[historyIndex - 1]) {
+          return { recipe: JSON.parse(historyStack[historyIndex - 1]), params: {} };
+        }
+        return null;
+      }
+
       function applyWorkerResult(res, dt) {
         lastBodies = res.bodies;
-        renderBodies(res.bodies);
+        lastWasDiff = Boolean(res.diff);
+        renderBodies(res.bodies, { isDiff: lastWasDiff });
         const totalTris = res.bodies.reduce((s, b) => s + b.mesh.triangleCount, 0);
-        const allManifold = res.bodies.every((b) => b.measure.isManifold);
-        setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
 
-        if (res.analysis) {
-          const warns = res.analysis.warnings.length;
+        if (res.diff) {
+          const d = res.diff;
+          setStatus(
+            d.identical
+              ? "Diff: Identical"
+              : `Diff: +${fmt(d.addedVolumeMm3, 1)} / -${fmt(d.removedVolumeMm3, 1)} mm³`,
+            d.identical ? "ok" : "warn",
+          );
           dfmBadge.style.display = "inline-block";
-          dfmBadge.textContent = warns === 0 ? "DFM Printable ✓" : `DFM: ${warns} warning${warns === 1 ? "" : "s"}`;
-          dfmBadge.className = `badge ${warns === 0 ? "ok" : "warn"}`;
-          dfmBadge.title = res.analysis.summary;
+          const sign = d.volumeDeltaMm3 >= 0 ? "+" : "";
+          dfmBadge.textContent = d.identical
+            ? "0% Δ vol"
+            : `Net ${sign}${fmt(d.volumeDeltaPercent, 1)}%`;
+          dfmBadge.className = "badge busy";
+          dfmBadge.title = d.summary;
         } else {
-          dfmBadge.style.display = "none";
+          const allManifold = res.bodies.every((b) => b.measure.isManifold);
+          setStatus(allManifold ? "Manifold B-Rep" : "Non-manifold", allManifold ? "ok" : "err");
+          if (res.analysis) {
+            const warns = res.analysis.warnings.length;
+            dfmBadge.style.display = "inline-block";
+            dfmBadge.textContent = warns === 0 ? "DFM Printable ✓" : `DFM: ${warns} warning${warns === 1 ? "" : "s"}`;
+            dfmBadge.className = `badge ${warns === 0 ? "ok" : "warn"}`;
+            dfmBadge.title = res.analysis.summary;
+          } else {
+            dfmBadge.style.display = "none";
+          }
         }
 
         const cacheNote =
@@ -1163,9 +1207,9 @@
         countsBadge.textContent = res.bodies
           .map((b) => `${b.measure.counts.faces}F/${b.measure.counts.edges}E`)
           .join(" + ");
-        summaryBox.textContent = res.analysis
-          ? `${res.summary}\n\n${res.analysis.summary}`
-          : res.summary;
+        summaryBox.textContent = [res.summary, res.reference?.summary, res.analysis?.summary]
+          .filter(Boolean)
+          .join("\n\n");
 
         if (viewMode === "2d" && typeof res.exported === "string") {
           drawingPane.innerHTML = res.exported;
@@ -1184,21 +1228,29 @@
           return;
         }
         showError("");
-        setStatus("Evaluating B-Rep…", "busy");
+        const baseline = diffMode ? resolveDiffBaseline() : null;
+        setStatus(baseline ? "Computing B-Rep diff…" : "Evaluating B-Rep…", "busy");
         const t0 = performance.now();
         try {
-          const res = await cad.runRecipe(recipe, {
-            paramOverrides: currentParams,
-            includeTopology: true,
-            includeAnalysis: true,
-            material: materialSelect.value,
-            exportFormat: viewMode === "2d" ? "svg" : undefined,
-          });
+          const res = baseline
+            ? await cad.diffRecipes(baseline.recipe, recipe, {
+                beforeParamOverrides: baseline.params,
+                afterParamOverrides: currentParams,
+                assets: loadedAssets,
+              })
+            : await cad.runRecipe(recipe, {
+                paramOverrides: currentParams,
+                assets: loadedAssets,
+                includeTopology: true,
+                includeAnalysis: true,
+                material: materialSelect.value,
+                exportFormat: viewMode === "2d" ? "svg" : undefined,
+              });
           if (seq !== buildSeq) return;
           applyWorkerResult(res, Math.round(performance.now() - t0));
         } catch (err) {
           if (seq !== buildSeq) return;
-          setStatus("Build failed", "err");
+          setStatus(baseline ? "Diff failed" : "Build failed", "err");
           showError(err.message);
         }
       }
@@ -1206,9 +1258,11 @@
       async function loadStepFile(file) {
         const text = await file.text();
         importedStep = { text, fileName: file.name };
+        loadedAssets[file.name] = text;
+        aiDrawer?.registerAsset(file.name, text);
         const seq = ++buildSeq;
         showError("");
-        paramsGrid.innerHTML = `<div class="empty-hint">Imported STEP: ${file.name} (click any face to inspect)</div>`;
+        paramsGrid.innerHTML = `<div class="empty-hint">Imported STEP: ${file.name} (click "Design Around STEP" or ask AI to build around it)</div>`;
         setStatus(`Importing ${file.name}…`, "busy");
         const t0 = performance.now();
         try {
@@ -1220,6 +1274,8 @@
             exportFormat: viewMode === "2d" ? "svg" : undefined,
           });
           if (seq !== buildSeq) return;
+          lastReferenceReport = res.reference ?? null;
+          designAroundBtn.style.display = "inline-block";
           hasFittedOnce = false;
           applyWorkerResult(res, Math.round(performance.now() - t0));
         } catch (err) {
@@ -1244,6 +1300,13 @@
 
       function loadPreset(id) {
         const preset = PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+        diffBaseline = null;
+        pinBaseBtn.classList.remove("active");
+        pinBaseBtn.textContent = "Pin Base";
+        if (diffMode) {
+          diffMode = false;
+          diffBtn.classList.remove("active");
+        }
         if (location.hash) history.replaceState(null, "", location.pathname + location.search);
         loadRecipeObject(preset.recipe);
       }
@@ -1288,6 +1351,29 @@
 
       view3dBtn.addEventListener("click", () => setViewMode("3d"));
       view2dBtn.addEventListener("click", () => setViewMode("2d"));
+      pinBaseBtn.addEventListener("click", () => {
+        try {
+          diffBaseline = { recipe: parseEditorRecipe(), params: { ...currentParams } };
+          pinBaseBtn.classList.add("active");
+          pinBaseBtn.textContent = "Base Pinned";
+          if (diffMode) rebuild();
+        } catch (err) {
+          showError(err.message);
+        }
+      });
+      diffBtn.addEventListener("click", () => {
+        diffMode = !diffMode;
+        if (diffMode && !resolveDiffBaseline()) {
+          try {
+            diffBaseline = { recipe: parseEditorRecipe(), params: { ...currentParams } };
+            pinBaseBtn.classList.add("active");
+            pinBaseBtn.textContent = "Base Pinned";
+          } catch {}
+        }
+        diffBtn.classList.toggle("active", diffMode);
+        if (diffMode && viewMode !== "3d") setViewMode("3d");
+        rebuild();
+      });
       measureBtn.addEventListener("click", () => {
         measureMode = !measureMode;
         measureBtn.classList.toggle("active", measureMode);
@@ -1317,6 +1403,49 @@
       });
 
       document.getElementById("importStepBtn").addEventListener("click", () => stepFileInput.click());
+      designAroundBtn.addEventListener("click", () => {
+        if (!importedStep) return;
+        const refBody = lastReferenceReport?.bodies?.[0];
+        const size = refBody?.bounds?.size ?? [40, 30, 12];
+        const center = refBody?.center ?? [0, 0, 6];
+        const minZ = refBody?.bounds?.min?.[2] ?? 0;
+        const starterRecipe = {
+          schemaVersion: 1,
+          name: `${importedStep.fileName.replace(/\.(step|stp)$/i, "")}_enclosure`,
+          params: {
+            refW: Number(size[0].toFixed(2)),
+            refD: Number(size[1].toFixed(2)),
+            refH: Number(size[2].toFixed(2)),
+            clearance: 0.4,
+            wall: 2.5,
+            filletR: 3,
+          },
+          steps: [
+            { op: "importStep", id: "refRaw", asset: importedStep.fileName },
+            { op: "style", id: "reference", target: "refRaw", name: "Reference_STEP", color: "#94a3b8" },
+            {
+              op: "box",
+              id: "outerRaw",
+              size: [
+                "refW + 2 * (clearance + wall)",
+                "refD + 2 * (clearance + wall)",
+                "refH + clearance + wall + 2",
+              ],
+              origin: [
+                Number(center[0].toFixed(2)),
+                Number(center[1].toFixed(2)),
+                `${Number(minZ.toFixed(2))} - clearance - wall`,
+              ],
+              center: [true, true, false],
+            },
+            { op: "fillet", id: "outerFillet", target: "outerRaw", edges: "vertical", radius: "filletR" },
+            { op: "shell", id: "shellCase", target: "outerFillet", openFaces: "top", thickness: "-wall" },
+            { op: "style", id: "enclosure", target: "shellCase", name: "Enclosure", color: "#2563eb" },
+          ],
+          outputs: ["enclosure", "reference"],
+        };
+        loadRecipeObject(starterRecipe, { recordHistory: true, resetCamera: true });
+      });
       stepFileInput.addEventListener("change", () => {
         const file = stepFileInput.files?.[0];
         if (file) loadStepFile(file);
@@ -1345,12 +1474,12 @@
       document.getElementById("toggleEdgesBtn").addEventListener("click", (e) => {
         showEdges = !showEdges;
         e.currentTarget.classList.toggle("active", showEdges);
-        renderBodies(lastBodies);
+        renderBodies(lastBodies, { isDiff: lastWasDiff });
       });
       document.getElementById("toggleWireBtn").addEventListener("click", (e) => {
         wireframe = !wireframe;
         e.currentTarget.classList.toggle("active", wireframe);
-        renderBodies(lastBodies);
+        renderBodies(lastBodies, { isDiff: lastWasDiff });
       });
       document.getElementById("fitBtn").addEventListener("click", fitCamera);
 
@@ -1372,6 +1501,7 @@
               baseName = recipe.name ?? "model";
               res = await cad.runRecipe(recipe, {
                 paramOverrides: currentParams,
+                assets: loadedAssets,
                 exportFormat: fmt,
               });
             }
@@ -1428,6 +1558,7 @@
           }
         },
         getSelectionSummary: getCurrentSelectionSummary,
+        getReferenceSummary: () => lastReferenceReport?.summary ?? "",
         captureViewportPng() {
           renderer.render(scene, camera);
           return renderer.domElement.toDataURL("image/png");

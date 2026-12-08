@@ -1,3 +1,11 @@
+import {
+  DIFF_ADDED_COLOR,
+  DIFF_REMOVED_COLOR,
+  DIFF_UNCHANGED_COLOR,
+  diffSolids,
+  type DiffSolidsOptions,
+  type SolidDiffResult,
+} from "./diff.js";
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
@@ -50,6 +58,15 @@ export interface RenderPreviewOptions {
   sectionPlane?: SectionPlaneSpec;
   /** Optional tessellation chord tolerance in mm. */
   chordTolerance?: number;
+}
+
+export interface RenderDiffOptions extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces"> {
+  /** Opacity of the ghosted unchanged geometry in `(0, 1]` (default `0.28`). */
+  ghostOpacity?: number;
+  /** Draw a color-coded legend & volume summary bar along the bottom edge (default `true`). */
+  showLegend?: boolean;
+  /** Options passed to `diffSolids` when calling `renderDiffPng(before, after, options)`. */
+  diffOptions?: DiffSolidsOptions;
 }
 
 export interface TurntableApngOptions {
@@ -305,12 +322,14 @@ const FONT_5X7: Record<string, readonly string[]> = {
   G: ["01110", "10001", "10000", "10111", "10001", "10001", "01110"],
   H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
   I: ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
+  J: ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
   K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
   L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
   M: ["10001", "11011", "10101", "10001", "10001", "10001", "10001"],
   N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
   O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
   P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+  Q: ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
   R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
   S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
   T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
@@ -320,9 +339,14 @@ const FONT_5X7: Record<string, readonly string[]> = {
   X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
   Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
   Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+  "+": ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
   "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
   ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
   ":": ["00000", "01100", "01100", "00000", "01100", "01100", "00000"],
+  "%": ["11001", "11010", "00100", "01000", "10011", "00011", "00000"],
+  "(": ["00010", "00100", "01000", "01000", "01000", "00100", "00010"],
+  ")": ["01000", "00100", "00010", "00010", "00010", "00100", "01000"],
+  "/": ["00001", "00010", "00100", "00100", "01000", "10000", "00000"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
 };
 
@@ -405,6 +429,12 @@ interface PreparedBody {
   mesh: MeshData;
   faces: readonly FaceInfo[];
   zMin: number;
+  /** Surface opacity in `(0, 1]` (default `1` = opaque). Values `< 1` render in a translucent ghost pass. */
+  opacity?: number;
+  /** Optional custom crease edge color. */
+  edgeColor?: Rgb;
+  /** Optional crease edge blend weight in `(0, 1]` (default `0.75` for opaque, `0.3` for ghosted). */
+  edgeOpacity?: number;
 }
 
 interface CameraFrame {
@@ -578,8 +608,11 @@ function rasterizePanel(
   );
   const overhangThresholdNz = -Math.sin((opts.maxOverhangDeg * Math.PI) / 180);
 
-  // Rasterize shaded triangles with per-pixel interpolated depth and smooth normals
-  for (const body of bodies) {
+  const opaqueBodies = bodies.filter((b) => (b.opacity ?? 1) >= 0.999);
+  const ghostBodies = bodies.filter((b) => (b.opacity ?? 1) < 0.999);
+
+  // Pass 1: Rasterize opaque shaded triangles into main zBuf + framebuffer
+  for (const body of opaqueBodies) {
     const pos = body.mesh.positions;
     const nrm = body.mesh.normals;
     const idx = body.mesh.indices;
@@ -683,11 +716,13 @@ function rasterizePanel(
     }
   }
 
-  // Overlay visible B-Rep crease edges against Z-buffer
+  // Overlay visible B-Rep crease edges for opaque bodies against Z-buffer
   if (opts.showEdges) {
     const edgeBias = depthRange * 0.004;
-    const edgeCol: Rgb = [15, 23, 42];
-    for (const body of bodies) {
+    for (const body of opaqueBodies) {
+      const edgeCol: Rgb = body.edgeColor ?? [15, 23, 42];
+      const ea = body.edgeOpacity ?? 0.75;
+      const invEa = 1 - ea;
       for (const poly of body.mesh.edgePolylines) {
         for (let i = 0; i + 1 < poly.length; i++) {
           const a = poly[i];
@@ -709,9 +744,151 @@ function rasterizePanel(
             const d = ad + (bd - ad) * frac;
             if (d + edgeBias >= zBuf[py * panelW + px]) {
               const outIdx = ((py0 + py) * fbW + (px0 + px)) * 3;
-              buf[outIdx] = Math.round(buf[outIdx] * 0.25 + edgeCol[0] * 0.75);
-              buf[outIdx + 1] = Math.round(buf[outIdx + 1] * 0.25 + edgeCol[1] * 0.75);
-              buf[outIdx + 2] = Math.round(buf[outIdx + 2] * 0.25 + edgeCol[2] * 0.75);
+              buf[outIdx] = Math.round(buf[outIdx] * invEa + edgeCol[0] * ea);
+              buf[outIdx + 1] = Math.round(buf[outIdx + 1] * invEa + edgeCol[1] * ea);
+              buf[outIdx + 2] = Math.round(buf[outIdx + 2] * invEa + edgeCol[2] * ea);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 2: Translucent ghost bodies (front-most surface per body blended over opaque pass so
+  // internal red/green diff volumes shine through while keeping outer silhouette crisp)
+  if (ghostBodies.length > 0) {
+    const ghostZ = new Float32Array(panelW * panelH);
+    const ghostRgb = new Uint8Array(panelW * panelH * 3);
+    const edgeBias = depthRange * 0.004;
+
+    for (const body of ghostBodies) {
+      ghostZ.fill(-Infinity);
+      const pos = body.mesh.positions;
+      const nrm = body.mesh.normals;
+      const idx = body.mesh.indices;
+      const baseCol = body.color;
+      const alpha = Math.max(0.05, Math.min(0.95, body.opacity ?? 0.28));
+      const invAlpha = 1 - alpha;
+
+      for (let t = 0; t < body.mesh.triangleCount; t++) {
+        const i0 = idx[t * 3] * 3;
+        const i1 = idx[t * 3 + 1] * 3;
+        const i2 = idx[t * 3 + 2] * 3;
+
+        const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
+        const x1 = pos[i1], y1 = pos[i1 + 1], z1 = pos[i1 + 2];
+        const x2 = pos[i2], y2 = pos[i2 + 1], z2 = pos[i2 + 2];
+
+        const sx0 = cx + (x0 * right[0] + y0 * right[1] + z0 * right[2] - midU) * scale - px0;
+        const sy0 = cy - (x0 * up[0] + y0 * up[1] + z0 * up[2] - midV) * scale - py0;
+        const sd0 = x0 * viewDir[0] + y0 * viewDir[1] + z0 * viewDir[2];
+
+        const sx1 = cx + (x1 * right[0] + y1 * right[1] + z1 * right[2] - midU) * scale - px0;
+        const sy1 = cy - (x1 * up[0] + y1 * up[1] + z1 * up[2] - midV) * scale - py0;
+        const sd1 = x1 * viewDir[0] + y1 * viewDir[1] + z1 * viewDir[2];
+
+        const sx2 = cx + (x2 * right[0] + y2 * right[1] + z2 * right[2] - midU) * scale - px0;
+        const sy2 = cy - (x2 * up[0] + y2 * up[1] + z2 * up[2] - midV) * scale - py0;
+        const sd2 = x2 * viewDir[0] + y2 * viewDir[1] + z2 * viewDir[2];
+
+        const area2 = (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0);
+        if (Math.abs(area2) < 1e-5) continue;
+        const invArea2 = 1 / area2;
+
+        const nx0 = nrm[i0], ny0 = nrm[i0 + 1], nz0 = nrm[i0 + 2];
+        const nx1 = nrm[i1], ny1 = nrm[i1 + 1], nz1 = nrm[i1 + 2];
+        const nx2 = nrm[i2], ny2 = nrm[i2 + 1], nz2 = nrm[i2 + 2];
+
+        const minX = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)));
+        const maxX = Math.min(panelW - 1, Math.ceil(Math.max(sx0, sx1, sx2)));
+        const minY = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)));
+        const maxY = Math.min(panelH - 1, Math.ceil(Math.max(sy0, sy1, sy2)));
+
+        for (let py = minY; py <= maxY; py++) {
+          const qy = py + 0.5;
+          for (let px = minX; px <= maxX; px++) {
+            const qx = px + 0.5;
+            const w0 = ((sx1 - qx) * (sy2 - qy) - (sx2 - qx) * (sy1 - qy)) * invArea2;
+            const w1 = ((sx2 - qx) * (sy0 - qy) - (sx0 - qx) * (sy2 - qy)) * invArea2;
+            const w2 = 1 - w0 - w1;
+            if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+
+            const depth = w0 * sd0 + w1 * sd1 + w2 * sd2;
+            const zIdx = py * panelW + px;
+            if (depth <= ghostZ[zIdx]) continue;
+            ghostZ[zIdx] = depth;
+
+            let nx = w0 * nx0 + w1 * nx1 + w2 * nx2;
+            let ny = w0 * ny0 + w1 * ny1 + w2 * ny2;
+            let nz = w0 * nz0 + w1 * nz1 + w2 * nz2;
+            const nl = Math.hypot(nx, ny, nz);
+            if (nl > 1e-9) {
+              nx /= nl;
+              ny /= nl;
+              nz /= nl;
+            }
+            if (nx * viewDir[0] + ny * viewDir[1] + nz * viewDir[2] < 0) {
+              nx = -nx;
+              ny = -ny;
+              nz = -nz;
+            }
+            const diffKey = Math.max(0, nx * keyDir[0] + ny * keyDir[1] + nz * keyDir[2]);
+            const diffFill = Math.max(0, nx * fillDir[0] + ny * fillDir[1] + nz * fillDir[2]);
+            const shade = 0.35 + 0.52 * diffKey + 0.2 * diffFill;
+            const gi = zIdx * 3;
+            ghostRgb[gi] = Math.min(255, Math.round(baseCol[0] * shade));
+            ghostRgb[gi + 1] = Math.min(255, Math.round(baseCol[1] * shade));
+            ghostRgb[gi + 2] = Math.min(255, Math.round(baseCol[2] * shade));
+          }
+        }
+      }
+
+      // Composite front-most ghost surface wherever it sits in front of opaque pixels
+      for (let py = 0; py < panelH; py++) {
+        for (let px = 0; px < panelW; px++) {
+          const zIdx = py * panelW + px;
+          const gd = ghostZ[zIdx];
+          if (gd === -Infinity) continue;
+          if (gd <= zBuf[zIdx] - edgeBias) continue;
+          const gi = zIdx * 3;
+          const outIdx = ((py0 + py) * fbW + (px0 + px)) * 3;
+          buf[outIdx] = Math.round(buf[outIdx] * invAlpha + ghostRgb[gi] * alpha);
+          buf[outIdx + 1] = Math.round(buf[outIdx + 1] * invAlpha + ghostRgb[gi + 1] * alpha);
+          buf[outIdx + 2] = Math.round(buf[outIdx + 2] * invAlpha + ghostRgb[gi + 2] * alpha);
+        }
+      }
+
+      // Subtle ghost crease edges for clear structural reference
+      if (opts.showEdges) {
+        const edgeCol: Rgb = body.edgeColor ?? [71, 85, 105];
+        const ea = body.edgeOpacity ?? 0.32;
+        const invEa = 1 - ea;
+        for (const poly of body.mesh.edgePolylines) {
+          for (let i = 0; i + 1 < poly.length; i++) {
+            const a = poly[i];
+            const b = poly[i + 1];
+            const ax = cx + (a[0] * right[0] + a[1] * right[1] + a[2] * right[2] - midU) * scale - px0;
+            const ay = cy - (a[0] * up[0] + a[1] * up[1] + a[2] * up[2] - midV) * scale - py0;
+            const ad = a[0] * viewDir[0] + a[1] * viewDir[1] + a[2] * viewDir[2];
+
+            const bx = cx + (b[0] * right[0] + b[1] * right[1] + b[2] * right[2] - midU) * scale - px0;
+            const by = cy - (b[0] * up[0] + b[1] * up[1] + b[2] * up[2] - midV) * scale - py0;
+            const bd = b[0] * viewDir[0] + b[1] * viewDir[1] + b[2] * viewDir[2];
+
+            const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
+            for (let s = 0; s <= steps; s++) {
+              const frac = s / steps;
+              const px = Math.round(ax + (bx - ax) * frac);
+              const py = Math.round(ay + (by - ay) * frac);
+              if (px < 0 || px >= panelW || py < 0 || py >= panelH) continue;
+              const d = ad + (bd - ad) * frac;
+              const zIdx = py * panelW + px;
+              if (d + edgeBias >= ghostZ[zIdx] && d + edgeBias >= zBuf[zIdx]) {
+                const outIdx = ((py0 + py) * fbW + (px0 + px)) * 3;
+                buf[outIdx] = Math.round(buf[outIdx] * invEa + edgeCol[0] * ea);
+                buf[outIdx + 1] = Math.round(buf[outIdx + 1] * invEa + edgeCol[1] * ea);
+                buf[outIdx + 2] = Math.round(buf[outIdx + 2] * invEa + edgeCol[2] * ea);
+              }
             }
           }
         }
@@ -1028,4 +1205,228 @@ export function renderVariantSheetPng(
   });
 
   return encodePngRgb(buf, width, height);
+}
+
+function fmtLegendVol(v: number): string {
+  const clean = Math.abs(v) < 1e-9 ? 0 : v;
+  return Number(clean.toFixed(1)).toString();
+}
+
+function drawDiffLegend(
+  buf: Uint8Array,
+  width: number,
+  height: number,
+  barH: number,
+  diff: SolidDiffResult,
+  addedColor: Rgb,
+  removedColor: Rgb,
+  unchangedColor: Rgb,
+): void {
+  const y0 = height - barH;
+  drawRect(buf, width, height, 0, y0, width, barH, [15, 23, 42]);
+  drawRect(buf, width, height, 0, y0, width, 1, [51, 65, 85]);
+
+  let x = 12;
+  const ty = y0 + Math.floor((barH - 7) / 2);
+  const sy = y0 + Math.floor((barH - 9) / 2);
+
+  // Added swatch
+  drawRect(buf, width, height, x, sy, 9, 9, addedColor);
+  x += 14;
+  const addedLabel = `ADDED +${fmtLegendVol(diff.addedVolumeMm3)} MM3`;
+  drawText(buf, width, height, addedLabel, x, ty, [134, 239, 172], 1);
+  x += addedLabel.length * 6 + 16;
+
+  // Removed swatch
+  drawRect(buf, width, height, x, sy, 9, 9, removedColor);
+  x += 14;
+  const removedLabel = `REMOVED -${fmtLegendVol(diff.removedVolumeMm3)} MM3`;
+  drawText(buf, width, height, removedLabel, x, ty, [252, 165, 165], 1);
+  x += removedLabel.length * 6 + 16;
+
+  // Unchanged swatch
+  drawRect(buf, width, height, x, sy, 9, 9, unchangedColor);
+  x += 14;
+  const unchLabel = `UNCHANGED`;
+  drawText(buf, width, height, unchLabel, x, ty, [203, 213, 225], 1);
+  x += unchLabel.length * 6 + 16;
+
+  // Net delta
+  const netSign = diff.volumeDeltaMm3 >= 0 ? "+" : "";
+  const pct =
+    diff.beforeVolumeMm3 > 1e-9
+      ? ` (${netSign}${fmtLegendVol(diff.volumeDeltaPercent)}%)`
+      : "";
+  const netLabel = diff.identical
+    ? "IDENTICAL"
+    : `NET ${netSign}${fmtLegendVol(diff.volumeDeltaMm3)} MM3${pct}`;
+  if (x + netLabel.length * 6 < width - 8) {
+    drawText(buf, width, height, netLabel, x, ty, [248, 250, 252], 1);
+  }
+}
+
+/**
+ * Renders a precomputed `SolidDiffResult` as a shaded 3D visual diff PNG:
+ * - **Green (opaque):** added geometry (`after \ before`)
+ * - **Red (opaque):** removed geometry (`before \ after`)
+ * - **Neutral gray (translucent ghost):** unchanged geometry (`before ∩ after`)
+ */
+export function renderSolidDiffPng(
+  diff: SolidDiffResult,
+  options: RenderDiffOptions = {},
+): Uint8Array {
+  const layout = options.layout ?? "four-view";
+  const width = options.width ?? (layout === "single" ? 640 : 960);
+  const showLegend = options.showLegend ?? true;
+  const legendH = showLegend ? 26 : 0;
+  const panelAreaH =
+    options.height !== undefined
+      ? Math.max(60, options.height - legendH)
+      : layout === "single"
+        ? 480
+        : layout === "six-view"
+          ? 640
+          : 720;
+  const totalHeight = panelAreaH + legendH;
+  const background = options.background ?? ([248, 250, 252] as const);
+  const showEdges = options.showEdges ?? true;
+  const ghostOpacity = options.ghostOpacity ?? 0.28;
+
+  const addedColor = diff.added?.color ?? DIFF_ADDED_COLOR;
+  const removedColor = diff.removed?.color ?? DIFF_REMOVED_COLOR;
+  const unchangedColor = diff.unchanged?.color ?? DIFF_UNCHANGED_COLOR;
+
+  const tagged: { solid: Solid; opacity: number; edgeColor?: Rgb; edgeOpacity?: number }[] = [];
+  if (diff.added) tagged.push({ solid: diff.added, opacity: 1, edgeColor: [20, 83, 45], edgeOpacity: 0.8 });
+  if (diff.removed) tagged.push({ solid: diff.removed, opacity: 1, edgeColor: [127, 29, 29], edgeOpacity: 0.8 });
+  if (diff.unchanged) {
+    tagged.push({
+      solid: diff.unchanged,
+      opacity: ghostOpacity,
+      edgeColor: [71, 85, 105],
+      edgeOpacity: 0.3,
+    });
+  }
+
+  const { bodies, disposeTemp } = prepareSolids(
+    tagged.map((t) => t.solid),
+    options.sectionPlane,
+    options.chordTolerance,
+    false,
+  );
+  // Propagate opacity/edge styles by matching prepared body names (section plane may skip a body)
+  for (const b of bodies) {
+    if (b.name === "Unchanged") {
+      b.opacity = ghostOpacity;
+      b.edgeColor = [71, 85, 105];
+      b.edgeOpacity = 0.3;
+    } else if (b.name === "Added") {
+      b.opacity = 1;
+      b.edgeColor = [20, 83, 45];
+      b.edgeOpacity = 0.8;
+    } else if (b.name === "Removed") {
+      b.opacity = 1;
+      b.edgeColor = [127, 29, 29];
+      b.edgeOpacity = 0.8;
+    }
+  }
+
+  try {
+    const buf = new Uint8Array(width * totalHeight * 3);
+    drawRect(buf, width, totalHeight, 0, 0, width, totalHeight, background);
+
+    const common = {
+      background,
+      showEdges,
+      highlightOverhangs: false,
+      maxOverhangDeg: 45,
+      labelFaces: false,
+    };
+
+    if (layout === "single") {
+      const view = options.view ?? "iso";
+      const label = typeof view === "string" ? `DIFF ${view.toUpperCase()}` : "DIFF CUSTOM";
+      rasterizePanel(buf, width, totalHeight, 0, 0, width, panelAreaH, bodies, cameraFromSpec(view), {
+        ...common,
+        label,
+      });
+    } else if (layout === "six-view") {
+      const cols = 3;
+      const rows = 2;
+      const cw = Math.floor(width / cols);
+      const ch = Math.floor(panelAreaH / rows);
+      const grid: { label: string; view: RenderViewName }[] = [
+        { label: "FRONT", view: "front" },
+        { label: "RIGHT", view: "right" },
+        { label: "TOP", view: "top" },
+        { label: "BACK", view: "back" },
+        { label: "LEFT", view: "left" },
+        { label: "ISO", view: "iso" },
+      ];
+      grid.forEach((cell, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        rasterizePanel(
+          buf,
+          width,
+          totalHeight,
+          col * cw,
+          row * ch,
+          cw,
+          ch,
+          bodies,
+          cameraFromSpec(cell.view),
+          { ...common, label: cell.label },
+        );
+      });
+    } else {
+      const cw = Math.floor(width / 2);
+      const ch = Math.floor(panelAreaH / 2);
+      const grid: { label: string; view: RenderViewName; col: number; row: number }[] = [
+        { label: "FRONT", view: "front", col: 0, row: 0 },
+        { label: "RIGHT", view: "right", col: 1, row: 0 },
+        { label: "TOP", view: "top", col: 0, row: 1 },
+        { label: "ISO", view: "iso", col: 1, row: 1 },
+      ];
+      for (const cell of grid) {
+        rasterizePanel(
+          buf,
+          width,
+          totalHeight,
+          cell.col * cw,
+          cell.row * ch,
+          cw,
+          ch,
+          bodies,
+          cameraFromSpec(cell.view),
+          { ...common, label: cell.label },
+        );
+      }
+    }
+
+    if (showLegend) {
+      drawDiffLegend(buf, width, totalHeight, legendH, diff, addedColor, removedColor, unchangedColor);
+    }
+
+    return encodePngRgb(buf, width, totalHeight);
+  } finally {
+    disposeTemp();
+  }
+}
+
+/**
+ * Computes the exact B-Rep geometric diff between `before` and `after` and renders it as a
+ * color-coded 3D PNG (green = added, red = removed, ghosted gray = unchanged).
+ */
+export function renderDiffPng(
+  before: Solid | readonly Solid[],
+  after: Solid | readonly Solid[],
+  options: RenderDiffOptions = {},
+): Uint8Array {
+  const diff = diffSolids(before, after, options.diffOptions);
+  try {
+    return renderSolidDiffPng(diff, options);
+  } finally {
+    diff.dispose();
+  }
 }

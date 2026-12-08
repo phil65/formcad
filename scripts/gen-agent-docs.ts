@@ -41,6 +41,7 @@ export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] 
   { title: "Placement", ops: ["align", "stack"] },
   { title: "Patterns", ops: ["patternLinear", "patternCircular"] },
   { title: "Standard parts and text", ops: ["part", "text"] },
+  { title: "External geometry", ops: ["importStep"] },
   { title: "Presentation", ops: ["style"] },
 ];
 

@@ -5,7 +5,7 @@ description: Use when designing a 3D part (bracket, enclosure, knob, mount, adap
 
 # FormCAD
 
-FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, ... 34 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
+FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, `importStep`, ... 35 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
 
 ## Before the first recipe
 
@@ -46,6 +46,7 @@ formcad validate part.cad.json              # schema + references, no geometry; 
 formcad build part.cad.json                 # build, print the summary
 formcad build part.cad.json --param w=80    # override declared params (repeatable)
 formcad build part.cad.json -o part.step    # also .3mf .stl .glb .svg (4-view drawing) .png (4-view preview) .apng (turntable)
+formcad diff a.cad.json b.cad.json -o diff.png # exact B-Rep diff (green=added, red=removed, ghost=unchanged); supports --before-param/--after-param/--json
 formcad inspect part.cad.json               # summary + printability analysis
 formcad inspect part.cad.json --json        # every face and edge with centres, normals, axes (for selectors)
 formcad inspect model.step                  # the same for a STEP file
@@ -60,12 +61,13 @@ formcad mcp                                 # stdio MCP server
 | Tool | Use |
 | --- | --- |
 | `read_manual` | This manual: a whole `file`, or only the reference `sections` you need (`["hole", "pocket", "loopSpec"]`): far shorter than all of operations.md |
-| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `measurements`, `drawing`, `exports: [{ path }]`, `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
+| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `diff` (`true` or options when updating a stored `modelId`), `measurements`, `drawing`, `exports: [{ path }]`, `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
+| `diff_models` | Exact B-Rep visual & volumetric diff (green = added, red = removed, ghosted gray = unchanged) for a stored `modelId` vs its previous revision, candidate `patches`, param overrides, or two explicit recipes |
 | `validate_recipe` | Schema check only |
 | `get_recipe_schema` | The JSON Schema with all descriptions (large; the references cover the same) |
-| `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, an existing STEP file |
+| `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, or an existing STEP file (`inspect_step` extracts mounting holes/bosses/faces and registers the STEP as a named asset for `{ op: "importStep", asset }`) |
 
 Iterating with a `modelId`: send the `recipe` once (`build_recipe` stores it under the `modelId` you give, else under the recipe's `name`, and says which):
 

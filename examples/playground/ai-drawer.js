@@ -49,11 +49,11 @@ async function askPermission(params) {
  * The playground's MCP server: formcad's tools plus `get_active_recipe`, which reads the live
  * viewport. Served to every agent: in-browser BYOK and, over ACP (`mcp/message`), bridge/remote agents.
  */
-function withPlaygroundTools(base, { getActiveRecipe, getSelectionSummary }) {
+function withPlaygroundTools(base, { getActiveRecipe, getSelectionSummary, getReferenceSummary }) {
   const activeRecipeTool = {
     name: "get_active_recipe",
     description:
-      "Returns the currently active FormCAD recipe JSON, slider overrides, and any selected B-Rep face or caliper measurement from the 3D viewport.",
+      "Returns the currently active FormCAD recipe JSON, slider overrides, loaded STEP brownfield assets & detected mounting features, and any selected B-Rep face or caliper measurement from the 3D viewport.",
     inputSchema: { type: "object", properties: {} },
   };
   return {
@@ -66,9 +66,17 @@ function withPlaygroundTools(base, { getActiveRecipe, getSelectionSummary }) {
       if (req.method === "tools/call" && req.params?.name === activeRecipeTool.name) {
         const recipe = getActiveRecipe();
         const sel = getSelectionSummary?.() ?? "";
+        const refSummary = getReferenceSummary?.() ?? "";
+        const loadedAssets = base.listAssets?.() ?? [];
         if (recipe) base.setModel("active", recipe);
         const text = JSON.stringify(
-          { modelId: "active", recipe, ...(sel ? { viewportSelection: sel } : {}) },
+          {
+            modelId: "active",
+            recipe,
+            ...(loadedAssets.length > 0 ? { loadedAssets } : {}),
+            ...(refSummary ? { referenceFeatures: refSummary } : {}),
+            ...(sel ? { viewportSelection: sel } : {}),
+          },
           null,
           2,
         );
@@ -192,6 +200,7 @@ export function mountAiDrawer({
   getActiveRecipe,
   applyRecipe,
   getSelectionSummary,
+  getReferenceSummary,
   captureViewportPng,
   onLayoutChange,
   customFetch,
@@ -204,6 +213,7 @@ export function mountAiDrawer({
   let busy = false;
   let mcpHandler = null;
   let wasmInitPromise = null;
+  const pendingAssets = new Map();
 
   function ensureMcpHandler() {
     if (mcpHandler) return mcpHandler;
@@ -213,6 +223,9 @@ export function mountAiDrawer({
         applyRecipe(recipe);
       },
     });
+    for (const [k, v] of pendingAssets) {
+      mcpHandler.setAsset(k, v);
+    }
     return mcpHandler;
   }
 
@@ -487,7 +500,11 @@ export function mountAiDrawer({
     const mcp = ensureMcpHandler();
     const activeRecipe = getActiveRecipe();
     if (activeRecipe) mcp.setModel("active", activeRecipe);
-    const playgroundMcp = withPlaygroundTools(mcp, { getActiveRecipe, getSelectionSummary });
+    const playgroundMcp = withPlaygroundTools(mcp, {
+      getActiveRecipe,
+      getSelectionSummary,
+      getReferenceSummary,
+    });
 
     let transport;
     if (settings.mode === "byok") {
@@ -923,6 +940,10 @@ export function mountAiDrawer({
     close: () => setOpen(false),
     isOpen: () => isOpen,
     updateSelectionContext,
+    registerAsset(name, stepText) {
+      pendingAssets.set(name, stepText);
+      mcpHandler?.setAsset(name, stepText);
+    },
     setCustomFetch(fn) {
       customFetch = fn;
       disposeClient();

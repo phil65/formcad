@@ -5,8 +5,13 @@ import {
   analyzeAssembly,
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,
+  collectRecipeAssets,
+  diffSolids,
   importStep,
   init,
+  inspectReference,
+  type RenderViewName,
+  renderSolidDiffPng,
   runRecipe,
   type Solid,
   summarizeScene,
@@ -19,6 +24,7 @@ function usage(): string {
   return [
     "Usage:",
     "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg|png|apng>] [--param k=v] [--inspect]",
+    "  formcad diff <before.json|step> <after.json|step> [-o <diff.png>] [--before-param k=v] [--after-param k=v] [--layout single|four-view|six-view] [--view iso|front|top|...] [--json]",
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  formcad validate <recipe.json>",
     "  formcad mcp",
@@ -26,10 +32,23 @@ function usage(): string {
   ].join("\n");
 }
 
+function parseParamPair(pair: string, flagName: string): [string, number] {
+  const eq = pair.indexOf("=");
+  if (eq <= 0) throw new Error(`Invalid ${flagName} "${pair}" (expected key=value)`);
+  const k = pair.slice(0, eq);
+  const v = Number(pair.slice(eq + 1));
+  if (!Number.isFinite(v)) throw new Error(`Invalid numeric value for ${flagName} ${k}`);
+  return [k, v];
+}
+
 function parseFlags(args: string[]) {
   const positional: string[] = [];
   const params: Record<string, number> = {};
+  const beforeParams: Record<string, number> = {};
+  const afterParams: Record<string, number> = {};
   let outPath: string | undefined;
+  let layout: "single" | "four-view" | "six-view" | undefined;
+  let view: RenderViewName | undefined;
   let inspect = false;
   let asJson = false;
 
@@ -38,13 +57,22 @@ function parseFlags(args: string[]) {
     if (a === "-o" || a === "--out") {
       outPath = args[++i];
     } else if (a === "--param" || a === "-p") {
-      const pair = args[++i] ?? "";
-      const eq = pair.indexOf("=");
-      if (eq <= 0) throw new Error(`Invalid --param "${pair}" (expected key=value)`);
-      const k = pair.slice(0, eq);
-      const v = Number(pair.slice(eq + 1));
-      if (!Number.isFinite(v)) throw new Error(`Invalid numeric value for --param ${k}`);
+      const [k, v] = parseParamPair(args[++i] ?? "", "--param");
       params[k] = v;
+    } else if (a === "--before-param") {
+      const [k, v] = parseParamPair(args[++i] ?? "", "--before-param");
+      beforeParams[k] = v;
+    } else if (a === "--after-param") {
+      const [k, v] = parseParamPair(args[++i] ?? "", "--after-param");
+      afterParams[k] = v;
+    } else if (a === "--layout") {
+      const val = args[++i];
+      if (val !== "single" && val !== "four-view" && val !== "six-view") {
+        throw new Error(`Invalid --layout "${val}" (expected single, four-view, or six-view)`);
+      }
+      layout = val;
+    } else if (a === "--view") {
+      view = args[++i] as RenderViewName;
     } else if (a === "--inspect") {
       inspect = true;
     } else if (a === "--json") {
@@ -56,7 +84,7 @@ function parseFlags(args: string[]) {
       positional.push(a);
     }
   }
-  return { positional, params, outPath, inspect, asJson };
+  return { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson };
 }
 
 async function loadInput(filePath: string, params: Record<string, number>) {
@@ -68,6 +96,7 @@ async function loadInput(filePath: string, params: Record<string, number>) {
     }
     const solids = importStep(text);
     return {
+      isStep: true,
       solids,
       summary: summarizeScene(solids),
       dispose: () => {
@@ -84,8 +113,18 @@ async function loadInput(filePath: string, params: Record<string, number>) {
       `Unknown --param ${unknown.join(", ")} (recipe parameters: ${declared.join(", ") || "none"})`,
     );
   }
-  const res = runRecipe(raw, params);
+  const assetNames = collectRecipeAssets(raw);
+  const assets: Record<string, string> = {};
+  if (assetNames.length > 0) {
+    const baseDir = path.dirname(path.resolve(filePath));
+    for (const asset of assetNames) {
+      const resolved = path.isAbsolute(asset) ? asset : path.resolve(baseDir, asset);
+      assets[asset] = await fs.readFile(resolved, "utf8");
+    }
+  }
+  const res = runRecipe(raw, { paramOverrides: params, assets, validate: false });
   return {
+    isStep: false,
     solids: res.outputs,
     summary: res.summary,
     dispose: () => res.dispose(),
@@ -114,7 +153,8 @@ async function main() {
     return;
   }
 
-  const { positional, params, outPath, inspect, asJson } = parseFlags(rest);
+  const { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson } =
+    parseFlags(rest);
   const inputPath = positional[0];
   if (!inputPath) {
     throw new Error(`Missing input file.\n${usage()}`);
@@ -134,21 +174,64 @@ async function main() {
   }
 
   await init();
+
+  if (cmd === "diff") {
+    const afterPath = positional[1];
+    if (!afterPath) {
+      throw new Error(`formcad diff requires two inputs: <before> <after>\n${usage()}`);
+    }
+    const beforeLoaded = await loadInput(inputPath, { ...params, ...beforeParams });
+    try {
+      const afterLoaded = await loadInput(afterPath, { ...params, ...afterParams });
+      try {
+        const diff = diffSolids(beforeLoaded.solids, afterLoaded.solids);
+        try {
+          if (outPath) {
+            const png = renderSolidDiffPng(diff, { layout, view });
+            await fs.writeFile(outPath, png);
+            if (!asJson) {
+              console.log(`Wrote ${outPath} (${png.byteLength} bytes)`);
+            }
+          }
+          if (asJson) {
+            const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = diff;
+            console.log(JSON.stringify(metrics, null, 2));
+          } else {
+            console.log(diff.summary);
+          }
+        } finally {
+          diff.dispose();
+        }
+      } finally {
+        afterLoaded.dispose();
+      }
+    } finally {
+      beforeLoaded.dispose();
+    }
+    return;
+  }
+
   const loaded = await loadInput(inputPath, params);
   try {
     if (cmd === "inspect") {
       const analysis = analyzeAssembly(loaded.solids);
+      const ref = loaded.isStep ? inspectReference(loaded.solids) : undefined;
       if (asJson) {
         const report = loaded.solids.map((s, idx) => ({
           name: s.name,
           measure: s.measure(),
           check: s.check("geometry"),
           printability: analysis.bodies[idx],
+          ...(ref ? { referenceFeatures: ref.bodies[idx] } : {}),
           topology: s.topology(),
         }));
         console.log(JSON.stringify(report, null, 2));
       } else {
-        console.log(`${loaded.summary}\n\n${analysis.summary}`);
+        console.log(
+          ref
+            ? `${loaded.summary}\n\n${ref.summary}\n\n${analysis.summary}`
+            : `${loaded.summary}\n\n${analysis.summary}`,
+        );
       }
       return;
     }

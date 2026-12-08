@@ -41,6 +41,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | Placement | [`align`](#align), [`stack`](#stack) |
 | Patterns | [`patternLinear`](#patternlinear), [`patternCircular`](#patterncircular) |
 | Standard parts and text | [`part`](#part), [`text`](#text) |
+| External geometry | [`importStep`](#importstep) |
 | Presentation | [`style`](#style) |
 
 ## Primitives
@@ -832,6 +833,26 @@ Example:
 
 ```json step
 { "op": "text", "id": "label", "text": "V1", "height": 6, "depth": 1 }
+```
+
+## External geometry
+
+### `importStep`
+
+Imports an existing ISO 10303-21 STEP solid into the recipe for brownfield CAD (designing mounts, enclosures, or brackets around an existing part). Give `asset` (resolved from `RunRecipeOptions.assets`, relative files in CLI, or registered MCP/playground STEP files) or inline `stepText`.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `asset` | string |  |  | Named STEP asset key (e.g. `"board.step"`) resolved via `RunRecipeOptions.assets`, CLI relative file paths, or registered MCP/playground STEP files. |
+| `stepText` | string |  |  | Inline ISO 10303-21 STEP text (alternative to `asset` for self-contained recipes). |
+| `bodyIndex` | integer |  | `0` | Zero-based index of the solid to pick when the STEP file contains multiple bodies (ignored when `bodyName` or `combine` is set). |
+| `bodyName` | string |  |  | Optional case-insensitive product name to pick from a multi-body STEP file. |
+| `combine` | boolean |  | `false` | When `true`, unions all bodies in the STEP file into a single solid instead of picking one. |
+
+Example:
+
+```json step
+{ "op": "importStep", "id": "imported", "asset": "part.step" }
 ```
 
 ## Presentation

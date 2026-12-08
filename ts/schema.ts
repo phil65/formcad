@@ -1754,6 +1754,49 @@ export const CAD_RECIPE_SCHEMA = {
             color: { $ref: "#/definitions/colorSpec", description: "Display colour." },
           },
         },
+        {
+          type: "object",
+          required: ["op", "id"],
+          additionalProperties: false,
+          description:
+            "Imports an existing ISO 10303-21 STEP solid into the recipe for brownfield CAD (designing mounts, enclosures, or brackets around an existing part). Give `asset` (resolved from `RunRecipeOptions.assets`, relative files in CLI, or registered MCP/playground STEP files) or inline `stepText`.",
+          examples: [{ op: "importStep", id: "imported", asset: "part.step" }],
+          properties: {
+            op: { const: "importStep", description: "Import an existing B-Rep solid from STEP." },
+            id: STEP_ID,
+            asset: {
+              type: "string",
+              minLength: 1,
+              description:
+                "Named STEP asset key (e.g. `\"board.step\"`) resolved via `RunRecipeOptions.assets`, CLI relative file paths, or registered MCP/playground STEP files.",
+            },
+            stepText: {
+              type: "string",
+              minLength: 1,
+              description:
+                "Inline ISO 10303-21 STEP text (alternative to `asset` for self-contained recipes).",
+            },
+            bodyIndex: {
+              type: "integer",
+              minimum: 0,
+              default: 0,
+              description:
+                "Zero-based index of the solid to pick when the STEP file contains multiple bodies (ignored when `bodyName` or `combine` is set).",
+            },
+            bodyName: {
+              type: "string",
+              minLength: 1,
+              description:
+                "Optional case-insensitive product name to pick from a multi-body STEP file.",
+            },
+            combine: {
+              type: "boolean",
+              default: false,
+              description:
+                "When `true`, unions all bodies in the STEP file into a single solid instead of picking one.",
+            },
+          },
+        },
       ],
     },
   },
@@ -2151,6 +2194,14 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
     }
     if (asymmetric && step.followTangent === true) {
       issues.push({ path: `${path}.followTangent`, message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)" });
+    }
+  }
+  if (step.op === "importStep") {
+    if (step.asset === undefined && step.stepText === undefined) {
+      issues.push({ path, message: "`importStep` needs `asset` (a named STEP asset) or inline `stepText`" });
+    }
+    if (step.combine === true && (step.bodyIndex !== undefined || step.bodyName !== undefined)) {
+      issues.push({ path: `${path}.combine`, message: "`combine: true` merges all bodies; leave out `bodyIndex` and `bodyName`" });
     }
   }
   return issues;

@@ -4,10 +4,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "==> Building formcad (wasm32-unknown-unknown, release)"
-cargo build --release --target wasm32-unknown-unknown
+PROFILE="${WASM_PROFILE:-wasm-release}"
+echo "==> Building formcad (wasm32-unknown-unknown, profile=${PROFILE})"
+cargo build --profile "$PROFILE" --target wasm32-unknown-unknown
 
-RAW_WASM="$ROOT/target/wasm32-unknown-unknown/release/formcad.wasm"
+RAW_WASM="$ROOT/target/wasm32-unknown-unknown/$PROFILE/formcad.wasm"
 OUT_DIR="$ROOT/pkg"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
@@ -18,20 +19,28 @@ wasm-bindgen "$RAW_WASM" \
   --out-dir "$OUT_DIR" \
   --out-name formcad
 
-# Rust's release profile (opt-level="s", thin LTO, stripped) already produces a ~7.2 MB Brotli /
-# ~11.8 MB gzip WASM binary in seconds. Pass WASM_OPT=1 to additionally run `wasm-opt -Oz`
-# (saves ~8 MB uncompressed on disk at the cost of ~10+ min compile time).
-if [ "${WASM_OPT:-0}" = "1" ] && command -v wasm-opt >/dev/null 2>&1; then
-  OPT_LEVEL="${WASM_OPT_LEVEL:--Oz}"
-  echo "==> Running wasm-opt $OPT_LEVEL"
-  wasm-opt "$OPT_LEVEL" --enable-bulk-memory --enable-nontrapping-float-to-int \
-    "$OUT_DIR/formcad_bg.wasm" \
-    -o "$OUT_DIR/formcad_bg.wasm.opt"
-  mv "$OUT_DIR/formcad_bg.wasm.opt" "$OUT_DIR/formcad_bg.wasm"
+WASM_FILE="$OUT_DIR/formcad_bg.wasm"
+
+# Fast linear-time wasm-opt passes run by default when wasm-opt is installed (seconds, not minutes).
+# Set WASM_OPT=full for `-Oz` (slower) or WASM_OPT=0 to skip wasm-opt completely.
+WASM_OPT_MODE="${WASM_OPT:-fast}"
+if [ "$WASM_OPT_MODE" != "0" ] && command -v wasm-opt >/dev/null 2>&1; then
+  if [ "$WASM_OPT_MODE" = "full" ] || [ "$WASM_OPT_MODE" = "1" ]; then
+    OPT_LEVEL="${WASM_OPT_LEVEL:--Oz}"
+    echo "==> Running wasm-opt $OPT_LEVEL (full)"
+    wasm-opt "$OPT_LEVEL" --strip-debug --strip-producers \
+      --enable-bulk-memory --enable-nontrapping-float-to-int \
+      "$WASM_FILE" -o "$WASM_FILE.opt"
+  else
+    echo "==> Running wasm-opt fast size passes (--dce --vacuum --duplicate-function-elimination --strip-debug --strip-producers)"
+    wasm-opt --dce --vacuum --duplicate-function-elimination --strip-debug --strip-producers \
+      --enable-bulk-memory --enable-nontrapping-float-to-int \
+      "$WASM_FILE" -o "$WASM_FILE.opt"
+  fi
+  mv "$WASM_FILE.opt" "$WASM_FILE"
 fi
 
-WASM_FILE="$OUT_DIR/formcad_bg.wasm"
-RAW_BYTES=$(stat -c%s "$WASM_FILE")
+RAW_BYTES=$(stat -c%s "$WASM_FILE" 2>/dev/null || stat -f%z "$WASM_FILE")
 GZIP_BYTES=$(gzip -9 -c "$WASM_FILE" | wc -c)
 LC_ALL=C printf "==> Output: %s\n" "$WASM_FILE"
 LC_ALL=C printf "    raw:  %.2f MB (%d bytes)\n" "$(LC_ALL=C awk "BEGIN {print $RAW_BYTES / 1048576}")" "$RAW_BYTES"

@@ -1,6 +1,6 @@
 [package]
 name = "formcad"
-version = "0.8.2"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore"
@@ -16,12 +16,22 @@ solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev =
 solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "baa8e4c2caf4ab82a8b13e932c69ab087192bdf8" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.129"
 js-sys = "0.3"
 
+# Native Node-API builds prioritize runtime throughput and keep unwind so panics become JS errors.
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = "thin"
 debug = false
 strip = "symbols"
+
+# WASM builds prioritize compact download & compile size while staying CI-memory-safe.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "thin"
 panic = "abort"
+strip = "symbols"

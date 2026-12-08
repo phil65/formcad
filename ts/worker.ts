@@ -1,5 +1,12 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { analyzeAssembly, type AssemblyReport, type MaterialName } from "./analyze.js";
+import {
+  analyzeAssembly,
+  type AssemblyReport,
+  inspectReference,
+  type MaterialName,
+  type ReferenceReport,
+} from "./analyze.js";
+import { type DiffMetrics, diffSolids } from "./diff.js";
 import { projectFourViewSvg } from "./drawing.js";
 import {
   BuildCancelledError,
@@ -37,6 +44,7 @@ export type WorkerJobRequest =
       kind: "runRecipe";
       recipe: CadRecipe;
       paramOverrides?: Record<string, number>;
+      assets?: Record<string, string>;
       chordTolerance?: number;
       includeTopology?: boolean;
       includeAnalysis?: boolean;
@@ -53,6 +61,16 @@ export type WorkerJobRequest =
       includeAnalysis?: boolean;
       material?: MaterialName;
       exportFormat?: ExportFormat;
+    }
+  | {
+      id: number;
+      kind: "diffRecipes";
+      beforeRecipe: CadRecipe;
+      afterRecipe: CadRecipe;
+      beforeParamOverrides?: Record<string, number>;
+      afterParamOverrides?: Record<string, number>;
+      assets?: Record<string, string>;
+      chordTolerance?: number;
     };
 
 /**
@@ -83,6 +101,8 @@ export type WorkerResponse =
       bodies: WorkerBodyOutput[];
       summary: string;
       analysis?: AssemblyReport;
+      reference?: ReferenceReport;
+      diff?: DiffMetrics;
       cacheStats?: RecipeCacheStats;
       exported?: Uint8Array | string;
     }
@@ -179,6 +199,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       if (req.kind === "runRecipe") {
         const res = await runRecipeAsync(req.recipe, {
           paramOverrides: req.paramOverrides,
+          assets: req.assets,
           cache,
           signal,
         });
@@ -231,6 +252,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
           const analysis = req.includeAnalysis
             ? analyzeAssembly(solids, { material: req.material })
             : undefined;
+          const reference = req.includeAnalysis ? inspectReference(solids) : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
@@ -238,11 +260,63 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             bodies,
             summary,
             analysis,
+            reference,
             exported,
           };
           scope.postMessage(reply, transfer);
         } finally {
           for (const s of solids) s.dispose();
+        }
+      } else if (req.kind === "diffRecipes") {
+        const beforeRes = await runRecipeAsync(req.beforeRecipe, {
+          paramOverrides: req.beforeParamOverrides,
+          assets: req.assets,
+          cache,
+          signal,
+        });
+        try {
+          const afterRes = await runRecipeAsync(req.afterRecipe, {
+            paramOverrides: req.afterParamOverrides,
+            assets: req.assets,
+            cache,
+            signal,
+          });
+          try {
+            await checkpoint();
+            const diff = diffSolids(beforeRes.outputs, afterRes.outputs);
+            try {
+              const parts: Solid[] = [];
+              if (diff.added) parts.push(diff.added);
+              if (diff.removed) parts.push(diff.removed);
+              if (diff.unchanged) parts.push(diff.unchanged);
+              const { bodies, transfer } = await packSolids(
+                parts,
+                {
+                  baseName: "diff",
+                  chordTolerance: req.chordTolerance,
+                  includeTopology: false,
+                },
+                checkpoint,
+              );
+              const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = diff;
+              const reply: WorkerResponse = {
+                id: req.id,
+                ok: true,
+                params: afterRes.params,
+                bodies,
+                summary: diff.summary,
+                diff: metrics,
+                cacheStats: afterRes.cacheStats,
+              };
+              scope.postMessage(reply, transfer);
+            } finally {
+              diff.dispose();
+            }
+          } finally {
+            afterRes.dispose();
+          }
+        } finally {
+          beforeRes.dispose();
         }
       }
     } catch (err) {
@@ -321,7 +395,8 @@ export const DEFAULT_CANCEL_GRACE_MS = 1000;
 
 type WorkerJob =
   | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
-  | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">;
+  | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">
+  | Omit<Extract<WorkerRequest, { kind: "diffRecipes" }>, "id">;
 
 interface QueuedRequest {
   id: number;
@@ -626,6 +701,7 @@ export function createCadWorkerClient(
       recipe: CadRecipe,
       options: {
         paramOverrides?: Record<string, number>;
+        assets?: Record<string, string>;
         chordTolerance?: number;
         includeTopology?: boolean;
         includeAnalysis?: boolean;
@@ -649,6 +725,22 @@ export function createCadWorkerClient(
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;
       return send({ kind: "importStep", stepText, ...rest }, { signal, timeoutMs, onStart });
+    },
+    diffRecipes(
+      beforeRecipe: CadRecipe,
+      afterRecipe: CadRecipe,
+      options: {
+        beforeParamOverrides?: Record<string, number>;
+        afterParamOverrides?: Record<string, number>;
+        assets?: Record<string, string>;
+        chordTolerance?: number;
+      } & CadRequestControl = {},
+    ) {
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      return send(
+        { kind: "diffRecipes", beforeRecipe, afterRecipe, ...rest },
+        { signal, timeoutMs, onStart },
+      );
     },
     terminate,
     [Symbol.dispose]: terminate,

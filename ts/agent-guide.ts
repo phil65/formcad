@@ -67,6 +67,7 @@ export const CAD_MODELING_GUIDE = [
   "- Order: base solid, additions (overlapping 0.5 mm) and one union, outside fillets, then `shell` (it follows the fillets), inside features, holes and cuts last (a cutter patterned once and subtracted once). Several open faces need `{ or: [...] }`; `openFaces: []` makes a closed hollow body.",
   "- `mirror` returns only the mirrored copy unless `keepOriginal: true` (then both halves joined); `patternCircular` spreads copies over `angleDeg` (copy i at angleDeg * i / count) or from 0 to `endAngleDeg` with both ends; `shell` fails on lofts (subtract a smaller loft); `sweep` paths must be tangent (arcs between lines).",
   "- Verify every build: the summary's size, volume, `solids: 1` and `manifold: yes` must match your plan, and read the Warnings: a cut or hole that removed nothing, a hole drilled away from the body, bodies that do not touch. A selector that picks the wrong (but existing) edge still reports nothing.",
+  "- `{ op: 'importStep', id, asset: 'board.step' }` (or inline `stepText`) imports an existing STEP solid for brownfield CAD (designing mounts or enclosures around an existing part; optional `bodyIndex`, `bodyName`, or `combine: true`).",
   "- `{ op: 'style', id, target, color: '#3b82f6', name: 'lid' }` names and colours a body.",
   `- Example: ${JSON.stringify(CAD_MODELING_EXAMPLE)}`,
 ].join("\n");
@@ -79,7 +80,9 @@ export const CAD_MCP_WORKFLOW_GUIDE = [
   "FormCAD MCP workflow:",
   "- `build_recipe` stores the model under a `modelId` (the one you pass, else the recipe's name) and says which: iterate with `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`) instead of re-sending the whole recipe (retyping it is how steps lose fields). The other tools take `modelId` too.",
   "- `read_manual` gives a manual file, only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`), or single worked examples (`examples: ['knob']`).",
-  "- Combine `preview: true` (inline 4-view shaded PNG image), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
+  "- Combine `preview: true` (inline 4-view shaded PNG image), `diff: true` (when patching a stored model: green added / red removed / ghosted unchanged), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
+  "- Use `diff_models` to verify a patch or compare two parameter sets / recipes with exact volume/bounds deltas and a visual 3D diff PNG.",
+  "- For brownfield designs around an existing STEP file, call `inspect_step` first: it reports detected mounting holes (with ISO metric hints), bosses, and major planar faces, and registers the file as a named asset for `{ op: 'importStep', asset }` in `build_recipe`.",
   "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
   "- `upsertStep` replaces the step with its id or inserts it after `afterStepId`; it does not rewire other steps, so point the next step's `target` at an inserted one. A call that fails stores nothing: the model stays as it was.",
   "- `measurements: [{ faceA, faceB }]` (face indices from the summary) returns exact distances between parallel faces and cylinder axes; use it to check wall thicknesses and hole spacings.",

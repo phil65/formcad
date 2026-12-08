@@ -205,6 +205,18 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
       assert.equal(report[0].check.valid, true);
       assert.equal(report[0].printability.printable, true);
       assert.ok(Math.abs(report[0].measure.bounds.size[0] - 30) < 0.1);
+      const diffPngPath = path.join(tmpDir, "diff.png");
+      const diffOut = execFileSync(
+        process.execPath,
+        [CLI, "diff", recipePath, recipePath, "--after-param", "w=30", "--layout", "single", "-o", diffPngPath, "--json"],
+        { encoding: "utf8" },
+      );
+      const diffMetrics = JSON.parse(diffOut);
+      assert.equal(diffMetrics.identical, false);
+      assert.ok(diffMetrics.addedVolumeMm3 > 500);
+      const diffPng = await fs.readFile(diffPngPath);
+      assert.equal(diffPng[0], 137);
+      assert.equal(diffPng[1], 80);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
@@ -228,6 +240,6 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
     assert.equal(lines[0].id, 1);
     assert.equal(lines[0].result.serverInfo.name, "formcad");
     assert.equal(lines[1].id, 2);
-    assert.equal(lines[1].result.tools.length, 9);
+    assert.equal(lines[1].result.tools.length, 10);
   });
 });

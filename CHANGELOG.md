@@ -2,6 +2,27 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [0.9.0] - 2026-12-08
+
+### Added
+- **Optional native Node-API backend (`bun run build:native`):** shared pure-Rust kernel core (`src/core.rs`) behind both the WASM target (`src/wasm.rs`) and a zero-dependency Node-API v8 native addon (`src/napi.rs`). `init()` auto-uses the native `.node` addon in Node.js 20+ and Bun when present (~3.3–3.8× faster on the test suite) and falls back cleanly to WASM; `init({ backend })`, `FORMCAD_BACKEND`, and `activeBackend()` allow explicit control and telemetry.
+- **Visual geometric diff (`A Δ B`):**
+  - `diffSolids(before, after)` computes exact B-Rep boolean decomposition (`added = after \ before` in green, `removed = before \ after` in red, `unchanged = before ∩ after` in ghosted slate) with exact volume/bounds deltas and leak-free disposal.
+  - `renderSolidDiffPng` / `renderDiffPng` add a 2-pass translucent ghost rasterizer and bottom volume-delta legend bar to `formcad/render`.
+  - MCP: new `diff_models` tool (diffs a stored `modelId` against its previous revision, previews candidate `patches`/`afterParamOverrides`, or compares explicit recipes) and optional `diff: true` on `build_recipe`.
+  - CLI: `formcad diff <before> <after> [-o diff.png] [--before-param k=v] [--after-param k=v] [--layout ...] [--json]`.
+  - Worker & Playground: `cad.diffRecipes(...)`, `opacity` support in `buildThreeBody`, and interactive 3D **Diff** + **Pin Base** buttons in the playground HUD.
+- **Brownfield CAD (STEP import in recipes + feature extraction + exact clearance):**
+  - New `{ op: "importStep", id, asset | stepText, bodyIndex?, bodyName?, combine? }` recipe operation (35 schema ops total) with content-hashed `RecipeCache` memoization and `RunRecipeOptions.assets` / `collectRecipeAssets()`.
+  - `inspectReference(solids)` extracts coaxial internal mounting holes (with ISO 273 metric hints like `~M3 clearance`), external cylindrical bosses/shafts, and major planar faces from imported STEP or modeled B-Rep solids.
+  - `checkInterference(a, b)` now computes exact surface-to-surface `minClearanceMm`, distinguishing nested clear parts (e.g. a PCB inside an enclosure with `0.40 mm` clearance) from flush `0.00 mm` touching contact and collisions.
+  - MCP `inspect_step` reports brownfield features and auto-registers the STEP file as a named asset (`registerAs`) for immediate use in `build_recipe`; `createMcpHandler` exposes `setAsset` / `getAsset` / `listAssets`.
+  - CLI `formcad build | inspect | diff` auto-resolve relative STEP `asset` paths, and `formcad inspect model.step` outputs `referenceFeatures`.
+  - Playground: importing/dropping a `.step` file registers it for recipes & the AI drawer, shows detected mounting features, and offers a **Design Around STEP** starter generator.
+
+### Changed
+- **Smaller WASM builds:** dedicated `[profile.wasm-release]` (`opt-level = "z"`, thin LTO, stripped, `panic = "abort"`) plus fast `wasm-opt` size passes (`--dce --vacuum --duplicate-function-elimination --strip-debug --strip-producers`) in `scripts/build-wasm.sh`.
+
 ## [0.8.2] - 2026-12-07
 
 ### Changed

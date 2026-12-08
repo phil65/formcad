@@ -1,5 +1,7 @@
 import { GeometryError, ValidationError } from "./errors.js";
+import { METRIC_HOLES } from "./holes.js";
 import type { Solid } from "./solid.js";
+import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 
 export interface MaterialSpec {
   name: string;
@@ -85,12 +87,53 @@ export interface PrintabilityReport {
 export interface InterferenceReport {
   a: string;
   b: string;
-  /** `"interference"` = overlapping solid volume; `"touching"` = flush or concave AABB overlap without solid overlap; `"clear"` = separated. */
+  /** `"interference"` = overlapping solid volume; `"touching"` = flush contact (`< 0.02 mm` gap); `"clear"` = separated by measurable clearance. */
   status: "clear" | "touching" | "interference";
   intersects: boolean;
   interferenceVolumeMm3: number;
   /** Minimum Euclidean gap between axis-aligned bounding boxes (mm; `0` when AABBs touch/overlap). */
   bboxGapMm: number;
+  /** Minimum surface-to-surface clearance between the two bodies in mm (`0` when touching or intersecting). */
+  minClearanceMm: number;
+}
+
+export interface ReferenceCylinderFeature {
+  kind: "hole" | "boss";
+  center: Vec3;
+  axis: Vec3;
+  axisLabel: "X" | "Y" | "Z" | "custom";
+  radiusMm: number;
+  diameterMm: number;
+  depthMm: number;
+  /** Nearest ISO metric hole match when `kind === "hole"` (e.g. `"~M3 clearance"`). */
+  metricHint?: string;
+  faceIndices: number[];
+}
+
+export interface ReferencePlanarFace {
+  faceIndex: number;
+  side: "top" | "bottom" | "front" | "back" | "left" | "right" | "angled";
+  normal: Vec3;
+  center: Vec3;
+  areaMm2: number;
+}
+
+export interface ReferenceBodyFeatures {
+  index: number;
+  name: string;
+  bounds: BoundsInfo;
+  center: Vec3;
+  volumeMm3: number;
+  isManifold: boolean;
+  solidCount: number;
+  mountingHoles: ReferenceCylinderFeature[];
+  cylindricalBosses: ReferenceCylinderFeature[];
+  planarFaces: ReferencePlanarFace[];
+}
+
+export interface ReferenceReport {
+  bodies: ReferenceBodyFeatures[];
+  summary: string;
 }
 
 export interface AssemblyReport {
@@ -305,9 +348,165 @@ export function analyzePrintability(
   };
 }
 
+function pointToTriDistSq(
+  px: number,
+  py: number,
+  pz: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+): number {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const acx = cx - ax, acy = cy - ay, acz = cz - az;
+  const apx = px - ax, apy = py - ay, apz = pz - az;
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
+
+  const bpx = px - bx, bpy = py - by, bpz = pz - bz;
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
+
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    const dx = px - (ax + v * abx);
+    const dy = py - (ay + v * aby);
+    const dz = pz - (az + v * abz);
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  const cpx = px - cx, cpy = py - cy, cpz = pz - cz;
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
+
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    const dx = px - (ax + w * acx);
+    const dy = py - (ay + w * acy);
+    const dz = pz - (az + w * acz);
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    const dx = px - (bx + w * (cx - bx));
+    const dy = py - (by + w * (cy - by));
+    const dz = pz - (bz + w * (cz - bz));
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  const denom = 1 / (va + vb + vc);
+  const v = vb * denom;
+  const w = vc * denom;
+  const dx = px - (ax + abx * v + acx * w);
+  const dy = py - (ay + aby * v + acy * w);
+  const dz = pz - (az + abz * v + acz * w);
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function collectSamplePoints(mesh: MeshData, maxPoints = 1200): Float32Array {
+  const seen = new Set<string>();
+  const pts: number[] = [];
+  const pos = mesh.positions;
+  const vertCount = Math.floor(pos.length / 3);
+  const stride = Math.max(1, Math.floor(vertCount / maxPoints));
+  for (let i = 0; i < vertCount; i += stride) {
+    const x = pos[i * 3];
+    const y = pos[i * 3 + 1];
+    const z = pos[i * 3 + 2];
+    const key = `${Math.round(x * 1e3)},${Math.round(y * 1e3)},${Math.round(z * 1e3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pts.push(x, y, z);
+  }
+  return Float32Array.from(pts);
+}
+
+function minPointsToMeshDistSq(points: Float32Array, mesh: MeshData, initBestSq: number): number {
+  const pos = mesh.positions;
+  const idx = mesh.indices;
+  const tris = mesh.triangleCount;
+  // Precompute per-triangle AABBs for fast early rejection
+  const triMinX = new Float32Array(tris);
+  const triMinY = new Float32Array(tris);
+  const triMinZ = new Float32Array(tris);
+  const triMaxX = new Float32Array(tris);
+  const triMaxY = new Float32Array(tris);
+  const triMaxZ = new Float32Array(tris);
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx[t * 3] * 3;
+    const i1 = idx[t * 3 + 1] * 3;
+    const i2 = idx[t * 3 + 2] * 3;
+    triMinX[t] = Math.min(pos[i0], pos[i1], pos[i2]);
+    triMinY[t] = Math.min(pos[i0 + 1], pos[i1 + 1], pos[i2 + 1]);
+    triMinZ[t] = Math.min(pos[i0 + 2], pos[i1 + 2], pos[i2 + 2]);
+    triMaxX[t] = Math.max(pos[i0], pos[i1], pos[i2]);
+    triMaxY[t] = Math.max(pos[i0 + 1], pos[i1 + 1], pos[i2 + 1]);
+    triMaxZ[t] = Math.max(pos[i0 + 2], pos[i1 + 2], pos[i2 + 2]);
+  }
+
+  let bestSq = initBestSq;
+  for (let p = 0; p < points.length; p += 3) {
+    const px = points[p];
+    const py = points[p + 1];
+    const pz = points[p + 2];
+    for (let t = 0; t < tris; t++) {
+      const dx = px < triMinX[t] ? triMinX[t] - px : px > triMaxX[t] ? px - triMaxX[t] : 0;
+      const dy = py < triMinY[t] ? triMinY[t] - py : py > triMaxY[t] ? py - triMaxY[t] : 0;
+      const dz = pz < triMinZ[t] ? triMinZ[t] - pz : pz > triMaxZ[t] ? pz - triMaxZ[t] : 0;
+      if (dx * dx + dy * dy + dz * dz >= bestSq) continue;
+
+      const i0 = idx[t * 3] * 3;
+      const i1 = idx[t * 3 + 1] * 3;
+      const i2 = idx[t * 3 + 2] * 3;
+      const dSq = pointToTriDistSq(
+        px,
+        py,
+        pz,
+        pos[i0],
+        pos[i0 + 1],
+        pos[i0 + 2],
+        pos[i1],
+        pos[i1 + 1],
+        pos[i1 + 2],
+        pos[i2],
+        pos[i2 + 1],
+        pos[i2 + 2],
+      );
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        if (bestSq <= 1e-8) return 0;
+      }
+    }
+  }
+  return bestSq;
+}
+
+function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number {
+  const ptsA = collectSamplePoints(meshA);
+  const ptsB = collectSamplePoints(meshB);
+  let bestSq = minPointsToMeshDistSq(ptsA, meshB, Infinity);
+  if (bestSq > 1e-8) {
+    bestSq = minPointsToMeshDistSq(ptsB, meshA, bestSq);
+  }
+  return Number.isFinite(bestSq) ? Math.sqrt(Math.max(0, bestSq)) : 0;
+}
+
 /**
- * Checks exact B-Rep interference (collision) between two solids.
- * Uses a fast AABB gap check before running exact B-Rep `intersect()`, guaranteeing zero leaked handles.
+ * Checks exact B-Rep interference (collision) and surface-to-surface clearance between two solids.
+ * Distinguishes overlapping collisions (`"interference"`), flush contact (`"touching"`, `< 0.02 mm`),
+ * and separated/nested clearance (`"clear"`, including a component nested inside a hollow enclosure).
  */
 export function checkInterference(a: Solid, b: Solid): InterferenceReport {
   const ba = a.measure().bounds;
@@ -321,6 +520,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
   const bboxGapMm = Math.hypot(gx, gy, gz);
 
   if (bboxGapMm > 1e-6) {
+    const minClearanceMm = Math.max(bboxGapMm, minMeshSurfaceDistance(a.tessellate(), b.tessellate()));
     return {
       a: nameA,
       b: nameB,
@@ -328,47 +528,52 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
       intersects: false,
       interferenceVolumeMm3: 0,
       bboxGapMm,
+      minClearanceMm,
     };
   }
 
+  let intersects = false;
+  let interferenceVolumeMm3 = 0;
   try {
     const inter = a.intersect(b);
     try {
       const vol = inter.measure().volume;
       if (vol > 1e-4) {
-        return {
-          a: nameA,
-          b: nameB,
-          status: "interference",
-          intersects: true,
-          interferenceVolumeMm3: vol,
-          bboxGapMm: 0,
-        };
+        intersects = true;
+        interferenceVolumeMm3 = vol;
       }
-      return {
-        a: nameA,
-        b: nameB,
-        status: "touching",
-        intersects: false,
-        interferenceVolumeMm3: 0,
-        bboxGapMm: 0,
-      };
     } finally {
       inter.dispose();
     }
   } catch (err) {
-    if (err instanceof GeometryError) {
-      return {
-        a: nameA,
-        b: nameB,
-        status: "touching",
-        intersects: false,
-        interferenceVolumeMm3: 0,
-        bboxGapMm: 0,
-      };
+    if (!(err instanceof GeometryError)) {
+      throw err;
     }
-    throw err;
   }
+
+  if (intersects) {
+    return {
+      a: nameA,
+      b: nameB,
+      status: "interference",
+      intersects: true,
+      interferenceVolumeMm3,
+      bboxGapMm: 0,
+      minClearanceMm: 0,
+    };
+  }
+
+  const minClearanceMm = minMeshSurfaceDistance(a.tessellate(), b.tessellate());
+  const isClear = minClearanceMm >= 0.02;
+  return {
+    a: nameA,
+    b: nameB,
+    status: isClear ? "clear" : "touching",
+    intersects: false,
+    interferenceVolumeMm3: 0,
+    bboxGapMm: 0,
+    minClearanceMm: isClear ? minClearanceMm : 0,
+  };
 }
 
 /**
@@ -412,6 +617,18 @@ export function analyzeAssembly(
     ),
     `  Total mass (${bom.material}): ${bom.totalMassGrams.toFixed(1)} g (${bom.totalVolumeCm3.toFixed(2)} cm³)`,
   ];
+  if (interferences.length > 0) {
+    lines.push(
+      "Pairwise clearances:",
+      ...interferences.map((r) =>
+        r.intersects
+          ? `  - "${r.a}" ↔ "${r.b}": INTERFERENCE (${r.interferenceVolumeMm3.toFixed(2)} mm³)`
+          : r.status === "touching"
+            ? `  - "${r.a}" ↔ "${r.b}": touching (0.00 mm clearance)`
+            : `  - "${r.a}" ↔ "${r.b}": clear (min clearance ${r.minClearanceMm.toFixed(2)} mm)`,
+      ),
+    );
+  }
   if (warnings.length > 0) {
     lines.push("Warnings:", ...warnings.map((w) => `  ! ${w}`));
   } else {
@@ -425,4 +642,310 @@ export function analyzeAssembly(
     warnings,
     summary: lines.join("\n"),
   };
+}
+
+function classifyAxisLabel(axis: Vec3): "X" | "Y" | "Z" | "custom" {
+  if (Math.abs(axis[0]) > 0.995) return "X";
+  if (Math.abs(axis[1]) > 0.995) return "Y";
+  if (Math.abs(axis[2]) > 0.995) return "Z";
+  return "custom";
+}
+
+function classifyPlaneSide(normal: Vec3): ReferencePlanarFace["side"] {
+  if (normal[2] > 0.95) return "top";
+  if (normal[2] < -0.95) return "bottom";
+  if (normal[1] < -0.95) return "front";
+  if (normal[1] > 0.95) return "back";
+  if (normal[0] < -0.95) return "left";
+  if (normal[0] > 0.95) return "right";
+  return "angled";
+}
+
+function matchMetricHint(diameterMm: number): string | undefined {
+  let bestLabel: string | undefined;
+  let bestDiff = 0.25;
+  for (const [size, spec] of Object.entries(METRIC_HOLES)) {
+    const candidates: [number, string][] = [
+      [spec.close, `~${size} close clearance`],
+      [spec.normal, `~${size} clearance`],
+      [spec.loose, `~${size} loose clearance`],
+      [spec.tap, `~${size} tap`],
+    ];
+    for (const [d, label] of candidates) {
+      const diff = Math.abs(diameterMm - d);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestLabel = label;
+      }
+    }
+  }
+  return bestLabel;
+}
+
+function canonicalAxis(a: Vec3): Vec3 {
+  const len = Math.hypot(a[0], a[1], a[2]);
+  if (len <= 1e-12) return [0, 0, 1];
+  let ux = a[0] / len;
+  let uy = a[1] / len;
+  let uz = a[2] / len;
+  if (uz < -1e-6 || (Math.abs(uz) <= 1e-6 && (uy < -1e-6 || (Math.abs(uy) <= 1e-6 && ux < 0)))) {
+    ux = -ux;
+    uy = -uy;
+    uz = -uz;
+  }
+  return [ux, uy, uz];
+}
+
+/**
+ * Extracts brownfield engineering features from one or more B-Rep solids (such as an imported STEP
+ * PCB, motor, bracket, or sensor): overall bounds, coaxial internal mounting holes (with ISO metric
+ * hints), external cylindrical bosses/shafts, and major planar mounting/connector faces.
+ */
+export function inspectReference(solids: Solid | readonly Solid[]): ReferenceReport {
+  const list: readonly Solid[] = Array.isArray(solids) ? solids : [solids];
+  const bodies: ReferenceBodyFeatures[] = [];
+
+  for (let bi = 0; bi < list.length; bi++) {
+    const s = list[bi];
+    const m = s.measure();
+    const topo = s.topology();
+
+    const center: Vec3 = [
+      (m.bounds.min[0] + m.bounds.max[0]) * 0.5,
+      (m.bounds.min[1] + m.bounds.max[1]) * 0.5,
+      (m.bounds.min[2] + m.bounds.max[2]) * 0.5,
+    ];
+
+    // Group coaxial cylindrical faces by (kind, axis line, radius)
+    interface CylGroup {
+      kind: "hole" | "boss";
+      axis: Vec3;
+      /** Point on the cylinder axis closest to world origin. */
+      axisAnchor: Vec3;
+      radius: number;
+      areaSum: number;
+      faceIndices: number[];
+      tMin: number;
+      tMax: number;
+      hasFullCircleEdge: boolean;
+    }
+    const groups: CylGroup[] = [];
+
+    for (const face of topo.faces) {
+      if (face.kind !== "cylinder" || !face.axis || !face.origin || face.radius === undefined) {
+        continue;
+      }
+      const axis = canonicalAxis(face.axis);
+      const radius = face.radius;
+
+      // Compute canonical anchor point on the axis (origin projected onto plane perpendicular to axis)
+      const oDotA = face.origin[0] * axis[0] + face.origin[1] * axis[1] + face.origin[2] * axis[2];
+      const anchor: Vec3 = [
+        face.origin[0] - oDotA * axis[0],
+        face.origin[1] - oDotA * axis[1],
+        face.origin[2] - oDotA * axis[2],
+      ];
+
+      // Axial span from bounding vertices/edges of this cylindrical face, plus a radial sample direction
+      let tMin = Infinity;
+      let tMax = -Infinity;
+      let hasFullCircleEdge = false;
+      let radialDir: Vec3 | null = null;
+      for (const ei of face.edges) {
+        const edge = topo.edges[ei];
+        if (!edge) continue;
+        for (const pt of [edge.start, edge.midpoint, edge.end]) {
+          const t = pt[0] * axis[0] + pt[1] * axis[1] + pt[2] * axis[2];
+          if (t < tMin) tMin = t;
+          if (t > tMax) tMax = t;
+          if (!radialDir) {
+            const rx = pt[0] - (anchor[0] + t * axis[0]);
+            const ry = pt[1] - (anchor[1] + t * axis[1]);
+            const rz = pt[2] - (anchor[2] + t * axis[2]);
+            const rl = Math.hypot(rx, ry, rz);
+            if (rl > radius * 0.25) {
+              radialDir = [rx / rl, ry / rl, rz / rl];
+            }
+          }
+        }
+        if (edge.kind === "circle" && edge.radius !== undefined && Math.abs(edge.radius - radius) < 0.1) {
+          if (edge.length >= 1.7 * Math.PI * radius) {
+            hasFullCircleEdge = true;
+          }
+        }
+      }
+      if (!Number.isFinite(tMin)) {
+        const tc = face.center[0] * axis[0] + face.center[1] * axis[1] + face.center[2] * axis[2];
+        tMin = tc;
+        tMax = tc;
+      }
+
+      // Classify internal hole vs external boss by probing solid membership just inside/outside the wall
+      const tMidFace = (tMin + tMax) * 0.5;
+      if (!radialDir) {
+        const h: Vec3 = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        const rx = h[1] * axis[2] - h[2] * axis[1];
+        const ry = h[2] * axis[0] - h[0] * axis[2];
+        const rz = h[0] * axis[1] - h[1] * axis[0];
+        const rl = Math.hypot(rx, ry, rz) || 1;
+        radialDir = [rx / rl, ry / rl, rz / rl];
+      }
+      const eps = Math.min(0.15, Math.max(0.02, radius * 0.1));
+      const midAxis: Vec3 = [
+        anchor[0] + tMidFace * axis[0],
+        anchor[1] + tMidFace * axis[1],
+        anchor[2] + tMidFace * axis[2],
+      ];
+      const inwardPt: Vec3 = [
+        midAxis[0] + radialDir[0] * (radius - eps),
+        midAxis[1] + radialDir[1] * (radius - eps),
+        midAxis[2] + radialDir[2] * (radius - eps),
+      ];
+      const outwardPt: Vec3 = [
+        midAxis[0] + radialDir[0] * (radius + eps),
+        midAxis[1] + radialDir[1] * (radius + eps),
+        midAxis[2] + radialDir[2] * (radius + eps),
+      ];
+      const inCls = s.classifyPoint(inwardPt);
+      const outCls = s.classifyPoint(outwardPt);
+      let kind: "hole" | "boss";
+      if (inCls === "outside" && outCls === "inside") {
+        kind = "hole";
+      } else if (inCls === "inside" && outCls === "outside") {
+        kind = "boss";
+      } else {
+        // Fallback: check the cylinder axis midpoint itself
+        kind = s.classifyPoint(midAxis) === "outside" ? "hole" : "boss";
+      }
+
+      const existing = groups.find(
+        (g) =>
+          g.kind === kind &&
+          Math.abs(g.radius - radius) < 0.05 &&
+          Math.abs(g.axis[0] * axis[0] + g.axis[1] * axis[1] + g.axis[2] * axis[2]) > 0.998 &&
+          Math.hypot(
+            g.axisAnchor[0] - anchor[0],
+            g.axisAnchor[1] - anchor[1],
+            g.axisAnchor[2] - anchor[2],
+          ) < 0.08,
+      );
+      if (existing) {
+        existing.areaSum += face.area;
+        existing.faceIndices.push(face.index);
+        if (tMin < existing.tMin) existing.tMin = tMin;
+        if (tMax > existing.tMax) existing.tMax = tMax;
+        if (hasFullCircleEdge) existing.hasFullCircleEdge = true;
+      } else {
+        groups.push({
+          kind,
+          axis,
+          axisAnchor: anchor,
+          radius,
+          areaSum: face.area,
+          faceIndices: [face.index],
+          tMin,
+          tMax,
+          hasFullCircleEdge,
+        });
+      }
+    }
+
+    const mountingHoles: ReferenceCylinderFeature[] = [];
+    const cylindricalBosses: ReferenceCylinderFeature[] = [];
+    for (const g of groups) {
+      const depthMm = Math.max(0, g.tMax - g.tMin);
+      const expectedFullArea = 2 * Math.PI * g.radius * Math.max(depthMm, 1e-3);
+      const angularRatio = expectedFullArea > 1e-6 ? g.areaSum / expectedFullArea : 0;
+      // Exclude partial corner fillets (~0.25 ratio); keep cylinders covering >= ~70% of full circle
+      if (!g.hasFullCircleEdge && angularRatio < 0.7) continue;
+
+      const tMid = (g.tMin + g.tMax) * 0.5;
+      const featCenter: Vec3 = [
+        g.axisAnchor[0] + tMid * g.axis[0],
+        g.axisAnchor[1] + tMid * g.axis[1],
+        g.axisAnchor[2] + tMid * g.axis[2],
+      ];
+      const diameterMm = g.radius * 2;
+      const feature: ReferenceCylinderFeature = {
+        kind: g.kind,
+        center: featCenter,
+        axis: g.axis,
+        axisLabel: classifyAxisLabel(g.axis),
+        radiusMm: g.radius,
+        diameterMm,
+        depthMm,
+        metricHint: g.kind === "hole" ? matchMetricHint(diameterMm) : undefined,
+        faceIndices: g.faceIndices.sort((a, b) => a - b),
+      };
+      if (g.kind === "hole") {
+        mountingHoles.push(feature);
+      } else {
+        cylindricalBosses.push(feature);
+      }
+    }
+
+    mountingHoles.sort((a, b) => a.diameterMm - b.diameterMm || a.center[0] - b.center[0] || a.center[1] - b.center[1]);
+    cylindricalBosses.sort((a, b) => b.diameterMm - a.diameterMm || a.center[0] - b.center[0]);
+
+    const planarFaces: ReferencePlanarFace[] = topo.faces
+      .filter((f) => f.kind === "plane" && f.normal && f.area > 0.5)
+      .sort((a, b) => b.area - a.area)
+      .slice(0, 12)
+      .map((f) => ({
+        faceIndex: f.index,
+        side: classifyPlaneSide(f.normal!),
+        normal: f.normal!,
+        center: f.center,
+        areaMm2: f.area,
+      }));
+
+    bodies.push({
+      index: bi,
+      name: s.name || `Body_${bi + 1}`,
+      bounds: m.bounds,
+      center,
+      volumeMm3: m.volume,
+      isManifold: m.isManifold,
+      solidCount: m.solidCount,
+      mountingHoles,
+      cylindricalBosses,
+      planarFaces,
+    });
+  }
+
+  const fmt1 = (n: number) => Number((Math.abs(n) < 1e-9 ? 0 : n).toFixed(1)).toString();
+  const fmt2 = (n: number) => Number((Math.abs(n) < 1e-9 ? 0 : n).toFixed(2)).toString();
+  const lines: string[] = [`Brownfield reference features (${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}):`];
+  for (const b of bodies) {
+    lines.push(
+      `  Body ${b.index} "${b.name}": size ${b.bounds.size.map(fmt2).join(" × ")} mm, bounds [${b.bounds.min.map(fmt2).join(", ")}]..[${b.bounds.max.map(fmt2).join(", ")}], center [${b.center.map(fmt2).join(", ")}]`,
+    );
+    if (b.mountingHoles.length > 0) {
+      lines.push(`    Mounting holes / bores (${b.mountingHoles.length}):`);
+      for (const h of b.mountingHoles) {
+        const hint = h.metricHint ? ` (${h.metricHint})` : "";
+        lines.push(
+          `      - Ø${fmt2(h.diameterMm)} mm${hint}, depth ${fmt1(h.depthMm)} mm, axis ${h.axisLabel}, center [${h.center.map(fmt2).join(", ")}] (faces ${h.faceIndices.map((i) => `F${i}`).join(",")})`,
+        );
+      }
+    }
+    if (b.cylindricalBosses.length > 0) {
+      lines.push(`    Cylindrical bosses / shafts (${b.cylindricalBosses.length}):`);
+      for (const c of b.cylindricalBosses) {
+        lines.push(
+          `      - Ø${fmt2(c.diameterMm)} mm, height ${fmt1(c.depthMm)} mm, axis ${c.axisLabel}, center [${c.center.map(fmt2).join(", ")}] (faces ${c.faceIndices.map((i) => `F${i}`).join(",")})`,
+        );
+      }
+    }
+    if (b.planarFaces.length > 0) {
+      lines.push(`    Major planar faces (${b.planarFaces.length}):`);
+      for (const f of b.planarFaces.slice(0, 6)) {
+        lines.push(
+          `      - F${f.faceIndex} (${f.side}) area=${fmt1(f.areaMm2)} mm², center [${f.center.map(fmt2).join(", ")}], n=[${f.normal.map(fmt2).join(", ")}]`,
+        );
+      }
+    }
+  }
+
+  return { bodies, summary: lines.join("\n") };
 }

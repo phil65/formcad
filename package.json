@@ -1,6 +1,6 @@
 {
   "name": "formcad",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "repository": {
@@ -69,6 +69,7 @@
   ],
   "scripts": {
     "build:wasm": "bash scripts/build-wasm.sh",
+    "build:native": "bash scripts/build-native.sh",
     "build:ts": "tsc -p tsconfig.build.json",
     "gen:agent-docs": "bun scripts/gen-agent-docs.ts",
     "build": "bun run build:wasm && bun run build:ts",

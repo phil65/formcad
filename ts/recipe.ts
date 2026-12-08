@@ -22,7 +22,7 @@ import {
 import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
-import { type AxisAlign, Solid, type StackSide } from "./solid.js";
+import { type AxisAlign, importStep, Solid, type StackSide } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe } from "./schema.js";
 import { planeFromOriginNormal } from "./workplane.js";
@@ -1046,7 +1046,32 @@ export type RecipeStep =
       align?: "left" | "center" | "right";
       plane?: RecipePlaneSpec;
     }
-  | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string };
+  | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string }
+  | {
+      op: "importStep";
+      id: string;
+      /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
+      asset?: string;
+      /** Inline ISO 10303-21 STEP text (alternative to `asset`). */
+      stepText?: string;
+      /** Zero-based index of the solid to pick from a multi-body STEP file (default `0`). */
+      bodyIndex?: number;
+      /** Optional case-insensitive product name to pick from a multi-body STEP file. */
+      bodyName?: string;
+      /** When `true`, unions all bodies in the STEP file into a single solid. */
+      combine?: boolean;
+    };
+
+/** Returns the distinct external STEP asset names referenced by `{ op: "importStep", asset }` steps. */
+export function collectRecipeAssets(recipe: CadRecipe): string[] {
+  const seen = new Set<string>();
+  for (const step of recipe.steps) {
+    if (step.op === "importStep" && typeof step.asset === "string" && step.asset.length > 0 && !step.stepText) {
+      seen.add(step.asset);
+    }
+  }
+  return Array.from(seen);
+}
 
 export interface CadRecipe {
   /** Recipe schema version (currently `1`; omitted defaults to `1`). */
@@ -1279,17 +1304,52 @@ function collectUsedParams(value: unknown, params: Record<string, number>, out: 
   }
 }
 
+function resolveStepAssetText(
+  step: Extract<RecipeStep, { op: "importStep" }>,
+  assets: Readonly<Record<string, string>> | undefined,
+): string {
+  if (typeof step.stepText === "string" && step.stepText.trim().length > 0) {
+    return step.stepText;
+  }
+  if (typeof step.asset === "string" && step.asset.length > 0) {
+    const text = assets && Object.hasOwn(assets, step.asset) ? assets[step.asset] : undefined;
+    if (typeof text === "string" && text.trim().length > 0) {
+      return text;
+    }
+    const avail = assets ? Object.keys(assets) : [];
+    throw new ValidationError(
+      `importStep: STEP asset "${step.asset}" not found (${avail.length > 0 ? `available: ${avail.join(", ")}` : "no assets provided"})`,
+      { op: "importStep", stepId: step.id },
+    );
+  }
+  throw new ValidationError("importStep: provide `asset` or inline `stepText`", {
+    op: "importStep",
+    stepId: step.id,
+  });
+}
+
 function computeStepCacheKey(
   step: RecipeStep,
   params: Record<string, number>,
   stepKeys: Record<string, string>,
+  assets?: Readonly<Record<string, string>>,
 ): string {
   const usedParams: Record<string, number> = {};
   collectUsedParams(step, params, usedParams);
   const deps = stepDependencies(step).map((id) => [id, stepKeys[id] ?? id]);
+  let assetDigest: string | undefined;
+  if (step.op === "importStep") {
+    const text =
+      typeof step.stepText === "string"
+        ? step.stepText
+        : step.asset && assets && Object.hasOwn(assets, step.asset)
+          ? assets[step.asset]
+          : "";
+    assetDigest = digestKey(text);
+  }
   // Digest, not the JSON itself: a key embeds its dependencies' keys, so raw JSON keys would
   // grow (and re-escape) with every chained step, doubling per step and exhausting memory.
-  return digestKey(JSON.stringify({ step, usedParams, deps }));
+  return digestKey(JSON.stringify({ step, usedParams, deps, assetDigest }));
 }
 
 /** cyrb53, run twice with different seeds: a 106-bit hex digest, collisions negligible. */
@@ -1406,6 +1466,11 @@ export interface RunRecipeOptions {
    * `true`; `false` for callers that already validated (it is cheap next to the geometry).
    */
   validate?: boolean;
+  /**
+   * Optional map of named external STEP assets (`{ "board.step": stepText }`) referenced by
+   * `{ op: "importStep", asset: "board.step" }` steps.
+   */
+  assets?: Readonly<Record<string, string>>;
 }
 
 /** Options of `runRecipeAsync()`. */
@@ -1431,7 +1496,8 @@ export function runRecipe(
   const isOptions =
     ("paramOverrides" in o && typeof o.paramOverrides !== "number") ||
     ("cache" in o && typeof o.cache !== "number") ||
-    ("validate" in o && typeof o.validate === "boolean");
+    ("validate" in o && typeof o.validate === "boolean") ||
+    ("assets" in o && typeof o.assets !== "number");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
     : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
@@ -1454,14 +1520,14 @@ export async function runRecipeAsync(
   recipe: CadRecipe,
   options: RunRecipeAsyncOptions = {},
 ): Promise<RecipeResult> {
-  const { signal, paramOverrides, cache, validate } = options;
+  const { signal, paramOverrides, cache, validate, assets } = options;
   const cancelled = (stepId?: string) =>
     new BuildCancelledError(
       stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
       { op: "runRecipe", stepId, cause: signal?.reason },
     );
   if (signal?.aborted) throw cancelled();
-  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate });
+  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets });
   let next = run.next(); // validates, stops before the first step
   while (!next.done) {
     await yieldToEventLoop();
@@ -1559,7 +1625,7 @@ function* evaluateRecipe(
       stepWarnings = [];
       noteName(step);
       try {
-        const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys) : "";
+        const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys, opts.assets) : "";
         if (cache) {
           stepKeys[step.id] = cacheKey;
           const cached = cache.get(cacheKey);
@@ -2146,6 +2212,43 @@ function* evaluateRecipe(
             } catch (err) {
               cur.dispose();
               throw err;
+            }
+            break;
+          }
+          case "importStep": {
+            const stepText = resolveStepAssetText(step, opts.assets);
+            const imported = importStep(stepText);
+            try {
+              if (imported.length === 0) {
+                throw new ValidationError("importStep: STEP file contained 0 solids", {
+                  op: "importStep",
+                  stepId: step.id,
+                });
+              }
+              if (step.combine) {
+                result = Solid.unionAll(imported);
+              } else if (step.bodyName !== undefined) {
+                const want = step.bodyName.toLowerCase();
+                const found = imported.find((s) => s.name.toLowerCase() === want);
+                if (!found) {
+                  throw new ValidationError(
+                    `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
+                    { op: "importStep", stepId: step.id },
+                  );
+                }
+                result = found.clone();
+              } else {
+                const idx = step.bodyIndex ?? 0;
+                if (idx < 0 || idx >= imported.length) {
+                  throw new ValidationError(
+                    `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
+                    { op: "importStep", stepId: step.id },
+                  );
+                }
+                result = imported[idx].clone();
+              }
+            } finally {
+              for (const s of imported) s.dispose();
             }
             break;
           }

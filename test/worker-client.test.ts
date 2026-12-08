@@ -694,4 +694,20 @@ describe("createCadWorkerClient onStart", () => {
     w.reply(2);
     expect((await b).summary).toBe("w1:2");
   });
+
+  test("diffRecipes posts a diffRecipes job to the worker", async () => {
+    const pool = mockPool();
+    using client = createCadWorkerClient(pool.factory);
+    const pending = client.diffRecipes(recipe, recipe, {
+      afterParamOverrides: { w: 20 },
+    });
+    const w = pool.workers[0];
+    expect(w.received[0]).toMatchObject({
+      id: 1,
+      kind: "diffRecipes",
+      afterParamOverrides: { w: 20 },
+    });
+    w.reply(1);
+    expect((await pending).summary).toBe("w1:1");
+  });
 });

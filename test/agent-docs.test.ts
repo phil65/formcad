@@ -18,6 +18,7 @@ import {
   init,
   liveSolidCount,
   runRecipe,
+  Solid,
   validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
@@ -56,7 +57,7 @@ describe("Recipe schema documentation", () => {
   const ops = operationSchemas();
 
   test("every operation has a description, documented fields and a valid example", () => {
-    expect(ops.size).toBe(34);
+    expect(ops.size).toBe(35);
     for (const [op, node] of ops) {
       expect({ op, description: !!node.description?.trim() }).toEqual({ op, description: true });
       expect({ op, undocumented: undocumented(node, op) }).toEqual({ op, undocumented: [] });
@@ -280,13 +281,22 @@ const FENCE_ATTRS: Record<string, readonly string[]> = {
   build_recipe: [],
 };
 
+let exampleAssetsCache: Record<string, string> | null = null;
+function getExampleAssets(): Record<string, string> {
+  if (!exampleAssetsCache) {
+    using box = Solid.box(20, 15, 6, { center: [true, true, false] });
+    exampleAssetsCache = { "part.step": box.toStep("SamplePart") };
+  }
+  return exampleAssetsCache;
+}
+
 function checkSolids(
   recipe: CadRecipe,
   where: string,
   expectSizes: number[][] | undefined,
   expectSolids: number | undefined,
 ): void {
-  using res = runRecipe(recipe);
+  using res = runRecipe(recipe, { assets: getExampleAssets() });
   expect({ where, outputs: res.outputs.length > 0 }).toEqual({ where, outputs: true });
   // The manual's examples build without warnings (agents are told to fix them like errors)
   expect({ where, warnings: res.warnings }).toEqual({ where, warnings: [] });

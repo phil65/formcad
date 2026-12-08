@@ -51,6 +51,8 @@ export interface ThreeBodyOptions {
   roughness?: number;
   /** Mesh metalness (default `0.18`). */
   metalness?: number;
+  /** Surface opacity in `(0, 1]` (default `1`; `< 1` enables transparent ghost rendering). */
+  opacity?: number;
 }
 
 export interface ThreeFaceHighlightOptions {
@@ -79,11 +81,17 @@ export function buildThreeBody<T extends ThreeBodyInput>(
   geom.setIndex(new THREE.BufferAttribute(indices, 1));
 
   const [r, g, b] = body.color ?? options.defaultColor ?? [148, 163, 184];
+  const opacity = options.opacity ?? 1;
+  const transparent = opacity < 0.999;
   const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(r / 255, g / 255, b / 255),
     roughness: options.roughness ?? 0.42,
     metalness: options.metalness ?? 0.18,
     wireframe: options.wireframe ?? false,
+    transparent,
+    opacity,
+    depthWrite: !transparent,
+    side: transparent ? THREE.DoubleSide : undefined,
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,

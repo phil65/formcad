@@ -1,20 +1,24 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { AGENT_REFERENCE_DOCS, type AgentDoc, FORMCAD_SKILL } from "./agent-docs.js";
 import { CAD_AGENT_GUIDE } from "./agent-guide.js";
-import { analyzeAssembly, MATERIALS, type MaterialName } from "./analyze.js";
+import { analyzeAssembly, inspectReference, MATERIALS, type MaterialName } from "./analyze.js";
+import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
 import {
   applyRecipePatches,
   type CadRecipe,
+  collectRecipeAssets,
   RecipeCache,
   type RecipePatch,
   runRecipe,
 } from "./recipe.js";
 import {
+  type RenderDiffOptions,
   type RenderPreviewOptions,
   renderPreviewPng,
+  renderSolidDiffPng,
   renderTurntableApng,
   renderVariantSheetPng,
 } from "./render.js";
@@ -299,6 +303,38 @@ const MCP_TOOLS = [
           description:
             "When true or an options object, renders an inline shaded 3D PNG contact sheet (4-view by default) directly in the tool response.",
         },
+        diff: {
+          oneOf: [
+            { type: "boolean" },
+            {
+              type: "object",
+              properties: {
+                layout: { type: "string", enum: ["single", "four-view", "six-view"] },
+                view: {
+                  oneOf: [
+                    {
+                      type: "string",
+                      enum: ["iso", "iso-back", "front", "back", "right", "left", "top", "bottom"],
+                    },
+                    {
+                      type: "object",
+                      required: ["azimuthDeg", "elevationDeg"],
+                      properties: {
+                        azimuthDeg: { type: "number" },
+                        elevationDeg: { type: "number" },
+                      },
+                    },
+                  ],
+                },
+                width: { type: "integer", minimum: 120, maximum: 2400 },
+                height: { type: "integer", minimum: 120, maximum: 2400 },
+                ghostOpacity: { type: "number", minimum: 0.05, maximum: 0.95 },
+              },
+            },
+          ],
+          description:
+            "When updating an existing `modelId`, computes an exact B-Rep boolean diff (green = added, red = removed, ghosted gray = unchanged) against its previous revision and appends the diff summary + inline PNG.",
+        },
         drawing: {
           oneOf: [
             { type: "boolean" },
@@ -442,6 +478,74 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: "diff_models",
+    description:
+      "Computes an exact B-Rep geometric difference (added = green, removed = red, unchanged = ghosted gray) between two designs — e.g. a stored `modelId` vs its previous revision, a candidate `patches` change, two parameter sets, or two explicit recipes — returning exact volume/bounds deltas and an inline shaded 3D diff PNG.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        modelId: {
+          type: "string",
+          description:
+            "Stored modelId to diff against its previous revision (or against `patches` / `afterParamOverrides` without mutating it).",
+        },
+        beforeRecipe: { type: "object", description: "Explicit baseline CadRecipe (optional)." },
+        afterRecipe: { type: "object", description: "Explicit updated CadRecipe (optional)." },
+        beforeParamOverrides: {
+          type: "object",
+          additionalProperties: { type: "number" },
+          description: "Optional parameter overrides applied to the `before` model.",
+        },
+        afterParamOverrides: {
+          type: "object",
+          additionalProperties: { type: "number" },
+          description: "Optional parameter overrides applied to the `after` model.",
+        },
+        patches: PATCH_ARRAY_SCHEMA,
+        preview: {
+          type: "boolean",
+          description: "Return an inline color-coded 3D diff PNG (default true).",
+        },
+        layout: {
+          type: "string",
+          enum: ["single", "four-view", "six-view"],
+          description: "Diff image layout (default 'four-view').",
+        },
+        view: {
+          oneOf: [
+            {
+              type: "string",
+              enum: ["iso", "iso-back", "front", "back", "right", "left", "top", "bottom"],
+            },
+            {
+              type: "object",
+              required: ["azimuthDeg", "elevationDeg"],
+              properties: {
+                azimuthDeg: { type: "number" },
+                elevationDeg: { type: "number" },
+              },
+            },
+          ],
+          description: "Camera view when `layout: \"single\"` (default iso).",
+        },
+        width: { type: "integer", minimum: 120, maximum: 2400 },
+        height: { type: "integer", minimum: 120, maximum: 2400 },
+        ghostOpacity: { type: "number", minimum: 0.05, maximum: 0.95 },
+        sectionPlane: {
+          type: "object",
+          required: ["origin", "normal"],
+          properties: {
+            origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+            normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+            keep: { type: "string", enum: ["negative", "positive"] },
+          },
+        },
+        outputPath: { type: "string", description: "Optional .png path to save the diff image." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "render_drawing_svg",
     description:
       "Builds a FormCAD recipe (or modelId) and projects exact visible + dashed hidden B-Rep curves to a dimensioned 2D vector engineering drawing SVG (4-view sheet or single orthographic view).",
@@ -496,12 +600,17 @@ const MCP_TOOLS = [
   {
     name: "inspect_step",
     description:
-      "Imports an existing ISO 10303-21 STEP file from disk and returns exact B-Rep measurements, topology, geometry health checks, printability, interference analysis, and optional inline shaded PNG preview.",
+      "Imports an existing ISO 10303-21 STEP file from disk, registers it as a named asset for brownfield `{ op: 'importStep', asset }` recipes, and returns exact B-Rep measurements, detected mounting holes (with ISO metric hints), bosses, major planar faces, topology, printability, interference analysis, and optional inline shaded PNG preview.",
     inputSchema: {
       type: "object",
       required: ["stepPath"],
       properties: {
         stepPath: { type: "string", description: "Path to an existing .step or .stp file." },
+        registerAs: {
+          type: "string",
+          description:
+            "Optional asset key to register the STEP file under for `{ op: 'importStep', asset }` (default: file basename).",
+        },
         includeTopology: { type: "boolean", description: "Include face/edge listings (default true)." },
         preview: PREVIEW_OPTIONS_SCHEMA,
       },
@@ -570,9 +679,38 @@ const DISK_ONLY_TOOLS = new Set(["export_model", "inspect_step"]);
 export function createMcpHandler(options: McpHandlerOptions = {}) {
   const cache = new RecipeCache(64);
   const models = new Map<string, CadRecipe>();
+  const previousModels = new Map<string, CadRecipe>();
+  const assets = new Map<string, string>();
   const exposedTools = options.browserMode
     ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
     : MCP_TOOLS;
+
+  async function resolveRecipeAssets(recipe: CadRecipe): Promise<Record<string, string> | undefined> {
+    const names = collectRecipeAssets(recipe);
+    if (names.length === 0) return undefined;
+    const out: Record<string, string> = {};
+    for (const name of names) {
+      const existing = assets.get(name);
+      if (existing !== undefined) {
+        out[name] = existing;
+        continue;
+      }
+      if (!options.browserMode) {
+        try {
+          const nodeFsSpec = "node:fs/promises";
+          const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
+            readFile(p: string, enc: string): Promise<string>;
+          };
+          const text = await fs.readFile(name, "utf8");
+          assets.set(name, text);
+          out[name] = text;
+        } catch {
+          // Leave unresolved so runRecipe raises a clear ValidationError naming available assets
+        }
+      }
+    }
+    return out;
+  }
 
   /**
    * One tool call's effects, applied only when the call succeeds: the model to store and the
@@ -620,7 +758,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     const ctx: CallContext = { onSuccess: [] };
     const result = await callToolInner(name, args, ctx);
     if (!result.isError) {
-      if (ctx.store) models.set(ctx.store.modelId, ctx.store.recipe);
+      if (ctx.store) {
+        const existing = models.get(ctx.store.modelId);
+        if (existing) {
+          previousModels.set(ctx.store.modelId, existing);
+        }
+        models.set(ctx.store.modelId, ctx.store.recipe);
+      }
       for (const notify of ctx.onSuccess) notify();
     }
     return result;
@@ -655,15 +799,17 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             typeof args.modelId === "string" && args.modelId.trim()
               ? args.modelId.trim()
               : defaultModelId(recipe);
+          const priorRecipe = models.get(modelId);
           // A whole recipe sent again for a model that is already stored: say to patch it instead
-          const resent = args.recipe !== undefined && models.has(modelId);
+          const resent = args.recipe !== undefined && priorRecipe !== undefined;
           ctx.store = { modelId, recipe };
           await init();
           const paramOverrides =
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-            const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
+          const stepAssets = await resolveRecipeAssets(recipe);
+          const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             // Told only once the whole call succeeded (measurements, exports, previews too)
             ctx.onSuccess.push(() =>
@@ -798,6 +944,29 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               });
             }
 
+            if (args.diff && priorRecipe) {
+              const priorAssets = await resolveRecipeAssets(priorRecipe);
+              const beforeRes = runRecipe(priorRecipe, { assets: priorAssets, cache, validate: false });
+              try {
+                const diff = diffSolids(beforeRes.outputs, res.outputs);
+                try {
+                  const dOpts: RenderDiffOptions =
+                    typeof args.diff === "object" ? (args.diff as RenderDiffOptions) : {};
+                  const diffPng = renderSolidDiffPng(diff, dOpts);
+                  blocks.push({ type: "text", text: diff.summary });
+                  blocks.push({
+                    type: "image",
+                    data: bytesToBase64(diffPng),
+                    mimeType: "image/png",
+                  });
+                } finally {
+                  diff.dispose();
+                }
+              } finally {
+                beforeRes.dispose();
+              }
+            }
+
             return contentResult(blocks);
           } finally {
             res.dispose();
@@ -811,7 +980,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
+          const stepAssets = await resolveRecipeAssets(recipe);
+          const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const pOpts: RenderPreviewOptions = {
               layout: args.layout as RenderPreviewOptions["layout"],
@@ -867,6 +1037,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             return textResult("compare_variants requires a non-empty `variants` array.", true);
           }
           await init();
+          const stepAssets = await resolveRecipeAssets(recipe);
           const built: {
             label: string;
             res: ReturnType<typeof runRecipe>;
@@ -874,7 +1045,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           }[] = [];
           try {
             for (const v of variantSpecs) {
-              const res = runRecipe(recipe, { paramOverrides: v.params, cache, validate: false });
+              const res = runRecipe(recipe, { paramOverrides: v.params, assets: stepAssets, cache, validate: false });
               const analysis = analyzeAssembly(res.outputs);
               built.push({ label: v.label, res, analysis });
             }
@@ -913,6 +1084,139 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           }
         }
 
+        case "diff_models": {
+          const modelId =
+            typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
+          const beforeParamOverrides =
+            args.beforeParamOverrides && typeof args.beforeParamOverrides === "object"
+              ? (args.beforeParamOverrides as Record<string, number>)
+              : undefined;
+          const afterParamOverrides =
+            args.afterParamOverrides && typeof args.afterParamOverrides === "object"
+              ? (args.afterParamOverrides as Record<string, number>)
+              : undefined;
+          const patches = Array.isArray(args.patches) && args.patches.length > 0
+            ? (args.patches as RecipePatch[])
+            : undefined;
+
+          let beforeRecipe: CadRecipe | undefined;
+          let afterRecipe: CadRecipe | undefined;
+
+          if (args.beforeRecipe !== undefined) {
+            assertValidRecipe(args.beforeRecipe);
+            beforeRecipe = args.beforeRecipe;
+          }
+          if (args.afterRecipe !== undefined) {
+            assertValidRecipe(args.afterRecipe);
+            afterRecipe = args.afterRecipe;
+          }
+
+          if (!beforeRecipe || !afterRecipe) {
+            if (modelId) {
+              const current = models.get(modelId);
+              if (!current) {
+                throw new ValidationError(
+                  `Unknown modelId "${modelId}". Build it first with \`build_recipe\`.`,
+                  { op: "diff_models" },
+                );
+              }
+              if (patches || afterParamOverrides || beforeParamOverrides) {
+                beforeRecipe ??= current;
+                afterRecipe ??= patches ? applyRecipePatches(beforeRecipe, patches) : beforeRecipe;
+              } else {
+                const prev = previousModels.get(modelId);
+                if (!prev && !beforeRecipe) {
+                  throw new ValidationError(
+                    `Model "${modelId}" has no previous revision yet. Pass \`patches\`, \`afterParamOverrides\`, or explicit \`beforeRecipe\`/\`afterRecipe\`.`,
+                    { op: "diff_models" },
+                  );
+                }
+                beforeRecipe ??= prev!;
+                afterRecipe ??= current;
+              }
+            } else if (beforeRecipe && (patches || afterParamOverrides || beforeParamOverrides)) {
+              afterRecipe ??= patches ? applyRecipePatches(beforeRecipe, patches) : beforeRecipe;
+            }
+          }
+
+          if (!beforeRecipe || !afterRecipe) {
+            throw new ValidationError(
+              "Provide `modelId`, or `beforeRecipe` + `afterRecipe` (or `beforeRecipe` + `patches`/`afterParamOverrides`).",
+              { op: "diff_models" },
+            );
+          }
+          assertValidRecipe(beforeRecipe);
+          assertValidRecipe(afterRecipe);
+
+          await init();
+          const beforeAssets = await resolveRecipeAssets(beforeRecipe);
+          const afterAssets = await resolveRecipeAssets(afterRecipe);
+          const beforeRes = runRecipe(beforeRecipe, {
+            paramOverrides: beforeParamOverrides,
+            assets: beforeAssets,
+            cache,
+            validate: false,
+          });
+          try {
+            const afterRes = runRecipe(afterRecipe, {
+              paramOverrides: afterParamOverrides,
+              assets: afterAssets,
+              cache,
+              validate: false,
+            });
+            try {
+              const diff = diffSolids(beforeRes.outputs, afterRes.outputs);
+              try {
+                const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = diff;
+                const dOpts: RenderDiffOptions = {
+                  layout: args.layout as RenderDiffOptions["layout"],
+                  view: args.view as RenderDiffOptions["view"],
+                  width: typeof args.width === "number" ? args.width : undefined,
+                  height: typeof args.height === "number" ? args.height : undefined,
+                  ghostOpacity:
+                    typeof args.ghostOpacity === "number" ? args.ghostOpacity : undefined,
+                  sectionPlane: args.sectionPlane as RenderDiffOptions["sectionPlane"],
+                };
+                const needPng =
+                  args.preview !== false ||
+                  (typeof args.outputPath === "string" && args.outputPath.trim().length > 0);
+                const png = needPng ? renderSolidDiffPng(diff, dOpts) : null;
+
+                let savedNote = "";
+                if (png && typeof args.outputPath === "string" && args.outputPath.trim()) {
+                  const nodeFsSpec = "node:fs/promises";
+                  const fs = (await import(
+                    /* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec
+                  )) as { writeFile(p: string, d: Uint8Array): Promise<void> };
+                  await fs.writeFile(args.outputPath, png);
+                  savedNote = `\nSaved diff PNG (${png.byteLength} bytes) to ${args.outputPath}`;
+                }
+
+                const blocks: McpContentBlock[] = [
+                  {
+                    type: "text",
+                    text: `${diff.summary}${savedNote}\n\n${JSON.stringify(metrics, null, 2)}`,
+                  },
+                ];
+                if (png && args.preview !== false) {
+                  blocks.push({
+                    type: "image",
+                    data: bytesToBase64(png),
+                    mimeType: "image/png",
+                  });
+                }
+                return contentResult(blocks);
+              } finally {
+                diff.dispose();
+              }
+            } finally {
+              afterRes.dispose();
+            }
+          } finally {
+            beforeRes.dispose();
+          }
+        }
+
         case "render_drawing_svg": {
           const recipe = resolveRecipeFromArgs(args, ctx);
           await init();
@@ -920,7 +1224,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
+          const stepAssets = await resolveRecipeAssets(recipe);
+          const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             if (res.outputs.length === 0) {
               return textResult("Recipe produced 0 output bodies.", true);
@@ -956,7 +1261,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             args.paramOverrides && typeof args.paramOverrides === "object"
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
-          const res = runRecipe(recipe, { paramOverrides, cache, validate: false });
+          const stepAssets = await resolveRecipeAssets(recipe);
+          const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath);
             const analysis = analyzeAssembly(res.outputs);
@@ -977,12 +1283,21 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             readFile(p: string, enc: string): Promise<string>;
           };
           const stepText = await fs.readFile(stepPath, "utf8");
+          const baseName = stepPath.split(/[\\/]/).pop() || stepPath;
+          const assetKey =
+            typeof args.registerAs === "string" && args.registerAs.trim()
+              ? args.registerAs.trim()
+              : baseName;
           const solids = importStep(stepText);
           try {
+            assets.set(assetKey, stepText);
+            if (stepPath !== assetKey) assets.set(stepPath, stepText);
             const summary = summarizeScene(solids, { topology: args.includeTopology !== false });
+            const ref = inspectReference(solids);
             const analysis = analyzeAssembly(solids);
+            const registerNote = `Registered STEP asset "${assetKey}" for brownfield recipes: \`{ "op": "importStep", "id": "reference", "asset": ${JSON.stringify(assetKey)} }\`.`;
             const blocks: McpContentBlock[] = [
-              { type: "text", text: `${summary}\n\n${analysis.summary}` },
+              { type: "text", text: `${summary}\n\n${ref.summary}\n\n${analysis.summary}\n\n${registerNote}` },
             ];
             if (args.preview) {
               const pOpts: RenderPreviewOptions =
@@ -1092,6 +1407,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   const dispose = () => {
     cache.dispose();
     models.clear();
+    previousModels.clear();
+    assets.clear();
   };
 
   return {
@@ -1103,6 +1420,18 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     /** Reads back a stored recipe from the handler's stateful workbench. */
     getModel(modelId: string): CadRecipe | undefined {
       return models.get(modelId);
+    },
+    /** Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode). */
+    setAsset(name: string, stepText: string) {
+      assets.set(name, stepText);
+    },
+    /** Reads back a registered STEP asset text. */
+    getAsset(name: string): string | undefined {
+      return assets.get(name);
+    },
+    /** Lists all registered STEP asset keys. */
+    listAssets(): string[] {
+      return Array.from(assets.keys());
     },
     dispose,
     [Symbol.dispose]: dispose,

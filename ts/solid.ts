@@ -7,9 +7,17 @@ import wasmInit, {
   version as wasmVersion,
   WasmSolid,
 } from "../pkg/formcad.js";
+import {
+  createNativeBackend,
+  type KernelBackend,
+  type KernelBackendKind,
+  type KernelSolidHandle,
+  type NativeAddon,
+} from "./backend.js";
 import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.js";
 import {
   DisposedSolidError,
+  IoError,
   NotInitializedError,
   TopologySelectorError,
   ValidationError,
@@ -47,42 +55,183 @@ import { bindWorkplaneSolidCtor, Workplane } from "./workplane.js";
 
 let initPromise: Promise<void> | null = null;
 let initialized = false;
+let activeKernel: KernelBackend | null = null;
 
+export type { KernelBackendKind } from "./backend.js";
 export type WasmSource = string | URL | Response | BufferSource | WebAssembly.Module;
 
+export interface InitOptions {
+  /**
+   * Kernel backend selection:
+   * - `"auto"` (default): uses the optional native Node-API addon in Node/Bun when available
+   *   (unless `wasmSource` is explicitly provided), otherwise loads WebAssembly.
+   * - `"native"`: requires the native Node-API addon (throws `IoError` if unavailable).
+   * - `"wasm"`: forces the WebAssembly backend.
+   *
+   * Also honors the `FORMCAD_BACKEND` environment variable (`"auto" | "native" | "wasm"`).
+   */
+  backend?: "auto" | KernelBackendKind;
+  /** Explicit URL, `Response`, `ArrayBuffer`/`Uint8Array`, or `WebAssembly.Module` for WASM loading. */
+  wasmSource?: WasmSource;
+  /** Optional explicit filesystem path to a compiled `formcad-*.node` native addon. */
+  nativePath?: string;
+}
+
+function isInitOptions(v: unknown): v is InitOptions {
+  if (!v || typeof v !== "object") return false;
+  if (
+    v instanceof URL ||
+    v instanceof ArrayBuffer ||
+    ArrayBuffer.isView(v) ||
+    (typeof Response !== "undefined" && v instanceof Response) ||
+    (typeof WebAssembly !== "undefined" && v instanceof WebAssembly.Module)
+  ) {
+    return false;
+  }
+  const o = v as Record<string, unknown>;
+  return "backend" in o || "wasmSource" in o || "nativePath" in o;
+}
+
+function createWasmBackend(): KernelBackend {
+  return {
+    kind: "wasm",
+    Solid: WasmSolid as unknown as KernelBackend["Solid"],
+    liveSolidCount: () => wasmLiveSolidCount(),
+    version: () => wasmVersion(),
+    exportStepAssembly: (entriesJson, fileName) => wasmExportStepAssembly(entriesJson, fileName),
+    importStep: (stepText) => wasmImportStep(stepText) as unknown as KernelSolidHandle[],
+    booleanProfilesJson: (a, b, op) => wasmBooleanProfilesJson(a, b, op),
+  };
+}
+
+async function tryLoadNativeBackend(
+  explicitPath: string | undefined,
+  required: boolean,
+): Promise<KernelBackend | null> {
+  if (typeof process === "undefined" || typeof process.versions?.node !== "string") {
+    if (required) {
+      throw new IoError("Native backend is only supported in Node.js and Bun runtimes", {
+        op: "init",
+      });
+    }
+    return null;
+  }
+
+  const nodeModuleSpec = "node:module";
+  const nodeUrlSpec = "node:url";
+  const nodeFsSpec = "node:fs";
+  const [mod, urlMod, fsMod] = (await Promise.all([
+    import(/* @vite-ignore */ /* webpackIgnore: true */ nodeModuleSpec),
+    import(/* @vite-ignore */ /* webpackIgnore: true */ nodeUrlSpec),
+    import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec),
+  ])) as [
+    { createRequire(url: string | URL): (id: string) => unknown },
+    { fileURLToPath(url: URL): string },
+    { existsSync(p: string): boolean },
+  ];
+
+  const envPath = process.env?.FORMCAD_NATIVE_PATH?.trim() || undefined;
+  const candidates: string[] = [];
+  if (explicitPath) candidates.push(explicitPath);
+  if (envPath) candidates.push(envPath);
+  const pkgRoot = new URL("..", import.meta.url);
+  if (pkgRoot.protocol === "file:") {
+    candidates.push(
+      urlMod.fileURLToPath(
+        new URL(`../native/formcad-${process.platform}-${process.arch}.node`, import.meta.url),
+      ),
+      urlMod.fileURLToPath(new URL("../native/formcad.node", import.meta.url)),
+    );
+  }
+
+  const found = candidates.find((p) => fsMod.existsSync(p));
+  if (!found) {
+    if (required) {
+      throw new IoError(
+        `Native formcad addon not found (checked: ${candidates.join(", ")}). Build it with \`bun run build:native\`.`,
+        { op: "init" },
+      );
+    }
+    return null;
+  }
+
+  try {
+    const req = mod.createRequire(import.meta.url);
+    const addon = req(found) as NativeAddon;
+    if (typeof addon?.invoke !== "function" || typeof addon?.tessellate !== "function") {
+      throw new Error(`Invalid native addon exports at ${found}`);
+    }
+    return createNativeBackend(addon);
+  } catch (err) {
+    if (required) {
+      throw new IoError(
+        `Failed to load native formcad addon at ${found}: ${err instanceof Error ? err.message : String(err)}`,
+        { op: "init" },
+      );
+    }
+    return null;
+  }
+}
+
 /**
- * Initializes the `formcad` WebAssembly module.
- * Safe to call multiple times; subsequent calls resolve immediately.
+ * Initializes the `formcad` geometry kernel (native Node-API addon when available in Node/Bun,
+ * otherwise WebAssembly). Safe to call multiple times; subsequent calls resolve immediately.
  *
  * Works with zero arguments in Browser, Web Worker, Node 20+, and Bun.
- * Pass an explicit URL, `Response`, `ArrayBuffer`/`Uint8Array`, or `WebAssembly.Module`
- * if hosting `formcad_bg.wasm` at a custom path.
+ * Pass a `WasmSource` (URL, `Response`, `ArrayBuffer`/`Uint8Array`, or `WebAssembly.Module`)
+ * to load a custom WASM binary, or `InitOptions` to choose the backend explicitly.
  */
-export async function init(source?: WasmSource): Promise<void> {
+export async function init(sourceOrOptions?: WasmSource | InitOptions): Promise<void> {
   if (initialized) return;
   if (!initPromise) {
     initPromise = (async () => {
-      if (source !== undefined) {
-        await wasmInit({ module_or_path: source });
-      } else {
-        const wasmUrl = new URL("../pkg/formcad_bg.wasm", import.meta.url);
-        if (
-          wasmUrl.protocol === "file:" &&
-          typeof process !== "undefined" &&
-          typeof process.versions?.node === "string"
-        ) {
-          // Node / Bun local file loading without fetch(file://).
-          // Indirect specifier prevents browser bundlers (Vite/Webpack/Next.js) from resolving node:fs.
-          const nodeFsSpec = "node:fs/promises";
-          const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
-            readFile(url: URL): Promise<Uint8Array>;
-          };
-          const bytes = await fs.readFile(wasmUrl);
-          await wasmInit({ module_or_path: bytes });
-        } else {
-          await wasmInit({ module_or_path: wasmUrl });
+      const opts: InitOptions = isInitOptions(sourceOrOptions)
+        ? sourceOrOptions
+        : { wasmSource: sourceOrOptions };
+
+      const envBackend =
+        typeof process !== "undefined" ? process.env?.FORMCAD_BACKEND?.trim().toLowerCase() : undefined;
+      const requestedBackend: "auto" | KernelBackendKind =
+        opts.backend ??
+        (envBackend === "native" || envBackend === "wasm" || envBackend === "auto"
+          ? envBackend
+          : opts.wasmSource !== undefined
+            ? "wasm"
+            : "auto");
+
+      if (requestedBackend === "native" || (requestedBackend === "auto" && opts.wasmSource === undefined)) {
+        const native = await tryLoadNativeBackend(opts.nativePath, requestedBackend === "native");
+        if (native) {
+          activeKernel = native;
         }
       }
+
+      if (!activeKernel) {
+        const source = opts.wasmSource;
+        if (source !== undefined) {
+          await wasmInit({ module_or_path: source });
+        } else {
+          const wasmUrl = new URL("../pkg/formcad_bg.wasm", import.meta.url);
+          if (
+            wasmUrl.protocol === "file:" &&
+            typeof process !== "undefined" &&
+            typeof process.versions?.node === "string"
+          ) {
+            // Node / Bun local file loading without fetch(file://).
+            // Indirect specifier prevents browser bundlers (Vite/Webpack/Next.js) from resolving node:fs.
+            const nodeFsSpec = "node:fs/promises";
+            const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
+              readFile(url: URL): Promise<Uint8Array>;
+            };
+            const bytes = await fs.readFile(wasmUrl);
+            await wasmInit({ module_or_path: bytes });
+          } else {
+            await wasmInit({ module_or_path: wasmUrl });
+          }
+        }
+        activeKernel = createWasmBackend();
+      }
+
       if (typeof process !== "undefined" && typeof process.versions?.node === "string") {
         try {
           const nodeZlibSpec = "node:zlib";
@@ -97,30 +246,36 @@ export async function init(source?: WasmSource): Promise<void> {
       initialized = true;
     })().catch((err) => {
       initPromise = null;
+      activeKernel = null;
       throw err;
     });
   }
   await initPromise;
 }
 
-/** Returns `true` if `init()` has completed and the WASM kernel is ready. */
+/** Returns `true` if `init()` has completed and the geometry kernel is ready. */
 export function isInitialized(): boolean {
   return initialized;
 }
 
-function ensureInit(op?: string): void {
-  if (!initialized) {
+/** Returns which geometry kernel backend is currently active (`"native"`, `"wasm"`, or `null` before `init()`). */
+export function activeBackend(): KernelBackendKind | null {
+  return activeKernel ? activeKernel.kind : null;
+}
+
+function ensureInit(op?: string): KernelBackend {
+  if (!initialized || !activeKernel) {
     throw new NotInitializedError(op);
   }
+  return activeKernel;
 }
 
 /**
- * Returns the exact number of live `Solid` B-Rep handles currently allocated in WASM memory.
+ * Returns the exact number of live `Solid` B-Rep handles currently allocated in kernel memory.
  * Useful for memory telemetry and leak-checking tests.
  */
 export function liveSolidCount(): number {
-  ensureInit("liveSolidCount");
-  return wasmLiveSolidCount();
+  return ensureInit("liveSolidCount").liveSolidCount();
 }
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -232,12 +387,12 @@ export function parseColor(color: Rgb | string): Rgb {
 
 /** Returns the `formcad` version string. */
 export function version(): string {
-  ensureInit("version");
-  return wasmVersion();
+  return ensureInit("version").version();
 }
 
 /**
- * Immutable value-semantic B-Rep solid backed by the `solidcore` WASM kernel.
+ * Immutable value-semantic B-Rep solid backed by the `solidcore` geometry kernel
+ * (native Node-API addon or WebAssembly).
  *
  * Conventions:
  * - Lengths & coordinates are in **millimetres (mm)** in a **right-handed Z-up** frame.
@@ -251,19 +406,19 @@ export function version(): string {
  *   though explicit disposal or `withScope()` is recommended for tight loops and large models.
  */
 export class Solid {
-  readonly #raw: WasmSolid;
+  readonly #raw: KernelSolidHandle;
   #disposed = false;
   #topoCache: TopologyInfo | null = null;
   #measureCache: MeasureInfo | null = null;
 
   /** @internal */
-  constructor(raw: WasmSolid) {
+  constructor(raw: KernelSolidHandle) {
     this.#raw = raw;
     registerScopedSolid(this);
   }
 
   /** @internal */
-  get _raw(): WasmSolid {
+  get _raw(): KernelSolidHandle {
     if (this.#disposed) {
       throw new DisposedSolidError();
     }
@@ -293,7 +448,7 @@ export class Solid {
   // ---------------------------------------------------------------------------
 
   static box(dx: number, dy: number, dz: number, opts: BoxOptions = {}): Solid {
-    ensureInit("box");
+    const K = ensureInit("box").Solid;
     const c = opts.center;
     const cx = Array.isArray(c) ? c[0] : c === true;
     const cy = Array.isArray(c) ? c[1] : c === true;
@@ -302,15 +457,15 @@ export class Solid {
     const ox = base[0] - (cx ? dx / 2 : 0);
     const oy = base[1] - (cy ? dy / 2 : 0);
     const oz = base[2] - (cz ? dz / 2 : 0);
-    return new Solid(wrapWasmCall("box", () => WasmSolid.makeBox(ox, oy, oz, dx, dy, dz)));
+    return new Solid(wrapWasmCall("box", () => K.makeBox(ox, oy, oz, dx, dy, dz)));
   }
 
   static cylinder(radius: number, height: number, opts: CylinderOptions = {}): Solid {
-    ensureInit("cylinder");
+    const K = ensureInit("cylinder").Solid;
     const base = opts.origin ?? [0, 0, 0];
     const oz = base[2] - (opts.center ? height / 2 : 0);
     return new Solid(
-      wrapWasmCall("cylinder", () => WasmSolid.makeCylinder(base[0], base[1], oz, radius, height)),
+      wrapWasmCall("cylinder", () => K.makeCylinder(base[0], base[1], oz, radius, height)),
     );
   }
 
@@ -320,14 +475,14 @@ export class Solid {
     height: number,
     opts: CylinderOptions = {},
   ): Solid {
-    ensureInit("cone");
+    const K = ensureInit("cone").Solid;
     const base = opts.origin ?? [0, 0, 0];
     const oz = base[2] - (opts.center ? height / 2 : 0);
     if (baseRadius === 0 && topRadius > 0 && Number.isFinite(height) && height > 0) {
       // The kernel takes the point only at the top: build it upside down and mirror it
       // about its mid-height, so the point sits at the bottom
       const upsideDown = new Solid(
-        wrapWasmCall("cone", () => WasmSolid.makeCone(base[0], base[1], oz, topRadius, 0, height)),
+        wrapWasmCall("cone", () => K.makeCone(base[0], base[1], oz, topRadius, 0, height)),
       );
       try {
         return upsideDown.mirror([0, 0, 1], [base[0], base[1], oz + height / 2]);
@@ -337,29 +492,29 @@ export class Solid {
     }
     return new Solid(
       wrapWasmCall("cone", () =>
-        WasmSolid.makeCone(base[0], base[1], oz, baseRadius, topRadius, height),
+        K.makeCone(base[0], base[1], oz, baseRadius, topRadius, height),
       ),
     );
   }
 
   static sphere(radius: number, center: Vec3 = [0, 0, 0]): Solid {
-    ensureInit("sphere");
+    const K = ensureInit("sphere").Solid;
     return new Solid(
-      wrapWasmCall("sphere", () => WasmSolid.makeSphere(center[0], center[1], center[2], radius)),
+      wrapWasmCall("sphere", () => K.makeSphere(center[0], center[1], center[2], radius)),
     );
   }
 
   static torus(majorRadius: number, minorRadius: number, center: Vec3 = [0, 0, 0]): Solid {
-    ensureInit("torus");
+    const K = ensureInit("torus").Solid;
     return new Solid(
       wrapWasmCall("torus", () =>
-        WasmSolid.makeTorus(center[0], center[1], center[2], majorRadius, minorRadius),
+        K.makeTorus(center[0], center[1], center[2], majorRadius, minorRadius),
       ),
     );
   }
 
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
-    ensureInit("extrude");
+    const K = ensureInit("extrude").Solid;
     const payload = {
       start: opts.start,
       end: opts.end,
@@ -368,7 +523,7 @@ export class Solid {
     };
     return new Solid(
       wrapWasmCall("extrude", () =>
-        WasmSolid.extrudeProfile(JSON.stringify(profile), distance, JSON.stringify(payload)),
+        K.extrudeProfile(JSON.stringify(profile), distance, JSON.stringify(payload)),
       ),
     );
   }
@@ -379,10 +534,10 @@ export class Solid {
     angleDeg = 360,
     origin: Vec3 = [0, 0, 0],
   ): Solid {
-    ensureInit("revolve");
+    const K = ensureInit("revolve").Solid;
     return new Solid(
       wrapWasmCall("revolve", () =>
-        WasmSolid.revolveProfile(
+        K.revolveProfile(
           JSON.stringify(profile),
           origin[0],
           origin[1],
@@ -401,18 +556,18 @@ export class Solid {
     path: readonly Curve3Spec[],
     opts: SweepOptions = {},
   ): Solid {
-    ensureInit("sweep");
+    const K = ensureInit("sweep").Solid;
     return new Solid(
       wrapWasmCall("sweep", () =>
-        WasmSolid.sweepProfile(JSON.stringify(profile), JSON.stringify(path), JSON.stringify(opts)),
+        K.sweepProfile(JSON.stringify(profile), JSON.stringify(path), JSON.stringify(opts)),
       ),
     );
   }
 
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
-    ensureInit("loft");
+    const K = ensureInit("loft").Solid;
     return new Solid(
-      wrapWasmCall("loft", () => WasmSolid.loftProfiles(JSON.stringify(sections), degree)),
+      wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections), degree)),
     );
   }
 
@@ -423,12 +578,12 @@ export class Solid {
     turns: number,
     opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
   ): Solid {
-    ensureInit("screwSweep");
+    const K = ensureInit("screwSweep").Solid;
     const o = opts.origin ?? [0, 0, 0];
     const a = opts.axis ?? [0, 0, 1];
     return new Solid(
       wrapWasmCall("screwSweep", () =>
-        WasmSolid.screwSweep(
+        K.screwSweep(
           JSON.stringify(profile),
           o[0],
           o[1],
@@ -463,8 +618,8 @@ export class Solid {
   }
 
   static fromBrepJson(json: string): Solid {
-    ensureInit("fromBrepJson");
-    return new Solid(wrapWasmCall("fromBrepJson", () => WasmSolid.fromBrepJson(json)));
+    const K = ensureInit("fromBrepJson").Solid;
+    return new Solid(wrapWasmCall("fromBrepJson", () => K.fromBrepJson(json)));
   }
 
   // ---------------------------------------------------------------------------
@@ -1111,14 +1266,14 @@ bindWorkplaneSolidCtor(Solid);
 
 /** Exports multiple named/colored `Solid`s into a single AP242 STEP file. */
 export function exportStepAssembly(solids: readonly Solid[], fileName = "assembly.step"): string {
-  ensureInit("exportStepAssembly");
+  const kernel = ensureInit("exportStepAssembly");
   const entries = solids.map((s, idx) => ({
     name: s.name || `Body${idx + 1}`,
     brepJson: s.toBrepJson(),
     color: s.color,
   }));
   return wrapWasmCall("exportStepAssembly", () =>
-    wasmExportStepAssembly(JSON.stringify(entries), fileName),
+    kernel.exportStepAssembly(JSON.stringify(entries), fileName),
   );
 }
 
@@ -1177,8 +1332,8 @@ export function exportGlbAssembly(
 
 /** Imports an ISO 10303-21 STEP file into exact B-Rep `Solid` handles. */
 export function importStep(stepText: string): Solid[] {
-  ensureInit("importStep");
-  return wrapWasmCall("importStep", () => wasmImportStep(stepText)).map((raw) => new Solid(raw));
+  const kernel = ensureInit("importStep");
+  return wrapWasmCall("importStep", () => kernel.importStep(stepText)).map((raw) => new Solid(raw));
 }
 
 // -----------------------------------------------------------------------------
@@ -1264,10 +1419,10 @@ export class Sketch {
   }
 
   #boolean2d(other: Sketch, op: "union" | "subtract" | "intersect"): Sketch[] {
-    ensureInit("boolean2d");
+    const kernel = ensureInit("boolean2d");
     const raw = JSON.parse(
       wrapWasmCall("boolean2d", () =>
-        wasmBooleanProfilesJson(
+        kernel.booleanProfilesJson(
           JSON.stringify(this.toProfile()),
           JSON.stringify(other.toProfile()),
           op,

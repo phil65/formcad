@@ -163,6 +163,11 @@ const STARTER_PROMPTS = [
   },
 ];
 
+/** Local Ollama and custom servers (llama.cpp, vLLM, ...) often run without a key. */
+function keyRequired(provider) {
+  return provider !== "ollama" && provider !== "custom";
+}
+
 /** A connect that was overtaken by a reset ("New", new settings); not an error to show. */
 class ConnectionReset extends Error {
   constructor() {
@@ -214,7 +219,8 @@ export function mountAiDrawer({
 }) {
   const settings = loadSettings();
   let isOpen = false;
-  let settingsExpanded = !settings.apiKey && settings.mode === "byok";
+  let settingsExpanded =
+    settings.mode === "byok" && !settings.apiKey && keyRequired(settings.provider);
   let client = null;
   let sessionId = null;
   /** In-flight connect, so two callers (drawer open + send) share one session. */
@@ -425,6 +431,7 @@ export function mountAiDrawer({
     providerSelect.value = settings.provider;
     baseUrlInput.value = settings.baseUrl;
     apiKeyInput.value = settings.apiKey;
+    apiKeyInput.placeholder = keyRequired(settings.provider) ? "sk-or-v1-..." : "optional";
     modelInput.value = settings.model;
     bridgeUrlInput.value = settings.bridgeUrl;
     httpUrlInput.value = settings.httpUrl;
@@ -445,7 +452,7 @@ export function mountAiDrawer({
 
   function updateConnectionBadge() {
     if (settings.mode === "byok") {
-      const ready = Boolean(settings.apiKey || settings.provider === "ollama");
+      const ready = Boolean(settings.apiKey || !keyRequired(settings.provider));
       connDot.className = `ai-dot ${ready ? "ok" : "warn"}`;
       connLabel.textContent = ready
         ? `BYOK · ${settings.model || "no model"}`
@@ -604,7 +611,7 @@ export function mountAiDrawer({
   }
 
   function byokReady() {
-    return settings.mode === "byok" && Boolean(settings.apiKey.trim() || settings.provider === "ollama");
+    return settings.mode === "byok" && Boolean(settings.apiKey.trim() || !keyRequired(settings.provider));
   }
 
   function disposeClient() {
@@ -667,8 +674,7 @@ export function mountAiDrawer({
 
     let transport;
     if (mode === "byok") {
-      const needsKey = settings.provider !== "ollama";
-      if (needsKey && !settings.apiKey.trim()) {
+      if (keyRequired(settings.provider) && !settings.apiKey.trim()) {
         settingsExpanded = true;
         syncSettingsUi();
         throw new Error("Please enter an API key in Setup (e.g. an OpenRouter key) first.");
@@ -928,7 +934,7 @@ export function mountAiDrawer({
     const rawText = inputEl.value.trim();
     if (!rawText || busy) return;
 
-    if (settingsExpanded && (settings.mode !== "byok" || settings.apiKey.trim() || settings.provider === "ollama")) {
+    if (settingsExpanded && (settings.mode !== "byok" || settings.apiKey.trim() || !keyRequired(settings.provider))) {
       settingsExpanded = false;
       syncSettingsUi();
     }

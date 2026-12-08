@@ -10,6 +10,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 - Playground Setup asks for a model only for a custom URL; OpenRouter, OpenAI and Ollama models are picked in the drawer's Model option (the last pick is kept). A Model option with a single choice (a server without a model list) is not shown: the connection line names the model.
+- Playground custom URL works without an API key (like Ollama): local servers such as llama.cpp or vLLM often have none; the key field says "optional" there.
 
 ## [0.10.1] - 2026-12-08
 

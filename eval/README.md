@@ -60,6 +60,7 @@ cost) across runs only where the difference is clear.
 | `haiku-0.9` | 0.9.0 | server | Haiku on six tasks: the three new ones (bracket, axle-wheels, sliding-lid) added |
 | `haiku-trace` | 0.9.0 + step trace, `expect` | server | Haiku again: `build_recipe` takes `trace`, steps take `expect` |
 | `haiku-expect` | 0.10.1 + trace on by default (88f9aa0) | server | Haiku again, the short guide mentions `expect` and `trace` |
+| `haiku-paramcheck`, `-1` .. `-3` | 0.10.1 + param check | server | Haiku again: `build_recipe` builds every recipe once more with the params +20 %; three extra axle-wheels runs |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -161,3 +162,38 @@ axle-wheels wheels were moved by `±36` instead of an `axleLength` expression, s
 when the axle grew (39/41). `expect` checks a step's size and volume, not where it sits, so it can't
 catch this. The extra builds and tokens are patch builds in plate, bracket and sliding-lid (two
 four-view previews in the sliding lid), noise at one run per task.
+
+### The param check (`haiku-paramcheck`)
+
+| | haiku-expect | haiku-paramcheck |
+| --- | --- | --- |
+| Tasks passed / checks | 5/6, 202/204 | 6/6, 204/204 |
+| Tasks with `expect` (with `min`) | 5/6 | 5/6 (4/6) |
+| Builds (failed) | 10 (0) | 9 (0) |
+| Tokens | 569,115 | 470,087 |
+| Time | 307 s | 204 s |
+
+`build_recipe` now builds every recipe with numeric params once more at +20 % and reports what
+breaks there (the build fails, `expect` no longer holds, outputs overlap, no longer line up or
+stay put while the rest changes); the short guide says so and mentions `expect.min` for
+positions. Before the runs, the check went over the final recipes of every recorded run: of 33
+it flagged two, both real: the haiku-expect axle-wheels (`"Axle" x min and "Left wheel" x min
+were equal (-40), now -48 and -40.8 ("Left wheel" x centre stayed at -36)`) and the haiku-expect
+bracket, whose fillet selector `near: ["base", 20, ...]` matches no edge once `width` grows (the
+grader only changes the thickness, so it passed). The reference recipes and the other 31 are ok.
+
+In the runs it fired once: in the box-lid the first build's lid had `expect.min: [-30, -20,
+"height - lipDepth"]`, plain numbers next to an expression, so at +20 % the expected min corner
+was wrong while the model was right. Haiku rewrote it as `["-length/2", "-width/2", ...]` in a
+patch; the second build was ok. Every other build reported `ok` (one line), and Haiku's answers
+quoted it (`Param check: passes with all params +20 %`).
+
+The placement drift did not come back: in the full run and in three extra axle-wheels runs
+(`haiku-paramcheck-1` .. `-3`), 4/4, Haiku placed the wheels with `axleLength` expressions in the
+first build, which passed (41/41); two of the extra runs wrote `expect.min` with expressions on
+the wheels. So the check never had to catch the drift in a live run: whether it is the guide's
+`min` line or noise (the drift showed in two of the earlier four axle-wheels attempts) is open at
+this n. What the replay over the recorded recipes shows is that it would have caught both
+parameter mistakes the earlier runs made, at the price of a second build per call (fewer tokens
+and less time here than haiku-expect, noise at one run per task).
+

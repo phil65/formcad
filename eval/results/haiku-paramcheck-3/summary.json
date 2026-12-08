@@ -1,0 +1,37 @@
+{
+  "label": "haiku-paramcheck-3",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "axle-wheels",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Axle with two wheels as three parts",
+      "pass": true,
+      "checksPassed": 41,
+      "checksTotal": 41,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,rotate,translate,subtract,patternCircular,chamfer,union]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 61865,
+      "completionTokens": 6034,
+      "costUsd": null,
+      "seconds": 49.8
+    }
+  ]
+}

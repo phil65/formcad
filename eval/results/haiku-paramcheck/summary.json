@@ -1,0 +1,184 @@
+{
+  "label": "haiku-paramcheck",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "plate",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[extrude,hole,pocket,loopSpec,profileSpec]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 82769,
+      "completionTokens": 2385,
+      "costUsd": null,
+      "seconds": 17.2
+    },
+    {
+      "id": "enclosure",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": true,
+      "checksPassed": 48,
+      "checksTotal": 48,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,cylinder,fillet,shell,union,subtract,hole,edgeSelector,faceSelector]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 64208,
+      "completionTokens": 4842,
+      "costUsd": null,
+      "seconds": 30.9
+    },
+    {
+      "id": "box-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 28,
+      "checksTotal": 28,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,extrude,translate,loopSpec,profileSpec]"
+      ],
+      "paramChecks": [
+        "1 issue",
+        "ok"
+      ],
+      "promptTokens": 89899,
+      "completionTokens": 4741,
+      "costUsd": null,
+      "seconds": 24
+    },
+    {
+      "id": "bracket",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "L-bracket with rounded bends and holes",
+      "pass": true,
+      "checksPassed": 29,
+      "checksTotal": 29,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[extrude,profileSpec,loopSpec,planeSpec,hole,fillet,edgeSelector,extrudeOptions]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 68062,
+      "completionTokens": 5708,
+      "costUsd": null,
+      "seconds": 31.2
+    },
+    {
+      "id": "axle-wheels",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Axle with two wheels as three parts",
+      "pass": true,
+      "checksPassed": 41,
+      "checksTotal": 41,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,rotate,translate,chamfer,subtract,patternCircular,axisName]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 62420,
+      "completionTokens": 7101,
+      "costUsd": null,
+      "seconds": 53.1
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box with a sliding lid in grooves",
+      "pass": true,
+      "checksPassed": 36,
+      "checksTotal": 36,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,union,translate,style]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 67812,
+      "completionTokens": 10140,
+      "costUsd": null,
+      "seconds": 47.6
+    }
+  ]
+}

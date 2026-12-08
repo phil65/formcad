@@ -145,6 +145,8 @@ interface TaskResult {
   buildErrors: Record<string, number>;
   firstBuildOk: boolean | null;
   manualReads: string[];
+  /** Per successful build, the param check's verdict: `ok`, `N issues`, `off` or `-` (none: no numeric params). */
+  paramChecks?: string[];
   /** Input tokens, cached ones included. */
   promptTokens: number;
   completionTokens: number;
@@ -180,6 +182,7 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
   /** Counts a finished tools/call: tool, manual reads, builds and their errors, the stored model. */
   function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number) {
     toolCallCount++;
+    let paramCheck: string | undefined;
     result.toolCalls[name] = (result.toolCalls[name] ?? 0) + 1;
     if (name === "read_manual") {
       result.manualReads.push(
@@ -195,13 +198,28 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
         // formcad < 0.8 stores no model without a modelId: fall back to the built recipe
         lastRecipe = (builtModelId ? handler.getModel(builtModelId) : undefined) ?? builtRecipe ?? lastRecipe;
       }
+      // the param check's section, kept whole in the log (the text is cut at 6000 characters)
+      paramCheck = /^Param check[^\n]*(\n {2}[^\n]*)*/m.exec(text)?.[0];
+      if (!isError) {
+        const verdict = paramCheck ? (/: (ok|\d+ issues?)$/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error") : args.paramCheck === false ? "off" : "-";
+        result.paramChecks?.push(verdict);
+      }
       result.builds++;
       if (result.firstBuildOk === null) result.firstBuildOk = !isError;
       if (isError) result.buildErrors[errorCode(text)] = (result.buildErrors[errorCode(text)] ?? 0) + 1;
     }
     builtModelId = undefined;
     builtRecipe = undefined;
-    record({ type: "tool", turn, name, args, isError, text: name === "read_manual" ? `(${text.length} chars)` : text.slice(0, 6000), images });
+    record({
+      type: "tool",
+      turn,
+      name,
+      args,
+      isError,
+      text: name === "read_manual" ? `(${text.length} chars)` : text.slice(0, 6000),
+      ...(paramCheck ? { paramCheck } : {}),
+      images,
+    });
   }
 
   /** Runs a tool on the server and observes it. */
@@ -265,6 +283,7 @@ function newResult(task: EvalTask, manualTool: TaskResult["manualTool"]): TaskRe
     buildErrors: {},
     firstBuildOk: null,
     manualReads: [],
+    paramChecks: [],
     promptTokens: 0,
     completionTokens: 0,
     costUsd: AGENT === "openrouter" ? 0 : null,
@@ -457,11 +476,11 @@ function report(results: TaskResult[]) {
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; ${cost}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",
-    "| Task | Pass | Checks | Stopped | LLM calls | Builds (errors) | First build | Manual | Cost | Time |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Task | Pass | Checks | Stopped | LLM calls | Builds (errors) | First build | Param check | Manual | Cost | Time |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...results.map((r) => {
       const errs = Object.entries(r.buildErrors).map(([k, v]) => `${v} ${k}`).join(", ");
-      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
+      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
     }),
     "",
   ];

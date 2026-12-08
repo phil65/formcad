@@ -48,11 +48,42 @@ function edgeDirection(e: EdgeInfo): [number, number, number] | null {
   return [dx / l, dy / l, dz / l];
 }
 
-/** Squared distance from `p` to the triangle `a b c` (closest point on the triangle, Ericson). */
+/** The closest point to `p` on the segment `a b` (positions at offsets), into `out`. */
+function closestOnSegment(p: Vec3, pos: Float32Array, ia: number, ib: number, out: number[]): void {
+  const dx = pos[ib] - pos[ia], dy = pos[ib + 1] - pos[ia + 1], dz = pos[ib + 2] - pos[ia + 2];
+  const len2 = dx * dx + dy * dy + dz * dz;
+  let t = len2 > 0 ? ((p[0] - pos[ia]) * dx + (p[1] - pos[ia + 1]) * dy + (p[2] - pos[ia + 2]) * dz) / len2 : 0;
+  t = Math.min(1, Math.max(0, t));
+  out[0] = pos[ia] + t * dx;
+  out[1] = pos[ia + 1] + t * dy;
+  out[2] = pos[ia + 2] + t * dz;
+}
+
+/** The closest point to `p` on the triangle `a b c` (Ericson), into `out`. */
 function closestOnTriangle(p: Vec3, pos: Float32Array, ia: number, ib: number, ic: number, out: number[]): void {
   const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
   const abx = pos[ib] - ax, aby = pos[ib + 1] - ay, abz = pos[ib + 2] - az;
   const acx = pos[ic] - ax, acy = pos[ic + 1] - ay, acz = pos[ic + 2] - az;
+  const nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+  if (nx * nx + ny * ny + nz * nz <= 1e-24 * (abx * abx + aby * aby + abz * abz + acx * acx + acy * acy + acz * acz) ** 2) {
+    // A degenerate (zero-area) triangle: the nearest of its three sides
+    const best = [0, 0, 0];
+    let bestSq = Infinity;
+    for (const [i, j] of [[ia, ib], [ib, ic], [ic, ia]]) {
+      closestOnSegment(p, pos, i, j, out);
+      const sq = (out[0] - p[0]) ** 2 + (out[1] - p[1]) ** 2 + (out[2] - p[2]) ** 2;
+      if (sq < bestSq) {
+        bestSq = sq;
+        best[0] = out[0];
+        best[1] = out[1];
+        best[2] = out[2];
+      }
+    }
+    out[0] = best[0];
+    out[1] = best[1];
+    out[2] = best[2];
+    return;
+  }
   const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az;
   const d1 = abx * apx + aby * apy + abz * apz;
   const d2 = acx * apx + acy * apy + acz * apz;
@@ -97,10 +128,18 @@ export class FaceSurfaceIndex {
   readonly #tris: Uint32Array[];
   /** Per face: min x, y, z, max x, y, z of its triangles. */
   readonly #boxes: Float64Array;
-  /** How far an exact curved surface can lie outside its triangles' box. */
-  readonly #margin: number;
+  /**
+   * Per face: how far its exact surface can stray from its triangles (the sagitta, measured on
+   * planes, cylinders and spheres, estimated from the vertex normals elsewhere, with headroom).
+   */
+  readonly #margins: Float64Array;
+  /** Per face: the float precision of its mesh coordinates. */
+  readonly #eps: Float64Array;
 
-  constructor(faces: readonly FaceInfo[], mesh: Pick<MeshData, "positions" | "indices" | "faceIds">) {
+  constructor(
+    faces: readonly FaceInfo[],
+    mesh: Pick<MeshData, "positions" | "indices" | "faceIds"> & Partial<Pick<MeshData, "normals">>,
+  ) {
     this.#faces = faces;
     this.#pos = mesh.positions;
     const n = faces.length;
@@ -111,8 +150,6 @@ export class FaceSurfaceIndex {
     const boxes = new Float64Array(n * 6);
     for (let i = 0; i < n; i++) boxes.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], i * 6);
     const pos = mesh.positions;
-    let lo = Infinity;
-    let hi = -Infinity;
     for (let t = 0; t < mesh.faceIds.length; t++) {
       const f = mesh.faceIds[t];
       if (f >= n) continue;
@@ -124,13 +161,51 @@ export class FaceSurfaceIndex {
           const v = pos[o + a];
           if (v < boxes[f * 6 + a]) boxes[f * 6 + a] = v;
           if (v > boxes[f * 6 + 3 + a]) boxes[f * 6 + 3 + a] = v;
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
         }
       }
     }
     this.#boxes = boxes;
-    this.#margin = Number.isFinite(hi - lo) ? (hi - lo) * 0.005 + 1e-6 : 0;
+    this.#eps = new Float64Array(n);
+    this.#margins = new Float64Array(n);
+    for (let f = 0; f < n; f++) {
+      if (this.#tris[f].length === 0) continue;
+      let scale = 0;
+      for (let a = 0; a < 6; a++) scale = Math.max(scale, Math.abs(boxes[f * 6 + a]));
+      // float32 keeps 24 bits: a few units of the last place of the largest coordinate
+      this.#eps[f] = scale * 1e-6 + 1e-9;
+      this.#margins[f] = 1.5 * this.#sagitta(f, mesh.normals) + this.#eps[f];
+    }
+  }
+
+  /**
+   * How far the exact surface of face `f` strays from its triangles: on planes, cylinders and
+   * spheres measured at triangle centres and edge midpoints; on any face also estimated from the
+   * turn of the vertex normals along each edge (an arc of chord L turning by θ bulges L·θ/8).
+   */
+  #sagitta(f: number, normals: Float32Array | undefined): number {
+    const face = this.#faces[f];
+    const list = this.#tris[f];
+    const pos = this.#pos;
+    let dev = 0;
+    const mid = (i: number, j: number): Vec3 => [(pos[i] + pos[j]) / 2, (pos[i + 1] + pos[j + 1]) / 2, (pos[i + 2] + pos[j + 2]) / 2];
+    for (let k = 0; k < list.length; k += 3) {
+      const [a, b, c] = [list[k], list[k + 1], list[k + 2]];
+      if (face && SNAPPABLE.has(face.kind)) {
+        const centre: Vec3 = [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3];
+        for (const x of [centre, mid(a, b), mid(b, c), mid(c, a)]) {
+          const on = snapToSurface(face, x);
+          if (on) dev = Math.max(dev, dist3(on, x));
+        }
+      }
+      if (normals) {
+        for (const [i, j] of [[a, b], [b, c], [c, a]]) {
+          const len = Math.hypot(pos[j] - pos[i], pos[j + 1] - pos[i + 1], pos[j + 2] - pos[i + 2]);
+          const turn = Math.hypot(normals[j] - normals[i], normals[j + 1] - normals[i + 1], normals[j + 2] - normals[i + 2]);
+          dev = Math.max(dev, (len * turn) / 8);
+        }
+      }
+    }
+    return dev;
   }
 
   /** Whether the mesh has triangles for face `face` (a face the mesher refused has none). */
@@ -138,7 +213,7 @@ export class FaceSurfaceIndex {
     return (this.#tris[face]?.length ?? 0) > 0;
   }
 
-  /** A lower bound of the distance from `p` to face `face` (its box, widened by the margin). */
+  /** A lower bound of the distance from `p` to face `face` (its box, widened by its margin). */
   bound(face: number, p: Vec3): number {
     const b = this.#boxes;
     const o = face * 6;
@@ -147,7 +222,7 @@ export class FaceSurfaceIndex {
       const d = Math.max(b[o + a] - p[a], 0, p[a] - b[o + 3 + a]);
       sq += d * d;
     }
-    return Math.max(0, Math.sqrt(sq) - this.#margin);
+    return Math.max(0, Math.sqrt(sq) - this.#margins[face]);
   }
 
   /** Distance from `p` to face `face`, mm; `Infinity` for a face without triangles. */
@@ -155,91 +230,90 @@ export class FaceSurfaceIndex {
     const list = this.#tris[face];
     if (!list || list.length === 0) return Infinity;
     const f = this.#faces[face];
-    const q = this.#closest(list, p);
+    const near = this.#closest(list, p);
+    if (!near) return Infinity;
     if (f && SNAPPABLE.has(f.kind)) {
-      // `p` straight onto the exact surface: the answer when that point lies on the face
+      // `p` straight onto the exact surface is the answer when that point lies on the face: its
+      // nearest mesh point is then straight across from it (inside a triangle, along the
+      // triangle's normal) and no farther than the sagitta. Past the face's edge it is to the side.
       const c = snapToSurface(f, p);
-      if (dist3(this.#closest(list, c), c) <= this.#deviation(face)) return dist3(c, p);
+      const hit = c && this.#closest(list, c);
+      if (c && hit && this.#across(hit, c, face)) return dist3(c, p);
     }
-    return dist3(snapToSurface(f, q), p);
+    return dist3(snapToSurface(f, near.point) ?? near.point, p);
   }
 
-  /** The closest point to `p` on the triangles `list`. */
-  #closest(list: Uint32Array, p: Vec3): Vec3 {
+  /** Whether `c` lies straight across (along the triangle's normal) from its nearest mesh point. */
+  #across(hit: { point: Vec3; tri: number }, c: Vec3, face: number): boolean {
+    const pos = this.#pos;
+    const list = this.#tris[face];
+    const [a, b, k] = [list[hit.tri], list[hit.tri + 1], list[hit.tri + 2]];
+    const u: Vec3 = [pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]];
+    const v: Vec3 = [pos[k] - pos[a], pos[k + 1] - pos[a + 1], pos[k + 2] - pos[a + 2]];
+    const nrm = norm3([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+    if (nrm[0] === 0 && nrm[1] === 0 && nrm[2] === 0) return false;
+    const d: Vec3 = [c[0] - hit.point[0], c[1] - hit.point[1], c[2] - hit.point[2]];
+    const along = dot3(d, nrm);
+    const side = Math.hypot(d[0] - along * nrm[0], d[1] - along * nrm[1], d[2] - along * nrm[2]);
+    return side <= this.#eps[face] * 4 && Math.abs(along) <= this.#margins[face];
+  }
+
+  /** The closest point to `p` on the triangles `list`, and the triangle it lies on (offset in `list`). */
+  #closest(list: Uint32Array, p: Vec3): { point: Vec3; tri: number } | undefined {
     const q = [0, 0, 0];
     const best: [number, number, number] = [0, 0, 0];
     let bestSq = Infinity;
+    let tri = -1;
     for (let i = 0; i < list.length; i += 3) {
       closestOnTriangle(p, this.#pos, list[i], list[i + 1], list[i + 2], q);
       const sq = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
       if (sq < bestSq) {
         bestSq = sq;
+        tri = i;
         best[0] = q[0];
         best[1] = q[1];
         best[2] = q[2];
       }
     }
-    return best;
-  }
-
-  readonly #deviations = new Map<number, number>();
-
-  /**
-   * How far the exact surface of a face strays from its triangles (sampled at triangle centres
-   * and edge midpoints, with headroom), at least the float precision of the mesh.
-   */
-  #deviation(face: number): number {
-    let dev = this.#deviations.get(face);
-    if (dev !== undefined) return dev;
-    const f = this.#faces[face];
-    const list = this.#tris[face];
-    const pos = this.#pos;
-    dev = 0;
-    for (let i = 0; i < list.length; i += 3) {
-      const [a, b, c] = [list[i], list[i + 1], list[i + 2]];
-      const samples: Vec3[] = [
-        [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3],
-        [(pos[a] + pos[b]) / 2, (pos[a + 1] + pos[b + 1]) / 2, (pos[a + 2] + pos[b + 2]) / 2],
-        [(pos[b] + pos[c]) / 2, (pos[b + 1] + pos[c + 1]) / 2, (pos[b + 2] + pos[c + 2]) / 2],
-        [(pos[c] + pos[a]) / 2, (pos[c + 1] + pos[a + 1]) / 2, (pos[c + 2] + pos[a + 2]) / 2],
-      ];
-      for (const x of samples) dev = Math.max(dev, dist3(snapToSurface(f, x), x));
-    }
-    dev = dev * 1.5 + this.#margin * 0.002;
-    this.#deviations.set(face, dev);
-    return dev;
+    return tri < 0 ? undefined : { point: best, tri };
   }
 }
 
 /** Face kinds whose exact surface the topology gives (plane, cylinder, sphere). */
 const SNAPPABLE = new Set(["plane", "cylinder", "sphere"]);
 
-/** A point near a face's surface moved onto it, for the kinds whose surface the topology gives. */
-function snapToSurface(f: FaceInfo | undefined, q: Vec3): Vec3 {
-  if (!f) return q;
+/**
+ * `q` moved onto the exact surface of a plane, cylinder or sphere along the surface normal;
+ * `undefined` where that is not defined (other kinds, a missing field, `q` on the axis or at the
+ * centre).
+ */
+function snapToSurface(f: FaceInfo | undefined, q: Vec3): Vec3 | undefined {
+  if (!f) return undefined;
   if (f.kind === "plane" && f.normal && f.origin) {
     const n = norm3(f.normal);
+    if (n[0] === 0 && n[1] === 0 && n[2] === 0) return undefined;
     const d = (q[0] - f.origin[0]) * n[0] + (q[1] - f.origin[1]) * n[1] + (q[2] - f.origin[2]) * n[2];
     return [q[0] - d * n[0], q[1] - d * n[1], q[2] - d * n[2]];
   }
   if (f.kind === "cylinder" && f.origin && f.axis && f.radius !== undefined) {
     const a = norm3(f.axis);
+    if (a[0] === 0 && a[1] === 0 && a[2] === 0) return undefined;
     const rel: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
     const t = dot3(rel, a);
     const radial: Vec3 = [rel[0] - t * a[0], rel[1] - t * a[1], rel[2] - t * a[2]];
     const l = Math.hypot(radial[0], radial[1], radial[2]);
-    if (l < 1e-9) return q;
+    if (l < 1e-9) return undefined;
     const k = f.radius / l;
     return [f.origin[0] + t * a[0] + radial[0] * k, f.origin[1] + t * a[1] + radial[1] * k, f.origin[2] + t * a[2] + radial[2] * k];
   }
   if (f.kind === "sphere" && f.origin && f.radius !== undefined) {
     const rel: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
     const l = Math.hypot(rel[0], rel[1], rel[2]);
-    if (l < 1e-9) return q;
+    if (l < 1e-9) return undefined;
     const k = f.radius / l;
     return [f.origin[0] + rel[0] * k, f.origin[1] + rel[1] * k, f.origin[2] + rel[2] * k];
   }
-  return q;
+  return undefined;
 }
 
 /** Faces whose surface distances differ by less than this count as equally near (mm). */

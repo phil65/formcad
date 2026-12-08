@@ -245,7 +245,7 @@ export async function init(sourceOrOptions?: WasmSource | InitOptions): Promise<
           };
           registerZlibDeflateSync(zlib.deflateSync);
         } catch {
-          // Fallback stored-block zlib remains active
+          // The built-in pure-TS deflate stays in use
         }
       }
       initialized = true;

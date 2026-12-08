@@ -6,6 +6,7 @@ import {
   type DiffSolidsOptions,
   type SolidDiffResult,
 } from "./diff.js";
+import { zlibDeflateSync } from "./deflate.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
@@ -90,26 +91,18 @@ export interface TurntableApngOptions {
 }
 
 // -----------------------------------------------------------------------------
-// Optional Node/Bun sync zlib compressor (graceful stored-block fallback in browsers)
+// zlib for PNG data: Node/Bun's native one when registered, else the built-in pure-TS deflate
 // -----------------------------------------------------------------------------
 
 type DeflateSyncFn = (data: Uint8Array) => Uint8Array;
 let cachedDeflateSync: DeflateSyncFn | null = null;
 
-/** @internal Registered automatically by `init()` in Node/Bun for compact compressed PNGs. */
-export function registerZlibDeflateSync(fn: DeflateSyncFn): void {
+/**
+ * @internal Registered automatically by `init()` in Node/Bun (native zlib, faster); `null` goes
+ * back to the built-in compressor, which every other environment (browser, worker) uses.
+ */
+export function registerZlibDeflateSync(fn: DeflateSyncFn | null): void {
   cachedDeflateSync = fn;
-}
-
-function adler32(data: Uint8Array): number {
-  let a = 1;
-  let b = 0;
-  const MOD = 65521;
-  for (let i = 0; i < data.length; i++) {
-    a = (a + data[i]) % MOD;
-    b = (b + a) % MOD;
-  }
-  return ((b << 16) | a) >>> 0;
 }
 
 function zlibCompress(raw: Uint8Array): Uint8Array {
@@ -117,33 +110,7 @@ function zlibCompress(raw: Uint8Array): Uint8Array {
     const out = cachedDeflateSync(raw);
     return out instanceof Uint8Array ? out : new Uint8Array(out);
   }
-  // Browser fallback: valid RFC 1950 zlib stream with uncompressed DEFLATE stored blocks
-  const maxBlock = 65535;
-  const blocks = Math.max(1, Math.ceil(raw.length / maxBlock));
-  const out = new Uint8Array(2 + raw.length + blocks * 5 + 4);
-  let pos = 0;
-  out[pos++] = 0x78;
-  out[pos++] = 0x01;
-  let off = 0;
-  for (let i = 0; i < blocks; i++) {
-    const len = Math.min(maxBlock, raw.length - off);
-    const isFinal = i === blocks - 1 ? 1 : 0;
-    out[pos++] = isFinal;
-    out[pos++] = len & 0xff;
-    out[pos++] = (len >>> 8) & 0xff;
-    const nlen = ~len & 0xffff;
-    out[pos++] = nlen & 0xff;
-    out[pos++] = (nlen >>> 8) & 0xff;
-    out.set(raw.subarray(off, off + len), pos);
-    pos += len;
-    off += len;
-  }
-  const adl = adler32(raw);
-  out[pos++] = (adl >>> 24) & 0xff;
-  out[pos++] = (adl >>> 16) & 0xff;
-  out[pos++] = (adl >>> 8) & 0xff;
-  out[pos++] = adl & 0xff;
-  return out;
+  return zlibDeflateSync(raw);
 }
 
 // -----------------------------------------------------------------------------

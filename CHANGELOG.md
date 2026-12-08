@@ -9,6 +9,9 @@ All notable changes to **FormCAD** are documented in this file.
 - The short agent guide mentions `expect.min` and the param check; the manual has a section on it (recipes.md).
 - `Solid.alignTo` / `stackOn` compute their move with the new `alignOffset()` / `stackAlignOptions()` (same results).
 
+### Fixed
+- PNG previews outside Node/Bun (browsers, Web Workers, any host where `init()` could not register Node's zlib) were written as uncompressed stored DEFLATE blocks: a 960x720 preview took 2 MB. A built-in pure-TS deflate (`ts/deflate.ts`: LZ77 with lazy matching, dynamic Huffman blocks) compresses them now in every environment (about 13 KB for that preview, on par with zlib's default level); PNG, APNG turntables, storyboards and diff images all use it.
+
 ## [0.10.1] - 2026-12-08
 
 ### Fixed

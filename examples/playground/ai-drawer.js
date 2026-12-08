@@ -303,10 +303,10 @@ export function mountAiDrawer({
           <label for="aiApiKeyInput">API Key <span class="ai-muted">(stored locally in browser only)</span></label>
           <input id="aiApiKeyInput" type="password" placeholder="sk-or-v1-..." autocomplete="off" />
         </div>
-        <div class="ai-field">
-          <label for="aiModelInput">Model</label>
-          <input id="aiModelInput" type="text" list="aiModelPresets" placeholder="anthropic/claude-sonnet-4" />
-          <datalist id="aiModelPresets"></datalist>
+        <!-- Only for a custom URL: otherwise the model is picked in the drawer's Model option. -->
+        <div class="ai-field" id="aiModelField">
+          <label for="aiModelInput">Model ID <span class="ai-muted">(others in the Model picker once connected, if the server lists them)</span></label>
+          <input id="aiModelInput" type="text" placeholder="e.g. llama-3.1-8b-instruct" />
         </div>
       </div>
 
@@ -389,8 +389,8 @@ export function mountAiDrawer({
   const baseUrlField = $("aiBaseUrlField");
   const baseUrlInput = $("aiBaseUrlInput");
   const apiKeyInput = $("aiApiKeyInput");
+  const modelField = $("aiModelField");
   const modelInput = $("aiModelInput");
-  const modelPresets = $("aiModelPresets");
   const bridgeUrlInput = $("aiBridgeUrlInput");
   const bridgeCmdEl = $("aiBridgeCmd");
   const copyBridgeBtn = $("aiCopyBridgeBtn");
@@ -420,17 +420,6 @@ export function mountAiDrawer({
     lightbox.style.display = "flex";
   }
 
-  function populateModelPresets(providerKey) {
-    modelPresets.innerHTML = "";
-    const preset = PROVIDER_PRESETS[providerKey] ?? PROVIDER_PRESETS.openrouter;
-    for (const m of preset.models) {
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      opt.label = m.name;
-      modelPresets.appendChild(opt);
-    }
-  }
-
   function syncSettingsUi() {
     modeSelect.value = settings.mode;
     providerSelect.value = settings.provider;
@@ -445,7 +434,7 @@ export function mountAiDrawer({
     bridgeFields.style.display = settings.mode === "bridge" ? "flex" : "none";
     httpFields.style.display = settings.mode === "http" ? "flex" : "none";
     baseUrlField.style.display = settings.provider === "custom" ? "flex" : "none";
-    populateModelPresets(settings.provider);
+    modelField.style.display = settings.provider === "custom" ? "flex" : "none";
 
     const origin = location.origin && location.origin !== "null" ? location.origin : "https://phil65.github.io";
     bridgeCmdEl.textContent = `npx acp-web bridge --agent claude-agent-acp --unset-env ANTHROPIC_API_KEY --allow-origin ${origin}`;
@@ -526,6 +515,13 @@ export function mountAiDrawer({
         box.addEventListener("change", () => void changeConfigOption(opt.configId, box.checked));
         wrap.append(box, name);
       } else if (opt.type === "select") {
+        // One choice is nothing to pick (e.g. a server without a model list: the model typed in
+        // Setup is the only one). The connection line still names it.
+        const choiceCount = (opt.options ?? []).reduce(
+          (n, entry) => n + (Array.isArray(entry.options) ? entry.options.length : 1),
+          0,
+        );
+        if (choiceCount <= 1) continue;
         const sel = document.createElement("select");
         sel.disabled = optionChangePending;
         const addChoice = (parent, choice) => {
@@ -562,6 +558,7 @@ export function mountAiDrawer({
       status.textContent = statusText;
       optionsBar.appendChild(status);
     }
+    if (!optionsBar.hasChildNodes()) optionsBar.style.display = "none";
   }
 
   function setConfigOptions(next) {
@@ -1056,6 +1053,8 @@ export function mountAiDrawer({
     if (preset && settings.provider !== "custom") {
       settings.baseUrl = preset.baseUrl;
       settings.model = preset.defaultModel;
+    } else if (settings.provider === "custom") {
+      settings.model = ""; // the previous provider's model means nothing on another server
     }
     syncSettingsUi();
   });
@@ -1068,7 +1067,8 @@ export function mountAiDrawer({
         ? baseUrlInput.value.trim()
         : PROVIDER_PRESETS[settings.provider]?.baseUrl ?? baseUrlInput.value.trim();
     settings.apiKey = apiKeyInput.value.trim();
-    settings.model = modelInput.value.trim();
+    // Known providers keep the model picked in the drawer (or their preset default).
+    if (settings.provider === "custom") settings.model = modelInput.value.trim();
     settings.bridgeUrl = bridgeUrlInput.value.trim() || "ws://127.0.0.1:4174";
     settings.httpUrl = httpUrlInput.value.trim();
     settings.httpApiKey = httpKeyInput.value.trim();

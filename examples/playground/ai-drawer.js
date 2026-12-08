@@ -163,6 +163,13 @@ const STARTER_PROMPTS = [
   },
 ];
 
+/** A connect that was overtaken by a reset ("New", new settings); not an error to show. */
+class ConnectionReset extends Error {
+  constructor() {
+    super("Connection was reset");
+  }
+}
+
 function loadSettings() {
   const defaults = {
     mode: "byok", // "byok" | "bridge" | "http"
@@ -210,6 +217,13 @@ export function mountAiDrawer({
   let settingsExpanded = !settings.apiKey && settings.mode === "byok";
   let client = null;
   let sessionId = null;
+  /** In-flight connect, so two callers (drawer open + send) share one session. */
+  let connecting = null;
+  /** Bumped by every reset: a connect started before it must not install its session. */
+  let generation = 0;
+  /** The session's ACP config options (`configOptions`), as the agent last reported them. */
+  let configOptions = [];
+  let unsubConfigUpdates = null;
   let busy = false;
   let mcpHandler = null;
   let wasmInitPromise = null;
@@ -255,6 +269,8 @@ export function mountAiDrawer({
       <span id="aiConnLabel" class="ai-conn-label"></span>
       <button type="button" id="aiQuickConfigBtn" class="ai-link-btn">Configure</button>
     </div>
+
+    <div id="aiOptionsBar" class="ai-options-bar" style="display:none"></div>
 
     <div id="aiSettingsPanel" class="ai-settings">
       <div class="ai-field">
@@ -360,6 +376,7 @@ export function mountAiDrawer({
   const connDot = $("aiConnDot");
   const connLabel = $("aiConnLabel");
   const quickConfigBtn = $("aiQuickConfigBtn");
+  const optionsBar = $("aiOptionsBar");
   const settingsPanel = $("aiSettingsPanel");
   const modeSelect = $("aiModeSelect");
   const byokFields = $("aiByokFields");
@@ -479,7 +496,113 @@ export function mountAiDrawer({
     messagesEl.appendChild(wrap);
   }
 
+  /**
+   * Renders the agent's session config options (ACP `configOptions`: modes, models, thought level,
+   * ...) as selects and toggles. A change goes to the agent with `session/set_config_option`; the
+   * agent's reply (or a later `config_option_update`) is what the bar then shows.
+   */
+  function renderConfigOptions(statusText) {
+    optionsBar.innerHTML = "";
+    if (configOptions.length === 0 && !statusText) {
+      optionsBar.style.display = "none";
+      return;
+    }
+    optionsBar.style.display = "flex";
+    for (const opt of configOptions) {
+      const wrap = document.createElement("label");
+      wrap.className = "ai-option";
+      if (opt.description) wrap.title = opt.description;
+      const name = document.createElement("span");
+      name.className = "ai-option-name";
+      name.textContent = opt.name || opt.configId;
+      if (opt.type === "boolean") {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = Boolean(opt.currentValue);
+        box.addEventListener("change", () => void changeConfigOption(opt.configId, box.checked));
+        wrap.append(box, name);
+      } else if (opt.type === "select") {
+        const sel = document.createElement("select");
+        const addChoice = (parent, choice) => {
+          const o = document.createElement("option");
+          o.value = choice.value;
+          o.textContent = choice.name || choice.value;
+          if (choice.description) o.title = choice.description;
+          parent.appendChild(o);
+        };
+        for (const entry of opt.options ?? []) {
+          if (Array.isArray(entry.options)) {
+            const group = document.createElement("optgroup");
+            group.label = entry.name;
+            for (const choice of entry.options) addChoice(group, choice);
+            sel.appendChild(group);
+          } else {
+            addChoice(sel, entry);
+          }
+        }
+        sel.value = opt.currentValue;
+        sel.addEventListener("change", () => void changeConfigOption(opt.configId, sel.value));
+        wrap.append(name, sel);
+      } else {
+        continue; // an option type this client does not know: leave it to the agent's default
+      }
+      optionsBar.appendChild(wrap);
+    }
+    if (statusText) {
+      const status = document.createElement("span");
+      status.className = "ai-option-status";
+      status.textContent = statusText;
+      optionsBar.appendChild(status);
+    }
+  }
+
+  function setConfigOptions(next) {
+    configOptions = Array.isArray(next) ? next : [];
+    // BYOK: the picked model is also the one a fresh session starts with.
+    const model = configOptions.find((o) => o.configId === "model" && o.type === "select");
+    if (settings.mode === "byok" && model && model.currentValue !== settings.model) {
+      settings.model = model.currentValue;
+      saveSettings(settings);
+      modelInput.value = settings.model;
+      updateConnectionBadge();
+    }
+    renderConfigOptions();
+  }
+
+  async function changeConfigOption(configId, value) {
+    if (!client || !sessionId) return;
+    const acp = client;
+    for (const el of optionsBar.querySelectorAll("select, input")) el.disabled = true;
+    try {
+      const res = await acp.setConfigOption(sessionId, configId, value);
+      if (acp === client) setConfigOptions(res?.configOptions ?? configOptions);
+    } catch (err) {
+      // Show the agent's values again, with the reason the change was refused.
+      if (acp === client) {
+        renderConfigOptions(`Could not change ${configId}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+  }
+
+  /** Starts the session ahead of the first prompt, so its config options show right away. */
+  function connectInBackground() {
+    ensureConnectedSession().catch((err) => {
+      if (err instanceof ConnectionReset) return;
+      renderConfigOptions(`Not connected: ${err instanceof Error ? err.message : err}`);
+    });
+  }
+
+  function byokReady() {
+    return settings.mode === "byok" && Boolean(settings.apiKey.trim() || settings.provider === "ollama");
+  }
+
   function disposeClient() {
+    generation += 1;
+    connecting = null;
+    unsubConfigUpdates?.();
+    unsubConfigUpdates = null;
+    configOptions = [];
+    renderConfigOptions();
     if (client) {
       try {
         client.dispose();
@@ -492,11 +615,27 @@ export function mountAiDrawer({
     updateConnectionBadge();
   }
 
-  async function ensureConnectedSession() {
-    if (client && sessionId) return { client, sessionId };
+  function ensureConnectedSession() {
+    if (client && sessionId) return Promise.resolve({ client, sessionId });
+    if (connecting) return connecting;
     disposeClient();
+    const attempt = connectSession();
+    connecting = attempt;
+    attempt.then(
+      () => {
+        if (connecting === attempt) connecting = null;
+      },
+      () => {
+        if (connecting === attempt) connecting = null;
+      },
+    );
+    return attempt;
+  }
 
+  async function connectSession() {
+    const gen = generation;
     await ensureWasmReady();
+    if (gen !== generation) throw new ConnectionReset();
     const mcp = ensureMcpHandler();
     const activeRecipe = getActiveRecipe();
     if (activeRecipe) mcp.setModel("active", activeRecipe);
@@ -534,6 +673,8 @@ export function mountAiDrawer({
         headers: extraHeaders,
         systemPrompt: CAD_SYSTEM_PROMPT,
         mcpHandlers: [playgroundMcp],
+        // Offered as the session's `model` config option (picker in the options bar).
+        availableModels: preset?.models ?? [],
         maxSteps: 10,
         ...(customFetch ? { fetch: customFetch } : {}),
       });
@@ -553,7 +694,7 @@ export function mountAiDrawer({
       });
     }
 
-    client = new AcpClient(transport, {
+    const acp = new AcpClient(transport, {
       clientInfo: { name: "formcad-playground", title: "FormCAD Playground", version: "0.7.3" },
       // Served to bridge/remote agents over ACP (`type: "acp"` MCP server, `mcp/message`).
       mcpServers: { formcad: playgroundMcp },
@@ -561,24 +702,42 @@ export function mountAiDrawer({
       onPermissionRequest: askPermission,
     });
 
-    await client.initialize();
-    const res = await client.newSession({
-      // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
-      cwd:
-        settings.mode === "bridge"
-          ? await bridgeSessionCwd(settings.bridgeUrl.trim() || "ws://127.0.0.1:4174")
-          : "/",
-      // Sent as an ACP v2 system prompt to every agent that accepts one.
-      systemPrompt: CAD_SYSTEM_PROMPT,
-      // Claude Code (claude-agent-acp): no own tools, no global MCP config: only the playground's
-      // formcad server. Other agents ignore this.
-      ...(settings.mode === "byok"
-        ? {}
-        : { _meta: { claudeCode: { options: { tools: [], strictMcpConfig: true } } } }),
+    client = acp;
+    unsubConfigUpdates = acp.onUpdate(({ sessionId: sid, update }) => {
+      if (acp === client && sid === sessionId && update?.sessionUpdate === "config_option_update") {
+        setConfigOptions(update.configOptions);
+      }
     });
+
+    let res;
+    try {
+      await acp.initialize();
+      res = await acp.newSession({
+        // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
+        cwd:
+          settings.mode === "bridge"
+            ? await bridgeSessionCwd(settings.bridgeUrl.trim() || "ws://127.0.0.1:4174")
+            : "/",
+        // Sent as an ACP v2 system prompt to every agent that accepts one.
+        systemPrompt: CAD_SYSTEM_PROMPT,
+        // Claude Code (claude-agent-acp): no own tools, no global MCP config: only the playground's
+        // formcad server. Other agents ignore this.
+        ...(settings.mode === "byok"
+          ? {}
+          : { _meta: { claudeCode: { options: { tools: [], strictMcpConfig: true } } } }),
+      });
+    } catch (err) {
+      // Reset meanwhile: someone else's connect owns the drawer now.
+      if (acp !== client) throw new ConnectionReset();
+      disposeClient();
+      throw err;
+    }
+    // Disposed while connecting ("New", new settings): drop this session.
+    if (acp !== client) throw new ConnectionReset();
     sessionId = res.sessionId;
+    setConfigOptions(res.configOptions);
     updateConnectionBadge();
-    return { client, sessionId };
+    return { client: acp, sessionId };
   }
 
   function appendUserBubble(text, selectionNote, attachedImgDataUrl) {
@@ -818,6 +977,7 @@ export function mountAiDrawer({
     onLayoutChange?.(isOpen);
     if (isOpen) {
       setTimeout(() => inputEl.focus(), 40);
+      if (byokReady() && !client) connectInBackground();
     }
   }
 
@@ -892,6 +1052,7 @@ export function mountAiDrawer({
     disposeClient();
     settingsExpanded = false;
     syncSettingsUi();
+    if (settings.mode !== "byok" || byokReady()) connectInBackground();
   });
 
   copyBridgeBtn.addEventListener("click", async () => {
@@ -912,6 +1073,7 @@ export function mountAiDrawer({
     disposeClient();
     usageLabel.textContent = "";
     renderEmptyState();
+    if (isOpen && byokReady()) connectInBackground();
   });
 
   cancelBtn.addEventListener("click", () => {

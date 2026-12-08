@@ -14,7 +14,7 @@
         "imports": {
           "three": "https://esm.sh/three@0.172.0",
           "three/addons/": "https://esm.sh/three@0.172.0/examples/jsm/",
-          "acp-web": "https://esm.sh/acp-web@0.4.1"
+          "acp-web": "https://esm.sh/acp-web@0.6.0"
         }
       }
     </script>
@@ -382,6 +382,36 @@
         white-space: nowrap;
         color: var(--muted);
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .ai-options-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 11.5px;
+      }
+      .ai-option {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        color: var(--muted);
+      }
+      .ai-option select {
+        max-width: 170px;
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 2px 4px;
+        font: 11.5px/1.3 inherit;
+      }
+      .ai-option select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+      .ai-option-status {
+        flex-basis: 100%;
+        color: var(--warn);
       }
       .ai-link-btn {
         background: transparent;

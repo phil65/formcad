@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Playground AI drawer shows the agent's session config options (ACP `configOptions`) in a bar under the connection line: selects (grouped choices too) and toggles, changed with `session/set_config_option` and kept in step with `config_option_update`. Claude Code through the bridge shows Mode, Model, Effort, Fast mode and Agent; BYOK gets its provider's preset models as a Model picker (the pick is saved as the BYOK model). The session starts on Save & Connect, and for BYOK when the drawer opens, so the options are there before the first prompt. Playground on acp-web 0.6.0.
+
 ## [0.10.1] - 2026-12-08
 
 ### Fixed

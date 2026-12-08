@@ -282,6 +282,78 @@ function fmt(n: number, digits = 2): string {
   return Number(v.toFixed(digits)).toString();
 }
 
+/** A point picked in a viewer, for `formatPickForAgent`. */
+export interface AgentPick {
+  /** The picked world point, mm (where the ray hit the mesh). */
+  point: Vec3;
+  /** The B-Rep face under it: `topology.faces[mesh.faceIds[triangleIndex]]`. */
+  face?: FaceInfo;
+  /** Surface normal at the point (the mesh normal); planar faces use their own normal. */
+  normal?: Vec3;
+  /** Name of the picked body. */
+  bodyName?: string;
+  /** Step whose body is shown (when the viewer previews an intermediate step). */
+  stepId?: string;
+}
+
+const AXIS_SIDES: readonly [Vec3, string][] = [
+  [[0, 0, 1], "+Z, top"],
+  [[0, 0, -1], "-Z, bottom"],
+  [[1, 0, 0], "+X, right"],
+  [[-1, 0, 0], "-X, left"],
+  [[0, 1, 0], "+Y, back"],
+  [[0, -1, 0], "-Y, front"],
+];
+
+function fmtPoint(v: readonly [number, number, number]): string {
+  return `[${fmt(v[0])}, ${fmt(v[1])}, ${fmt(v[2])}]`;
+}
+
+/**
+ * Describes a picked point for an agent's prompt, leading with what a recipe can use as it is:
+ * the world point, the face kind and normal, a `near` face selector at the face's centre, and the
+ * `hole` fields that drill there. The face index (`F7`) comes last: it changes with every edit
+ * of the model, so it is only a hint for reading the current summary.
+ */
+export function formatPickForAgent(pick: AgentPick): string {
+  const where = [
+    pick.bodyName ? ` on "${pick.bodyName}"` : "",
+    pick.stepId ? ` (step "${pick.stepId}")` : "",
+  ].join("");
+  const parts = [`Point ${fmtPoint(pick.point)}${where}`];
+  const face = pick.face;
+  const rawNormal = face?.kind === "plane" && face.normal ? face.normal : pick.normal;
+  const n = rawNormal ? norm3(rawNormal) : undefined;
+  if (face) {
+    let kind = `${face.kind === "plane" ? "planar" : face.kind} face`;
+    if (face.radius !== undefined) kind += ` r=${fmt(face.radius)}`;
+    if (face.kind !== "plane" && face.axis) {
+      kind += `, axis ${fmtPoint(norm3(face.axis))}${face.origin ? ` through ${fmtPoint(face.origin)}` : ""}`;
+    }
+    parts.push(kind);
+  }
+  if (n) {
+    const side = AXIS_SIDES.find(([a]) => dot3(a, n) > 0.999);
+    parts.push(`normal ${fmtPoint(n)}${side ? ` (faces ${side[1]})` : ""}`);
+  }
+  const first = parts.join(", ");
+  const hints: string[] = [];
+  if (face) {
+    const nearSel = `{ "near": ${fmtPoint(face.center)} }`;
+    hints.push(
+      face.radius !== undefined
+        ? `Face selector: { "and": [{ "radius": ${fmt(face.radius)} }, ${nearSel}] }`
+        : `Face selector: ${nearSel} (the face's centre)`,
+    );
+  }
+  if (n && (!face || face.kind === "plane")) {
+    const into = n.map((v) => -v) as [number, number, number];
+    hints.push(`Hole here: "at": ${fmtPoint(pick.point)}, "direction": ${fmtPoint(into)}`);
+  }
+  if (face) hints.push(`Face index F${face.index} in the current build (changes with every edit)`);
+  return [first, ...hints].join(". ") + ".";
+}
+
 /**
  * Computes exact CAD caliper measurements between two picked B-Rep faces:
  * center-to-center distance, perpendicular plane-to-plane distance (when parallel),

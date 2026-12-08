@@ -178,9 +178,11 @@ export {
 } from "./solid.js";
 export { formatStepTrace, summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
 export {
+  type AgentPick,
   decodeRecipeHash,
   encodeRecipeHash,
   type FaceMeasurement,
+  formatPickForAgent,
   measureBetweenFaces,
 } from "./three.js";
 export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.js";

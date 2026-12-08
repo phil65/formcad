@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   type CadRecipe,
+  formatPickForAgent,
   formatStepTrace,
   init,
   liveSolidCount,
@@ -180,5 +181,46 @@ describe("expect", () => {
   test("the schema rejects unknown fields and a malformed tolerance", () => {
     expect(() => runRecipe(withExpect({ sizes: [1, 2, 3] }))).toThrow(/sizes/);
     expect(() => runRecipe(withExpect({ volume: { approx: 100, tol: "ten" } }))).toThrow(/"ten" is neither a number nor a percentage/);
+  });
+});
+
+describe("formatPickForAgent", () => {
+  test("leads with the world point and a selector a recipe can use; the index last", () => {
+    const recipe: CadRecipe = {
+      steps: [
+        { op: "box", id: "block", size: [40, 30, 20], center: [true, true, false] },
+        { op: "hole", id: "drilled", target: "block", face: "top", at: [10, 0], diameter: 6, depth: 8 },
+      ],
+    };
+    using res = runRecipe(recipe);
+    const body = res.outputs[0];
+    const faces = body.topology().faces;
+    const top = faces.find((f) => f.kind === "plane" && f.normal?.[2] === 1 && f.center[2] === 20)!;
+    const text = formatPickForAgent({ point: [-12.345, 4, 20], face: top, bodyName: body.name });
+    expect(text.startsWith('Point [-12.35, 4, 20] on "drilled", planar face, normal [0, 0, 1] (faces +Z, top).')).toBe(true);
+    expect(text).toContain(`Face selector: { "near": [${top.center.map((v) => Number(v.toFixed(2))).join(", ")}] }`);
+    expect(text).toContain('Hole here: "at": [-12.35, 4, 20], "direction": [0, 0, -1]');
+    expect(text.endsWith(`Face index F${top.index} in the current build (changes with every edit).`)).toBe(true);
+
+    // The selector it prints finds that face again
+    using again = runRecipe({
+      steps: [
+        ...recipe.steps,
+        { op: "pocket", id: "p", target: "drilled", face: { near: top.center }, outer: { kind: "circle", radius: 3, center: [-10, 0] }, depth: 1 },
+      ],
+    });
+    expect(again.warnings).toEqual([]);
+
+    const wall = faces.find((f) => f.kind === "cylinder")!;
+    const hole = formatPickForAgent({ point: [13, 0, 16], face: wall, normal: [-1, 0, 0], stepId: "drilled" });
+    expect(hole).toContain('Point [13, 0, 16] (step "drilled"), cylinder face r=3, axis');
+    expect(hole).toContain('Face selector: { "and": [{ "radius": 3 }, { "near": [');
+    expect(hole).not.toContain("Hole here");
+  });
+
+  test("a point without a face still gives the point and a hole", () => {
+    expect(formatPickForAgent({ point: [1, 2, 3], normal: [0, -2, 0] })).toBe(
+      'Point [1, 2, 3], normal [0, -1, 0] (faces -Y, front). Hole here: "at": [1, 2, 3], "direction": [0, 1, 0].',
+    );
   });
 });

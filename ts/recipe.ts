@@ -52,7 +52,9 @@ import { planeFromOriginNormal } from "./workplane.js";
 import type {
   BoundsInfo,
   Curve3Spec,
+  EdgeInfo,
   ExtrudeOptions,
+  FaceInfo,
   LoopSpec,
   NamedPlane,
   PlaneSpec,
@@ -288,6 +290,102 @@ function describeTopology(topo: TopologyInfo, entity: "edge" | "face"): string {
   const curved = topo.faces.length - flat.length;
   return `The body has ${topo.faces.length} faces; planar: ${planar.join("; ")}${flat.length > 12 ? "; ..." : ""}${curved ? `; ${curved} curved` : ""}.`;
 }
+
+/** A face in a line: `F11 (plane, n=[0,1,0])`, `F4 (cylinder r=3)`. */
+function describeFace(f: FaceInfo): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  if (f.kind === "plane" && f.normal) return `F${f.index} (plane, n=[${f.normal.map(r).join(",")}])`;
+  return `F${f.index} (${f.kind}${f.radius !== undefined ? ` r=${r(f.radius)}` : ""})`;
+}
+
+/** An edge in a line: `E4 (line, mid=[0,12,5])`, `E9 (circle r=3)`. */
+function describeEdge(e: EdgeInfo): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return `E${e.index} (${e.kind}${e.radius !== undefined ? ` r=${r(e.radius)}` : ""}, mid=[${e.midpoint.map(r).join(",")}])`;
+}
+
+/**
+ * For a selector that matched nothing: what each `near` in it came closest to, so the next try
+ * can aim (`nearest face: F11 (plane, n=[0,1,0]) at 2 mm from [0, 24, 6] (maxDistance 1)`).
+ * A `near` inside an `and` that came out empty also names the nearest one the other parts match.
+ */
+function describeNearMisses(
+  target: Solid,
+  spec: unknown,
+  entity: "edge" | "face",
+  params: Record<string, number>,
+): string[] {
+  const topo = target.topology();
+  const r = (v: number) => Math.round(v * 100) / 100;
+  const fmtP = (p: Vec3) => `[${p.map(r).join(", ")}]`;
+  const notes: string[] = [];
+  const resolve = (kind: "edge" | "face", sub: unknown): number[] =>
+    kind === "edge"
+      ? resolveEdgeSpec(topo, sub as EdgeSelectorSpec, params, target).resolve()
+      : resolveFaceSpec(topo, sub as FaceSelectorSpec, params, target).resolve();
+  /** The nearest of `among` (indices) to `p`: its description and distance. */
+  const nearest = (kind: "edge" | "face", p: Vec3, among: readonly number[]) => {
+    let best: { what: string; d: number } | undefined;
+    const faces = new FaceQuery(topo.faces, topo.faces, () => target.faceSurfaces());
+    for (const i of among) {
+      const d =
+        kind === "edge" ? dist3v(topo.edges[i].midpoint, p) : faces.distanceTo(topo.faces[i], p);
+      if (!best || d < best.d) best = { what: kind === "edge" ? describeEdge(topo.edges[i]) : describeFace(topo.faces[i]), d };
+    }
+    return best;
+  };
+  const visit = (kind: "edge" | "face", sub: unknown): void => {
+    if (typeof sub !== "object" || sub === null || Array.isArray(sub)) return;
+    const o = sub as Record<string, unknown>;
+    if ("of" in o) return visit("face", o.of);
+    if ("not" in o) return visit(kind, o.not);
+    if ("or" in o && Array.isArray(o.or)) {
+      for (const x of o.or) visit(kind, x);
+      return;
+    }
+    if ("and" in o && Array.isArray(o.and)) {
+      const parts = o.and as unknown[];
+      const empty = resolve(kind, sub).length === 0;
+      parts.forEach((part, i) => {
+        if (empty && typeof part === "object" && part !== null && "near" in part) {
+          const p = evalVec3((part as { near: Vec3Expr }).near, params);
+          const own = resolve(kind, part);
+          const rest = parts.filter((_, j) => j !== i);
+          const others = rest.length === 0 ? [] : resolve(kind, { and: rest });
+          const alt = nearest(kind, p, others);
+          const ownBest = nearest(kind, p, own);
+          const what = ownBest ? `picks ${ownBest.what}` : "matches nothing";
+          if (!ownBest) visit(kind, part); // its own nearest, with its maxDistance
+          notes.push(
+            alt
+              ? `\`near\` ${fmtP(p)} ${what}, which the other \`and\` selectors exclude (each part of an \`and\` selects from the whole body); the nearest ${kind} they match: ${alt.what} at ${r(alt.d)} mm.`
+              : `\`near\` ${fmtP(p)} ${what}, and the other \`and\` selectors match no ${kind} at all.`,
+          );
+        } else visit(kind, part);
+      });
+      return;
+    }
+    if ("near" in o && o.maxDistance !== undefined && resolve(kind, sub).length === 0) {
+      const p = evalVec3(o.near as Vec3Expr, params);
+      const all = kind === "edge" ? topo.edges.map((e) => e.index) : topo.faces.map((f) => f.index);
+      const best = nearest(kind, p, all);
+      if (best) {
+        notes.push(
+          `nearest ${kind}: ${best.what} at ${r(best.d)} mm from ${fmtP(p)} (maxDistance ${r(evalNumber(o.maxDistance as NumExpr, params))}).`,
+        );
+      }
+    }
+  };
+  try {
+    visit(entity, spec);
+  } catch {
+    // A selector that cannot even be evaluated has its own error; no notes then
+    return [];
+  }
+  return notes;
+}
+
+const dist3v = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 const NAMED_PLANE_NORMALS: Record<string, Vec3> = {
   XY: [0, 0, 1],
@@ -2730,9 +2828,16 @@ function* evaluateRecipe(
           const target = Object.hasOwn(solids, step.target) ? solids[step.target] : undefined;
           if (target && !target.isDisposed) {
             const what = describeTopology(target.topology(), err.entity);
+            const fields = step as Partial<Record<"edges" | "face" | "faces" | "openFaces" | "alongFaces", unknown>>;
+            const near = [
+              ...describeNearMisses(target, fields.edges, "edge", params),
+              ...[fields.face, fields.faces, fields.openFaces, fields.alongFaces].flatMap((f) =>
+                describeNearMisses(target, f, "face", params),
+              ),
+            ];
             e = new TopologySelectorError(err.entity, err.message, {
               op: err.op,
-              hint: [err.hint, what].filter(Boolean).join(" "),
+              hint: [err.hint, ...near, what].filter(Boolean).join(" "),
             });
           }
         }

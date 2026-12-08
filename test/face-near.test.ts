@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, FaceQuery, init, runRecipe, Solid } from "../ts/index.js";
+import { type CadRecipe, FaceQuery, init, runRecipe, Solid, TopologySelectorError } from "../ts/index.js";
 
 beforeAll(async () => {
   await init();
@@ -12,6 +12,16 @@ const FLANGE: CadRecipe["steps"] = [
   { op: "union", id: "joined", bodies: ["plate", "wall"] },
   { op: "fillet", id: "body", target: "joined", edges: { and: ["vertical", { atY: 24 }] }, radius: 3 },
 ];
+
+function selectorError(recipe: CadRecipe): TopologySelectorError {
+  try {
+    using res = runRecipe(recipe);
+  } catch (err) {
+    expect(err).toBeInstanceOf(TopologySelectorError);
+    return err as TopologySelectorError;
+  }
+  throw new Error("expected a selector error");
+}
 
 describe("face near measures to the face, not its centre", () => {
   test("a point on a filleted flange face 2 mm from its centroid matches with maxDistance 1", () => {
@@ -106,5 +116,41 @@ describe("face near measures to the face, not its centre", () => {
     expect(chamfered).toBeLessThan(full - 10);
     expect(chamfered).toBeGreaterThan(full - 20);
     expect(res.outputs[1].measure().volume).toBeLessThan(full / 2);
+  });
+});
+
+describe("a near selector that matched nothing says what was nearest", () => {
+  test("face near with maxDistance names the nearest face and its distance", () => {
+    const err = selectorError({
+      steps: [
+        ...FLANGE,
+        { op: "hole", id: "h", target: "body", face: { near: [0, 26, 6], maxDistance: 1 }, at: [[0, 6]], diameter: 3, depth: 2 },
+      ],
+    });
+    expect(err.hint).toMatch(/nearest face: F\d+ \(plane, n=\[0,1,0\]\) at 2 mm from \[0, 26, 6\] \(maxDistance 1\)\./);
+  });
+
+  test("edge near with maxDistance names the nearest edge by its midpoint", () => {
+    const err = selectorError({
+      steps: [...FLANGE.slice(0, 3), { op: "fillet", id: "f", target: "joined", edges: { near: [0, 30, 16], maxDistance: 1 }, radius: 1 }],
+    });
+    expect(err.hint).toMatch(/nearest edge: E\d+ \(line, mid=\[0,24,16\]\) at 6 mm from \[0, 30, 16\] \(maxDistance 1\)\./);
+  });
+
+  test("near inside an `and`: what it picked, and the nearest the other parts match", () => {
+    const err = selectorError({
+      steps: [
+        ...FLANGE.slice(0, 3),
+        { op: "fillet", id: "f", target: "joined", edges: { of: { and: ["top", { near: [0, 0, 5], maxDistance: 0.5 }] } }, radius: 1 },
+      ],
+    });
+    expect(err.hint).toMatch(
+      /`near` \[0, 0, 5\] picks F\d+ \(plane, n=\[0,0,1\]\), which the other `and` selectors exclude \(each part of an `and` selects from the whole body\); the nearest face they match: F\d+ \(plane, n=\[0,0,1\]\) at 22\.83 mm\./,
+    );
+    const none = selectorError({
+      steps: [...FLANGE.slice(0, 3), { op: "fillet", id: "f", target: "joined", edges: { and: ["circles", { near: [0, 24, 16] }] }, radius: 1 }],
+    });
+    expect(none.hint).toContain("`near` [0, 24, 16] picks E");
+    expect(none.hint).toContain("and the other `and` selectors match no edge at all.");
   });
 });

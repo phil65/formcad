@@ -13,6 +13,7 @@ All notable changes to **FormCAD** are documented in this file.
 - The short agent guide (`CAD_AGENT_GUIDE`, MCP instructions) says what `near` measures: the face itself for faces, the midpoint for edges, and how `maxDistance` changes the meaning.
 
 ### Fixed
+- A `near` selector that matched nothing now says what was nearest: the hint names the nearest face or edge and its distance (`nearest face: F11 (plane, n=[0,1,0]) at 2 mm from [0, 24, 6] (maxDistance 1)`); a `near` inside an `and` that came out empty says which face or edge it picked and the nearest one the other parts of the `and` match. The list of planar faces in the hint stops after 12, so it could miss the face meant.
 - PNG previews outside Node/Bun (browsers, Web Workers, any host where `init()` could not register Node's zlib) were written as uncompressed stored DEFLATE blocks: a 960x720 preview took 2 MB. A built-in pure-TS deflate (`ts/deflate.ts`: LZ77 with lazy matching, dynamic Huffman blocks) compresses them now in every environment (about 13 KB for that preview, on par with zlib's default level); PNG, APNG turntables, storyboards and diff images all use it.
 
 ## [0.10.1] - 2026-12-08

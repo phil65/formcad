@@ -130,10 +130,12 @@ export {
   renderDiffPng,
   renderPreviewPng,
   renderSolidDiffPng,
+  renderStepStoryboardPng,
   renderTurntableApng,
   renderVariantSheetPng,
   type RenderViewName,
   type SectionPlaneSpec,
+  type StepStoryboardOptions,
   type TurntableApngOptions,
 } from "./render.js";
 export {

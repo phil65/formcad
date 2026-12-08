@@ -6,6 +6,7 @@ import {
   init,
   liveSolidCount,
   RecipeCache,
+  renderStepStoryboardPng,
   runRecipe,
   runRecipeAsync,
   stepDependencies,
@@ -302,5 +303,28 @@ describe("worker: step trace and step preview", () => {
     expect(res.ok).toBe(false);
     expect(!res.ok && res.error).toMatch(/"nope" is not a step of the recipe \(steps: base, rounded/);
     expect(liveSolidCount()).toBe(before);
+  });
+});
+
+describe("renderStepStoryboardPng", () => {
+  const pngSize = (png: Uint8Array) => {
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    return [view.getUint32(16), view.getUint32(20)];
+  };
+
+  test("one cell per step, plain and with deltas, no leaks", () => {
+    const before = liveSolidCount();
+    const plain = renderStepStoryboardPng(plate, { cellWidth: 200, cellHeight: 160 });
+    expect([...plain.slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]); // "PNG"
+    expect(pngSize(plain)).toEqual([4 * 200, 2 * 160]); // 5 steps, 4 columns
+    const delta = renderStepStoryboardPng(plate, { showDelta: true, cellWidth: 200, cellHeight: 160 });
+    expect(delta).not.toEqual(plain);
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("stepIds pick the cells; maxSteps samples and keeps the last", () => {
+    expect(pngSize(renderStepStoryboardPng(plate, { stepIds: ["base", "drilled"], cellWidth: 100, cellHeight: 100 }))).toEqual([200, 100]);
+    expect(pngSize(renderStepStoryboardPng(plate, { maxSteps: 3, columns: 3, cellWidth: 100, cellHeight: 100 }))).toEqual([300, 100]);
+    expect(() => renderStepStoryboardPng(plate, { stepIds: ["nope"] })).toThrow(/"nope" is not a step/);
   });
 });

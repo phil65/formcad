@@ -6,6 +6,7 @@ import {
   type DiffSolidsOptions,
   type SolidDiffResult,
 } from "./diff.js";
+import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
@@ -1265,6 +1266,34 @@ function drawDiffLegend(
   }
 }
 
+/** The diff's bodies, styled: added and removed opaque with dark edges, unchanged as a ghost. */
+function prepareDiffBodies(
+  diff: SolidDiffResult,
+  ghostOpacity: number,
+  sectionPlane: SectionPlaneSpec | undefined,
+  chordTolerance: number | undefined,
+): { bodies: PreparedBody[]; disposeTemp: () => void } {
+  const parts = [diff.added, diff.removed, diff.unchanged].filter((s): s is Solid => s !== null);
+  const prepared = prepareSolids(parts, sectionPlane, chordTolerance, false);
+  // Styles by name (a section plane may skip a body)
+  for (const b of prepared.bodies) {
+    if (b.name === "Unchanged") {
+      b.opacity = ghostOpacity;
+      b.edgeColor = [71, 85, 105];
+      b.edgeOpacity = 0.3;
+    } else if (b.name === "Added") {
+      b.opacity = 1;
+      b.edgeColor = [20, 83, 45];
+      b.edgeOpacity = 0.8;
+    } else if (b.name === "Removed") {
+      b.opacity = 1;
+      b.edgeColor = [127, 29, 29];
+      b.edgeOpacity = 0.8;
+    }
+  }
+  return prepared;
+}
+
 /**
  * Renders a precomputed `SolidDiffResult` as a shaded 3D visual diff PNG:
  * - **Green (opaque):** added geometry (`after \ before`)
@@ -1296,40 +1325,7 @@ export function renderSolidDiffPng(
   const removedColor = diff.removed?.color ?? DIFF_REMOVED_COLOR;
   const unchangedColor = diff.unchanged?.color ?? DIFF_UNCHANGED_COLOR;
 
-  const tagged: { solid: Solid; opacity: number; edgeColor?: Rgb; edgeOpacity?: number }[] = [];
-  if (diff.added) tagged.push({ solid: diff.added, opacity: 1, edgeColor: [20, 83, 45], edgeOpacity: 0.8 });
-  if (diff.removed) tagged.push({ solid: diff.removed, opacity: 1, edgeColor: [127, 29, 29], edgeOpacity: 0.8 });
-  if (diff.unchanged) {
-    tagged.push({
-      solid: diff.unchanged,
-      opacity: ghostOpacity,
-      edgeColor: [71, 85, 105],
-      edgeOpacity: 0.3,
-    });
-  }
-
-  const { bodies, disposeTemp } = prepareSolids(
-    tagged.map((t) => t.solid),
-    options.sectionPlane,
-    options.chordTolerance,
-    false,
-  );
-  // Propagate opacity/edge styles by matching prepared body names (section plane may skip a body)
-  for (const b of bodies) {
-    if (b.name === "Unchanged") {
-      b.opacity = ghostOpacity;
-      b.edgeColor = [71, 85, 105];
-      b.edgeOpacity = 0.3;
-    } else if (b.name === "Added") {
-      b.opacity = 1;
-      b.edgeColor = [20, 83, 45];
-      b.edgeOpacity = 0.8;
-    } else if (b.name === "Removed") {
-      b.opacity = 1;
-      b.edgeColor = [127, 29, 29];
-      b.edgeOpacity = 0.8;
-    }
-  }
+  const { bodies, disposeTemp } = prepareDiffBodies(diff, ghostOpacity, options.sectionPlane, options.chordTolerance);
 
   try {
     const buf = new Uint8Array(width * totalHeight * 3);
@@ -1430,3 +1426,126 @@ export function renderDiffPng(
     diff.dispose();
   }
 }
+
+/** Options of `renderStepStoryboardPng`. */
+export interface StepStoryboardOptions {
+  /** The steps to show, in this order (default: every step but `style`, at most `maxSteps`). */
+  stepIds?: readonly string[];
+  /** Without `stepIds`: at most this many cells, evenly sampled, the last step always (default 12). */
+  maxSteps?: number;
+  /**
+   * Show each step that changes a body in place (`MODIFYING_OPS`) as its delta against its first
+   * input: added green, removed red, the rest a ghost. Other steps show their body (default false).
+   */
+  showDelta?: boolean;
+  /** Camera of every cell (default `"iso"`). Each cell is fitted to its own bodies. */
+  view?: RenderCameraSpec;
+  /** Cell size in pixels (default 320 x 260). */
+  cellWidth?: number;
+  cellHeight?: number;
+  /** Cells per row (default 4). */
+  columns?: number;
+  background?: Rgb;
+  showEdges?: boolean;
+  /** Opacity of the unchanged ghost in delta cells (default 0.28). */
+  ghostOpacity?: number;
+  chordTolerance?: number;
+  paramOverrides?: Record<string, number>;
+  assets?: Readonly<Record<string, string>>;
+  /** A warm `RecipeCache` makes the build cheap. */
+  cache?: RecipeCache;
+}
+
+function fmtCellVolume(v: number): string {
+  return Math.abs(v) >= 100 ? Math.round(v).toString() : fmtLegendVol(v);
+}
+
+/** Every step but `style`, at most `max`, evenly spread and ending with the last step. */
+function sampleSteps(ids: readonly string[], max: number): string[] {
+  if (ids.length <= max) return [...ids];
+  const n = Math.max(1, max);
+  if (n === 1) return [ids[ids.length - 1]];
+  const picked = new Set<number>();
+  for (let i = 0; i < n; i++) picked.add(Math.round((i * (ids.length - 1)) / (n - 1)));
+  return [...picked].sort((a, b) => a - b).map((i) => ids[i]);
+}
+
+/**
+ * Builds a recipe and renders its steps as a grid of small shaded views, one cell per step,
+ * labelled `3 SHELLBODY (SHELL)` with the step's volume change against its first input (or its
+ * volume). With `showDelta`, cuts, fillets and unions show what they added and removed. For a
+ * debugging look at a whole build in one image (a CLI, docs, a host's render tool).
+ */
+export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboardOptions = {}): Uint8Array {
+  const res = runRecipe(recipe, {
+    paramOverrides: options.paramOverrides,
+    assets: options.assets,
+    cache: options.cache,
+    trace: true,
+  });
+  try {
+    const trace = res.stepTrace ?? [];
+    const indexOf = new Map(trace.map((t, i) => [t.id, i]));
+    const ids = options.stepIds
+      ? [...options.stepIds]
+      : sampleSteps(
+          trace.filter((t) => t.op !== "style").map((t) => t.id),
+          options.maxSteps ?? 12,
+        );
+    for (const id of ids) stepDeltaBase(recipe, id); // unknown ids fail before any drawing
+
+    const columns = Math.max(1, Math.min(options.columns ?? 4, ids.length || 1));
+    const rows = Math.max(1, Math.ceil(ids.length / columns));
+    const cw = options.cellWidth ?? 320;
+    const ch = options.cellHeight ?? 260;
+    const width = cw * columns;
+    const height = ch * rows;
+    const background = options.background ?? ([248, 250, 252] as const);
+    const cam = cameraFromSpec(options.view ?? "iso");
+    const ghostOpacity = options.ghostOpacity ?? 0.28;
+    const buf = new Uint8Array(width * height * 3);
+    drawRect(buf, width, height, 0, 0, width, height, background);
+
+    ids.forEach((id, cell) => {
+      const t = trace[indexOf.get(id) ?? -1];
+      const x0 = (cell % columns) * cw;
+      const y0 = Math.floor(cell / columns) * ch;
+      const { base } = stepDeltaBase(recipe, id);
+      const delta = options.showDelta && base !== undefined ? diffSolids(res.solids[base], res.solids[id]) : undefined;
+      try {
+        const { bodies, disposeTemp } = delta
+          ? prepareDiffBodies(delta, ghostOpacity, undefined, options.chordTolerance)
+          : prepareSolids([res.solids[id]], undefined, options.chordTolerance, false);
+        try {
+          rasterizePanel(buf, width, height, x0, y0, cw, ch, bodies, cam, {
+            label: `${indexOf.get(id) ?? cell} ${id} (${t?.op ?? ""})`,
+            background,
+            showEdges: options.showEdges ?? true,
+            highlightOverhangs: false,
+            maxOverhangDeg: 45,
+            labelFaces: false,
+          });
+        } finally {
+          disposeTemp();
+        }
+        if (t) {
+          const change =
+            t.volumeDelta !== undefined
+              ? `${t.volumeDelta >= 0 ? "+" : "-"}${fmtCellVolume(Math.abs(t.volumeDelta))} MM3`
+              : `${fmtCellVolume(t.volume)} MM3`;
+          const extra = [t.solidCount !== 1 ? `${t.solidCount} SOLIDS` : "", t.warnings.length > 0 ? "WARNING" : ""]
+            .filter(Boolean)
+            .join("  ");
+          const color: Rgb = t.warnings.length > 0 ? [185, 28, 28] : [71, 85, 105];
+          drawText(buf, width, height, extra ? `${change}  ${extra}` : change, x0 + 10, y0 + ch - 16, color, 1);
+        }
+      } finally {
+        delta?.dispose();
+      }
+    });
+    return encodePngRgb(buf, width, height);
+  } finally {
+    res.dispose();
+  }
+}
+

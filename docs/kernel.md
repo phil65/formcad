@@ -25,7 +25,8 @@ Why it matters:
   walls tessellates the body for this.
 - **Faces named by the operation that made them**, so later steps select by name
   (`fillet(&part, &[("plate.end", "bore.side")], ...)`). A different answer to the selector problem:
-  maybe worth copying into the recipe layer even without switching kernels.
+  maybe worth copying into the recipe layer even without switching kernels (see
+  [roadmap.md](roadmap.md), selecting by feature).
 
 What to check: the WASM size against today's; robustness on the golden parts (`test/golden-parts.test.ts`:
 fillet then shell, sweeps, threads, booleans of coplanar faces); speed; gaps (loft, screw sweep, HLR

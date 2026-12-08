@@ -12,7 +12,7 @@ import {
   stepDependencies,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
-import { startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
+import { type CadWorkerLike, createCadWorkerClient } from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();
@@ -227,83 +227,53 @@ describe("formatPickForAgent", () => {
   });
 });
 
-/** Runs `startCadWorker()` in this thread: `send` delivers a message, `reply(id)` awaits its answer. */
-function inProcessWorker() {
-  const g = globalThis as unknown as {
-    onmessage?: ((event: MessageEvent<WorkerRequest>) => unknown) | null;
-    postMessage?: (msg: WorkerResponse, transfer?: Transferable[]) => void;
-  };
-  const prevOnMessage = g.onmessage;
-  const prevPostMessage = g.postMessage;
-  startCadWorker();
-  const handler = g.onmessage!;
-  g.onmessage = prevOnMessage;
-  const waiters = new Map<number, (msg: WorkerResponse) => void>();
-  g.postMessage = (msg: WorkerResponse) => waiters.get(msg.id)?.(msg);
-  let next = 1;
-  return {
-    run(req: Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id" | "kind">): Promise<WorkerResponse> {
-      const id = next++;
-      const done = new Promise<WorkerResponse>((resolve) => waiters.set(id, resolve));
-      void handler({ data: { id, kind: "runRecipe", ...req } } as MessageEvent<WorkerRequest>);
-      return done;
-    },
-    [Symbol.dispose]() {
-      g.postMessage = prevPostMessage;
-    },
-  };
-}
-
 describe("worker: step trace and step preview", () => {
-  const ok = (r: WorkerResponse) => {
-    if (!r.ok) throw new Error(r.error);
-    return r;
-  };
+  // A real worker: its cache lives in its own thread, so it can't disturb this thread's leak counts
+  const url = new URL("./fixtures/cad-worker.ts", import.meta.url);
+  const client = () => createCadWorkerClient(() => new Worker(url) as unknown as CadWorkerLike);
 
   test("includeStepTrace returns the trace; without it there is none", async () => {
-    using worker = inProcessWorker();
-    expect(ok(await worker.run({ recipe: plate })).stepTrace).toBeUndefined();
-    const res = ok(await worker.run({ recipe: plate, includeStepTrace: true }));
+    using cad = client();
+    expect((await cad.runRecipe(plate)).stepTrace).toBeUndefined();
+    const res = await cad.runRecipe(plate, { includeStepTrace: true });
     expect(res.stepTrace!.map((t) => t.id)).toEqual(plate.steps.map((s) => s.id));
     expect(res.stepTrace!.every((t) => t.cached)).toBe(true); // the warm cache of the first request
-  });
+  }, 15_000);
 
   test("previewStepId shows that step's body; export and summary stay the outputs'", async () => {
-    using worker = inProcessWorker();
-    const res = ok(await worker.run({ recipe: plate, previewStepId: "rounded", exportFormat: "stl" }));
+    using cad = client();
+    const res = await cad.runRecipe(plate, { previewStepId: "rounded", exportFormat: "stl" });
     expect(res.preview).toEqual({ stepId: "rounded", mode: "solid" });
     expect(res.bodies.map((b) => b.name)).toEqual(["base"]); // a fillet keeps its input's name
     expect(res.bodies[0].measure.volume).toBeCloseTo(12000 - 4 * (9 - (9 * Math.PI) / 4) * 10, 3);
     expect(res.summary).toContain('"drilled"');
     expect(res.exported).toBeInstanceOf(Uint8Array);
-  });
+  }, 15_000);
 
   test("delta mode: added, removed and unchanged against the first input", async () => {
-    using worker = inProcessWorker();
-    const res = ok(await worker.run({ recipe: plate, previewStepId: "drilled", previewMode: "delta" }));
+    using cad = client();
+    const res = await cad.runRecipe(plate, { previewStepId: "drilled", previewMode: "delta" });
     expect(res.preview).toEqual({ stepId: "drilled", mode: "delta" });
     expect(res.bodies.map((b) => b.name)).toEqual(["Removed", "Unchanged"]);
     expect(res.diff!.removedVolumeMm3).toBeCloseTo(Math.PI * 16 * 10, 2);
     expect(res.diff!.addedVolumeMm3).toBe(0);
-  });
+  }, 15_000);
 
   test("delta mode on a placement step shows the body and says why", async () => {
-    using worker = inProcessWorker();
-    const res = ok(await worker.run({ recipe: plate, previewStepId: "pinMoved", previewMode: "delta" }));
+    using cad = client();
+    const res = await cad.runRecipe(plate, { previewStepId: "pinMoved", previewMode: "delta" });
     expect(res.preview!.mode).toBe("solid");
     expect(res.preview!.note).toMatch(/"pinMoved" \(translate\) does not change a body in place/);
     expect(res.diff).toBeUndefined();
     expect(res.bodies.map((b) => b.name)).toEqual(["pin"]);
-  });
+  }, 15_000);
 
   test("an unknown previewStepId is an error naming the steps", async () => {
-    using worker = inProcessWorker();
-    const before = liveSolidCount();
-    const res = await worker.run({ recipe: plate, previewStepId: "nope" });
-    expect(res.ok).toBe(false);
-    expect(!res.ok && res.error).toMatch(/"nope" is not a step of the recipe \(steps: base, rounded/);
-    expect(liveSolidCount()).toBe(before);
-  });
+    using cad = client();
+    await expect(cad.runRecipe(plate, { previewStepId: "nope" })).rejects.toThrow(
+      /"nope" is not a step of the recipe \(steps: base, rounded/,
+    );
+  }, 15_000);
 });
 
 describe("renderStepStoryboardPng", () => {

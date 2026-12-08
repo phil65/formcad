@@ -29,7 +29,10 @@ import {
   type CadRecipe,
   RecipeCache,
   type RecipeCacheStats,
+  type RecipeResult,
   runRecipeAsync,
+  stepDeltaBase,
+  type StepTraceEntry,
   yieldToEventLoop,
 } from "./recipe.js";
 import { summarizeScene } from "./summary.js";
@@ -65,6 +68,21 @@ export type WorkerJobRequest =
       material?: MaterialName;
       exportFormat?: ExportFormat;
       svg?: SvgExportOptions;
+      /** Return the build's `stepTrace` (one entry per step: volume, change, bounds, warnings, time). */
+      includeStepTrace?: boolean;
+      /**
+       * Show this step's body in `bodies` instead of the outputs (the summary, analysis and export
+       * stay those of the outputs). The warm cache makes stepping through a recipe cheap.
+       */
+      previewStepId?: string;
+      /**
+       * With `previewStepId`: `"solid"` (default) its body; `"delta"` what the step added (green,
+       * "Added"), removed (red, "Removed") and kept (ghost, "Unchanged") against its first input.
+       * A delta exists only for steps that change a body in place (`MODIFYING_OPS`: cuts, fillets,
+       * unions, shell, ...); for others the reply shows the body and says why in `preview.note`.
+       * A delta runs two booleans, so it costs about as much as a cut.
+       */
+      previewMode?: "solid" | "delta";
     }
   | {
       id: number;
@@ -109,6 +127,15 @@ export interface WorkerBodyOutput {
   topology?: TopologyInfo;
 }
 
+/** What `bodies` shows when a `runRecipe` request set `previewStepId`. */
+export interface WorkerPreviewInfo {
+  stepId: string;
+  /** What was shown: `"delta"` only when asked for and the step has one. */
+  mode: "solid" | "delta";
+  /** Why a requested delta is not shown (the step does not change a body in place). */
+  note?: string;
+}
+
 export type WorkerResponse =
   | {
       id: number;
@@ -118,9 +145,14 @@ export type WorkerResponse =
       summary: string;
       analysis?: AssemblyReport;
       reference?: ReferenceReport;
+      /** The diff metrics (`diffRecipes`, or a `runRecipe` step preview in delta mode). */
       diff?: DiffMetrics;
       cacheStats?: RecipeCacheStats;
       exported?: Uint8Array | string;
+      /** Per-step trace, when the request set `includeStepTrace`. */
+      stepTrace?: StepTraceEntry[];
+      /** Set when the request previewed a step (`previewStepId`). */
+      preview?: WorkerPreviewInfo;
     }
   | {
       id: number;
@@ -129,7 +161,10 @@ export type WorkerResponse =
       errorDetail?: SerializedFormCadError;
     };
 
-/** Tessellates and exports `solids`; `checkpoint` runs between bodies and before the export. */
+/**
+ * Tessellates `solids` and exports `exportSolids` (default the same); `checkpoint` runs between
+ * bodies and before the export.
+ */
 async function packSolids(
   solids: readonly Solid[],
   options: {
@@ -138,6 +173,7 @@ async function packSolids(
     includeTopology?: boolean;
     exportFormat?: ExportFormat;
     svg?: SvgExportOptions;
+    exportSolids?: readonly Solid[];
   },
   checkpoint: () => Promise<void>,
 ): Promise<{ bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] }> {
@@ -154,21 +190,22 @@ async function packSolids(
   }
 
   if (options.exportFormat) await checkpoint();
+  const out = options.exportSolids ?? solids;
   let exported: Uint8Array | string | undefined;
   if (options.exportFormat === "step") {
-    exported = exportStepAssembly(solids, `${options.baseName}.step`);
-  } else if (options.exportFormat === "stl" && solids.length > 0) {
-    exported = exportStlAssembly(solids, options.chordTolerance);
+    exported = exportStepAssembly(out, `${options.baseName}.step`);
+  } else if (options.exportFormat === "stl" && out.length > 0) {
+    exported = exportStlAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "3mf") {
-    exported = export3mfAssembly(solids, options.chordTolerance);
+    exported = export3mfAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "glb") {
-    exported = exportGlbAssembly(solids, { chordTolerance: options.chordTolerance });
-  } else if (options.exportFormat === "svg" && solids.length > 0) {
+    exported = exportGlbAssembly(out, { chordTolerance: options.chordTolerance });
+  } else if (options.exportFormat === "svg" && out.length > 0) {
     const { view = "drawing", direction, up, showHidden, dimensions } = options.svg ?? {};
     exported =
       view === "drawing" && !direction
-        ? projectFourViewSvg(solids, { title: options.baseName, showHidden, dimensions })
-        : projectViewSvg(solids, {
+        ? projectFourViewSvg(out, { title: options.baseName, showHidden, dimensions })
+        : projectViewSvg(out, {
             view: view === "drawing" ? undefined : view,
             direction,
             up,
@@ -190,6 +227,31 @@ async function packSolids(
     transfer.push(exported.buffer);
   }
   return { bodies, exported, transfer };
+}
+
+/**
+ * The bodies a step preview shows: the step's body, or its delta against its first input. The
+ * caller disposes `dispose` (the delta's bodies; the step's own body belongs to `res`).
+ */
+function previewBodies(
+  recipe: CadRecipe,
+  res: RecipeResult,
+  stepId: string,
+  mode: "solid" | "delta",
+): { solids: Solid[]; preview: WorkerPreviewInfo; diff?: DiffMetrics; dispose: () => void } {
+  const { base, reason } = stepDeltaBase(recipe, stepId);
+  const body = res.solids[stepId];
+  if (mode === "delta" && base !== undefined) {
+    const delta = diffSolids(res.solids[base], body);
+    const solids = [delta.added, delta.removed, delta.unchanged].filter((s): s is Solid => s !== null);
+    const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = delta;
+    return { solids, preview: { stepId, mode: "delta" }, diff: metrics, dispose: () => delta.dispose() };
+  }
+  return {
+    solids: [body],
+    preview: { stepId, mode: "solid", ...(mode === "delta" && reason ? { note: reason } : {}) },
+    dispose: () => {},
+  };
 }
 
 /**
@@ -224,21 +286,29 @@ export function startCadWorker(wasmUrl?: string | URL): void {
       await init(wasmUrl);
       throwIfCancelled();
       if (req.kind === "runRecipe") {
+        if (req.previewStepId !== undefined) stepDeltaBase(req.recipe, req.previewStepId); // before the build
         const res = await runRecipeAsync(req.recipe, {
           paramOverrides: req.paramOverrides,
           assets: req.assets,
           cache,
           signal,
+          trace: req.includeStepTrace,
         });
+        let previewed: ReturnType<typeof previewBodies> | undefined;
         try {
+          if (req.previewStepId !== undefined) {
+            await checkpoint();
+            previewed = previewBodies(req.recipe, res, req.previewStepId, req.previewMode ?? "solid");
+          }
           const { bodies, exported, transfer } = await packSolids(
-            res.outputs,
+            previewed?.solids ?? res.outputs,
             {
               baseName: req.recipe.name ?? "model",
               chordTolerance: req.chordTolerance,
               includeTopology: req.includeTopology,
               exportFormat: req.exportFormat,
               svg: req.svg,
+              exportSolids: res.outputs,
             },
             checkpoint,
           );
@@ -255,9 +325,12 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             analysis,
             cacheStats: res.cacheStats,
             exported,
+            ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
+            ...(previewed ? { preview: previewed.preview, ...(previewed.diff ? { diff: previewed.diff } : {}) } : {}),
           };
           scope.postMessage(reply, transfer);
         } finally {
+          previewed?.dispose();
           res.dispose();
         }
       } else if (req.kind === "importStep") {
@@ -737,6 +810,9 @@ export function createCadWorkerClient(
         material?: MaterialName;
         exportFormat?: ExportFormat;
         svg?: SvgExportOptions;
+        includeStepTrace?: boolean;
+        previewStepId?: string;
+        previewMode?: "solid" | "delta";
       } & CadRequestControl = {},
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;

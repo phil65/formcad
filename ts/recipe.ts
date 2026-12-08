@@ -1395,6 +1395,52 @@ export function stepDependencies(step: RecipeStep): string[] {
   }
 }
 
+/**
+ * Operations that change their first input in place: a cut, a fillet, a union. For these a delta
+ * against that input (what the step added and removed) is meaningful. Not for steps that make a
+ * body from nothing, move or copy one (`translate`, `mirror`, `align`, patterns) or only restyle it.
+ */
+export const MODIFYING_OPS: ReadonlySet<RecipeStep["op"]> = new Set<RecipeStep["op"]>([
+  "union",
+  "subtract",
+  "intersect",
+  "fillet",
+  "chamfer",
+  "hole",
+  "boss",
+  "pocket",
+  "shell",
+  "split",
+  "offsetFaces",
+  "offsetSolid",
+  "draft",
+]);
+
+/**
+ * Finds the step `stepId` and, for a modifying op, the id of the body its delta is taken against
+ * (its first input). For other ops `base` is absent and `reason` says why there is no delta.
+ * An unknown id is a `ValidationError` that lists the steps.
+ */
+export function stepDeltaBase(
+  recipe: CadRecipe,
+  stepId: string,
+): { step: RecipeStep; base?: string; reason?: string } {
+  const step = recipe.steps.find((s) => s.id === stepId);
+  if (!step) {
+    throw new ValidationError(
+      `"${stepId}" is not a step of the recipe (steps: ${recipe.steps.map((s) => s.id).join(", ")})`,
+      { op: "preview" },
+    );
+  }
+  if (!MODIFYING_OPS.has(step.op)) {
+    return {
+      step,
+      reason: `step "${step.id}" (${step.op}) does not change a body in place, so it has no delta; a delta exists for ${[...MODIFYING_OPS].join(", ")}`,
+    };
+  }
+  return { step, base: stepDependencies(step)[0] };
+}
+
 function collectUsedParams(value: unknown, params: Record<string, number>, out: Record<string, number>): void {
   if (typeof value === "string") {
     for (const match of value.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {

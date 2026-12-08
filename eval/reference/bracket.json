@@ -1,0 +1,21 @@
+{
+  "name": "bracket",
+  "params": { "base": 50, "width": 40, "height": 40, "thickness": 5, "bend": 5, "holeY": "width / 4" },
+  "steps": [
+    { "op": "box", "id": "foot", "size": ["base", "width", "thickness"], "center": [false, true, false] },
+    { "op": "box", "id": "upright", "size": ["thickness", "width", "height"], "center": [false, true, false] },
+    { "op": "union", "id": "angle", "bodies": ["foot", "upright"] },
+    { "op": "fillet", "id": "inner", "target": "angle", "radius": "bend",
+      "edges": { "and": [{ "axis": "y" }, { "atX": "thickness" }, { "atZ": "thickness" }] } },
+    { "op": "fillet", "id": "outer", "target": "inner", "radius": "bend + thickness",
+      "edges": { "and": [{ "axis": "y" }, { "atX": 0 }, { "atZ": 0 }] } },
+    { "op": "fillet", "id": "footCorners", "target": "outer", "radius": 6,
+      "edges": { "and": ["vertical", { "atX": "base" }] } },
+    { "op": "fillet", "id": "topCorners", "target": "footCorners", "radius": 6,
+      "edges": { "and": [{ "axis": "x" }, { "atZ": "height" }] } },
+    { "op": "hole", "id": "footHoles", "target": "topCorners", "face": "bottom", "diameter": 5.5,
+      "at": [["base - 12", "holeY"], ["base - 12", "-holeY"]] },
+    { "op": "hole", "id": "bracket", "target": "footHoles", "face": "left", "diameter": 5.5,
+      "at": [["holeY", "height - 12"], ["-holeY", "height - 12"]] }
+  ]
+}

@@ -7,6 +7,18 @@ All notable changes to **FormCAD** are documented in this file.
 ### Added
 - `projectViewSvg(solids, { view | direction + up, showHidden, title })`: one view of one or more solids as a standalone SVG at 1:1 in millimetres (`width`/`height` in `mm`), named or along any sight direction.
 - Worker: `svg: { view, direction, up, showHidden, dimensions }` on `runRecipe` / `importStep` requests with `exportFormat: "svg"` picks one view (named or a direction) instead of the four-view drawing (`view: "drawing"`, still the default), and passes `showHidden` / `dimensions` to the drawing.
+- Step trace: `runRecipe` and `runRecipeAsync` take `trace: true` and return `stepTrace`, one entry per step (id, op, inputs, time, cache hit, volume, volume change against the first input, bounds, solid count, warnings). `formatStepTrace()` turns it into one line per step. `stepDependencies()` is exported.
+- MCP `build_recipe` takes `trace: true` and appends the step lines to the summary.
+- `expect` on any recipe step: `{ size, min, volume, solids }`, expressions allowed. A mismatch is a build warning (`expected size 40 x 30 x 12, got 40 x 30 x 10`). It is not part of the cache key, so editing it rebuilds nothing.
+- Worker: `includeStepTrace`, `previewStepId` (show an intermediate step's body) and `previewMode: "delta"` (what the step added and removed, for steps that change a body in place: `MODIFYING_OPS`; others answer with a `preview.note`). `stepDeltaBase()` gives hosts the same answer.
+- `renderStepStoryboardPng()` in `formcad/render`: every step of a recipe in one grid image, with volume changes, optionally as deltas.
+- `formatPickForAgent()` in `formcad/three`: a viewer pick as a prompt line that leads with the world point, the normal and a `near` selector; the face index comes last.
+- Playground: a Steps list from the trace; click a step to see its body, toggle its delta.
+- `eval/`: three harder tasks (`bracket`, `axle-wheels`, `sliding-lid`) and the runs `haiku-0.9` and `haiku-trace`. The ACP runner sets Claude Code's permission mode to `default` (the `auto` classifier sometimes gave no verdict and blocked every tool call).
+
+### Changed
+- `Solid.clone()` keeps the measurement and topology of the body it copies: a cache hit no longer measures its body again.
+- The short agent guide (`CAD_AGENT_GUIDE`) and the manual mention `trace` and `expect`.
 
 ## [0.9.0] - 2026-12-08
 

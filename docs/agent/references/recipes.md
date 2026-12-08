@@ -156,7 +156,7 @@ When a build fails, the error names the step (`Step "rounded" (fillet): ...`); [
 
 ## The step trace
 
-The summary describes the outputs only. To see what each step did, build with `trace: true` (MCP `build_recipe`; `runRecipe(recipe, { trace: true })` gives `stepTrace`). It adds one line per step:
+The summary describes the outputs only. What each step did is in the trace: MCP `build_recipe` adds it to every result (`trace: false` leaves it out), and `runRecipe(recipe, { trace: true })` gives it as `stepTrace`. One line per step:
 
 ```text
 Steps (size, min corner, volume; in brackets the change against the step's first input):

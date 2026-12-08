@@ -125,14 +125,14 @@ describe("step trace", () => {
 });
 
 describe("MCP build_recipe trace", () => {
-  test("adds the step lines only when asked", async () => {
+  test("adds the step lines by default; trace: false leaves them out", async () => {
     using mcp = createMcpHandler();
     const call = async (args: Record<string, unknown>) => {
       const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
       return (r?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
     };
-    expect(await call({ recipe: plate })).not.toContain("Steps (");
-    const text = await call({ modelId: "p2", recipe: plate, trace: true, includeTopology: false });
+    expect(await call({ recipe: plate, trace: false })).not.toContain("Steps (");
+    const text = await call({ modelId: "p2", recipe: plate, includeTopology: false });
     expect(text).toContain("Steps (size, min corner, volume");
     expect(text).toContain("#4 drilled (subtract)");
   });

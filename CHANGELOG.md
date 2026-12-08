@@ -8,6 +8,7 @@ All notable changes to **FormCAD** are documented in this file.
 - Bundlers (Turbopack, webpack, Vite) failed on a browser build that imports formcad (`Can't resolve '../native/formcad-unknown-unknown.node'`): the native addon's paths were `new URL("../native/…", import.meta.url)`, which bundlers treat as files to bundle. They are plain paths built at run time now (0.9.0 and 0.10.0 are affected).
 
 ### Changed
+- MCP `build_recipe` includes the step trace by default (`trace: false` leaves it out): in the haiku-trace eval run the agent asked for it in every build. `runRecipe` keeps it opt-in.
 - MCP: a recipe argument (`recipe`, `beforeRecipe`, `afterRecipe`) sent as a string of JSON is refused with a message saying to pass the object itself (it said `$: Expected type object`). The tool descriptions and `CAD_MCP_WORKFLOW_GUIDE` say so too.
 
 ## [0.10.0] - 2026-12-08

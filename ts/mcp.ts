@@ -281,7 +281,7 @@ const MCP_TOOLS = [
         trace: {
           type: "boolean",
           description:
-            "List every step in one line: its body's size, min corner, volume, and the volume it added or removed against its first input (default false). Shows which step did not do what the plan says.",
+            "List every step in one line: its body's size, min corner, volume, and the volume it added or removed against its first input (default true; false leaves it out). Shows which step did not do what the plan says.",
         },
         maxFaces: {
           type: "integer",
@@ -831,7 +831,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             assets: stepAssets,
             cache,
             validate: false,
-            trace: args.trace === true,
+            trace: args.trace !== false,
           });
           try {
             // Told only once the whole call succeeded (measurements, exports, previews too)

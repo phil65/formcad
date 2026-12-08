@@ -86,7 +86,7 @@ export const CAD_MCP_WORKFLOW_GUIDE = [
   "- For brownfield designs around an existing STEP file, call `inspect_step` first: it reports detected mounting holes (with ISO metric hints), bosses, and major planar faces, and registers the file as a named asset for `{ op: 'importStep', asset }` in `build_recipe`.",
   "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
   "- `upsertStep` replaces the step with its id or inserts it after `afterStepId`; it does not rewire other steps, so point the next step's `target` at an inserted one. A call that fails stores nothing: the model stays as it was.",
-  "- `trace: true` on `build_recipe` adds one line per step: its size, min corner, volume and the volume it added or removed. Compare each change with the plan (a hole through one 2 mm wall removes far less than one through two walls).",
+  "- `build_recipe` lists every step in one line (the trace): its size, min corner, volume and the volume it added or removed. Compare each change with the plan (a hole through one 2 mm wall removes far less than one through two walls). `trace: false` leaves it out.",
   "- `measurements: [{ faceA, faceB }]` (face indices from the summary) returns exact distances between parallel faces and cylinder axes; use it to check wall thicknesses and hole spacings.",
 ].join("\n");
 

@@ -23,6 +23,13 @@ export interface ProjectSvgOptions {
   up?: Vec3;
 }
 
+export interface ViewSvgOptions extends ProjectSvgOptions {
+  /** The named view (default `"iso"`); `direction` overrides it. */
+  view?: OrthographicView;
+  /** A `<title>` for the SVG (its accessible name). */
+  title?: string;
+}
+
 export interface FourViewDrawingOptions {
   /** Include dashed hidden edges (default `true`). */
   showHidden?: boolean;
@@ -115,14 +122,14 @@ function combineMeasures(solids: readonly Solid[]): {
 function projectViewCombined(
   solids: readonly Solid[],
   view: OrthographicView,
-  showHidden: boolean,
+  options: ProjectSvgOptions,
 ): { viewBox: string; inner: string; widthMm: number; heightMm: number } {
   if (solids.length === 1) {
-    const proj = solids[0].projectSvg(view, { showHidden });
+    const proj = solids[0].projectSvg(view, options);
     const { viewBox, inner } = extractInnerSvg(proj.svg);
     return { viewBox, inner, widthMm: proj.widthMm, heightMm: proj.heightMm };
   }
-  const projections = solids.map((s) => s.projectSvg(view, { showHidden }));
+  const projections = solids.map((s) => s.projectSvg(view, options));
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -263,7 +270,7 @@ export function projectFourViewSvg(
     `${defaultLabel} — ${m.size.map((n) => fmtMm(n)).join(" × ")} mm (${(m.volume / 1000).toFixed(2)} cm³)`;
 
   const panels = views.map(({ label, view, col, row, ortho }) => {
-    const { viewBox, inner, widthMm, heightMm } = projectViewCombined(solids, view, showHidden);
+    const { viewBox, inner, widthMm, heightMm } = projectViewCombined(solids, view, { showHidden });
     const x = col * cellW;
     const y = titleH + row * cellH;
     const drawW = cellW - padLeft - padRight;
@@ -317,4 +324,33 @@ export function projectFourViewSvg(
     ...footerLines,
     `</svg>`,
   ].join("\n");
+}
+
+/**
+ * One view of one or more solids as a standalone SVG at 1:1 in millimetres (`width` and
+ * `height` in `mm`): exact visible and dashed hidden edges via `solidcore_ops::hlr`, a named
+ * view or any sight direction (`direction`, the direction the viewer looks in, with `up`).
+ * Several solids are projected one by one onto one sheet: they don't hide each other's edges.
+ */
+export function projectViewSvg(
+  solidOrSolids: Solid | readonly Solid[],
+  options: ViewSvgOptions = {},
+): { svg: string; widthMm: number; heightMm: number } {
+  const solids: readonly Solid[] = Array.isArray(solidOrSolids) ? solidOrSolids : [solidOrSolids];
+  if (solids.length === 0) {
+    throw new ValidationError("projectViewSvg requires at least one Solid.", {
+      op: "projectViewSvg",
+    });
+  }
+  const { view = "iso", title, ...projection } = options;
+  const { viewBox, inner, widthMm, heightMm } = projectViewCombined(solids, view, {
+    ...projection,
+    showHidden: projection.showHidden ?? true,
+  });
+  const [, , vw, vh] = viewBox.split(/\s+/).map(Number);
+  const titleTag = title ? `<title>${escapeXml(title)}</title>\n` : "";
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${fmtMm(vw)}mm" height="${fmtMm(vh)}mm">\n` +
+    `${titleTag}${inner.trim()}\n</svg>\n`;
+  return { svg, widthMm, heightMm };
 }

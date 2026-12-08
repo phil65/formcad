@@ -6,6 +6,7 @@ import {
   liveSolidCount,
   measureBetweenFaces,
   projectFourViewSvg,
+  projectViewSvg,
   Solid,
   withScope,
 } from "../ts/index.js";
@@ -96,6 +97,57 @@ function createMockThree(): { THREE: ThreeModuleLike; disposedCount: () => numbe
   };
   return { THREE, disposedCount: () => disposed };
 }
+
+describe("Single-view SVG (projectViewSvg)", () => {
+  /** The viewBox's size, the width and height in mm. */
+  const sizes = (svg: string) => {
+    const [, , vw, vh] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "").split(/\s+/).map(Number);
+    const mm = (name: string) => Number(new RegExp(`${name}="([\\d.]+)mm"`).exec(svg)?.[1]);
+    return { vw, vh, width: mm("width"), height: mm("height") };
+  };
+
+  test("a named view at 1:1 in mm, hidden edges optional, a title", () => {
+    const before = liveSolidCount();
+    using plate = withScope(() =>
+      Solid.box(60, 40, 8, { center: [true, true, false] })
+        .workplane((f) => f.top())
+        .hole({ at: [[-18, 0], [18, 0]], diameter: 6 }),
+    );
+    const top = projectViewSvg(plate, { view: "top", showHidden: false, title: "Plate & co" });
+    expect(top.widthMm).toBeCloseTo(60, 1);
+    expect(top.heightMm).toBeCloseTo(40, 1);
+    const { vw, vh, width, height } = sizes(top.svg);
+    expect(width).toBeCloseTo(vw, 1);
+    expect(height).toBeCloseTo(vh, 1);
+    expect(top.svg).toContain("<title>Plate &amp; co</title>");
+    expect(top.svg).not.toContain("stroke-dasharray");
+
+    // From the front the holes are hidden: dashed edges unless turned off
+    expect(projectViewSvg(plate, { view: "front" }).svg).toContain("stroke-dasharray");
+    expect(projectViewSvg(plate, { view: "front", showHidden: false }).svg).not.toContain(
+      "stroke-dasharray",
+    );
+    expect(projectViewSvg(plate, { view: "front" }).heightMm).toBeCloseTo(8, 1);
+
+    // A sight direction overrides the view: looking down -Z is the top view
+    const down = projectViewSvg(plate, { view: "front", direction: [0, 0, -1], up: [0, 1, 0] });
+    expect(down.widthMm).toBeCloseTo(60, 1);
+    expect(down.heightMm).toBeCloseTo(40, 1);
+
+    plate.dispose();
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("several solids on one sheet, and none is an error", () => {
+    using a = Solid.box(20, 10, 10);
+    using b = Solid.box(20, 10, 10).translate(30, 0, 0);
+    const both = projectViewSvg([a, b], { view: "top" });
+    expect(both.widthMm).toBeCloseTo(50, 1);
+    const { vw, width } = sizes(both.svg);
+    expect(width).toBeCloseTo(vw, 1);
+    expect(() => projectViewSvg([])).toThrow("at least one Solid");
+  });
+});
 
 describe("Dimensioned 2D engineering drawing sheets", () => {
   test("projectFourViewSvg emits dimension lines, arrowheads, title block, and bore callouts", () => {

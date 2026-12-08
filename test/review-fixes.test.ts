@@ -18,7 +18,7 @@ import {
   validateRecipe,
   withScope,
 } from "../ts/index.js";
-import { startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
+import { type SvgExportOptions, startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();
@@ -539,5 +539,29 @@ describe("Multi-body STL and SVG worker exports", () => {
     const svg = svgReply.exported as string;
     expect(svg).toContain(">50 mm</text>");
     expect(svg).toContain("BBOX: 50 × 10 × 10 mm");
+  });
+
+  test("worker exportFormat 'svg' draws one view or the drawing, as asked", async () => {
+    const sendToWorker = createInProcessWorkerRunner();
+    const exportSvg = async (id: number, svg?: SvgExportOptions) => {
+      const reply = await sendToWorker({
+        id,
+        kind: "runRecipe",
+        recipe: twoBodyRecipe,
+        exportFormat: "svg",
+        svg,
+      });
+      if (!reply.ok) throw new Error(reply.error);
+      return reply.exported as string;
+    };
+    const top = await exportSvg(1, { view: "top", showHidden: false });
+    expect(top).toMatch(/width="[\d.]+mm"/);
+    expect(top).toContain("<title>two-boxes</title>");
+    expect(top).not.toContain("BBOX:");
+    const along = await exportSvg(2, { direction: [0, 1, 0], up: [0, 0, 1] });
+    expect(along).not.toContain("BBOX:");
+    const drawing = await exportSvg(3, { view: "drawing", dimensions: false });
+    expect(drawing).toContain(">FRONT</text>");
+    expect(drawing).not.toContain('class="dim"');
   });
 });

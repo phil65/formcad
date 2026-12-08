@@ -35,6 +35,8 @@ export {
   type ProjectedSvg,
   type ProjectSvgOptions,
   projectFourViewSvg,
+  projectViewSvg,
+  type ViewSvgOptions,
 } from "./drawing.js";
 export {
   BuildCancelledError,

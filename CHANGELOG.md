@@ -2,6 +2,12 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `projectViewSvg(solids, { view | direction + up, showHidden, title })`: one view of one or more solids as a standalone SVG at 1:1 in millimetres (`width`/`height` in `mm`), named or along any sight direction.
+- Worker: `svg: { view, direction, up, showHidden, dimensions }` on `runRecipe` / `importStep` requests with `exportFormat: "svg"` picks one view (named or a direction) instead of the four-view drawing (`view: "drawing"`, still the default), and passes `showHidden` / `dimensions` to the drawing.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

@@ -7,7 +7,7 @@ import {
   type ReferenceReport,
 } from "./analyze.js";
 import { type DiffMetrics, diffSolids } from "./diff.js";
-import { projectFourViewSvg } from "./drawing.js";
+import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
 import {
   BuildCancelledError,
   BuildTimeoutError,
@@ -33,9 +33,23 @@ import {
   yieldToEventLoop,
 } from "./recipe.js";
 import { summarizeScene } from "./summary.js";
-import type { MeasureInfo, MeshData, Rgb, TopologyInfo } from "./types.js";
+import type { MeasureInfo, MeshData, Rgb, TopologyInfo, Vec3 } from "./types.js";
 
 export type ExportFormat = "step" | "stl" | "3mf" | "glb" | "svg";
+
+/**
+ * What `exportFormat: "svg"` draws: the four-view drawing sheet (`view: "drawing"`, the
+ * default) or one view at 1:1 in mm, named or along a sight `direction` (with `up`).
+ */
+export interface SvgExportOptions {
+  view?: OrthographicView | "drawing";
+  direction?: Vec3;
+  up?: Vec3;
+  /** Dashed hidden edges (default `true`). */
+  showHidden?: boolean;
+  /** The drawing's dimension lines and callouts (default `true`; the drawing only). */
+  dimensions?: boolean;
+}
 
 /** A build request: the worker answers each with exactly one `WorkerResponse` of the same id. */
 export type WorkerJobRequest =
@@ -50,6 +64,7 @@ export type WorkerJobRequest =
       includeAnalysis?: boolean;
       material?: MaterialName;
       exportFormat?: ExportFormat;
+      svg?: SvgExportOptions;
     }
   | {
       id: number;
@@ -61,6 +76,7 @@ export type WorkerJobRequest =
       includeAnalysis?: boolean;
       material?: MaterialName;
       exportFormat?: ExportFormat;
+      svg?: SvgExportOptions;
     }
   | {
       id: number;
@@ -121,6 +137,7 @@ async function packSolids(
     chordTolerance?: number;
     includeTopology?: boolean;
     exportFormat?: ExportFormat;
+    svg?: SvgExportOptions;
   },
   checkpoint: () => Promise<void>,
 ): Promise<{ bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] }> {
@@ -147,7 +164,17 @@ async function packSolids(
   } else if (options.exportFormat === "glb") {
     exported = exportGlbAssembly(solids, { chordTolerance: options.chordTolerance });
   } else if (options.exportFormat === "svg" && solids.length > 0) {
-    exported = projectFourViewSvg(solids, { title: options.baseName });
+    const { view = "drawing", direction, up, showHidden, dimensions } = options.svg ?? {};
+    exported =
+      view === "drawing" && !direction
+        ? projectFourViewSvg(solids, { title: options.baseName, showHidden, dimensions })
+        : projectViewSvg(solids, {
+            view: view === "drawing" ? undefined : view,
+            direction,
+            up,
+            showHidden,
+            title: options.baseName,
+          }).svg;
   }
 
   const transfer: Transferable[] = [];
@@ -211,6 +238,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
               chordTolerance: req.chordTolerance,
               includeTopology: req.includeTopology,
               exportFormat: req.exportFormat,
+              svg: req.svg,
             },
             checkpoint,
           );
@@ -245,6 +273,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
               chordTolerance: req.chordTolerance,
               includeTopology: req.includeTopology,
               exportFormat: req.exportFormat,
+              svg: req.svg,
             },
             checkpoint,
           );
@@ -707,6 +736,7 @@ export function createCadWorkerClient(
         includeAnalysis?: boolean;
         material?: MaterialName;
         exportFormat?: ExportFormat;
+        svg?: SvgExportOptions;
       } & CadRequestControl = {},
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;
@@ -721,6 +751,7 @@ export function createCadWorkerClient(
         includeAnalysis?: boolean;
         material?: MaterialName;
         exportFormat?: ExportFormat;
+        svg?: SvgExportOptions;
       } & CadRequestControl = {},
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;

@@ -58,6 +58,7 @@ cost) across runs only where the difference is clear.
 | `haiku` | 0.8.0 | server | `--agent acp --model haiku` (Claude Haiku 5.5 through claude-agent-acp) |
 | `haiku-warnings` | 0.8.1 (solidcore baa8e4c) | server | Haiku again, with the through-wall warning and the `hole` `depth` hint |
 | `haiku-0.9` | 0.9.0 | server | Haiku on six tasks: the three new ones (bracket, axle-wheels, sliding-lid) added |
+| `haiku-trace` | 0.9.0 + step trace, `expect` | server | Haiku again: `build_recipe` takes `trace`, steps take `expect` |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -119,4 +120,26 @@ tool ran (the runner now switches the session to "default", where it approves ev
 that attempt the other five tasks built; the axle-wheels wheels were placed with plain numbers and
 did not follow `axleLength` (39/41), and one sliding-lid build failed validation (an `" outputs"`
 key with a leading space). Again no geometry or selector error.
+
+### Step trace and `expect` (`haiku-trace`)
+
+| | haiku-0.9 | haiku-trace |
+| --- | --- | --- |
+| Tasks passed / checks | 6/6, 204/204 | 6/6, 204/204 |
+| Builds (failed) | 7 (1) | 6 (0) |
+| First build ok | 5/6 | 6/6 |
+| Tokens | 459,272 | 387,061 |
+| Time | 166 s | 171 s |
+
+Haiku set `trace: true` on every build without being told (it read the parameter in the tool's
+schema), and in the bracket its answer checked the volume each fillet and hole removed against the
+trace. It never wrote `expect`: in this run the feature was only in recipes.md and the schema, and
+Haiku reads single operation sections. The short guide (`CAD_AGENT_GUIDE`) mentions `expect` and
+`trace` since this run; whether agents then use `expect` is not measured.
+
+The difference in builds and tokens is one build each in the enclosure (a recipe sent as a string)
+and the sliding lid (an overlap fixed in a second build) in haiku-0.9, which went right the first
+time here. With one run per task that is noise: no task needed the trace to pass, and both runs
+pass every check. What this run shows is that the trace costs little (one line per step) and that
+an agent reads it when it has it.
 

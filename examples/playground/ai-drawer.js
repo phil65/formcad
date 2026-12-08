@@ -224,6 +224,9 @@ export function mountAiDrawer({
   /** The session's ACP config options (`configOptions`), as the agent last reported them. */
   let configOptions = [];
   let unsubConfigUpdates = null;
+  /** Counts option changes: only the newest one's reply is applied. */
+  let optionChangeSeq = 0;
+  let optionChangePending = false;
   let busy = false;
   let mcpHandler = null;
   let wasmInitPromise = null;
@@ -518,11 +521,13 @@ export function mountAiDrawer({
       if (opt.type === "boolean") {
         const box = document.createElement("input");
         box.type = "checkbox";
+        box.disabled = optionChangePending;
         box.checked = Boolean(opt.currentValue);
         box.addEventListener("change", () => void changeConfigOption(opt.configId, box.checked));
         wrap.append(box, name);
       } else if (opt.type === "select") {
         const sel = document.createElement("select");
+        sel.disabled = optionChangePending;
         const addChoice = (parent, choice) => {
           const o = document.createElement("option");
           o.value = choice.value;
@@ -539,6 +544,9 @@ export function mountAiDrawer({
           } else {
             addChoice(sel, entry);
           }
+        }
+        if (![...sel.options].some((o) => o.value === opt.currentValue)) {
+          addChoice(sel, { value: opt.currentValue, name: opt.currentValue });
         }
         sel.value = opt.currentValue;
         sel.addEventListener("change", () => void changeConfigOption(opt.configId, sel.value));
@@ -572,21 +580,27 @@ export function mountAiDrawer({
   async function changeConfigOption(configId, value) {
     if (!client || !sessionId) return;
     const acp = client;
+    const seq = ++optionChangeSeq;
+    optionChangePending = true;
     for (const el of optionsBar.querySelectorAll("select, input")) el.disabled = true;
+    const current = () => acp === client && seq === optionChangeSeq;
     try {
       const res = await acp.setConfigOption(sessionId, configId, value);
-      if (acp === client) setConfigOptions(res?.configOptions ?? configOptions);
+      if (!current()) return;
+      optionChangePending = false;
+      setConfigOptions(res?.configOptions ?? configOptions);
     } catch (err) {
+      if (!current()) return;
+      optionChangePending = false;
       // Show the agent's values again, with the reason the change was refused.
-      if (acp === client) {
-        renderConfigOptions(`Could not change ${configId}: ${err instanceof Error ? err.message : err}`);
-      }
+      renderConfigOptions(`Could not change ${configId}: ${err instanceof Error ? err.message : err}`);
     }
   }
 
   /** Starts the session ahead of the first prompt, so its config options show right away. */
   function connectInBackground() {
     ensureConnectedSession().catch((err) => {
+      // Overtaken by a reset: the bar belongs to the newer connect now.
       if (err instanceof ConnectionReset) return;
       renderConfigOptions(`Not connected: ${err instanceof Error ? err.message : err}`);
     });
@@ -602,6 +616,8 @@ export function mountAiDrawer({
     unsubConfigUpdates?.();
     unsubConfigUpdates = null;
     configOptions = [];
+    optionChangeSeq += 1;
+    optionChangePending = false;
     renderConfigOptions();
     if (client) {
       try {
@@ -634,7 +650,14 @@ export function mountAiDrawer({
 
   async function connectSession() {
     const gen = generation;
-    await ensureWasmReady();
+    // The settings this connect was started with (the panel may change them meanwhile).
+    const mode = settings.mode;
+    const bridgeUrl = settings.bridgeUrl.trim() || "ws://127.0.0.1:4174";
+    try {
+      await ensureWasmReady();
+    } catch (err) {
+      throw gen !== generation ? new ConnectionReset() : err;
+    }
     if (gen !== generation) throw new ConnectionReset();
     const mcp = ensureMcpHandler();
     const activeRecipe = getActiveRecipe();
@@ -646,7 +669,7 @@ export function mountAiDrawer({
     });
 
     let transport;
-    if (settings.mode === "byok") {
+    if (mode === "byok") {
       const needsKey = settings.provider !== "ollama";
       if (needsKey && !settings.apiKey.trim()) {
         settingsExpanded = true;
@@ -678,9 +701,8 @@ export function mountAiDrawer({
         maxSteps: 10,
         ...(customFetch ? { fetch: customFetch } : {}),
       });
-    } else if (settings.mode === "bridge") {
-      const wsUrl = settings.bridgeUrl.trim() || "ws://127.0.0.1:4174";
-      transport = createWebSocketTransport(wsUrl);
+    } else if (mode === "bridge") {
+      transport = createWebSocketTransport(bridgeUrl);
     } else {
       const httpUrl = settings.httpUrl.trim();
       if (!httpUrl) {
@@ -712,17 +734,17 @@ export function mountAiDrawer({
     let res;
     try {
       await acp.initialize();
+      // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
+      const cwd = mode === "bridge" ? await bridgeSessionCwd(bridgeUrl) : "/";
+      // Reset meanwhile: don't open a session nobody will use.
+      if (acp !== client) throw new ConnectionReset();
       res = await acp.newSession({
-        // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
-        cwd:
-          settings.mode === "bridge"
-            ? await bridgeSessionCwd(settings.bridgeUrl.trim() || "ws://127.0.0.1:4174")
-            : "/",
+        cwd,
         // Sent as an ACP v2 system prompt to every agent that accepts one.
         systemPrompt: CAD_SYSTEM_PROMPT,
         // Claude Code (claude-agent-acp): no own tools, no global MCP config: only the playground's
         // formcad server. Other agents ignore this.
-        ...(settings.mode === "byok"
+        ...(mode === "byok"
           ? {}
           : { _meta: { claudeCode: { options: { tools: [], strictMcpConfig: true } } } }),
       });
@@ -1070,10 +1092,11 @@ export function mountAiDrawer({
   });
 
   newChatBtn.addEventListener("click", () => {
+    const hadSession = Boolean(client && sessionId);
     disposeClient();
     usageLabel.textContent = "";
     renderEmptyState();
-    if (isOpen && byokReady()) connectInBackground();
+    if (isOpen && (hadSession || byokReady())) connectInBackground();
   });
 
   cancelBtn.addEventListener("click", () => {

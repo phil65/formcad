@@ -22,7 +22,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | --- | --- |
 | `steps` | Required. The operations, run top to bottom. Each one is `{ "op": ..., "id": ..., ...fields }` and creates one body named `id`. |
 | `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over the other params, in any order. |
-| `outputs` | Ids of the bodies the recipe produces. Default: the last step's id. |
+| `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
 
@@ -77,7 +77,7 @@ Make every dimension that should follow a size a parameter or an expression; a p
 ## Steps, ids and bodies
 
 - Every step creates exactly one new body under its `id`. Bodies never change: `fillet` on `blank` makes a new body, and `blank` is still there for later steps.
-- Refer to earlier bodies by id: `target` (most operations), `bodies` (`union`), `tool` (`subtract`), `a`/`b` (`intersect`), `to` (`align`), `on` (`stack`).
+- Refer to earlier bodies by id: `target` (most operations), `bodies` (`union`), `tool` (`subtract`), `a`/`b` (`intersect`), `to` (`align`), `on` (`stack`), `members` (`group`).
 - A body can be used many times, e.g. one cutter subtracted from two parts.
 - An id must be unique and defined before it is used. The validator reports forward references, unknown ids and duplicates; every build runs it first (`runRecipe` too, unless a caller that validated already passes `validate: false`).
 - One body may contain several disconnected solids (a pattern of separate pins, text letters). The summary reports `solids: N`.
@@ -97,7 +97,7 @@ Without `outputs` the last step's body is the result. List several ids for parts
 }
 ```
 
-Outputs are not unioned. STEP, 3MF and GLB exports keep them as separate named bodies; an `.stl` export through the CLI or MCP tools needs exactly one output, and the `.svg` drawing shows only the first.
+Outputs are not unioned. STEP, 3MF and GLB exports keep them as separate named bodies; an `.stl` export through the CLI or MCP tools needs exactly one output, and the `.svg` drawing shows only the first. For a product of several parts, group the parts that belong together and output the groups: see [Groups in placement.md](placement.md#groups-products-of-several-parts).
 
 ## Names and colours
 

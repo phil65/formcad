@@ -1,5 +1,6 @@
 import { GeometryError, ValidationError } from "./errors.js";
 import { METRIC_HOLES } from "./holes.js";
+import { type OutputNode, treeBodies, treeBodyLabels } from "./assembly.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 
@@ -32,6 +33,13 @@ export type MaterialName = keyof typeof MATERIALS;
 export interface BomItem {
   index: number;
   name: string;
+  /**
+   * How many the outputs hold: with the output tree, the instances of one body (a pattern of a
+   * group) are one item. Bounds, volume and mass are for one.
+   */
+  quantity: number;
+  /** The group the body is in (its path without instance numbers), when it is in one. */
+  group?: string;
   boundsMm: [number, number, number];
   volumeCm3: number;
   massGrams: number;
@@ -59,6 +67,11 @@ export interface PrintabilityOptions {
   densityGPerCm3?: number;
   /** Optional tessellation chord tolerance in mm. */
   chordTolerance?: number;
+  /**
+   * The output tree of the solids (`RecipeResult.tree`): the BOM counts instances ("4× screw")
+   * and names each item's group; reports name bodies by their path (`lid/pin`).
+   */
+  tree?: readonly OutputNode[];
 }
 
 export interface PrintabilityReport {
@@ -175,15 +188,37 @@ function resolveMaterial(options: Pick<PrintabilityOptions, "material" | "densit
  */
 export function generateBom(
   solids: readonly Solid[],
-  options: Pick<PrintabilityOptions, "material" | "densityGPerCm3"> = {},
+  options: Pick<PrintabilityOptions, "material" | "densityGPerCm3" | "tree"> = {},
 ): BomReport {
   const { label, density } = resolveMaterial(options);
-  const items: BomItem[] = solids.map((s, idx) => {
-    const m = s.measure();
+  // One row per definition: the instances of a body share it (without a tree, one per body)
+  const rows: { solid: Solid; idx: number; quantity: number; group?: string }[] = [];
+  if (options.tree) {
+    const byDefinition = new Map<string, (typeof rows)[number]>();
+    for (const b of treeBodies(options.tree)) {
+      const solid = solids[b.index];
+      if (!solid) continue;
+      const known = byDefinition.get(b.definition);
+      if (known) {
+        known.quantity++;
+        continue;
+      }
+      const parent = b.path.split("/").slice(0, -1).map((seg) => seg.replace(/\[\d+\]$/, "")).join("/");
+      const row = { solid, idx: b.index, quantity: 1, ...(parent ? { group: parent } : {}) };
+      byDefinition.set(b.definition, row);
+      rows.push(row);
+    }
+  } else {
+    solids.forEach((solid, idx) => rows.push({ solid, idx, quantity: 1 }));
+  }
+  const items: BomItem[] = rows.map((row, i) => {
+    const m = row.solid.measure();
     const volumeCm3 = m.volume / 1000;
     return {
-      index: idx + 1,
-      name: s.name || `Body_${idx + 1}`,
+      index: i + 1,
+      name: row.solid.name || `Body_${row.idx + 1}`,
+      quantity: row.quantity,
+      ...(row.group !== undefined ? { group: row.group } : {}),
       boundsMm: [m.bounds.size[0], m.bounds.size[1], m.bounds.size[2]],
       volumeCm3,
       massGrams: volumeCm3 * density,
@@ -191,13 +226,13 @@ export function generateBom(
       isManifold: m.isManifold,
     };
   });
-  const totalVolumeCm3 = items.reduce((acc, it) => acc + it.volumeCm3, 0);
-  const totalMassGrams = items.reduce((acc, it) => acc + it.massGrams, 0);
+  const totalVolumeCm3 = items.reduce((acc, it) => acc + it.volumeCm3 * it.quantity, 0);
+  const totalMassGrams = items.reduce((acc, it) => acc + it.massGrams * it.quantity, 0);
   const lines = [
     `BOM (${label}, ${density.toFixed(2)} g/cm³):`,
     ...items.map(
       (it) =>
-        `  ${it.index}. ${it.name} — ${it.boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm | ${it.volumeCm3.toFixed(2)} cm³ | ${it.massGrams.toFixed(1)} g`,
+        `  ${it.index}. ${it.quantity > 1 ? `${it.quantity}× ` : ""}${it.name}${it.group ? ` (in ${it.group})` : ""} — ${it.boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm | ${it.volumeCm3.toFixed(2)} cm³ | ${it.massGrams.toFixed(1)} g${it.quantity > 1 ? " each" : ""}`,
     ),
     `  Total: ${totalVolumeCm3.toFixed(2)} cm³ | ${totalMassGrams.toFixed(1)} g`,
   ];
@@ -583,7 +618,12 @@ export function analyzeAssembly(
   solids: readonly Solid[],
   options: PrintabilityOptions = {},
 ): AssemblyReport {
-  const bodies = solids.map((s) => analyzePrintability(s, options));
+  // With the output tree, bodies are named by their path (four instances of "pin" apart)
+  const labels = options.tree ? treeBodyLabels(options.tree, solids.length) : [];
+  const bodies = solids.map((s, i) => {
+    const report = analyzePrintability(s, options);
+    return labels[i] ? { ...report, name: labels[i] } : report;
+  });
   const interferences: InterferenceReport[] = [];
   const warnings: string[] = [];
 
@@ -595,7 +635,8 @@ export function analyzeAssembly(
 
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
-      const rep = checkInterference(solids[i], solids[j]);
+      const checked = checkInterference(solids[i], solids[j]);
+      const rep = labels.length > 0 ? { ...checked, a: labels[i] || checked.a, b: labels[j] || checked.b } : checked;
       interferences.push(rep);
       if (rep.intersects) {
         warnings.push(

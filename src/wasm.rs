@@ -580,6 +580,15 @@ pub fn export_step_assembly(
     core::export_step_assembly(entries_json, file_name.as_deref()).map_err(to_js_err)
 }
 
+#[wasm_bindgen(js_name = "exportStepProducts")]
+pub fn export_step_products(
+    products_json: &str,
+    root: usize,
+    file_name: Option<String>,
+) -> Result<String, JsError> {
+    core::export_step_products(products_json, root, file_name.as_deref()).map_err(to_js_err)
+}
+
 #[wasm_bindgen(js_name = "importStep")]
 pub fn import_step(step_text: &str) -> Result<Vec<WasmSolid>, JsError> {
     core::import_step(step_text)

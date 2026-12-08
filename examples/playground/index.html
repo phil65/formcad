@@ -904,6 +904,7 @@
             face: p.face,
             normal: p.normal,
             bodyName: p.body.name || undefined,
+            bodyPath: p.body.path,
             stepId: previewStepId ?? undefined,
           });
         }
@@ -1253,7 +1254,20 @@
         return null;
       }
 
+      /** Each output body's path in the output tree (`lid/pin[2]/pin`), when it is in a group. */
+      function notePaths(res) {
+        if (!res.tree || res.preview) return;
+        const walk = (nodes, inGroup) => {
+          for (const n of nodes) {
+            if (n.kind === "group") walk(n.children, true);
+            else if (inGroup && res.bodies[n.index]) res.bodies[n.index].path = n.path;
+          }
+        };
+        walk(res.tree, false);
+      }
+
       function applyWorkerResult(res, dt) {
+        notePaths(res);
         lastBodies = res.bodies;
         lastWasDiff = Boolean(res.diff);
         renderBodies(res.bodies, { isDiff: lastWasDiff });
@@ -1328,7 +1342,9 @@
               : fmtVolume(t.volume);
           li.title = [
             `${t.bounds.size.map((v) => fmt(v, 2)).join(" × ")} mm at [${t.bounds.min.map((v) => fmt(v, 2)).join(", ")}]`,
-            `${fmtVolume(t.volume)} mm³, ${t.solidCount} solid${t.solidCount === 1 ? "" : "s"}`,
+            t.bodies !== undefined
+              ? `group of ${t.bodies} bod${t.bodies === 1 ? "y" : "ies"}: ${fmtVolume(t.volume)} mm³`
+              : `${fmtVolume(t.volume)} mm³, ${t.solidCount} solid${t.solidCount === 1 ? "" : "s"}`,
             `${fmt(t.durationMs, 1)} ms${t.cached ? " (cached)" : ""}`,
             ...t.warnings,
           ].join("\n");

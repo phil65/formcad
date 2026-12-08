@@ -22,7 +22,30 @@ import {
 import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
-import { type AxisAlign, importStep, Solid, type StackSide } from "./solid.js";
+import {
+  type AsmGroup,
+  type AsmNode,
+  asmSolids,
+  measureAsm,
+  mirrorAsm,
+  moveAsm,
+  type OutputGroupNode,
+  type OutputNode,
+  publishAsm,
+  RIGID_IDENTITY,
+  type Rigid,
+  rotationRigid,
+  translationRigid,
+} from "./assembly.js";
+import {
+  type AlignOptions,
+  type AxisAlign,
+  alignOffset,
+  importStep,
+  Solid,
+  type StackSide,
+  stackAlignOptions,
+} from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe } from "./schema.js";
 import { planeFromOriginNormal } from "./workplane.js";
@@ -399,9 +422,15 @@ function volumeTolerance(tol: number | string | undefined, approx: number): numb
   return (Math.abs(approx) * Number(m[1])) / 100;
 }
 
+/** What `expect` and the step trace read of a step's body, or of a group's bodies together. */
+interface Measured {
+  volume: number;
+  bounds: BoundsInfo;
+  solidCount: number;
+}
+
 /** The warnings of a step whose body does not measure what its `expect` says. */
-function checkExpect(expect: StepExpect, body: Solid, params: Record<string, number>): string[] {
-  const m = body.measure();
+function checkExpect(expect: StepExpect, m: Measured, params: Record<string, number>): string[] {
   const out: string[] = [];
   if (expect.size) {
     const want = evalVec3(expect.size, params);
@@ -1123,6 +1152,14 @@ export type RecipeStep = WithStepCommon<
     }
   | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string }
   | {
+      op: "group";
+      id: string;
+      /** Bodies and groups (ids of earlier steps), in order. */
+      members: string[];
+      /** The group's name in exports and the output tree (default its id). */
+      name?: string;
+    }
+  | {
       op: "importStep";
       id: string;
       /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
@@ -1158,7 +1195,7 @@ export interface CadRecipe {
   params?: Record<string, NumExpr>;
   /** Ordered sequence of parametric B-Rep modeling operations. */
   steps: RecipeStep[];
-  /** Body IDs to output (defaults to the last step's `id`). */
+  /** Body and group ids to output (defaults to the last step's `id`); a group outputs its tree. */
   outputs?: string[];
 }
 
@@ -1263,13 +1300,36 @@ export interface StepTraceEntry {
   solidCount: number;
   /** The step's warnings (also in `RecipeResult.warnings`). */
   warnings: string[];
+  /** For a step whose result is a group: its number of bodies (volume, bounds and solids are over all of them). */
+  bodies?: number;
+}
+
+/** A group a step made (`RecipeResult.groups`): its bodies where they sit, and its tree. */
+export interface RecipeGroup {
+  id: string;
+  name: string;
+  /** The group's bodies, depth first (disposed with the result). */
+  bodies: Solid[];
+  /** The group as a tree; `index` of its body nodes points into `bodies`. */
+  tree: OutputGroupNode;
 }
 
 export interface RecipeResult {
   params: Record<string, number>;
-  /** Every step's body by step id, intermediate ones too (disposed with the result). */
+  /** Every body step's body by step id, intermediate ones too (disposed with the result). Group steps are in `groups`. */
   solids: Record<string, Solid>;
+  /** The groups by step id: what `group` steps made, and the moved or patterned copies of groups. */
+  groups: Record<string, RecipeGroup>;
+  /**
+   * Every output body, where it sits: an output group contributes all its bodies (depth first,
+   * each pattern instance separately). Exports, analysis and previews take this list.
+   */
   outputs: Solid[];
+  /**
+   * The outputs as a tree: one node per entry of `recipe.outputs`, a group with its members.
+   * Body nodes point into `outputs` (`index`). Without groups, one body node per output.
+   */
+  tree: OutputNode[];
   /** Per-step warnings, in step order (also for steps taken from the cache). */
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
@@ -1356,14 +1416,16 @@ export class RecipeCache {
 }
 
 /**
- * The ids of the bodies a step reads, in reference order: `target` first, then tools, the
- * `union` bodies, `intersect`'s `a` and `b`, `align`'s `to`, `stack`'s `on`. Empty for steps that
+ * The ids of the bodies (and groups) a step reads, in reference order: `target` first, then tools, the
+ * `union` bodies, a group's members, `intersect`'s `a` and `b`, `align`'s `to`, `stack`'s `on`. Empty for steps that
  * make a body from nothing (primitives, profiles, parts, imports).
  */
 export function stepDependencies(step: RecipeStep): string[] {
   switch (step.op) {
     case "union":
       return step.bodies;
+    case "group":
+      return step.members;
     case "subtract":
       return [step.target, ...(Array.isArray(step.tool) ? step.tool : [step.tool])];
     case "intersect":
@@ -1607,6 +1669,66 @@ function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): Pro
   };
 }
 
+/** What a group can be used for: said when a body operation is given one. */
+const GROUP_USE_HINT =
+  "A group can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular: separate copies), used as the reference of align `to` / stack `on`, put into another group and output. Body operations (union, subtract, fillet, hole, style, ...) take its member bodies: change a member before the `group` step.";
+
+function alignOptions(step: Extract<RecipeStep, { op: "align" }>, p: Record<string, number>): AlignOptions {
+  return { x: step.x, y: step.y, z: step.z, offset: step.offset ? evalVec3(step.offset, p) : undefined };
+}
+
+/** A linear pattern's counts and steps, checked as `Solid.patternLinear` checks them. */
+function linearPattern(
+  step: Extract<RecipeStep, { op: "patternLinear" }>,
+  p: Record<string, number>,
+): { n1: number; n2: number; step1: Vec3; step2: Vec3 } {
+  const count = evalNumber(step.count, p);
+  const count2 = step.count2 !== undefined ? evalNumber(step.count2, p) : 1;
+  for (const [name, v] of [["count", count], ["count2", count2]] as const) {
+    if (!Number.isFinite(v) || v < 1) {
+      throw new ValidationError(`patternLinear ${name} must be >= 1 (got ${v})`, { op: "patternLinear" });
+    }
+  }
+  return {
+    n1: Math.round(count),
+    n2: Math.round(count2),
+    step1: evalVec3(step.step, p),
+    step2: step.step2 ? evalVec3(step.step2, p) : [0, 0, 0],
+  };
+}
+
+/** A circular pattern's count, axis and spread (`endAngleDeg` turned into the `angleDeg` it means). */
+function circularPattern(
+  step: Extract<RecipeStep, { op: "patternCircular" }>,
+  p: Record<string, number>,
+): { count: number; axis: Vec3; origin: Vec3; angleDeg: number | undefined } {
+  if (step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
+    throw new ValidationError("patternCircular: give `angleDeg` or `endAngleDeg`, not both", {
+      op: "patternCircular",
+    });
+  }
+  const raw = evalNumber(step.count, p);
+  if (!Number.isFinite(raw) || raw < 1) {
+    throw new ValidationError(`patternCircular count must be >= 1 (got ${raw})`, { op: "patternCircular" });
+  }
+  const count = Math.round(raw);
+  // endAngleDeg includes both ends: spread over end * count / (count - 1)
+  const angleDeg =
+    step.endAngleDeg !== undefined
+      ? count > 1
+        ? (evalNumber(step.endAngleDeg, p) * count) / (count - 1)
+        : 0
+      : step.angleDeg !== undefined
+        ? evalNumber(step.angleDeg, p)
+        : undefined;
+  return {
+    count,
+    axis: step.axis ? evalVec3(step.axis, p) : [0, 0, 1],
+    origin: step.origin ? evalVec3(step.origin, p) : [0, 0, 0],
+    angleDeg,
+  };
+}
+
 export interface RunRecipeOptions {
   /** Override any named parameter values from `recipe.params`. */
   paramOverrides?: Record<string, number>;
@@ -1769,17 +1891,32 @@ function* evaluateRecipe(
   /** The current step's warnings (cached with its body). */
   let stepWarnings: string[] = [];
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
+  /** The groups built so far, by step id (`group` steps, moved or patterned groups). */
+  const groups: Record<string, AsmGroup> = {};
+  const isGroup = (id: string) => Object.hasOwn(groups, id);
+  const own = (s: Solid) => {
+    owned.push(s);
+  };
+  const measureOf = (id: string): Measured | undefined =>
+    isGroup(id) ? measureAsm(groups[id]) : Object.hasOwn(solids, id) ? solids[id].measure() : undefined;
   /** Records a built (or cached) step: its warnings, and its trace entry. */
-  const finishStep = (step: RecipeStep, body: Solid, fromCache: boolean, started: number) => {
+  const finishStep = (
+    step: RecipeStep,
+    measure: () => Measured,
+    fromCache: boolean,
+    started: number,
+    bodies?: number,
+  ) => {
     // Checked on every build, not cached: changing `expect` does not rebuild the body
-    if (step.expect) stepWarnings.push(...checkExpect(step.expect, body, params));
+    if (step.expect) stepWarnings.push(...checkExpect(step.expect, measure(), params));
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message });
     }
     if (trace) {
-      const m = body.measure();
+      const m = measure();
       const deps = stepDependencies(step);
-      const first = deps.length > 0 && Object.hasOwn(solids, deps[0]) ? solids[deps[0]] : undefined;
+      // A group's members are no input it changes: no volume change for it
+      const first = step.op !== "group" && deps.length > 0 ? measureOf(deps[0]) : undefined;
       trace.push({
         id: step.id,
         op: step.op,
@@ -1787,15 +1924,23 @@ function* evaluateRecipe(
         durationMs: now() - started,
         cached: fromCache,
         volume: m.volume,
-        ...(first ? { volumeDelta: m.volume - first.measure().volume } : {}),
+        ...(first ? { volumeDelta: m.volume - first.volume } : {}),
         bounds: m.bounds,
         solidCount: m.solidCount,
         warnings: [...stepWarnings],
+        ...(bodies !== undefined ? { bodies } : {}),
       });
     }
   };
 
   const getSolid = (id: string, stepId: string): Solid => {
+    if (isGroup(id)) {
+      throw new ValidationError(`Step "${stepId}" needs a body, but "${id}" is a group`, {
+        op: "runRecipe",
+        stepId,
+        hint: GROUP_USE_HINT,
+      });
+    }
     const s = Object.hasOwn(solids, id) ? solids[id] : undefined;
     if (!s) {
       throw new ValidationError(`Step "${stepId}" references unknown body "${id}"`, {
@@ -1804,6 +1949,126 @@ function* evaluateRecipe(
       });
     }
     return s;
+  };
+  const boundsOf = (id: string, stepId: string): BoundsInfo =>
+    isGroup(id) ? measureAsm(groups[id]).bounds : getSolid(id, stepId).measure().bounds;
+
+  /**
+   * A body as it is output: called by its id unless it was named on purpose (else a union of
+   * "outer" and "boss" would be exported as "outer"). The same solid for every use.
+   */
+  const outputNamed: Record<string, Solid> = {};
+  const outputBody = (id: string, stepId: string): Solid => {
+    if (Object.hasOwn(outputNamed, id)) return outputNamed[id];
+    const body = getSolid(id, stepId);
+    let out = body;
+    if (!(namedOnPurpose[id] || body.name === id)) {
+      out = body.withName(id);
+      owned.push(out);
+    }
+    outputNamed[id] = out;
+    return out;
+  };
+  const bodyLeaf = (id: string, stepId: string): AsmNode => {
+    const solid = outputBody(id, stepId);
+    return { kind: "body", id, name: solid.name, definition: `body:${id}`, placement: RIGID_IDENTITY, solid };
+  };
+  let mirrorDefinitions = 0;
+
+  /**
+   * The group a step makes: a `group` step, or a placement or pattern step whose target is a
+   * group. `undefined` for every other step (it makes a body). Groups only move bodies, so they
+   * are not cached; their bodies come from the cache.
+   */
+  const buildGroupStep = (step: RecipeStep): AsmGroup | undefined => {
+    if (step.op === "group") {
+      return {
+        kind: "group",
+        id: step.id,
+        name: step.name ?? step.id,
+        definition: `group:${step.id}`,
+        placement: RIGID_IDENTITY,
+        children: step.members.map((m): AsmNode => (isGroup(m) ? groups[m] : bodyLeaf(m, step.id))),
+      };
+    }
+    if (!("target" in step) || typeof step.target !== "string" || !isGroup(step.target)) return undefined;
+    const g = groups[step.target];
+    const moved = (m: Rigid, fn: (s: Solid) => Solid): AsmGroup => ({ ...(moveAsm(g, m, fn, own) as AsmGroup), id: step.id });
+    const shifted = (d: Vec3): AsmGroup => moved(translationRigid(d), (s) => s.translate(d[0], d[1], d[2]));
+    /** A pattern's result: its copies as instances (copy 1 is the group where it is). */
+    const pattern = (copies: { m: Rigid; fn: (s: Solid) => Solid }[]): AsmGroup => ({
+      kind: "group",
+      id: step.id,
+      name: step.id,
+      definition: `group:${step.id}`,
+      placement: RIGID_IDENTITY,
+      children: copies.map((c, i) => ({ ...(i === 0 ? g : (moveAsm(g, c.m, c.fn, own) as AsmGroup)), instance: i + 1 })),
+    });
+    switch (step.op) {
+      case "translate":
+        return shifted(evalVec3(step.by, params));
+      case "rotate": {
+        const axis = evalVec3(step.axis, params);
+        const deg = evalNumber(step.angleDeg, params);
+        const origin = step.origin ? evalVec3(step.origin, params) : ([0, 0, 0] as Vec3);
+        return moved(rotationRigid(axis, deg, origin), (s) => s.rotate(axis, deg, origin));
+      }
+      case "align":
+        return shifted(alignOffset(measureAsm(g).bounds, boundsOf(step.to, step.id), alignOptions(step, params)));
+      case "stack":
+        return shifted(
+          alignOffset(
+            measureAsm(g).bounds,
+            boundsOf(step.on, step.id),
+            stackAlignOptions(step.side, {
+              offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
+              align: step.align,
+            }),
+          ),
+        );
+      case "mirror": {
+        const normal = evalVec3(step.normal, params);
+        const origin = step.origin ? evalVec3(step.origin, params) : undefined;
+        // A reflection is no placement: the mirrored bodies are new definitions
+        const image = mirrorAsm(g, (s) => s.mirror(normal, origin), own, () => `mirror:${step.id}:${mirrorDefinitions++}`) as AsmGroup;
+        if (!step.keepOriginal) return { ...image, id: step.id };
+        return {
+          kind: "group",
+          id: step.id,
+          name: g.name,
+          definition: `group:${step.id}`,
+          placement: RIGID_IDENTITY,
+          children: [g, { ...image, name: `${g.name} (mirror)` }],
+        };
+      }
+      case "patternLinear": {
+        const { n1, n2, step1, step2 } = linearPattern(step, params);
+        const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
+        for (let i = 0; i < n1; i++) {
+          for (let j = 0; j < n2; j++) {
+            const d: Vec3 = [i * step1[0] + j * step2[0], i * step1[1] + j * step2[1], i * step1[2] + j * step2[2]];
+            copies.push({ m: translationRigid(d), fn: (s) => s.translate(d[0], d[1], d[2]) });
+          }
+        }
+        return pattern(copies);
+      }
+      case "patternCircular": {
+        const { count, axis, origin, angleDeg } = circularPattern(step, params);
+        const span = angleDeg ?? 360;
+        const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
+        for (let i = 0; i < count; i++) {
+          const deg = (span * i) / count;
+          copies.push({ m: rotationRigid(axis, deg, origin), fn: (s) => s.rotate(axis, deg, origin) });
+        }
+        return pattern(copies);
+      }
+      default:
+        throw new ValidationError(`Step "${step.id}" (${step.op}) needs a body, but "${step.target}" is a group`, {
+          op: step.op,
+          stepId: step.id,
+          hint: GROUP_USE_HINT,
+        });
+    }
   };
 
   try {
@@ -1814,8 +2079,14 @@ function* evaluateRecipe(
       const started = trace ? now() : 0;
       try {
         const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys, opts.assets) : "";
+        if (cache) stepKeys[step.id] = cacheKey;
+        const group = buildGroupStep(step);
+        if (group) {
+          groups[step.id] = group;
+          finishStep(step, () => measureAsm(group), false, started, asmSolids(group).length);
+          continue;
+        }
         if (cache) {
-          stepKeys[step.id] = cacheKey;
           const cached = cache.get(cacheKey);
           if (cached) {
             cacheStats.hits++;
@@ -1825,7 +2096,7 @@ function* evaluateRecipe(
             solids[step.id] = copy;
             owned.push(copy);
             stepWarnings.push(...cache.warningsFor(cacheKey));
-            finishStep(step, copy, true, started);
+            finishStep(step, () => copy.measure(), true, started);
             continue;
           }
           cacheStats.misses++;
@@ -2254,19 +2525,23 @@ function* evaluateRecipe(
             break;
           }
           case "align": {
-            result = getSolid(step.target, step.id).alignTo(getSolid(step.to, step.id), {
-              x: step.x,
-              y: step.y,
-              z: step.z,
-              offset: step.offset ? evalVec3(step.offset, params) : undefined,
-            });
+            // Against a body or a group's bounds (a body against a body: `Solid.alignTo`)
+            const target = getSolid(step.target, step.id);
+            const d = alignOffset(target.measure().bounds, boundsOf(step.to, step.id), alignOptions(step, params));
+            result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
             break;
           }
           case "stack": {
-            result = getSolid(step.target, step.id).stackOn(getSolid(step.on, step.id), step.side, {
-              offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
-              align: step.align,
-            });
+            const target = getSolid(step.target, step.id);
+            const d = alignOffset(
+              target.measure().bounds,
+              boundsOf(step.on, step.id),
+              stackAlignOptions(step.side, {
+                offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
+                align: step.align,
+              }),
+            );
+            result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
             break;
           }
           case "patternLinear": {
@@ -2279,28 +2554,12 @@ function* evaluateRecipe(
           }
           case "patternCircular": {
             const base = getSolid(step.target, step.id);
-            if (step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
-              throw new ValidationError("patternCircular: give `angleDeg` or `endAngleDeg`, not both", {
-                op: "patternCircular",
-              });
-            }
-            const count = Math.round(evalNumber(step.count, params));
-            // endAngleDeg includes both ends: spread over end * count / (count - 1)
-            const angleDeg =
-              step.endAngleDeg !== undefined
-                ? count > 1
-                  ? (evalNumber(step.endAngleDeg, params) * count) / (count - 1)
-                  : 0
-                : step.angleDeg !== undefined
-                  ? evalNumber(step.angleDeg, params)
-                  : undefined;
-            result = base.patternCircular(count, {
-              axis: step.axis ? evalVec3(step.axis, params) : undefined,
-              origin: step.origin ? evalVec3(step.origin, params) : undefined,
-              angleDeg,
-            });
+            const { count, axis, origin, angleDeg } = circularPattern(step, params);
+            result = base.patternCircular(count, { axis, origin, angleDeg });
             break;
           }
+          case "group":
+            throw new Error("unreachable: group steps are built by buildGroupStep");
           case "part": {
             switch (step.kind) {
               case "heatSetBoss":
@@ -2461,7 +2720,8 @@ function* evaluateRecipe(
           cache.set(cacheKey, result.clone(), stepWarnings);
         }
         solids[step.id] = result;
-        finishStep(step, result, false, started);
+        const built = result;
+        finishStep(step, () => built.measure(), false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim
         let e = err;
@@ -2485,20 +2745,26 @@ function* evaluateRecipe(
         : recipe.steps.length > 0
           ? [recipe.steps[recipe.steps.length - 1].id]
           : [];
-    // An output without a name given on purpose is called by its id in `outputs` (else a
-    // union of "outer" and "boss" would be exported as "outer")
-    const outputs = outputIds.map((id) => {
-      const body = getSolid(id, "outputs");
-      if (namedOnPurpose[id] || body.name === id) return body;
-      const named = body.withName(id);
-      owned.push(named);
-      solids[id] = named; // res.solids[id] is the same body as the output
-      return named;
+    // A group outputs its tree; a body is called by its id unless named on purpose
+    const outputNodes = outputIds.map((id): AsmNode => {
+      if (isGroup(id)) return groups[id];
+      const leaf = bodyLeaf(id, "outputs");
+      solids[id] = (leaf as { solid: Solid }).solid; // res.solids[id] is the same body as the output
+      return leaf;
     });
+    const outputs: Solid[] = [];
+    const tree = publishAsm(outputNodes, outputs);
+    const groupResults: Record<string, RecipeGroup> = {};
+    for (const [id, g] of Object.entries(groups)) {
+      const bodies: Solid[] = [];
+      const [node] = publishAsm([g], bodies);
+      groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
+    }
+    const scene = summarizeScene(outputs, { tree });
     const summary =
       warnings.length > 0
-        ? `${summarizeScene(outputs)}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`).join("\n")}`
-        : summarizeScene(outputs);
+        ? `${scene}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`).join("\n")}`
+        : scene;
 
     const dispose = () => {
       for (const s of owned) s.dispose();
@@ -2507,7 +2773,9 @@ function* evaluateRecipe(
     return {
       params,
       solids,
+      groups: groupResults,
       outputs,
+      tree,
       warnings,
       ...(trace ? { stepTrace: trace } : {}),
       summary,

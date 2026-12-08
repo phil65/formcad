@@ -100,6 +100,16 @@ export {
   type StepperMountOptions,
 } from "./parts.js";
 export {
+  export3mfTree,
+  exportGlbTree,
+  exportStepTree,
+  formatOutputTree,
+  type OutputBodyNode,
+  type OutputGroupNode,
+  type OutputNode,
+  treeBodies,
+} from "./assembly.js";
+export {
   applyRecipePatches,
   type CadRecipe,
   collectRecipeAssets,
@@ -114,6 +124,7 @@ export {
   type RecipePathPointSpec,
   type RecipePlaneSpec,
   type RecipeProfileSpec,
+  type RecipeGroup,
   type RecipeResult,
   type RecipeStep,
   type RecipeWarning,
@@ -167,12 +178,14 @@ export {
 export {
   activeBackend,
   type AlignOptions,
+  alignOffset,
   type AxisAlign,
   type BoxOptions,
   type CylinderOptions,
   export3mfAssembly,
   exportGlbAssembly,
   exportStepAssembly,
+  exportStepProducts,
   exportStlAssembly,
   importStep,
   init,
@@ -185,10 +198,18 @@ export {
   Solid,
   type StackOptions,
   type StackSide,
+  stackAlignOptions,
+  type StepProduct,
   version,
   type WasmSource,
 } from "./solid.js";
-export { formatStepTrace, summarizeScene, summarizeSolid, type SummaryOptions } from "./summary.js";
+export {
+  formatStepTrace,
+  type SceneSummaryOptions,
+  summarizeScene,
+  summarizeSolid,
+  type SummaryOptions,
+} from "./summary.js";
 export {
   type AgentPick,
   decodeRecipeHash,

@@ -1,3 +1,4 @@
+import { export3mfTree, exportGlbTree, exportStepTree, type OutputNode } from "./assembly.js";
 import { projectFourViewSvg } from "./drawing.js";
 import { ValidationError } from "./errors.js";
 import { renderPreviewPng, renderTurntableApng } from "./render.js";
@@ -24,18 +25,25 @@ function splitFileName(filePath: string): { base: string; ext: string } {
 /**
  * Encodes `solids` in the format chosen by the extension of `filePath`
  * (`.step`/`.stp`, `.3mf`, `.stl`, `.glb`, `.svg`, `.png`, `.apng`).
+ * With `tree` (a recipe result's `tree`, for `solids` = its `outputs`) STEP, 3MF and GLB keep
+ * the groups (see `exportStepTree`, `export3mfTree`, `exportGlbTree`).
  * Shared by the CLI and the MCP server; writing the bytes is up to the caller.
  */
-export function encodeExportFile(solids: readonly Solid[], filePath: string): string | Uint8Array {
+export function encodeExportFile(
+  solids: readonly Solid[],
+  filePath: string,
+  options: { tree?: readonly OutputNode[] } = {},
+): string | Uint8Array {
   const { base, ext } = splitFileName(filePath);
+  const tree = options.tree;
   switch (ext) {
     case ".step":
     case ".stp":
-      return exportStepAssembly(solids, base);
+      return tree ? exportStepTree(solids, tree, base) : exportStepAssembly(solids, base);
     case ".3mf":
-      return export3mfAssembly(solids);
+      return tree ? export3mfTree(solids, tree) : export3mfAssembly(solids);
     case ".glb":
-      return exportGlbAssembly(solids);
+      return tree ? exportGlbTree(solids, tree) : exportGlbAssembly(solids);
     case ".svg":
       if (solids.length === 0) {
         throw new ValidationError("SVG export requires at least 1 output body.", { op: "export" });

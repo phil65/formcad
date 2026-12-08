@@ -5,6 +5,7 @@ import { analyzeAssembly, inspectReference, MATERIALS, type MaterialName } from 
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
+import type { OutputNode } from "./assembly.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
 import {
   applyRecipePatches,
@@ -692,8 +693,9 @@ function formatToolError(err: unknown): string {
 async function writeModelArtifact(
   solids: readonly Solid[],
   outputPath: string,
+  tree?: readonly OutputNode[],
 ): Promise<{ path: string; bytes: number }> {
-  const data = encodeExportFile(solids, outputPath);
+  const data = encodeExportFile(solids, outputPath, { tree });
   const nodeFsSpec = "node:fs/promises";
   const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
     writeFile(p: string, d: string | Uint8Array): Promise<void>;
@@ -876,6 +878,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               }),
             );
             const analysis = analyzeAssembly(res.outputs, {
+              tree: res.tree,
               maxOverhangDeg:
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
               material:
@@ -884,6 +887,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   : undefined,
             });
             const summary = summarizeScene(res.outputs, {
+              tree: res.tree,
               topology: args.includeTopology !== false,
               maxFaces: typeof args.maxFaces === "number" ? args.maxFaces : undefined,
               maxEdges: typeof args.maxEdges === "number" ? args.maxEdges : undefined,
@@ -929,7 +933,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (Array.isArray(args.exports)) {
               for (const exp of args.exports as { path: string }[]) {
                 if (exp && typeof exp.path === "string" && exp.path.trim()) {
-                  exportedFiles.push(await writeModelArtifact(res.outputs, exp.path));
+                  exportedFiles.push(await writeModelArtifact(res.outputs, exp.path, res.tree));
                 }
               }
             }
@@ -1326,8 +1330,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
-            const { bytes } = await writeModelArtifact(res.outputs, outputPath);
-            const analysis = analyzeAssembly(res.outputs);
+            const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
+            const analysis = analyzeAssembly(res.outputs, { tree: res.tree });
             return textResult(
               `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})\n\n${analysis.summary}`,
             );

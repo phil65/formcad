@@ -1,6 +1,6 @@
-# Placement, transforms, patterns and outputs
+# Placement, transforms, patterns, groups and outputs
 
-How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
+How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
 
 All of these create a new body and leave the original as it was. None of them joins bodies: follow with `union` (to add) or `subtract` (to cut).
 
@@ -117,9 +117,84 @@ Bolt circle around a centre other than the origin: put the first copy at `[cx + 
 }
 ```
 
+## Groups: products of several parts
+
+A product of several parts (a box with its lid, an axle with its wheels, a lid with its pins) is easiest to keep right as sub-assemblies:
+
+1. **Plan the sub-assemblies**: which parts move together (the lid and its pins; the axle and both wheels).
+2. **Build each part where it sits in its sub-assembly**: the lid plate on z = 0, its pins below it; the wheels at the axle's ends. Finish each part (cuts, fillets, `style` name and colour) before grouping it.
+3. **Group them**: `{ "op": "group", "id": "lidGroup", "members": ["plate", "pins"], "name": "Lid" }`. Members are bodies or other groups. Nothing is joined: every member stays a separate part with its own name.
+4. **Place the group with one step**: `translate`, `rotate`, `mirror`, `align` and `stack` take a group and move all its members. When a parameter changes, the whole sub-assembly moves; no part is left behind at its old place.
+5. **Output the group**: `outputs: ["base", "lidOn"]` outputs every body of the group, and the exports keep it as a sub-assembly.
+
+An axle with two wheels, built around the X axis at z = 0 and lifted as one group:
+
+```json recipe size=80x6x6,8x40x40,8x40x40
+{
+  "params": { "axleLength": 80, "axleDia": 6, "wheelDia": 40, "wheelWidth": 8, "clearance": 0.2,
+              "wheelX": "(axleLength - wheelWidth) / 2" },
+  "steps": [
+    { "op": "cylinder", "id": "rod", "radius": "axleDia / 2", "height": "axleLength", "center": true },
+    { "op": "rotate", "id": "rodX", "target": "rod", "axis": [0, 1, 0], "angleDeg": 90 },
+    { "op": "style", "id": "axle", "target": "rodX", "name": "Axle" },
+    { "op": "cylinder", "id": "disc", "radius": "wheelDia / 2", "height": "wheelWidth", "center": true },
+    { "op": "cylinder", "id": "bore", "radius": "axleDia / 2 + clearance", "height": "wheelWidth + 2", "center": true },
+    { "op": "subtract", "id": "wheelZ", "target": "disc", "tool": "bore" },
+    { "op": "rotate", "id": "wheelX", "target": "wheelZ", "axis": [0, 1, 0], "angleDeg": 90 },
+    { "op": "translate", "id": "leftAt", "target": "wheelX", "by": ["-wheelX", 0, 0] },
+    { "op": "style", "id": "left", "target": "leftAt", "name": "Left wheel" },
+    { "op": "translate", "id": "rightAt", "target": "wheelX", "by": ["wheelX", 0, 0] },
+    { "op": "style", "id": "right", "target": "rightAt", "name": "Right wheel" },
+    { "op": "group", "id": "wheelset", "members": ["axle", "left", "right"], "name": "Wheelset" },
+    { "op": "translate", "id": "placed", "target": "wheelset", "by": [0, 0, "wheelDia / 2"],
+      "expect": { "size": ["axleLength", "wheelDia", "wheelDia"], "min": ["-axleLength / 2", "-wheelDia / 2", 0] } }
+  ],
+  "outputs": ["placed"]
+}
+```
+
+The three parts are built around the X axis; the one `translate` of the group stands the wheels on z = 0. The `expect` on the group step checks the bounding box of all its bodies.
+
+A base with a lid held by four dowel pins. The lid sub-assembly is built on z = 0 (pins below the plate), the pins are copies of one pin group, and the whole lid is set on the base by one `translate`:
+
+```json recipe size=60x40x8,60x40x3,4x4x5,4x4x5,4x4x5,4x4x5
+{
+  "params": { "L": 60, "W": 40, "T": 8, "lid": 3, "pinD": 4, "pinL": 5, "inset": 8, "clear": 0.2 },
+  "steps": [
+    { "op": "box", "id": "block", "size": ["L", "W", "T"], "center": [true, true, false] },
+    { "op": "hole", "id": "drilled", "target": "block", "face": "top", "diameter": "pinD + 2 * clear", "depth": "pinL + 1",
+      "at": [["-L/2 + inset", "-W/2 + inset"], ["L/2 - inset", "-W/2 + inset"], ["-L/2 + inset", "W/2 - inset"], ["L/2 - inset", "W/2 - inset"]] },
+    { "op": "style", "id": "base", "target": "drilled", "name": "Base" },
+    { "op": "box", "id": "plate", "size": ["L", "W", "lid"], "center": [true, true, false] },
+    { "op": "style", "id": "lidPlate", "target": "plate", "name": "Lid" },
+    { "op": "cylinder", "id": "pinBody", "radius": "pinD / 2", "height": "pinL", "origin": ["-L/2 + inset", "-W/2 + inset", "-pinL"] },
+    { "op": "style", "id": "pin", "target": "pinBody", "name": "Dowel pin" },
+    { "op": "group", "id": "onePin", "members": ["pin"], "name": "Pin" },
+    { "op": "patternLinear", "id": "pins", "target": "onePin", "count": 2, "step": ["L - 2 * inset", 0, 0],
+      "count2": 2, "step2": [0, "W - 2 * inset", 0] },
+    { "op": "group", "id": "lidGroup", "members": ["lidPlate", "pins"], "name": "Lid assembly" },
+    { "op": "translate", "id": "lidOn", "target": "lidGroup", "by": [0, 0, "T"],
+      "expect": { "size": ["L", "W", "lid + pinL"], "min": ["-L/2", "-W/2", "T - pinL"] } }
+  ],
+  "outputs": ["base", "lidOn"]
+}
+```
+
+What to know:
+
+- **Body operations take bodies, not groups**: `union`, `subtract`, `fillet`, `hole`, `style` and the other features refuse a group (a validation error). Change a member before the `group` step.
+- **A pattern of a group makes separate parts** (instances): four pins stay four bodies, STEP writes the pin once and places it four times, the BOM says `4× Dowel pin`. A pattern of a body still unions its copies into one body (right for a cutter). To repeat one part as separate copies, group it alone first (`onePin` above).
+- **`align` and `stack` use the bounding box of the whole group**, pins included: stacking the lid group `on` the base would put the pin tips on the base's top. Seat a group by the number you know (`translate` by `T` above), or align a member first and build the rest of the sub-assembly from it.
+- `mirror` of a group mirrors every member; with `keepOriginal: true` the result is a group of the original and its mirror image. `scale` does not take a group.
+- A group can be the reference of another placement: `align` `to` a group, `stack` `on` a group.
+- A body is in a group only once (also not through a nested group). It may be in two groups, but no body is output twice: output either the group or the body.
+- `expect` on a group step checks all its bodies together: bounding box, volume and solids summed.
+- The build summary starts with the output tree and names each body by its path (`Lid assembly/pins/Pin[2]/Dowel pin`: the second copy of the pin group). The trace marks group steps (`group of 5 bodies`).
+- Exports: STEP writes a product tree (each group an assembly, each instance written once and placed); 3MF makes each top-level group one object of its bodies (a slicer keeps them together); GLB gets a node per group. STL needs a single body.
+
 ## Outputs, several bodies and style
 
-- A recipe's result is `outputs` (default: the last step). List several ids for separate parts: a case and its lid, a bracket and the motor dummy it holds, the parts of an assembly. They are not joined.
+- A recipe's result is `outputs` (default: the last step). List several ids for separate parts: a case and its lid, a bracket and the motor dummy it holds, the parts of an assembly. They are not joined. A group in `outputs` gives all its bodies (see [Groups](#groups-products-of-several-parts)).
 - Each output keeps its own name and colour. Set them with `style` as the last step of each part:
 
 ```json recipe size=30x30x10,22x22x7

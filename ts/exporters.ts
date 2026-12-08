@@ -126,10 +126,20 @@ const DEFAULT_COLOR: Rgb = [148, 163, 184];
  * Exports one or more tessellated bodies as a multi-color 3MF archive (mm units).
  * Compatible with PrusaSlicer, OrcaSlicer, Bambu Studio, and standard 3MF readers.
  */
-export function export3mf(entries: readonly ExportMeshEntry[]): Uint8Array {
+export function export3mf(
+  entries: readonly ExportMeshEntry[],
+  options: {
+    /**
+     * Objects made of several bodies (3MF components; a slicer keeps them together): each
+     * lists the indices of its entries. An entry in no group is an object of its own.
+     */
+    groups?: readonly { name: string; members: readonly number[] }[];
+  } = {},
+): Uint8Array {
   const materials: string[] = [];
   const objects: string[] = [];
   const buildItems: string[] = [];
+  const grouped = new Set((options.groups ?? []).flatMap((g) => g.members));
 
   for (let idx = 0; idx < entries.length; idx++) {
     const entry = entries[idx];
@@ -158,6 +168,19 @@ export function export3mf(entries: readonly ExportMeshEntry[]): Uint8Array {
         `        <vertices>\n${verts.join("\n")}\n        </vertices>\n` +
         `        <triangles>\n${tris.join("\n")}\n        </triangles>\n` +
         `      </mesh>\n` +
+        `    </object>`,
+    );
+    if (!grouped.has(idx)) buildItems.push(`    <item objectid="${objId}" />`);
+  }
+  // A group: an object of components (the member meshes, already where they sit)
+  let nextId = entries.length + 2;
+  for (const g of options.groups ?? []) {
+    const members = g.members.filter((m) => m >= 0 && m < entries.length);
+    if (members.length === 0) continue;
+    const objId = nextId++;
+    objects.push(
+      `    <object id="${objId}" name="${xmlEscape(g.name.trim() || `Group${objId}`)}" type="model">\n` +
+        `      <components>\n${members.map((m) => `        <component objectid="${m + 2}" />`).join("\n")}\n      </components>\n` +
         `    </object>`,
     );
     buildItems.push(`    <item objectid="${objId}" />`);
@@ -206,13 +229,25 @@ function pad4(n: number): number {
   return (n + 3) & ~3;
 }
 
+/** A node of `exportGlb`'s scene tree: an entry's mesh, or a named node over others. */
+export type GlbNodeSpec = { entry: number } | { name: string; children: readonly GlbNodeSpec[] };
+
 /**
  * Exports one or more tessellated bodies to binary glTF 2.0 (`.glb`).
  * Converts CAD Z-up millimetres to glTF Y-up metres by default (`scaleToMeters = true`).
  */
 export function exportGlb(
   entries: readonly ExportMeshEntry[],
-  options: { scaleToMeters?: boolean; convertZUpToYUp?: boolean } = {},
+  options: {
+    scaleToMeters?: boolean;
+    convertZUpToYUp?: boolean;
+    /**
+     * The scene's node tree: `{ entry }` places that entry's mesh, `{ name, children }` is a
+     * named node over others (a group). Default: one node per entry. An entry left out is not
+     * in the scene.
+     */
+    nodes?: readonly GlbNodeSpec[];
+  } = {},
 ): Uint8Array {
   const scale = options.scaleToMeters === false ? 1 : 0.001;
   const rotateZUp = options.convertZUpToYUp !== false;
@@ -346,10 +381,27 @@ export function exportGlb(
     nodes.push({ name, mesh: meshIdx });
   }
 
+  // The mesh nodes are 0..n-1; group nodes come after them
+  let sceneNodes = nodes.map((_, i) => i);
+  if (options.nodes) {
+    const add = (spec: GlbNodeSpec): number => {
+      if ("entry" in spec) {
+        if (!(spec.entry >= 0 && spec.entry < entries.length)) {
+          throw new RangeError(`exportGlb: node entry ${spec.entry} out of range (0..${entries.length - 1})`);
+        }
+        return spec.entry;
+      }
+      const children = spec.children.map(add);
+      nodes.push({ name: spec.name, ...(children.length > 0 ? { children } : {}) });
+      return nodes.length - 1;
+    };
+    sceneNodes = options.nodes.map(add);
+  }
+
   const gltf = {
     asset: { version: "2.0", generator: "formcad" },
     scene: 0,
-    scenes: [{ nodes: nodes.map((_, i) => i) }],
+    scenes: [{ nodes: sceneNodes }],
     nodes,
     meshes,
     materials,

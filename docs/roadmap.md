@@ -4,49 +4,25 @@ Ideas that were evaluated (2026-12-07, during the agent API overhaul of 0.8) and
 deferred, with the reasoning, so they don't need working out again. Measure first: `eval/` can test
 whether a change helps agents (add a task that needs it, run it before and after).
 
-## Part groups and assemblies
+## Part groups and assemblies: built (both stages)
 
-**Today:** a recipe returns a flat list of bodies (`outputs`), each with a name and colour. Placement
-ops (`translate`, `rotate`, `mirror`, `align`, `stack`) take one body. `patternLinear` /
-`patternCircular` merge their copies into one body (right for cutters, wrong for four separate
-screws). Exports are flat: STEP is a plain list of products (`export_step_multi`), the BOM has a row
-per body, 3MF and GLB have no hierarchy. solidcore's STEP writer can already do more:
-`product::products` writes product trees with placed child products (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`),
-so instancing exists in the kernel.
+Built as designed (`group` step, placement of groups, the output tree, STEP product trees with
+instances, BOM counts, 3MF components, GLB nodes); see the CHANGELOG and `placement.md`. What was
+left out, and why:
 
-**When it doesn't matter:** a single printable part (bracket, enclosure, mount), most of what agents
-build. Groups add nothing there.
-
-**When it would help:** products with several parts.
-
-1. Moving parts together: raising a lid with its hinge pins and magnets means changing every body's
-   placement chain; a forgotten body silently ends up in the wrong place. The most likely failure.
-2. Repeating a sub-assembly (four wheels of tyre plus hub, four screws as separate parts): one
-   `translate` per copy, long and fragile when a parameter changes.
-3. Downstream: STEP that opens as an assembly tree in other CAD (sub-assemblies, parts used several
-   times), a BOM saying "4× M3 screw", 3MF telling the slicer which bodies form one object.
-4. Iterating: "move the lid group up 2 mm" as one patch; summaries and previews naming groups instead
-   of body indexes.
-
-**Design (no kernel work):**
-
-- A `group` step, `{ op: "group", id, members: [...], name }`; members are bodies or groups.
-- The placement ops accept a group and move all its members.
-- `outputs` accepts groups, which gives the export tree.
-- Patterns of a group make instances: copies that stay separate parts.
-- Exports: STEP through `products()` (an instance written once, placed N times), 3MF components, GLB
-  nodes; the BOM counts instances; the interference check runs between groups.
-- `placement.md`: plan a product as sub-assemblies, build each part where it sits, group, place.
-
-Two stages: (1) groups, moving them, the output tree, STEP products, BOM grouping (a day or two,
-mostly schema, validation and exports); (2) instances, which matter most for STEP and the BOM.
-
-**Not on top:** mates or constraints with a solver. `align` and `stack` cover the useful part of
-mating for agents, and explicit placement is easier for them to check than solved constraints.
-
-**Before building:** add one or two multi-part tasks to `eval/` (a box with a sliding lid and four
-screws; an axle with two wheels) and count where agents go wrong today. If the failures are
-placement drift and long copy chains, stage 1 is worth it.
+- **3MF and GLB don't share instance meshes.** 3MF makes each top-level group one object of
+  components (nested groups flattened, every body its own mesh); GLB gets a node per group with the
+  meshes where the bodies sit. Sharing a mesh per instance needs per-node transforms in both writers
+  (and the Z-up to Y-up turn in GLB); the files only get smaller, slicers and viewers show the same.
+- **Group steps are not cached.** They only move bodies (one transform per body); their members
+  come from the cache. Caching would mean storing trees in `RecipeCache`.
+- **No body operation on a group** (`union` of a group, `style` of a group to colour all members):
+  a validation error that says what a group can do. Add them if eval runs show agents reaching for
+  them.
+- **The interference check runs between all output bodies**, labelled by their path; it does not
+  skip pairs inside a group (a pin stuck in its own lid is still a fault).
+- **Mates or constraints with a solver:** still not on top: `align` and `stack` (which take groups)
+  cover the useful part of mating, and explicit placement is easier for agents to check.
 
 ## Selecting by feature instead of by point or index
 

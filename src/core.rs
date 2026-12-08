@@ -16,8 +16,8 @@ use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
 use solidcore_record::brep::{Brep, Surface};
 
 use crate::export::{
-    body_diagonal, export_step_multi, export_step_single, import_step_text, tessellate_record,
-    write_binary_stl,
+    ProductItem, body_diagonal, export_step_multi, export_step_products as write_step_products,
+    export_step_single, import_step_text, tessellate_record, write_binary_stl,
 };
 use crate::hlr_svg::project_record_svg;
 use crate::profile::{Curve3Spec, ProfileSpec, profile_to_region, profile_to_sweep_curves};
@@ -1198,6 +1198,54 @@ pub fn export_step_assembly(
         .collect();
     export_step_multi(&refs, file_name.unwrap_or("assembly.step"))
         .map_err(|e| err_io("exportStepAssembly", e))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StepProductChild {
+    product: usize,
+    /// Column-major rigid 4x4 placement in the parent product.
+    matrix: [[f64; 4]; 4],
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StepProductEntry {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    bodies: Vec<StepAssemblyEntry>,
+    #[serde(default)]
+    children: Vec<StepProductChild>,
+}
+
+/// STEP text for a product tree: `products_json` is a list of `{ name, bodies: [{ name, brepJson,
+/// color }], children: [{ product, matrix, name }] }`, `root` the index of the top product.
+pub fn export_step_products(
+    products_json: &str,
+    root: usize,
+    file_name: Option<&str>,
+) -> Result<String, String> {
+    let entries: Vec<StepProductEntry> = serde_json::from_str(products_json)
+        .map_err(|e| err_validation("exportStepProducts", e))?;
+    let mut items = Vec::with_capacity(entries.len());
+    for p in entries {
+        let mut bodies = Vec::with_capacity(p.bodies.len());
+        for b in p.bodies {
+            let brep: Brep = serde_json::from_str(&b.brep_json)
+                .map_err(|err| err_validation("exportStepProducts", err))?;
+            bodies.push((b.name, brep, b.color));
+        }
+        items.push(ProductItem {
+            name: p.name,
+            bodies,
+            children: p.children.into_iter().map(|c| (c.product, c.matrix, c.name)).collect(),
+        });
+    }
+    write_step_products(&items, root, file_name.unwrap_or("assembly.step"))
+        .map_err(|e| err_io("exportStepProducts", e))
 }
 
 pub fn import_step(step_text: &str) -> Result<Vec<CoreSolid>, String> {

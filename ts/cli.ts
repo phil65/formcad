@@ -17,6 +17,7 @@ import {
   summarizeScene,
   validateRecipe,
 } from "./index.js";
+import type { OutputNode } from "./assembly.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
 import { startMcpStdioServer } from "./mcp.js";
 
@@ -126,13 +127,18 @@ async function loadInput(filePath: string, params: Record<string, number>) {
   return {
     isStep: false,
     solids: res.outputs,
+    tree: res.tree as OutputNode[] | undefined,
     summary: res.summary,
     dispose: () => res.dispose(),
   };
 }
 
-async function writeExport(solids: readonly Solid[], outPath: string): Promise<number> {
-  const data = encodeExportFile(solids, outPath);
+async function writeExport(
+  solids: readonly Solid[],
+  outPath: string,
+  tree?: readonly OutputNode[],
+): Promise<number> {
+  const data = encodeExportFile(solids, outPath, { tree });
   await fs.writeFile(outPath, data);
   return exportByteLength(data);
 }
@@ -214,7 +220,7 @@ async function main() {
   const loaded = await loadInput(inputPath, params);
   try {
     if (cmd === "inspect") {
-      const analysis = analyzeAssembly(loaded.solids);
+      const analysis = analyzeAssembly(loaded.solids, { tree: loaded.tree });
       const ref = loaded.isStep ? inspectReference(loaded.solids) : undefined;
       if (asJson) {
         const report = loaded.solids.map((s, idx) => ({
@@ -238,7 +244,7 @@ async function main() {
 
     if (cmd === "build") {
       if (outPath) {
-        const bytes = await writeExport(loaded.solids, outPath);
+        const bytes = await writeExport(loaded.solids, outPath, loaded.tree);
         console.log(`Wrote ${outPath} (${bytes} bytes, ${loaded.solids.length} body)`);
       }
       if (inspect || !outPath) {

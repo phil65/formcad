@@ -69,6 +69,7 @@ export const CAD_MODELING_GUIDE = [
   "- Verify every build: the summary's size, volume, `solids: 1` and `manifold: yes` must match your plan, and read the Warnings: a cut or hole that removed nothing, a hole drilled away from the body, bodies that do not touch. A selector that picks the wrong (but existing) edge still reports nothing. Write the planned numbers on the steps that matter as `expect: { size: [x, y, z], min: [x, y, z], volume: { approx, tol: '10%' }, solids: 1 }` (`min` is the min corner: where the part sits), with expressions over the params: a mismatch is a warning on every build, also after a parameter change.",
   "- `{ op: 'importStep', id, asset: 'board.step' }` (or inline `stepText`) imports an existing STEP solid for brownfield CAD (designing mounts or enclosures around an existing part; optional `bodyIndex`, `bodyName`, or `combine: true`).",
   "- `{ op: 'style', id, target, color: '#3b82f6', name: 'lid' }` names and colours a body.",
+  "- Several parts that move together (a lid with its pins, an axle with its wheels): finish each part where it sits, then `{ op: 'group', id: 'lid', members: ['plate', 'pins'], name: 'Lid' }` and place the group in one step (`translate`, `rotate`, `align`, `stack` move every member; body ops don't take groups); output the group. A pattern of a group gives separate parts (4 screws), of a body one merged body.",
   `- Example: ${JSON.stringify(CAD_MODELING_EXAMPLE)}`,
 ].join("\n");
 

@@ -560,6 +560,11 @@ enum InvokeReq {
         entries_json: String,
         file_name: Option<String>,
     },
+    ExportStepProducts {
+        products_json: String,
+        root: usize,
+        file_name: Option<String>,
+    },
     ImportStep {
         step_text: String,
     },
@@ -774,6 +779,10 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
             }
             InvokeReq::ExportStepAssembly { entries_json, file_name } => {
                 let value = core::export_step_assembly(&entries_json, file_name.as_deref())?;
+                Ok(InvokeResp::Str { value })
+            }
+            InvokeReq::ExportStepProducts { products_json, root, file_name } => {
+                let value = core::export_step_products(&products_json, root, file_name.as_deref())?;
                 Ok(InvokeResp::Str { value })
             }
             InvokeReq::ImportStep { step_text } => {

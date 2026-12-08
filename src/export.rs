@@ -1,6 +1,6 @@
 use solidcore_ops::body::Body;
 use solidcore_record::brep::Brep;
-use solidcore_step::write::product::{Colour, ExportBody, Header};
+use solidcore_step::write::product::{Colour, ExportBody, ExportProduct, Header};
 use solidcore_tess::{Mesh, MeshTolerance};
 
 pub fn body_diagonal(body: &Body) -> f64 {
@@ -94,6 +94,93 @@ pub fn export_step_multi(
         .map_err(|e| format!("STEP assembly export failed: {e}"))
 }
 
+/// One product of an assembly tree: its name, its own bodies (in its frame) and its placed
+/// children (child product index, column-major rigid 4x4 placement, occurrence name).
+pub struct ProductItem {
+    pub name: String,
+    pub bodies: Vec<(String, Brep, Option<[u8; 3]>)>,
+    pub children: Vec<(usize, [[f64; 4]; 4], String)>,
+}
+
+fn colour(color: Option<[u8; 3]>) -> Option<Colour> {
+    color.map(|[r, g, b]| Colour {
+        rgb: [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0],
+        opacity: 1.0,
+        name: String::new(),
+    })
+}
+
+/// Writes a product tree (`products[root]` is the top assembly): a product used by several
+/// children is written once and placed by each (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`).
+pub fn export_step_products(
+    items: &[ProductItem],
+    root: usize,
+    file_name: &str,
+) -> Result<String, String> {
+    let products: Vec<ExportProduct<'_>> = items
+        .iter()
+        .map(|p| ExportProduct {
+            name: p.name.clone(),
+            bodies: p
+                .bodies
+                .iter()
+                .enumerate()
+                .map(|(i, (name, record, color))| ExportBody {
+                    name: if name.is_empty() {
+                        format!("Body{}", i + 1)
+                    } else {
+                        name.clone()
+                    },
+                    record,
+                    color: colour(*color),
+                    faces: Vec::new(),
+                    layer: String::new(),
+                })
+                .collect(),
+            children: p.children.clone(),
+        })
+        .collect();
+    let header = Header {
+        file_name: if file_name.is_empty() {
+            "assembly.step".to_string()
+        } else {
+            file_name.to_string()
+        },
+        originating_system: format!("formcad {}", env!("CARGO_PKG_VERSION")),
+        preprocessor_version: "solidcore".to_string(),
+        ..Header::default()
+    };
+    solidcore_step::write::product::products(&products, root, &header)
+        .map_err(|e| format!("STEP product tree export failed: {e}"))
+}
+
+/// Where the product structure places each read solid (by its entity id), when the file is an
+/// assembly: `None` for a file whose every solid is placed once and unmoved (a plain list of
+/// parts), so such a file reads exactly as it always did.
+fn assembly_placements(
+    ex: &solidcore_step::p21::Exchange,
+    items: &[u64],
+) -> Option<Vec<(u64, [[f64; 4]; 4])>> {
+    let structure = solidcore_record::step::product::read(ex).ok()?;
+    let placed = solidcore_ops::placed_bodies(&structure).ok()?;
+    let placed: Vec<(u64, [[f64; 4]; 4])> = placed
+        .into_iter()
+        .filter(|p| items.contains(&p.entity))
+        .map(|p| (p.entity, p.transform))
+        .collect();
+    if placed.is_empty() {
+        return None;
+    }
+    let identity = |m: &[[f64; 4]; 4]| {
+        (0..4).all(|r| (0..4).all(|c| (m[r][c] - if r == c { 1.0 } else { 0.0 }).abs() < 1e-12))
+    };
+    let once = items.iter().all(|id| placed.iter().filter(|(e, _)| e == id).count() <= 1);
+    if once && placed.iter().all(|(_, m)| identity(m)) {
+        return None;
+    }
+    Some(placed)
+}
+
 pub fn import_step_text(text: &str) -> Result<Vec<(String, Body)>, String> {
     let ex = solidcore_step::p21::parse(text).map_err(|e| format!("STEP parse error: {e}"))?;
     let solids = solidcore_step::topology::read_solids(&ex);
@@ -111,16 +198,43 @@ pub fn import_step_text(text: &str) -> Result<Vec<(String, Body)>, String> {
             format!("STEP import failed: {detail}")
         });
     }
+    let name_of = |i: usize, s: &solidcore_step::topology::Solid| {
+        if s.name.is_empty() {
+            s.product.clone().unwrap_or_else(|| format!("Body{}", i + 1))
+        } else {
+            s.name.clone()
+        }
+    };
+    let items: Vec<u64> = solids.solids.iter().map(|s| s.item).collect();
+    // An assembly: each body as often and where the product tree places it (an instance used
+    // four times reads as four bodies); a body the tree does not reach stays where it is
+    if let Some(placed) = assembly_placements(&ex, &items) {
+        let mut out = Vec::with_capacity(placed.len());
+        for (entity, matrix) in &placed {
+            let Some((i, s)) = solids.solids.iter().enumerate().find(|(_, s)| s.item == *entity)
+            else {
+                continue;
+            };
+            let (body, _order) = Body::from_record(&s.brep, false)
+                .map_err(|e| format!("STEP body build failed: {e}"))?;
+            body.transform(matrix)
+                .map_err(|e| format!("STEP assembly placement failed: {e}"))?;
+            out.push((name_of(i, s), body));
+        }
+        for (i, s) in solids.solids.iter().enumerate() {
+            if !placed.iter().any(|(e, _)| *e == s.item) {
+                let (body, _order) = Body::from_record(&s.brep, false)
+                    .map_err(|e| format!("STEP body build failed: {e}"))?;
+                out.push((name_of(i, s), body));
+            }
+        }
+        return Ok(out);
+    }
     let mut out = Vec::with_capacity(solids.solids.len());
-    for (i, s) in solids.solids.into_iter().enumerate() {
+    for (i, s) in solids.solids.iter().enumerate() {
         let (body, _order) =
             Body::from_record(&s.brep, false).map_err(|e| format!("STEP body build failed: {e}"))?;
-        let name = if s.name.is_empty() {
-            s.product.unwrap_or_else(|| format!("Body{}", i + 1))
-        } else {
-            s.name
-        };
-        out.push((name, body));
+        out.push((name_of(i, s), body));
     }
     Ok(out)
 }

@@ -40,6 +40,7 @@ export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] 
   { title: "Transforms", ops: ["translate", "rotate", "scale", "mirror"] },
   { title: "Placement", ops: ["align", "stack"] },
   { title: "Patterns", ops: ["patternLinear", "patternCircular"] },
+  { title: "Groups", ops: ["group"] },
   { title: "Standard parts and text", ops: ["part", "text"] },
   { title: "External geometry", ops: ["importStep"] },
   { title: "Presentation", ops: ["style"] },

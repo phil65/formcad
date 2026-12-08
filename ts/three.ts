@@ -292,6 +292,8 @@ export interface AgentPick {
   normal?: Vec3;
   /** Name of the picked body. */
   bodyName?: string;
+  /** The body's path in the output tree when it is in a group (`lid/pin[2]/pin`, `OutputBodyNode.path`). */
+  bodyPath?: string;
   /** Step whose body is shown (when the viewer previews an intermediate step). */
   stepId?: string;
 }
@@ -318,6 +320,7 @@ function fmtPoint(v: readonly [number, number, number]): string {
 export function formatPickForAgent(pick: AgentPick): string {
   const where = [
     pick.bodyName ? ` on "${pick.bodyName}"` : "",
+    pick.bodyPath && pick.bodyPath !== pick.bodyName ? ` (${pick.bodyPath} in the output tree)` : "",
     pick.stepId ? ` (step "${pick.stepId}")` : "",
   ].join("");
   const parts = [`Point ${fmtPoint(pick.point)}${where}`];

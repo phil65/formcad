@@ -1,3 +1,4 @@
+import { formatOutputTree, type OutputNode, treeBodyLabels, treeHasGroups } from "./assembly.js";
 import type { StepTraceEntry } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, FaceInfo } from "./types.js";
@@ -31,6 +32,17 @@ export interface SummaryOptions {
   maxEdges?: number;
   /** Include full face/edge listings (default true). */
   topology?: boolean;
+  /** The label in the first line (default the solid's name). */
+  label?: string;
+}
+
+/** Options of `summarizeScene`. */
+export interface SceneSummaryOptions extends SummaryOptions {
+  /**
+   * The scene's output tree (`RecipeResult.tree`): with groups, the summary starts with the
+   * tree and labels each body by its path (`lid/pin`).
+   */
+  tree?: readonly OutputNode[];
 }
 
 /**
@@ -39,7 +51,7 @@ export interface SummaryOptions {
  */
 export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): string {
   const m = solid.measure();
-  const label = solid.name ? `"${solid.name}"` : "Solid";
+  const label = options.label !== undefined ? `"${options.label}"` : solid.name ? `"${solid.name}"` : "Solid";
   const volumeCm3 = m.volume / 1000;
   const lines = [
     `${label}: ${fmt(m.bounds.size[0])} × ${fmt(m.bounds.size[1])} × ${fmt(m.bounds.size[2])} mm` +
@@ -78,9 +90,15 @@ export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): stri
   return lines.join("\n");
 }
 
-/** Summarizes a multi-body CAD scene. */
-export function summarizeScene(solids: readonly Solid[], options: SummaryOptions = {}): string {
-  return solids.map((s) => summarizeSolid(s, options)).join("\n\n");
+/** Summarizes a multi-body CAD scene (with `tree`: the groups first, bodies by their path). */
+export function summarizeScene(solids: readonly Solid[], options: SceneSummaryOptions = {}): string {
+  const { tree, ...rest } = options;
+  if (!tree || !treeHasGroups(tree)) return solids.map((s) => summarizeSolid(s, rest)).join("\n\n");
+  const labels = treeBodyLabels(tree, solids.length);
+  return [
+    formatOutputTree(tree),
+    ...solids.map((s, i) => summarizeSolid(s, { ...rest, label: labels[i] || undefined })),
+  ].join("\n\n");
 }
 
 function fmtVolume(v: number): string {
@@ -102,7 +120,8 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
       const none = Math.abs(d) <= 1e-6 * Math.max(1, Math.abs(t.volume - d));
       parts.push(none ? "(±0)" : `(${d > 0 ? "+" : ""}${fmtVolume(d)})`);
     }
-    if (t.solidCount !== 1) parts.push(`${t.solidCount} solids`);
+    if (t.bodies !== undefined) parts.push(`group of ${t.bodies} ${t.bodies === 1 ? "body" : "bodies"}`);
+    else if (t.solidCount !== 1) parts.push(`${t.solidCount} solids`);
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}`;
   });

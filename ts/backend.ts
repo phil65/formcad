@@ -157,6 +157,7 @@ export interface KernelBackend {
   liveSolidCount(): number;
   version(): string;
   exportStepAssembly(entriesJson: string, fileName?: string | null): string;
+  exportStepProducts(productsJson: string, root: number, fileName?: string | null): string;
   importStep(stepText: string): KernelSolidHandle[];
   booleanProfilesJson(profileAJson: string, profileBJson: string, op: string): string;
 }
@@ -758,6 +759,14 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return call<{ value: string }>({
         op: "exportStepAssembly",
         entries_json: entriesJson,
+        file_name: fileName ?? null,
+      }).value;
+    },
+    exportStepProducts(productsJson: string, root: number, fileName?: string | null): string {
+      return call<{ value: string }>({
+        op: "exportStepProducts",
+        products_json: productsJson,
+        root,
         file_name: fileName ?? null,
       }).value;
     },

@@ -2,6 +2,7 @@
 import wasmInit, {
   booleanProfilesJson as wasmBooleanProfilesJson,
   exportStepAssembly as wasmExportStepAssembly,
+  exportStepProducts as wasmExportStepProducts,
   importStep as wasmImportStep,
   liveSolidCount as wasmLiveSolidCount,
   version as wasmVersion,
@@ -99,6 +100,7 @@ function createWasmBackend(): KernelBackend {
     liveSolidCount: () => wasmLiveSolidCount(),
     version: () => wasmVersion(),
     exportStepAssembly: (entriesJson, fileName) => wasmExportStepAssembly(entriesJson, fileName),
+    exportStepProducts: (productsJson, root, fileName) => wasmExportStepProducts(productsJson, root, fileName),
     importStep: (stepText) => wasmImportStep(stepText) as unknown as KernelSolidHandle[],
     booleanProfilesJson: (a, b, op) => wasmBooleanProfilesJson(a, b, op),
   };
@@ -347,6 +349,51 @@ function alignDelta1D(
       throw new ValidationError(
         `Invalid align mode "${String(mode)}" (use min, center, max, before, or after)`,
         { op: "alignTo" },
+      );
+  }
+}
+
+/**
+ * The move `alignTo` makes: the offset that lines the bounding box `a` up with `b` per axis
+ * (axes without a mode are not moved), plus `opts.offset`.
+ */
+export function alignOffset(
+  a: { min: readonly number[]; max: readonly number[] },
+  b: { min: readonly number[]; max: readonly number[] },
+  opts: AlignOptions,
+): Vec3 {
+  const off = opts.offset ?? [0, 0, 0];
+  return [
+    alignDelta1D(a.min[0], a.max[0], b.min[0], b.max[0], opts.x) + off[0],
+    alignDelta1D(a.min[1], a.max[1], b.min[1], b.max[1], opts.y) + off[1],
+    alignDelta1D(a.min[2], a.max[2], b.min[2], b.max[2], opts.z) + off[2],
+  ];
+}
+
+/** The `alignTo` options `stackOn` uses for a side (against it, centred or aligned across it). */
+export function stackAlignOptions(side: StackSide, opts: StackOptions = {}): AlignOptions {
+  const off = opts.offset ?? 0;
+  if (!Number.isFinite(off)) {
+    throw new ValidationError(`stackOn offset must be finite (got ${off})`, { op: "stackOn" });
+  }
+  const perp: AxisAlign | undefined = opts.align === "keep" ? undefined : (opts.align ?? "center");
+  switch (side) {
+    case "top":
+      return { x: perp, y: perp, z: "after", offset: [0, 0, off] };
+    case "bottom":
+      return { x: perp, y: perp, z: "before", offset: [0, 0, -off] };
+    case "right":
+      return { x: "after", y: perp, z: perp, offset: [off, 0, 0] };
+    case "left":
+      return { x: "before", y: perp, z: perp, offset: [-off, 0, 0] };
+    case "back":
+      return { x: perp, y: "after", z: perp, offset: [0, off, 0] };
+    case "front":
+      return { x: perp, y: "before", z: perp, offset: [0, -off, 0] };
+    default:
+      throw new ValidationError(
+        `Invalid stackOn side "${String(side)}" (use top, bottom, left, right, front, or back)`,
+        { op: "stackOn" },
       );
   }
 }
@@ -1056,12 +1103,7 @@ export class Solid {
    * Eliminates manual coordinate arithmetic for assemblies and multi-feature parts.
    */
   alignTo(target: Solid, opts: AlignOptions): Solid {
-    const a = this.measure().bounds;
-    const b = target.measure().bounds;
-    const off = opts.offset ?? [0, 0, 0];
-    const dx = alignDelta1D(a.min[0], a.max[0], b.min[0], b.max[0], opts.x) + off[0];
-    const dy = alignDelta1D(a.min[1], a.max[1], b.min[1], b.max[1], opts.y) + off[1];
-    const dz = alignDelta1D(a.min[2], a.max[2], b.min[2], b.max[2], opts.z) + off[2];
+    const [dx, dy, dz] = alignOffset(this.measure().bounds, target.measure().bounds, opts);
     if (Math.abs(dx) <= 1e-12 && Math.abs(dy) <= 1e-12 && Math.abs(dz) <= 1e-12) {
       return this.clone();
     }
@@ -1073,30 +1115,7 @@ export class Solid {
    * Default `align` centers on the two perpendicular axes; `offset` shifts outward (`+`) or embeds inward (`-`).
    */
   stackOn(target: Solid, side: StackSide, opts: StackOptions = {}): Solid {
-    const off = opts.offset ?? 0;
-    if (!Number.isFinite(off)) {
-      throw new ValidationError(`stackOn offset must be finite (got ${off})`, { op: "stackOn" });
-    }
-    const perp: AxisAlign | undefined = opts.align === "keep" ? undefined : (opts.align ?? "center");
-    switch (side) {
-      case "top":
-        return this.alignTo(target, { x: perp, y: perp, z: "after", offset: [0, 0, off] });
-      case "bottom":
-        return this.alignTo(target, { x: perp, y: perp, z: "before", offset: [0, 0, -off] });
-      case "right":
-        return this.alignTo(target, { x: "after", y: perp, z: perp, offset: [off, 0, 0] });
-      case "left":
-        return this.alignTo(target, { x: "before", y: perp, z: perp, offset: [-off, 0, 0] });
-      case "back":
-        return this.alignTo(target, { x: perp, y: "after", z: perp, offset: [0, off, 0] });
-      case "front":
-        return this.alignTo(target, { x: perp, y: "before", z: perp, offset: [0, -off, 0] });
-      default:
-        throw new ValidationError(
-          `Invalid stackOn side "${String(side)}" (use top, bottom, left, right, front, or back)`,
-          { op: "stackOn" },
-        );
-    }
+    return this.alignTo(target, stackAlignOptions(side, opts));
   }
 
   /**
@@ -1294,6 +1313,46 @@ export function exportStepAssembly(solids: readonly Solid[], fileName = "assembl
   return wrapWasmCall("exportStepAssembly", () =>
     kernel.exportStepAssembly(JSON.stringify(entries), fileName),
   );
+}
+
+/** A product of a STEP product tree (`exportStepProducts`). */
+export interface StepProduct {
+  /** Product name (`Part` when blank). */
+  name: string;
+  /** The product's own bodies, in its frame. */
+  bodies: readonly Solid[];
+  /**
+   * Placed child products: the index of the child in the product list, its rigid placement in
+   * this product as a column-major 4x4 (16 numbers, `Matrix4.fromArray` order) and the
+   * occurrence name. A product placed by several children is written once.
+   */
+  children: readonly { product: number; placement: readonly number[]; name: string }[];
+}
+
+/**
+ * Exports a product tree into one AP242 STEP file: `products[root]` is the top assembly, every
+ * product is written once and placed by each `NEXT_ASSEMBLY_USAGE_OCCURRENCE` that uses it.
+ */
+export function exportStepProducts(
+  products: readonly StepProduct[],
+  root: number,
+  fileName = "assembly.step",
+): string {
+  const kernel = ensureInit("exportStepProducts");
+  const entries = products.map((p) => ({
+    name: p.name,
+    bodies: p.bodies.map((s, idx) => ({ name: s.name || `Body${idx + 1}`, brepJson: s.toBrepJson(), color: s.color })),
+    children: p.children.map((c) => {
+      if (c.placement.length !== 16) {
+        throw new ValidationError(`exportStepProducts: a placement has 16 numbers (got ${c.placement.length})`, {
+          op: "exportStepProducts",
+        });
+      }
+      const m = c.placement;
+      return { product: c.product, matrix: [0, 1, 2, 3].map((col) => m.slice(col * 4, col * 4 + 4)), name: c.name };
+    }),
+  }));
+  return wrapWasmCall("exportStepProducts", () => kernel.exportStepProducts(JSON.stringify(entries), root, fileName));
 }
 
 /** Exports multiple `Solid`s into a single binary STL containing the triangles of all bodies. */

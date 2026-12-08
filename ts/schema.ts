@@ -9,7 +9,7 @@ const STEP_ID = {
   type: "string",
   minLength: 1,
   description:
-    "Unique name of the body this step creates. Later steps refer to it (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`) and `outputs` lists it. Case-sensitive; a duplicate id is a validation error.",
+    "Unique name of the body (or group) this step creates. Later steps refer to it (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`) and `outputs` lists it. Case-sensitive; a duplicate id is a validation error.",
 } as const;
 
 const STEP_EXPECT = {
@@ -22,6 +22,14 @@ const TARGET_REF = {
   minLength: 1,
   description:
     "Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`.",
+} as const;
+
+/** `target` of the steps that also move or repeat a group (translate, rotate, mirror, align, stack, patterns). */
+const PLACED_REF = {
+  type: "string",
+  minLength: 1,
+  description:
+    "Id of an earlier body or group. A group moves as one: all its members, and the result is the moved group under this step's `id`. The earlier body or group stays unchanged and usable.",
 } as const;
 
 /** Example steps in the schema refer to these two bodies (see `docs/agent/references/operations.md`). */
@@ -73,7 +81,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "array",
       items: { type: "string", minLength: 1 },
       description:
-        "Ids of the bodies the recipe produces, in order (several for an assembly or a part with a separate lid). Default: the last step's id. Intermediate bodies are not output.",
+        "Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups).",
     },
   },
   definitions: {
@@ -803,7 +811,8 @@ export const CAD_RECIPE_SCHEMA = {
       ],
     },
     step: {
-      description: "One operation; `op` names it. Every step creates exactly one body named `id`.",
+      description:
+        "One operation; `op` names it. Every step creates exactly one body named `id`, except a `group` step and a placement or pattern of a group: they create a group.",
       oneOf: [
         {
           type: "object",
@@ -1453,13 +1462,13 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "target", "by"],
           additionalProperties: false,
-          description: "Moves a body.",
+          description: "Moves a body, or a group with all its members.",
           examples: [{ op: "translate", id: "raised", target: "base", by: [0, 0, 10] }],
           properties: {
             op: { const: "translate", description: "Translation." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
+            target: PLACED_REF,
             by: { $ref: "#/definitions/vec3Expr", description: "Offset `[dx, dy, dz]`, mm." },
           },
         },
@@ -1467,13 +1476,13 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["op", "id", "target", "axis", "angleDeg"],
           additionalProperties: false,
-          description: "Rotates a body about an axis through `origin` (right-hand rule: counter-clockwise seen from the axis tip).",
+          description: "Rotates a body or a group about an axis through `origin` (right-hand rule: counter-clockwise seen from the axis tip).",
           examples: [{ op: "rotate", id: "turned", target: "base", axis: [0, 0, 1], angleDeg: 45 }],
           properties: {
             op: { const: "rotate", description: "Rotation." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
+            target: PLACED_REF,
             axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction (non-zero)." },
             angleDeg: { $ref: "#/definitions/numExpr", description: "Angle in degrees." },
             origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
@@ -1499,7 +1508,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "normal"],
           additionalProperties: false,
           description:
-            "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half).",
+            "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image.",
           examples: [
             { op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] },
             { op: "mirror", id: "bothHalves", target: "base", normal: [1, 0, 0], origin: [20, 0, 0], keepOriginal: true },
@@ -1508,7 +1517,7 @@ export const CAD_RECIPE_SCHEMA = {
             op: { const: "mirror", description: "Mirror." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
+            target: PLACED_REF,
             normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
             origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the mirror plane." },
             keepOriginal: {
@@ -1523,14 +1532,14 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "to"],
           additionalProperties: false,
           description:
-            "Moves a body so its bounding box lines up with another body's per axis; axes left out are not moved.",
+            "Moves a body (or a group) so its bounding box lines up with another body's (or group's) per axis; axes left out are not moved.",
           examples: [{ op: "align", id: "onTop", target: "tool", to: "base", x: "center", y: "center", z: "after" }],
           properties: {
             op: { const: "align", description: "Bounding-box alignment." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
-            to: { type: "string", minLength: 1, description: "Id of the reference body (not moved)." },
+            target: PLACED_REF,
+            to: { type: "string", minLength: 1, description: "Id of the reference body or group (not moved)." },
             x: { $ref: "#/definitions/axisAlign", description: "Alignment along X." },
             y: { $ref: "#/definitions/axisAlign", description: "Alignment along Y." },
             z: { $ref: "#/definitions/axisAlign", description: "Alignment along Z." },
@@ -1546,14 +1555,14 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "on", "side"],
           additionalProperties: false,
           description:
-            "Places a body against one side of another (bounding boxes), centred on the other two axes by default.",
+            "Places a body (or a group) against one side of another (bounding boxes), centred on the other two axes by default.",
           examples: [{ op: "stack", id: "stacked", target: "tool", on: "base", side: "top", offset: -0.5 }],
           properties: {
             op: { const: "stack", description: "Stacking." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
-            on: { type: "string", minLength: 1, description: "Id of the body to stack on (not moved)." },
+            target: PLACED_REF,
+            on: { type: "string", minLength: 1, description: "Id of the body or group to stack on (not moved)." },
             side: { $ref: "#/definitions/stackSide", description: "Side of `on` to place against." },
             offset: {
               $ref: "#/definitions/numExpr",
@@ -1580,13 +1589,13 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "count", "step"],
           additionalProperties: false,
           description:
-            "Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter.",
+            "Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter. Of a group: the copies stay separate parts (instances; STEP writes the group once, the BOM counts it), and the result is a group of them.",
           examples: [{ op: "patternLinear", id: "row", target: "tool", count: 3, step: [-12, 0, 0] }],
           properties: {
             op: { const: "patternLinear", description: "Linear pattern." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
+            target: PLACED_REF,
             count: { $ref: "#/definitions/numExpr", description: "Copies along `step`, >= 1 (rounded)." },
             step: { $ref: "#/definitions/vec3Expr", description: "Offset between neighbouring copies, mm." },
             count2: {
@@ -1606,7 +1615,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "count"],
           additionalProperties: false,
           description:
-            "Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two.",
+            "Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two. Of a group: separate instances, as with `patternLinear`.",
           examples: [
             { op: "patternCircular", id: "ringOfHoles", target: "tool", count: 4 },
             { op: "patternCircular", id: "fan", target: "tool", count: 3, endAngleDeg: 180 },
@@ -1615,7 +1624,7 @@ export const CAD_RECIPE_SCHEMA = {
             op: { const: "patternCircular", description: "Circular pattern." },
             id: STEP_ID,
             expect: STEP_EXPECT,
-            target: TARGET_REF,
+            target: PLACED_REF,
             count: { $ref: "#/definitions/numExpr", description: "Number of copies including the original, >= 1 (rounded)." },
             axis: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Rotation axis." },
             origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
@@ -1832,6 +1841,34 @@ export const CAD_RECIPE_SCHEMA = {
                 "Body name in exports. It stays through later steps. An output without a name given on purpose (here, or a part's or text's own name such as `HeatSetBoss_M3`, `Text_V1`) is named by its id in `outputs`.",
             },
             color: { $ref: "#/definitions/colorSpec", description: "Display colour." },
+          },
+        },
+        {
+          type: "object",
+          required: ["op", "id", "members"],
+          additionalProperties: false,
+          description:
+            "Collects bodies and groups into a group: a sub-assembly that moves as one (`translate`, `rotate`, `mirror`, `align`, `stack` take a group and move every member), repeats as separate parts (`patternLinear` / `patternCircular` of a group) and exports as an assembly (`outputs`). The members stay separate parts and keep their names; nothing is joined. Build each part where it sits, group them, then place the group.",
+          examples: [{ op: "group", id: "parts", members: ["base", "tool"], name: "Base with pin" }],
+          properties: {
+            op: { const: "group", description: "Group of parts." },
+            id: STEP_ID,
+            expect: {
+              $ref: "#/definitions/stepExpect",
+              description: "What the group measures: bounding box over all its bodies, volume and solids summed.",
+            },
+            members: {
+              type: "array",
+              minItems: 1,
+              items: { type: "string", minLength: 1 },
+              description:
+                "Ids of earlier bodies and groups, in order. A body can be in a group only once (also not through a nested group); it may be in two groups as long as only one of them is output.",
+            },
+            name: {
+              type: "string",
+              minLength: 1,
+              description: "Name of the group (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: its id.",
+            },
           },
         },
         {
@@ -2155,6 +2192,9 @@ function collectStepRefs(step: Record<string, unknown>): string[] {
   if (op === "union" && Array.isArray(step.bodies)) {
     return step.bodies.filter((x): x is string => typeof x === "string");
   }
+  if (op === "group" && Array.isArray(step.members)) {
+    return step.members.filter((x): x is string => typeof x === "string");
+  }
   if (op === "subtract") {
     const refs: string[] = [];
     if (typeof step.target === "string") refs.push(step.target);
@@ -2288,6 +2328,96 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   return issues;
 }
 
+/** Steps that move or repeat a group when their `target` is one (their result is then a group). */
+const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set([
+  "translate",
+  "rotate",
+  "mirror",
+  "align",
+  "stack",
+  "patternLinear",
+  "patternCircular",
+]);
+
+/**
+ * Which steps make groups and which bodies each contains, and the rules on them: a body
+ * operation does not take a group, a group holds a body once, and no body is output twice.
+ * Members and references must be earlier steps (checked with the other references), so a group
+ * can't contain itself.
+ */
+function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidationIssue[] {
+  const issues: RecipeValidationIssue[] = [];
+  /** The bodies (by step id) of each group-valued step. */
+  const groupBodies = new Map<string, Set<string>>();
+  const bodiesOf = (id: string): Set<string> => groupBodies.get(id) ?? new Set([id]);
+  steps.forEach((raw, i) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const step = raw as Record<string, unknown>;
+    const id = typeof step.id === "string" ? step.id : undefined;
+    const path = `$.steps[${i}]`;
+    if (step.op === "group") {
+      const members = Array.isArray(step.members) ? step.members.filter((m): m is string => typeof m === "string") : [];
+      const seen = new Map<string, string>();
+      for (const m of members) {
+        for (const body of bodiesOf(m)) {
+          const first = seen.get(body);
+          if (first !== undefined) {
+            const where = (x: string) => (x === body ? "directly" : `through group "${x}"`);
+            issues.push({
+              path: `${path}.members`,
+              message: `Group "${id ?? i}" holds body "${body}" twice (${where(first)} and ${where(m)}); a body is in a group once`,
+            });
+          } else {
+            seen.set(body, m);
+          }
+        }
+      }
+      if (id !== undefined) groupBodies.set(id, new Set(seen.keys()));
+      return;
+    }
+    const target = typeof step.target === "string" ? step.target : undefined;
+    if (GROUP_PLACEMENT_OPS.has(String(step.op)) && target !== undefined && groupBodies.has(target)) {
+      if (id !== undefined) groupBodies.set(id, groupBodies.get(target) as Set<string>);
+      return;
+    }
+    // A body step: every body it reads must be a body (align `to` and stack `on` may be groups)
+    const references = new Set(
+      collectStepRefs(step).filter(
+        (r) => !((step.op === "align" && r === step.to) || (step.op === "stack" && r === step.on)) || r === target,
+      ),
+    );
+    for (const r of references) {
+      if (groupBodies.has(r)) {
+        issues.push({
+          path,
+          message: `Step "${id ?? i}" (${String(step.op)}) needs a body, but "${r}" is a group. A group can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular), used as align \`to\` / stack \`on\`, grouped and output; body operations take its members (change a member before the \`group\` step)`,
+        });
+      }
+    }
+  });
+  if (Array.isArray(outputs)) {
+    const seen = new Map<string, string>();
+    outputs.forEach((out, i) => {
+      if (typeof out !== "string") return;
+      for (const body of bodiesOf(out)) {
+        const first = seen.get(body);
+        // The same body listed twice by itself is allowed (as before groups); through a group it
+        // is most likely a part forgotten in the group or output with it
+        if (first !== undefined && !(first === body && out === body)) {
+          const where = (x: string) => (x === body ? `as "${x}"` : `in group "${x}"`);
+          issues.push({
+            path: `$.outputs[${i}]`,
+            message: `Body "${body}" would be output twice (${where(first)} and ${where(out)}); output it once, alone or in one group`,
+          });
+        } else if (first === undefined) {
+          seen.set(body, out);
+        }
+      }
+    });
+  }
+  return issues;
+}
+
 export function validateRecipe(input: unknown): RecipeValidationResult {
   const errors: RecipeValidationIssue[] = [];
   validateNode(CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, input, "$", errors);
@@ -2320,13 +2450,14 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
           defined.add(stepObj.id);
         }
       }
+      errors.push(...groupRules(rec.steps, rec.outputs));
       if (Array.isArray(rec.outputs)) {
         for (let i = 0; i < rec.outputs.length; i++) {
           const outId = rec.outputs[i];
           if (typeof outId === "string" && !defined.has(outId)) {
             errors.push({
               path: `$.outputs[${i}]`,
-              message: `Output references unknown body "${outId}"`,
+              message: `Output references unknown body or group "${outId}"`,
             });
           }
         }

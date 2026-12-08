@@ -6,6 +6,7 @@ import {
   type MaterialName,
   type ReferenceReport,
 } from "./analyze.js";
+import { export3mfTree, exportGlbTree, exportStepTree, type OutputNode } from "./assembly.js";
 import { type DiffMetrics, diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
 import {
@@ -152,6 +153,11 @@ export type WorkerResponse =
       exported?: Uint8Array | string;
       /** Per-step trace, when the request set `includeStepTrace`. */
       stepTrace?: StepTraceEntry[];
+      /**
+       * The outputs as a tree (`runRecipe` only): groups with their bodies; a body node's
+       * `index` points into `bodies` (unless a step preview replaced them).
+       */
+      tree?: OutputNode[];
       /** Set when the request previewed a step (`previewStepId`). */
       preview?: WorkerPreviewInfo;
     }
@@ -175,6 +181,8 @@ async function packSolids(
     exportFormat?: ExportFormat;
     svg?: SvgExportOptions;
     exportSolids?: readonly Solid[];
+    /** The output tree of `exportSolids`: STEP, 3MF and GLB keep its groups. */
+    exportTree?: readonly OutputNode[];
   },
   checkpoint: () => Promise<void>,
 ): Promise<{ bodies: WorkerBodyOutput[]; exported?: Uint8Array | string; transfer: Transferable[] }> {
@@ -192,15 +200,22 @@ async function packSolids(
 
   if (options.exportFormat) await checkpoint();
   const out = options.exportSolids ?? solids;
+  const tree = options.exportTree;
   let exported: Uint8Array | string | undefined;
   if (options.exportFormat === "step") {
-    exported = exportStepAssembly(out, `${options.baseName}.step`);
+    exported = tree
+      ? exportStepTree(out, tree, `${options.baseName}.step`)
+      : exportStepAssembly(out, `${options.baseName}.step`);
   } else if (options.exportFormat === "stl" && out.length > 0) {
     exported = exportStlAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "3mf") {
-    exported = export3mfAssembly(out, options.chordTolerance);
+    exported = tree
+      ? export3mfTree(out, tree, options.chordTolerance)
+      : export3mfAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "glb") {
-    exported = exportGlbAssembly(out, { chordTolerance: options.chordTolerance });
+    exported = tree
+      ? exportGlbTree(out, tree, { chordTolerance: options.chordTolerance })
+      : exportGlbAssembly(out, { chordTolerance: options.chordTolerance });
   } else if (options.exportFormat === "svg" && out.length > 0) {
     const { view = "drawing", direction, up, showHidden, dimensions } = options.svg ?? {};
     exported =
@@ -241,6 +256,14 @@ function previewBodies(
   mode: "solid" | "delta",
 ): { solids: Solid[]; preview: WorkerPreviewInfo; diff?: DiffMetrics; dispose: () => void } {
   const { base, reason } = stepDeltaBase(recipe, stepId);
+  // A group step shows the group's bodies
+  if (Object.hasOwn(res.groups, stepId)) {
+    return {
+      solids: res.groups[stepId].bodies,
+      preview: { stepId, mode: "solid", ...(mode === "delta" ? { note: reason ?? `step "${stepId}" makes a group, which has no delta` } : {}) },
+      dispose: () => {},
+    };
+  }
   const body = res.solids[stepId];
   if (mode === "delta" && base !== undefined) {
     const delta = diffSolids(res.solids[base], body);
@@ -313,18 +336,20 @@ export function startCadWorker(wasmUrl?: string | URL): void {
               exportFormat: req.exportFormat,
               svg: req.svg,
               exportSolids: res.outputs,
+              exportTree: res.tree,
             },
             checkpoint,
           );
           if (req.includeAnalysis) await checkpoint();
           const analysis = req.includeAnalysis
-            ? analyzeAssembly(res.outputs, { material: req.material })
+            ? analyzeAssembly(res.outputs, { material: req.material, tree: res.tree })
             : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
             params: res.params,
             bodies,
+            tree: res.tree,
             summary: res.summary,
             analysis,
             cacheStats: res.cacheStats,

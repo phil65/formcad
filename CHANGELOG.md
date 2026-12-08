@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.10.1] - 2026-12-08
 
 ### Fixed
 - Bundlers (Turbopack, webpack, Vite) failed on a browser build that imports formcad (`Can't resolve '../native/formcad-unknown-unknown.node'`): the native addon's paths were `new URL("../native/…", import.meta.url)`, which bundlers treat as files to bundle. They are plain paths built at run time now (0.9.0 and 0.10.0 are affected).

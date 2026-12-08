@@ -59,6 +59,7 @@ cost) across runs only where the difference is clear.
 | `haiku-warnings` | 0.8.1 (solidcore baa8e4c) | server | Haiku again, with the through-wall warning and the `hole` `depth` hint |
 | `haiku-0.9` | 0.9.0 | server | Haiku on six tasks: the three new ones (bracket, axle-wheels, sliding-lid) added |
 | `haiku-trace` | 0.9.0 + step trace, `expect` | server | Haiku again: `build_recipe` takes `trace`, steps take `expect` |
+| `haiku-expect` | 0.10.1 + trace on by default (88f9aa0) | server | Haiku again, the short guide mentions `expect` and `trace` |
 
 The graders got stricter after the baseline (probes just outside and inside each hole wall, the
 boss holes and the lid's lip): `regrade.ts` grades older runs with them.
@@ -143,3 +144,20 @@ time here. With one run per task that is noise: no task needed the trace to pass
 pass every check. What this run shows is that the trace costs little (one line per step) and that
 an agent reads it when it has it.
 
+### `expect` in the short guide (`haiku-expect`)
+
+| | haiku-trace | haiku-expect |
+| --- | --- | --- |
+| Tasks passed / checks | 6/6, 204/204 | 5/6, 202/204 |
+| Tasks with `expect` | 0/6 | 5/6 |
+| Builds (failed) | 6 (0) | 10 (0) |
+| Tokens | 387,061 | 569,115 |
+| Time | 171 s | 307 s |
+
+With `expect` in `CAD_AGENT_GUIDE`, Haiku wrote it in five of six tasks (all but the enclosure),
+mostly `size` with parameter expressions on the main parts. No `expect` warning fired: every
+expected size was right. The one failure is the placement drift from haiku-0.9 again: the
+axle-wheels wheels were moved by `±36` instead of an `axleLength` expression, so they stayed put
+when the axle grew (39/41). `expect` checks a step's size and volume, not where it sits, so it can't
+catch this. The extra builds and tokens are patch builds in plate, bracket and sliding-lid (two
+four-view previews in the sliding lid), noise at one run per task.

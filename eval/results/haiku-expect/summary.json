@@ -1,0 +1,173 @@
+{
+  "label": "haiku-expect",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "plate",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Mounting plate with holes and a pocket",
+      "pass": true,
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[pocket,loopSpec,extrude,hole]"
+      ],
+      "promptTokens": 82044,
+      "completionTokens": 2538,
+      "costUsd": null,
+      "seconds": 19.4
+    },
+    {
+      "id": "enclosure",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Open enclosure with a side hole and screw bosses",
+      "pass": true,
+      "checksPassed": 48,
+      "checksTotal": 48,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,cylinder,shell,hole,union,subtract,fillet]"
+      ],
+      "promptTokens": 58461,
+      "completionTokens": 4104,
+      "costUsd": null,
+      "seconds": 29.2
+    },
+    {
+      "id": "box-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box and fitting lid as two parts",
+      "pass": true,
+      "checksPassed": 28,
+      "checksTotal": 28,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,translate,subtract,union,extrude,profileSpec,loopSpec]"
+      ],
+      "promptTokens": 57156,
+      "completionTokens": 3955,
+      "costUsd": null,
+      "seconds": 21.7
+    },
+    {
+      "id": "bracket",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "L-bracket with rounded bends and holes",
+      "pass": true,
+      "checksPassed": 29,
+      "checksTotal": 29,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[hole,fillet,extrude]"
+      ],
+      "promptTokens": 92031,
+      "completionTokens": 7563,
+      "costUsd": null,
+      "seconds": 41.1
+    },
+    {
+      "id": "axle-wheels",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Axle with two wheels as three parts",
+      "pass": false,
+      "checksPassed": 39,
+      "checksTotal": 41,
+      "failedChecks": [
+        {
+          "name": "changed: left wheel: bounds [-50, -25, 0] .. [-42, 25, 50]",
+          "detail": "got [-40, -25, 0] .. [-32, 25, 50]"
+        },
+        {
+          "name": "changed: right wheel: bounds [42, -25, 0] .. [50, 25, 50]",
+          "detail": "got [32, -25, 0] .. [40, 25, 50]"
+        }
+      ],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,subtract,chamfer,patternCircular,translate,rotate,style,edgeSelector]"
+      ],
+      "promptTokens": 63926,
+      "completionTokens": 6161,
+      "costUsd": null,
+      "seconds": 47.3
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Box with a sliding lid in grooves",
+      "pass": true,
+      "checksPassed": 36,
+      "checksTotal": 36,
+      "failedChecks": [],
+      "stopped": "done",
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 3
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,union]"
+      ],
+      "promptTokens": 160971,
+      "completionTokens": 30205,
+      "costUsd": null,
+      "seconds": 147.8
+    }
+  ]
+}

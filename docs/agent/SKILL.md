@@ -44,6 +44,8 @@ Node 20+ (`npx formcad ...`) or Bun (`bunx formcad ...`):
 
 ```sh
 formcad validate part.cad.json              # schema + references, no geometry; exit 1 on errors
+formcad outline part.cad.json               # one line per param and step: line, reads, uses, read by (no build)
+formcad outline part.cad.json --focus holes # what a step (or param) depends on and every step and output it changes
 formcad build part.cad.json                 # build, print the summary
 formcad build part.cad.json --param w=80    # override declared params (repeatable)
 formcad build part.cad.json -o part.step    # also .3mf .stl .glb .svg (4-view drawing) .png (4-view preview) .apng (turntable)

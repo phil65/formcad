@@ -78,6 +78,15 @@ export {
   type ParamCheckOptions,
   type ParamCheckResult,
 } from "./param-check.js";
+export {
+  formatRecipeOutline,
+  type OutlineFocus,
+  type OutlineOptions,
+  type OutlineParam,
+  type OutlineStep,
+  outlineRecipe,
+  type RecipeOutline,
+} from "./outline.js";
 export { buildFilletedPolygonSegments, type CornerPoint, Path2DBuilder } from "./path2d.js";
 export {
   bearing,

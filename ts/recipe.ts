@@ -48,6 +48,7 @@ import {
 } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe } from "./schema.js";
+import { didYouMean } from "./suggest.js";
 import { planeFromOriginNormal } from "./workplane.js";
 import type {
   BoundsInfo,
@@ -711,7 +712,7 @@ export function evalNumber(expr: NumExpr, params: Record<string, number>): numbe
       if (src[pos] === "(") {
         const fn = Object.hasOwn(MATH_FUNCS, name) ? MATH_FUNCS[name] : undefined;
         if (!fn) {
-          throw new ValidationError(`Unknown function "${name}" in expression "${expr}"`, {
+          throw new ValidationError(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, Object.keys(MATH_FUNCS))}`, {
             op: "evalNumber",
           });
         }
@@ -739,9 +740,12 @@ export function evalNumber(expr: NumExpr, params: Record<string, number>): numbe
       }
       if (Object.hasOwn(params, name)) return params[name];
       if (Object.hasOwn(MATH_CONSTS, name)) return MATH_CONSTS[name];
-      throw new ValidationError(`Unknown parameter "${name}" in expression "${expr}"`, {
-        op: "evalNumber",
-      });
+      throw new ValidationError(
+        `Unknown parameter "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(params), ...Object.keys(MATH_CONSTS)])}`,
+        {
+          op: "evalNumber",
+        },
+      );
     }
     throw new ValidationError(`Unexpected token at ${pos} in expression "${expr}"`, {
       op: "evalNumber",

@@ -4,6 +4,7 @@
  * @module formcad/schema
  */
 import { ValidationError } from "./errors.js";
+import { didYouMean, suggestName } from "./suggest.js";
 import type { CadRecipe } from "./recipe.js";
 
 /** Current `CadRecipe` schema version. */
@@ -1974,6 +1975,17 @@ function resolveRef(root: JsonSchemaNode, ref: string): JsonSchemaNode {
 }
 
 /** A short name for one allowed form of a field, for messages. */
+/** The plain strings a set of forms accepts (`enum` and `const` values), for "did you mean". */
+function stringChoices(root: JsonSchemaNode, nodes: readonly JsonSchemaNode[]): string[] {
+  const out: string[] = [];
+  for (let node of nodes) {
+    if (node.$ref) node = resolveRef(root, node.$ref);
+    for (const x of node.enum ?? []) if (typeof x === "string") out.push(x);
+    if (typeof node.const === "string") out.push(node.const);
+  }
+  return out;
+}
+
 function formName(root: JsonSchemaNode, node: JsonSchemaNode): string {
   const n = node.$ref ? resolveRef(root, node.$ref) : node;
   const ref = node.$ref?.split("/").pop();
@@ -2065,9 +2077,11 @@ function validateNode(
             return;
           }
           if (matched.length === 0 && candidates.every((c) => c.properties?.[disc]?.const !== undefined)) {
+            const names = candidates.map((c) => String(c.properties?.[disc]?.const));
+            const hint = didYouMean(obj[disc] as string, names) || `; one of: ${names.join(", ")}`;
             out.push({
               path: `${path}.${disc}`,
-              message: `Unknown ${disc} "${String(obj[disc])}"`,
+              message: `Unknown ${disc} "${String(obj[disc])}"${hint}`,
             });
             return;
           }
@@ -2108,7 +2122,8 @@ function validateNode(
     } else if (best) {
       // No form has the right shape: name them all
       const forms = candidates.map((c) => formName(root, c));
-      out.push({ path, message: `Expected ${forms.join(", or ")}; got ${describeValue(val)}` });
+      const hint = typeof val === "string" ? didYouMean(val, stringChoices(root, candidates)) : "";
+      out.push({ path, message: `Expected ${forms.join(", or ")}; got ${describeValue(val)}${hint}` });
     }
     return;
   }
@@ -2124,7 +2139,9 @@ function validateNode(
     if (!node.enum.includes(val)) {
       out.push({
         path,
-        message: `Expected one of [${node.enum.map((x) => JSON.stringify(x)).join(", ")}], got ${JSON.stringify(val)}`,
+        message: `Expected one of [${node.enum.map((x) => JSON.stringify(x)).join(", ")}], got ${JSON.stringify(val)}${
+          typeof val === "string" ? didYouMean(val, node.enum.filter((x): x is string => typeof x === "string")) : ""
+        }`,
       });
     }
     return;
@@ -2178,11 +2195,21 @@ function validateNode(
 
   if (val !== null && typeof val === "object" && !Array.isArray(val)) {
     const obj = val as Record<string, unknown>;
-    if (node.required) {
-      for (const key of node.required) {
-        if (!Object.hasOwn(obj, key) || obj[key] === undefined) {
-          out.push({ path: `${path}.${key}`, message: `Missing required property "${key}"` });
-        }
+    const known = Object.keys(node.properties ?? {});
+    const missing = (node.required ?? []).filter((key) => !Object.hasOwn(obj, key) || obj[key] === undefined);
+    // A typo of a required field is one issue ("sizee": did you mean "size"?), not two
+    const typoOf = new Map<string, string>();
+    if (node.additionalProperties === false) {
+      for (const [k, v] of Object.entries(obj)) {
+        if (v === undefined || node.properties?.[k]) continue;
+        const s = suggestName(k, missing) ?? suggestName(k, known);
+        if (s !== undefined) typoOf.set(k, s);
+      }
+    }
+    const covered = new Set(typoOf.values());
+    for (const key of missing) {
+      if (!covered.has(key)) {
+        out.push({ path: `${path}.${key}`, message: `Missing required property "${key}"` });
       }
     }
     for (const [k, v] of Object.entries(obj)) {
@@ -2191,7 +2218,10 @@ function validateNode(
       if (propSchema) {
         validateNode(root, propSchema, v, `${path}.${k}`, out);
       } else if (node.additionalProperties === false) {
-        out.push({ path: `${path}.${k}`, message: `Unknown property "${k}"` });
+        const s = typoOf.get(k);
+        const hint =
+          s !== undefined ? ` (did you mean "${s}"?)` : known.length ? `; the fields are: ${known.join(", ")}` : "";
+        out.push({ path: `${path}.${k}`, message: `Unknown property "${k}"${hint}` });
       } else if (node.additionalProperties && typeof node.additionalProperties === "object") {
         validateNode(root, node.additionalProperties, v, `${path}.${k}`, out);
       }

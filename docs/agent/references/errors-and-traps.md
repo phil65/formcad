@@ -28,8 +28,8 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 | Message | Cause |
 | --- | --- |
-| `$.steps[3].op: Unknown op "fillets"` | Operation name typo; the 34 names are in [operations.md](operations.md) |
-| `$.steps[0].sizes: Unknown property "sizes"` | Field typo (often together with `Missing required property "size"`) |
+| `$.steps[3].op: Unknown op "fillets" (did you mean "fillet"?)` | Operation name typo: use the name it suggests; without a close name the message lists every op ([operations.md](operations.md)) |
+| `$.steps[0].sizes: Unknown property "sizes" (did you mean "size"?)` | Field typo; a typo of a required field is this one issue. Without a close name: `Unknown property "note"; the fields are: op, id, ...` |
 | `$.steps[2]: Step "cut" references unknown body "plate2"` | Id typo, or the referenced step comes later |
 | `$.steps[4].id: Duplicate step id "body"` | Two steps with one id |
 | `$.outputs[0]: Output references unknown body "lid"` | `outputs` names a missing id |
@@ -46,9 +46,9 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 | Message | Cause and fix |
 | --- | --- |
-| `Unknown parameter "w" in expression "w / 2"` | Not in `params`, or a case mismatch (the order of `params` does not matter) |
+| `Unknown parameter "widht" in expression "widht / 2" (did you mean "width"?)` | Not in `params`, a typo or a case mismatch (the order of `params` does not matter) |
 | `Parameter cycle: a -> b -> a` | Params that depend on each other in a circle |
-| `Unknown function "log" in expression ...` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) exist |
+| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) exist |
 | `Trailing characters at 3 in expression "10 mm"` | Units, `^`, implicit multiplication (`2w`) or another unsupported token |
 | `Division by zero in expression "w / n"` | A divisor param is 0 |
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |

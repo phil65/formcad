@@ -7,9 +7,11 @@ import {
   CAD_RECIPE_SCHEMA,
   collectRecipeAssets,
   diffSolids,
+  formatRecipeOutline,
   importStep,
   init,
   inspectReference,
+  outlineRecipe,
   type RenderViewName,
   renderSolidDiffPng,
   runRecipe,
@@ -28,6 +30,7 @@ function usage(): string {
     "  formcad diff <before.json|step> <after.json|step> [-o <diff.png>] [--before-param k=v] [--after-param k=v] [--layout single|four-view|six-view] [--view iso|front|top|...] [--json]",
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  formcad validate <recipe.json>",
+    "  formcad outline <recipe.json> [--focus <step id|param>] [--json]",
     "  formcad mcp",
     "  formcad schema",
   ].join("\n");
@@ -52,6 +55,7 @@ function parseFlags(args: string[]) {
   let view: RenderViewName | undefined;
   let inspect = false;
   let asJson = false;
+  let focus: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -76,6 +80,9 @@ function parseFlags(args: string[]) {
       view = args[++i] as RenderViewName;
     } else if (a === "--inspect") {
       inspect = true;
+    } else if (a === "--focus") {
+      focus = args[++i];
+      if (!focus) throw new Error("--focus needs a step id or a param name");
     } else if (a === "--json") {
       asJson = true;
     } else if (a === "-h" || a === "--help") {
@@ -85,7 +92,7 @@ function parseFlags(args: string[]) {
       positional.push(a);
     }
   }
-  return { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson };
+  return { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson, focus };
 }
 
 async function loadInput(filePath: string, params: Record<string, number>) {
@@ -159,7 +166,7 @@ async function main() {
     return;
   }
 
-  const { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson } =
+  const { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson, focus } =
     parseFlags(rest);
   const inputPath = positional[0];
   if (!inputPath) {
@@ -176,6 +183,13 @@ async function main() {
       process.exit(1);
     }
     console.log(`Valid FormCAD recipe: ${inputPath}`);
+    return;
+  }
+
+  if (cmd === "outline") {
+    const text = await fs.readFile(inputPath, "utf8");
+    const outline = outlineRecipe(JSON.parse(text), { source: text, focus });
+    console.log(asJson ? JSON.stringify(outline, null, 2) : formatRecipeOutline(outline));
     return;
   }
 

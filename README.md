@@ -35,7 +35,7 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 - **Headless shaded 3D PNG & turntable APNG renderer (`formcad/render`):** zero-browser, zero-GPU Z-buffered software rasterizer generating shaded single/4-view/6-view PNG contact sheets, B-Rep face-ID labels (`F0`, `F1`…), overhang heatmaps, cutaway `sectionPlane` renders, side-by-side variant sheets, and 360° animated APNGs.
 - **Built-in multi-op MCP server (`formcad mcp`):** zero-dependency stdio MCP server with stateful `modelId` + incremental `patches`, inline shaded PNG image previews, `compare_variants` parameter sweeps, `render_preview_png`, `render_drawing_svg`, `export_model`, and `inspect_step` — combine build + DFM + preview + measurements + multi-file exports in a single tool call.
 - **Agent manual & prompts:** a complete agent manual in [`docs/agent/`](docs/agent/SKILL.md) (an Agent Skill: workflow plus references for every operation, profile, selector, standard part and error, with worked examples that the test suite builds), exported as `formcad/agent-docs`; the short `CAD_MODELING_GUIDE` (how to write recipes, for any system prompt), `CAD_MCP_WORKFLOW_GUIDE` (how to use the MCP tools) and `CAD_AGENT_GUIDE` (both; the MCP server's instructions).
-- **CLI** (`formcad build | inspect | validate | mcp | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, parameter overrides, MCP hosting, and CI pipelines.
+- **CLI** (`formcad build | inspect | validate | outline | mcp | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, a recipe's outline and what a change reaches, parameter overrides, MCP hosting, and CI pipelines.
 
 ## Quick Start
 
@@ -98,6 +98,7 @@ res.dispose();
 
 ```sh
 formcad validate part.cad.json
+formcad outline part.cad.json --focus wall   # what a step or param reaches, no build
 formcad build part.cad.json -o part.step --param size=80
 formcad build part.cad.json -o drawing.svg
 formcad inspect part.step --json

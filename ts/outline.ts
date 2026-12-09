@@ -1,0 +1,287 @@
+/**
+ * A recipe's outline without building it: its params and steps, what each step reads and uses,
+ * and what reads it. For finding your way in a large recipe, and for what a change reaches
+ * (`focus`): the steps that depend on a step or param, directly and further on.
+ */
+import { type CadRecipe, type RecipeStep, stepDependencies } from "./recipe.js";
+
+export interface OutlineParam {
+  name: string;
+  /** The value as written: a number or an expression. */
+  value: number | string;
+  /** The params whose expressions use it. */
+  usedByParams: string[];
+  /** The steps whose fields use it (directly, not through another param). */
+  usedBySteps: string[];
+}
+
+export interface OutlineStep {
+  /** Position in `steps`, from 0. */
+  index: number;
+  id: string;
+  op: string;
+  /** The step's `name`, when it has one. */
+  name?: string;
+  /** 1-based line of the step's `"id"` in `source`, when a source was given. */
+  line?: number;
+  /** The steps it reads (`target`, `bodies`, `tool`, `members`, ...). */
+  reads: string[];
+  /** The params its fields use by name. */
+  params: string[];
+  /** The steps that read it. */
+  readBy: string[];
+}
+
+export interface OutlineFocus {
+  /** The step id or param name asked for. */
+  name: string;
+  kind: "step" | "param";
+  /** For a step: every step it depends on, directly and further back, in step order. */
+  dependsOn: string[];
+  /** Every step it reaches: for a step, the steps that read it and further on; for a param, the
+   * steps that use it, directly or through other params, and further on. In step order. */
+  affects: string[];
+  /** For a param: the params that use it, directly or through other params. */
+  affectsParams: string[];
+  /** The outputs among `affects` (and the step itself). */
+  affectsOutputs: string[];
+}
+
+export interface RecipeOutline {
+  name?: string;
+  params: OutlineParam[];
+  steps: OutlineStep[];
+  /** `outputs` as given, or the last step's id. */
+  outputs: string[];
+  /** Whether `outputs` was given (otherwise the last step is the output). */
+  outputsGiven: boolean;
+  focus?: OutlineFocus;
+}
+
+export interface OutlineOptions {
+  /** A step id or param name: adds `focus`, what it depends on and what it reaches. */
+  focus?: string;
+  /** The recipe's JSON text: adds each step's `line`. */
+  source?: string;
+}
+
+/** Keys whose strings are names or text, not expressions. */
+const NON_EXPRESSION_KEYS = new Set(["op", "id", "name", "text", "asset", "color", "bodyName", "kind", "font"]);
+
+/** The fields of a step that name other steps (`target: "plate"`), not expressions. */
+const REFERENCE_KEYS = new Set(["target", "bodies", "tool", "a", "b", "to", "on", "members"]);
+
+/** The identifiers in a step's (or a value's) expression strings that are params. */
+function paramsUsed(value: unknown, params: ReadonlySet<string>, out: Set<string>, key?: string): void {
+  if (typeof value === "string") {
+    if (key !== undefined && NON_EXPRESSION_KEYS.has(key)) return;
+    for (const m of value.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) if (params.has(m[0])) out.add(m[0]);
+  } else if (Array.isArray(value)) {
+    for (const v of value) paramsUsed(v, params, out, key);
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) paramsUsed(v, params, out, k);
+  }
+}
+
+function safeDependencies(step: RecipeStep): string[] {
+  try {
+    return stepDependencies(step).filter((d): d is string => typeof d === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Where each step's `"id": "<id>"` is in the source (the first match). */
+function stepLines(source: string, ids: readonly string[]): Map<string, number> {
+  const lines = new Map<string, number>();
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) if (source[i] === "\n") starts.push(i + 1);
+  const lineAt = (offset: number) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+  for (const id of ids) {
+    const re = new RegExp(`"id"\\s*:\\s*${JSON.stringify(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+    const m = re.exec(source);
+    if (m) lines.set(id, lineAt(m.index));
+  }
+  return lines;
+}
+
+/** The outline of a recipe (see the module comment). Needs no build and no engine. */
+export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): RecipeOutline {
+  const paramEntries = Object.entries(recipe.params ?? {});
+  const paramNames = new Set(paramEntries.map(([n]) => n));
+  const steps = (recipe.steps ?? []) as RecipeStep[];
+  const ids = steps.map((s) => String(s.id));
+  const lines = options.source !== undefined ? stepLines(options.source, ids) : undefined;
+
+  const known = new Set(ids);
+  const paramUses = new Map<string, Set<string>>(); // param -> params it uses
+  for (const [name, value] of paramEntries) {
+    const used = new Set<string>();
+    paramsUsed(value, paramNames, used);
+    used.delete(name);
+    paramUses.set(name, used);
+  }
+
+  const outlineSteps: OutlineStep[] = steps.map((step, index) => {
+    const used = new Set<string>();
+    for (const [k, v] of Object.entries(step)) if (!REFERENCE_KEYS.has(k)) paramsUsed(v, paramNames, used, k);
+    const name = (step as { name?: unknown }).name;
+    const line = lines?.get(ids[index]);
+    return {
+      index,
+      id: ids[index],
+      op: String(step.op),
+      ...(typeof name === "string" ? { name } : {}),
+      ...(line !== undefined ? { line } : {}),
+      reads: [...new Set(safeDependencies(step))].filter((d) => known.has(d)),
+      params: [...used].sort(),
+      readBy: [],
+    };
+  });
+  const byId = new Map(outlineSteps.map((s) => [s.id, s]));
+  for (const s of outlineSteps) for (const r of s.reads) byId.get(r)?.readBy.push(s.id);
+
+  const params: OutlineParam[] = paramEntries.map(([name, value]) => ({
+    name,
+    value: value as number | string,
+    usedByParams: paramEntries.filter(([other]) => paramUses.get(other)?.has(name)).map(([other]) => other),
+    usedBySteps: outlineSteps.filter((s) => s.params.includes(name)).map((s) => s.id),
+  }));
+
+  const outputsGiven = Array.isArray(recipe.outputs) && recipe.outputs.length > 0;
+  const outputs = outputsGiven
+    ? (recipe.outputs as unknown[]).map(String)
+    : ids.length
+      ? [ids[ids.length - 1]]
+      : [];
+
+  const outline: RecipeOutline = {
+    ...(recipe.name ? { name: recipe.name } : {}),
+    params,
+    steps: outlineSteps,
+    outputs,
+    outputsGiven,
+  };
+  if (options.focus !== undefined) outline.focus = focusOf(outline, options.focus);
+  return outline;
+}
+
+function focusOf(outline: RecipeOutline, name: string): OutlineFocus {
+  const byId = new Map(outline.steps.map((s) => [s.id, s]));
+  const order = (set: Set<string>) => outline.steps.filter((s) => set.has(s.id)).map((s) => s.id);
+  const reach = (start: Iterable<string>): Set<string> => {
+    const seen = new Set<string>();
+    const todo = [...start];
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      todo.push(...(byId.get(id)?.readBy ?? []));
+    }
+    return seen;
+  };
+
+  const step = byId.get(name);
+  if (step) {
+    const back = new Set<string>();
+    const todo = [...step.reads];
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (back.has(id)) continue;
+      back.add(id);
+      todo.push(...(byId.get(id)?.reads ?? []));
+    }
+    const forward = reach(step.readBy);
+    const withSelf = new Set([...forward, name]);
+    return {
+      name,
+      kind: "step",
+      dependsOn: order(back),
+      affects: order(forward),
+      affectsParams: [],
+      affectsOutputs: outline.outputs.filter((o) => withSelf.has(o)),
+    };
+  }
+
+  const param = outline.params.find((p) => p.name === name);
+  if (!param) {
+    const known = [...outline.steps.map((s) => s.id), ...outline.params.map((p) => p.name)];
+    throw new Error(`"${name}" is neither a step id nor a param (known: ${known.join(", ")})`);
+  }
+  const paramsByName = new Map(outline.params.map((p) => [p.name, p]));
+  const viaParams = new Set<string>();
+  const todo = [...param.usedByParams];
+  while (todo.length) {
+    const p = todo.pop()!;
+    if (viaParams.has(p) || p === name) continue;
+    viaParams.add(p);
+    todo.push(...(paramsByName.get(p)?.usedByParams ?? []));
+  }
+  const direct = [name, ...viaParams].flatMap((p) => paramsByName.get(p)?.usedBySteps ?? []);
+  const forward = reach(direct);
+  return {
+    name,
+    kind: "param",
+    dependsOn: [],
+    affects: order(forward),
+    affectsParams: outline.params.filter((p) => viaParams.has(p.name)).map((p) => p.name),
+    affectsOutputs: outline.outputs.filter((o) => forward.has(o)),
+  };
+}
+
+const list = (xs: readonly string[]) => (xs.length ? xs.join(", ") : "none");
+
+/** The outline as text, one line per param and per step. */
+export function formatRecipeOutline(outline: RecipeOutline): string {
+  const out: string[] = [];
+  const counts = `${outline.params.length} param${outline.params.length === 1 ? "" : "s"}, ${outline.steps.length} step${outline.steps.length === 1 ? "" : "s"}`;
+  out.push(`${outline.name ? `${outline.name}: ` : ""}${counts}; outputs: ${list(outline.outputs)}${outline.outputsGiven ? "" : " (the last step)"}`);
+  const f = outline.focus;
+  if (f) {
+    // A question about one name: the answer, not the whole outline again
+    const step = outline.steps.find((s) => s.id === f.name);
+    out.push(`${f.kind} ${f.name}${step ? ` (${step.op}${step.line !== undefined ? `, line ${step.line}` : ""})` : ""}:`);
+    if (step) {
+      out.push(`  reads: ${list(step.reads)}`);
+      out.push(`  uses params: ${list(step.params)}`);
+      out.push(`  depends on: ${list(f.dependsOn)}`);
+    } else {
+      out.push(`  params using it: ${list(f.affectsParams)}`);
+    }
+    out.push(`  changes: ${list(f.affects)}`);
+    out.push(`  outputs it reaches: ${list(f.affectsOutputs)}`);
+    return out.join("\n");
+  }
+  if (outline.params.length) {
+    out.push("params:");
+    for (const p of outline.params) {
+      const users = [...p.usedByParams, ...p.usedBySteps];
+      out.push(`  ${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}  used by: ${users.length ? users.join(", ") : "nothing"}`);
+    }
+  }
+  out.push("steps:");
+  for (const s of outline.steps) {
+    const parts = [
+      s.line !== undefined ? `L${s.line}` : `#${s.index}`,
+      s.id,
+      s.op,
+      ...(s.name ? [JSON.stringify(s.name)] : []),
+    ];
+    const rel = [
+      s.reads.length ? `reads: ${s.reads.join(", ")}` : "",
+      s.params.length ? `uses: ${s.params.join(", ")}` : "",
+      s.readBy.length ? `read by: ${s.readBy.join(", ")}` : "",
+    ].filter(Boolean);
+    out.push(`  ${parts.join("  ")}${rel.length ? `  ${rel.join("  ")}` : ""}`);
+  }
+  return out.join("\n");
+}

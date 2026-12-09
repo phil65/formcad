@@ -1,0 +1,41 @@
+{
+  "label": "haiku-suite2-dev",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "bracket-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit an L-bracket: a rib in the filleted bend, holes to slots, new size and hole rule",
+      "pass": true,
+      "checksPassed": 151,
+      "checksTotal": 151,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 3
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[extrude,profileSpec,planeSpec,loopSpec,extrudeOptions,union]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 207457,
+      "completionTokens": 9800,
+      "costUsd": null,
+      "seconds": 60.2
+    }
+  ]
+}

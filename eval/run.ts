@@ -13,6 +13,11 @@
  * settings and skills turned off (for Claude Code: `tools: []`, no setting sources, only these
  * MCP servers, its system prompt replaced).
  *
+ * An edit task starts from a model the runner stores in the server first (its recipe is in the
+ * prompt) and sends its change requests one at a time as further user turns of the same
+ * conversation (ACP: another prompt in the session; OpenRouter: appended user messages). The
+ * limits (`--max-turns`, `--max-tool-calls`, `--timeout`) hold per user turn; `--max-cost` per task.
+ *
  * Writes eval/results/<label>/: report.md, summary.json and one <task>.jsonl trajectory each.
  */
 import fs from "node:fs";
@@ -24,7 +29,7 @@ import { createStdioTransport } from "acp-web/stdio";
 import { AGENT_REFERENCE_DOCS, FORMCAD_SKILL } from "../ts/agent-docs.js";
 import { CAD_AGENT_GUIDE, type CadRecipe, init, version } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
-import { type Check, type EvalTask, TASKS } from "./tasks.js";
+import { type Check, type EvalTask, SUITE, TASKS } from "./tasks.js";
 
 const { values: opts } = parseArgs({
   options: {
@@ -138,6 +143,10 @@ interface TaskResult {
   failedChecks: { name: string; detail?: string }[];
   stopped: "done" | "max-turns" | "max-cost" | "max-tool-calls" | "timeout" | "error";
   error?: string;
+  /** User turns sent: 1, or 1 + the follow-ups reached (a turn that stops early ends the task). */
+  userTurns: number;
+  /** Whether the final recipe has a `group` step (not graded: a task measures outcomes). */
+  usesGroups: boolean;
   /** Model requests; unknown (null) for an ACP agent, which makes them itself. */
   llmCalls: number | null;
   toolCalls: Record<string, number>;
@@ -178,6 +187,8 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
     },
   });
   let toolCallCount = 0;
+  // The tool budget holds per user turn: the count when the current turn began
+  let turnBase = 0;
 
   /** Counts a finished tools/call: tool, manual reads, builds and their errors, the stored model. */
   function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number) {
@@ -243,7 +254,7 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       if (req.method !== "tools/call") return handler.handleRequest(req as never) as never;
       const params = (req.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
       const name = String(params.name);
-      if (toolCallCount >= MAX_TOOL_CALLS) {
+      if (toolCallCount - turnBase >= MAX_TOOL_CALLS) {
         return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true } };
       }
       const rpc = await handler.handleRequest({ jsonrpc: "2.0", id: req.id ?? 1, method: "tools/call", params: { name, arguments: params.arguments ?? {} } });
@@ -259,8 +270,12 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
     handler,
     acpHandler,
     call,
-    get toolCallCount() {
-      return toolCallCount;
+    /** Tool calls in the current user turn. */
+    get turnToolCalls() {
+      return toolCallCount - turnBase;
+    },
+    beginTurn() {
+      turnBase = toolCallCount;
     },
     lastRecipe: () => lastRecipe,
   };
@@ -277,6 +292,8 @@ function newResult(task: EvalTask, manualTool: TaskResult["manualTool"]): TaskRe
     checksTotal: 0,
     failedChecks: [],
     stopped: "max-turns",
+    userTurns: 0,
+    usesGroups: false,
     llmCalls: AGENT === "openrouter" ? 0 : null,
     toolCalls: {},
     builds: 0,
@@ -297,11 +314,22 @@ async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnT
     ...mcpTools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
     ...(ownManual ? [READ_MANUAL_TOOL] : []),
   ];
-  const messages: Message[] = [
-    { role: "system", content: SYSTEM },
-    { role: "user", content: task.prompt },
-  ];
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  const messages: Message[] = [{ role: "system", content: SYSTEM }];
+  let turn = 0; // LLM calls over the whole task (the log's `turn`)
+  for (const [userTurn, text] of userTurns(task).entries()) {
+    messages.push({ role: "user", content: text });
+    result.userTurns = userTurn + 1;
+    server.beginTurn();
+    if (userTurn > 0) record({ type: "user", userTurn, content: text });
+    result.stopped = "max-turns";
+    for (let calls = 0; calls < MAX_TURNS && (result.stopped as TaskResult["stopped"]) === "max-turns"; calls++, turn++) await llmCall();
+    record({ type: "turn-end", userTurn, recipe: server.lastRecipe() ?? null });
+    // llmCall set it (TypeScript still sees the "max-turns" assigned above)
+    if ((result.stopped as TaskResult["stopped"]) !== "done") return;
+  }
+
+  /** One LLM call and the tool calls it asks for; sets `result.stopped` when the turn ends. */
+  async function llmCall() {
     if ((result.costUsd ?? 0) >= MAX_COST) {
       result.stopped = "max-cost";
       return;
@@ -352,6 +380,11 @@ async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnT
   }
 }
 
+/** The user messages of a task: the prompt, then the follow-ups one by one. */
+function userTurns(task: EvalTask): string[] {
+  return [task.prompt, ...(task.followUps ?? [])];
+}
+
 /** ACP: one session of a local agent, formcad's tools served to it over ACP (MCP over ACP). */
 async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typeof observedServer>, record: (entry: Record<string, unknown>) => void) {
   // An empty working directory: nothing of this repo or the user's projects for the agent to read
@@ -373,10 +406,8 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
     mcpServers: { formcad: server.acpHandler },
   });
   let sessionId: string | undefined;
-  const timer = setTimeout(() => {
-    result.stopped = "timeout";
-    if (sessionId) void client.cancel(sessionId);
-  }, TIMEOUT_S * 1000);
+  // Per user turn (set in the loop below)
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const info = await client.initialize();
     if (!client.agentCapabilities?.session?.mcp?.acp) {
@@ -402,20 +433,34 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       await client.setConfigOption(sessionId, option.configId, MODEL);
     }
     record({ type: "session", agent: info.info, sessionId });
-    const turn = await client.prompt(sessionId, task.prompt, {
-      onUpdate: () => {
-        if (server.toolCallCount >= MAX_TOOL_CALLS && result.stopped !== "max-tool-calls") {
-          result.stopped = "max-tool-calls";
-          void client.cancel(sessionId as string);
-        }
-      },
-    });
-    record({ type: "assistant", content: turn.text, stopReason: turn.stopReason, usage: turn.usage });
-    const u = turn.usage as { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
-    result.promptTokens = (u?.inputTokens ?? 0) + (u?.cachedReadTokens ?? 0) + (u?.cachedWriteTokens ?? 0);
-    result.completionTokens = u?.outputTokens ?? 0;
-    if (result.stopped === "max-turns") result.stopped = turn.stopReason === "end_turn" ? "done" : "error";
-    if (result.stopped === "error") result.error = `stop reason ${turn.stopReason}`;
+    // One prompt per user turn, in the same session; "max-turns" here means "still running"
+    for (const [userTurn, text] of userTurns(task).entries()) {
+      result.userTurns = userTurn + 1;
+      server.beginTurn();
+      if (userTurn > 0) record({ type: "user", userTurn, content: text });
+      result.stopped = "max-turns";
+      timer = setTimeout(() => {
+        result.stopped = "timeout";
+        if (sessionId) void client.cancel(sessionId);
+      }, TIMEOUT_S * 1000);
+      const turn = await client.prompt(sessionId, text, {
+        onUpdate: () => {
+          if (server.turnToolCalls >= MAX_TOOL_CALLS && result.stopped !== "max-tool-calls") {
+            result.stopped = "max-tool-calls";
+            void client.cancel(sessionId as string);
+          }
+        },
+      });
+      clearTimeout(timer);
+      record({ type: "assistant", userTurn, content: turn.text, stopReason: turn.stopReason, usage: turn.usage });
+      const u = turn.usage as { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
+      result.promptTokens += (u?.inputTokens ?? 0) + (u?.cachedReadTokens ?? 0) + (u?.cachedWriteTokens ?? 0);
+      result.completionTokens += u?.outputTokens ?? 0;
+      if (result.stopped === "max-turns") result.stopped = turn.stopReason === "end_turn" ? "done" : "error";
+      if (result.stopped === "error") result.error = `stop reason ${turn.stopReason}`;
+      record({ type: "turn-end", userTurn, recipe: server.lastRecipe() ?? null });
+      if (result.stopped !== "done") break;
+    }
   } catch (e) {
     if (result.stopped === "max-turns") {
       result.stopped = "error";
@@ -440,7 +485,19 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
   const ownManual = !mcpTools.some((t) => t.name === "read_manual");
   if (ownManual && AGENT === "acp") throw new Error("--agent acp needs formcad's own read_manual (formcad >= 0.8)");
   result.manualTool = ownManual ? "harness" : "server";
-  record({ type: "task", id: task.id, agent: AGENT_LABEL, model: MODEL, formcad: version(), prompt: task.prompt });
+  // An edit task: the model the agent is told about, stored before the first turn
+  if (task.start) server.handler.setModel(task.start.modelId, task.start.recipe);
+  record({
+    type: "task",
+    id: task.id,
+    suite: SUITE,
+    agent: AGENT_LABEL,
+    model: MODEL,
+    formcad: version(),
+    prompt: task.prompt,
+    ...(task.followUps?.length ? { followUps: task.followUps } : {}),
+    ...(task.start ? { startModelId: task.start.modelId } : {}),
+  });
 
   const started = performance.now();
   try {
@@ -453,9 +510,15 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
   result.seconds = Math.round((performance.now() - started) / 100) / 10;
 
   const lastRecipe = server.lastRecipe();
-  const checks: Check[] = lastRecipe
-    ? task.grade(lastRecipe)
-    : [{ name: "a successful build", pass: false, detail: "no build_recipe call succeeded" }];
+  let checks: Check[];
+  try {
+    checks = lastRecipe
+      ? task.grade(lastRecipe)
+      : [{ name: "a successful build", pass: false, detail: "no build_recipe call succeeded" }];
+  } catch (e) {
+    checks = [{ name: "grading", pass: false, detail: String((e as Error).message ?? e) }];
+  }
+  result.usesGroups = Boolean(lastRecipe?.steps.some((s) => s.op === "group"));
   result.checksTotal = checks.length;
   result.checksPassed = checks.filter((c) => c.pass).length;
   result.failedChecks = checks.filter((c) => !c.pass).map(({ name, detail }) => ({ name, detail }));
@@ -476,11 +539,11 @@ function report(results: TaskResult[]) {
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; ${cost}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",
-    "| Task | Pass | Checks | Stopped | LLM calls | Builds (errors) | First build | Param check | Manual | Cost | Time |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Task | Pass | Checks | Turns | Stopped | LLM calls | Builds (errors) | First build | Param check | Groups | Manual | Cost | Time |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...results.map((r) => {
       const errs = Object.entries(r.buildErrors).map(([k, v]) => `${v} ${k}`).join(", ");
-      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
+      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.userTurns} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.usesGroups ? "yes" : "no"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
     }),
     "",
   ];

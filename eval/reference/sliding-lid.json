@@ -13,7 +13,9 @@
     { "op": "style", "id": "box", "target": "grooved", "name": "Box" },
     { "op": "box", "id": "plate", "size": ["slotX - clearance + length / 2", "2 * (slotY - clearance)", "lid"],
       "origin": ["-slotX + clearance", "-(slotY - clearance)", "gBot + clearance"] },
-    { "op": "style", "id": "lidPart", "target": "plate", "name": "Lid" }
+    { "op": "cylinder", "id": "notch", "radius": 8, "height": "lid + 2", "origin": ["length / 2", 0, "gBot + clearance - 1"] },
+    { "op": "subtract", "id": "notched", "target": "plate", "tool": "notch" },
+    { "op": "style", "id": "lidPart", "target": "notched", "name": "Lid" }
   ],
   "outputs": ["box", "lidPart"]
 }

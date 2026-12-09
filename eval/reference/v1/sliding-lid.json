@@ -1,0 +1,19 @@
+{
+  "name": "sliding-lid",
+  "params": { "length": 80, "width": 50, "height": 30, "wall": 3, "lid": 2, "clearance": 0.2,
+              "groove": 1.5, "drop": 3,
+              "gTop": "height - drop", "gBot": "gTop - lid - 2 * clearance",
+              "slotX": "length / 2 - wall + groove", "slotY": "width / 2 - wall + groove" },
+  "steps": [
+    { "op": "box", "id": "outer", "size": ["length", "width", "height"], "center": [true, true, false] },
+    { "op": "shell", "id": "tray", "target": "outer", "openFaces": "top", "thickness": "-wall" },
+    { "op": "box", "id": "slot", "size": ["slotX + length / 2 + 1", "2 * slotY", "gTop - gBot"], "origin": ["-slotX", "-slotY", "gBot"] },
+    { "op": "box", "id": "endCut", "size": ["wall + 2", "2 * slotY", "height - gBot + 1"], "origin": ["length / 2 - wall - 1", "-slotY", "gBot"] },
+    { "op": "subtract", "id": "grooved", "target": "tray", "tool": ["slot", "endCut"] },
+    { "op": "style", "id": "box", "target": "grooved", "name": "Box" },
+    { "op": "box", "id": "plate", "size": ["slotX - clearance + length / 2", "2 * (slotY - clearance)", "lid"],
+      "origin": ["-slotX + clearance", "-(slotY - clearance)", "gBot + clearance"] },
+    { "op": "style", "id": "lidPart", "target": "plate", "name": "Lid" }
+  ],
+  "outputs": ["box", "lidPart"]
+}

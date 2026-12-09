@@ -1,0 +1,20 @@
+{
+  "name": "pinned-lid",
+  "params": { "L": 60, "W": 40, "T": 8, "lid": 3, "pinD": 4, "pinL": 5, "inset": 8, "clear": 0.2 },
+  "steps": [
+    { "op": "box", "id": "block", "size": ["L", "W", "T"], "center": [true, true, false] },
+    { "op": "hole", "id": "drilled", "target": "block", "face": "top", "diameter": "pinD + 2 * clear", "depth": "pinL + 1",
+      "at": [["-L/2 + inset", "-W/2 + inset"], ["L/2 - inset", "-W/2 + inset"], ["-L/2 + inset", "W/2 - inset"], ["L/2 - inset", "W/2 - inset"]] },
+    { "op": "style", "id": "base", "target": "drilled", "name": "Base" },
+    { "op": "box", "id": "plate", "size": ["L", "W", "lid"], "center": [true, true, false] },
+    { "op": "style", "id": "lidPlate", "target": "plate", "name": "Lid" },
+    { "op": "cylinder", "id": "pinBody", "radius": "pinD / 2", "height": "pinL", "origin": ["-L/2 + inset", "-W/2 + inset", "-pinL"] },
+    { "op": "style", "id": "pin", "target": "pinBody", "name": "Dowel pin" },
+    { "op": "group", "id": "onePin", "members": ["pin"], "name": "Pin" },
+    { "op": "patternLinear", "id": "pins", "target": "onePin", "count": 2, "step": ["L - 2 * inset", 0, 0],
+      "count2": 2, "step2": [0, "W - 2 * inset", 0] },
+    { "op": "group", "id": "lidGroup", "members": ["lidPlate", "pins"], "name": "Lid assembly" },
+    { "op": "translate", "id": "lidOn", "target": "lidGroup", "by": [0, 0, "T"] }
+  ],
+  "outputs": ["base", "lidOn"]
+}

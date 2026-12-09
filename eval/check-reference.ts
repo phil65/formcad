@@ -1,16 +1,52 @@
-// Grades the reference recipes: every check must pass (proves the graders, not the agent).
+// Grades the reference recipes: every check must pass (proves the graders, not the agent). For an
+// edit task the start recipe must build and fail its grader (else the task asks for nothing).
+// The first suite's references (reference/v1) are graded with its graders too.
+//   bun eval/check-reference.ts [task,...]     (v1 tasks as v1/<id>)
 import fs from "node:fs";
-import { init } from "../ts/index.js";
-import { TASKS } from "./tasks.js";
+import { init, runRecipe } from "../ts/index.js";
+import type { EvalTask } from "./grading.js";
+import { referenceFiles, TASKS } from "./tasks.js";
+import { TASKS_V1 } from "./tasks-v1.js";
 
 await init();
+const only = process.argv[2]?.split(",");
+const read = (file: string) => JSON.parse(fs.readFileSync(new URL(`./reference/${file}`, import.meta.url), "utf8"));
 let failed = 0;
-for (const task of TASKS) {
-  const recipe = JSON.parse(fs.readFileSync(new URL(`./reference/${task.id}.json`, import.meta.url), "utf8"));
-  const checks = task.grade(recipe);
+
+function grade(label: string, task: EvalTask, recipe: unknown) {
+  const t0 = performance.now();
+  const checks = task.grade(recipe as never);
   const bad = checks.filter((c) => !c.pass);
+  console.log(`${label}: ${checks.length - bad.length}/${checks.length} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  return { checks, bad };
+}
+
+for (const task of TASKS) {
+  if (only && !only.includes(task.id)) continue;
+  const files = referenceFiles(task);
+  const { bad } = grade(task.id, task, read(files.end));
   failed += bad.length;
-  console.log(`${task.id}: ${checks.length - bad.length}/${checks.length}`);
+  for (const c of bad) console.log(`  FAIL ${c.name}: ${c.detail ?? ""}`);
+  if (files.start) {
+    const start = read(files.start);
+    try {
+      runRecipe(start).dispose();
+    } catch (e) {
+      failed++;
+      console.log(`  FAIL the start recipe does not build: ${(e as Error).message}`);
+      continue;
+    }
+    const res = grade(`${task.id} (start, must fail)`, task, start);
+    if (res.bad.length === 0) {
+      failed++;
+      console.log("  FAIL the start recipe passes: the task asks for nothing");
+    }
+  }
+}
+for (const task of TASKS_V1) {
+  if (only && !only.includes(`v1/${task.id}`)) continue;
+  const { bad } = grade(`v1/${task.id}`, task, read(`v1/${task.id}.json`));
+  failed += bad.length;
   for (const c of bad) console.log(`  FAIL ${c.name}: ${c.detail ?? ""}`);
 }
 process.exit(failed ? 1 : 0);

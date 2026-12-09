@@ -1,0 +1,33 @@
+{
+  "name": "bracket",
+  "params": { "base": 50, "width": 50, "height": 40, "thickness": 6, "bend": 5, "holeY": "width / 2 - 10",
+              "rib": 25, "ribT": 4, "slotLen": 12 },
+  "steps": [
+    { "op": "box", "id": "foot", "size": ["base", "width", "thickness"], "center": [false, true, false] },
+    { "op": "box", "id": "upright", "size": ["thickness", "width", "height"], "center": [false, true, false] },
+    { "op": "union", "id": "angle", "bodies": ["foot", "upright"] },
+    { "op": "fillet", "id": "inner", "target": "angle", "radius": "bend",
+      "edges": { "and": [{ "axis": "y" }, { "atX": "thickness" }, { "atZ": "thickness" }] } },
+    { "op": "fillet", "id": "outer", "target": "inner", "radius": "bend + thickness",
+      "edges": { "and": [{ "axis": "y" }, { "atX": 0 }, { "atZ": 0 }] } },
+    { "op": "fillet", "id": "footCorners", "target": "outer", "radius": 6,
+      "edges": { "and": ["vertical", { "atX": "base" }] } },
+    { "op": "fillet", "id": "topCorners", "target": "footCorners", "radius": 6,
+      "edges": { "and": [{ "axis": "x" }, { "atZ": "height" }] } },
+    { "op": "extrude", "id": "ribBody", "distance": "ribT", "options": { "symmetric": true },
+      "profile": { "plane": { "origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 0, 1] },
+                   "outer": { "kind": "polygon", "points": [["thickness - 0.5", "thickness - 0.5"], ["thickness + rib", "thickness - 0.5"], ["thickness + rib", "thickness"], ["thickness", "thickness + rib"], ["thickness - 0.5", "thickness + rib"]] } } },
+    { "op": "union", "id": "ribbed", "bodies": ["topCorners", "ribBody"] },
+    { "op": "fillet", "id": "ribRounded", "target": "ribbed", "radius": 1,
+      "edges": { "and": ["lines", { "within": [["thickness + 1", -3, "thickness + 1"], ["thickness + 24", 3, "thickness + 24"]] }] } },
+    { "op": "hole", "id": "footHoles", "target": "ribRounded", "face": "bottom", "diameter": 5.5,
+      "at": [["base - 12", "holeY"], ["base - 12", "-holeY"]] },
+    { "op": "extrude", "id": "slotTool", "distance": "thickness + 2",
+      "profile": { "plane": { "origin": [-1, 0, "height - 12"], "x": [0, 0, 1], "y": [0, -1, 0] },
+                   "outer": { "kind": "slot", "length": "slotLen", "width": 5.5, "center": [0, "holeY"] } } },
+    { "op": "extrude", "id": "slotTool2", "distance": "thickness + 2",
+      "profile": { "plane": { "origin": [-1, 0, "height - 12"], "x": [0, 0, 1], "y": [0, -1, 0] },
+                   "outer": { "kind": "slot", "length": "slotLen", "width": 5.5, "center": [0, "-holeY"] } } },
+    { "op": "subtract", "id": "bracket", "target": "footHoles", "tool": ["slotTool", "slotTool2"] }
+  ]
+}

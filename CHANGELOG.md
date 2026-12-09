@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-10
 
 ### Changed
 - solidcore baa8e4c -> 3381b19 (189 upstream commits, no code changes needed; every golden part unchanged): booleans of crossing and tangent cylinders, fillets that run tangent into a cylinder, a chamfer as wide as a thin wall no longer deleting a part on top of it, shell and STEP import fixes; slow fillets and shells faster with the same results. Kernel messages are worded anew (`too large: it builds at a Radius of ...`). Both known kernel bugs (`docs/kernel.md`) are still there.

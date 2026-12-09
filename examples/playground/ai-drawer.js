@@ -230,6 +230,9 @@ export function mountAiDrawer({
   /** The session's ACP config options (`configOptions`), as the agent last reported them. */
   let configOptions = [];
   let unsubConfigUpdates = null;
+  /** The last turn's tokens and the agent's last `usage_update` (context fill, session cost). */
+  let lastTurnTokens = "";
+  let sessionContext = null;
   /** Counts option changes: only the newest one's reply is applied. */
   let optionChangeSeq = 0;
   let optionChangePending = false;
@@ -568,6 +571,31 @@ export function mountAiDrawer({
     if (!optionsBar.hasChildNodes()) optionsBar.style.display = "none";
   }
 
+  function formatTokenCount(n) {
+    return n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
+  }
+
+  function formatCost({ amount, currency }) {
+    const digits = amount >= 0.01 ? amount.toFixed(2) : amount === 0 ? "0" : amount.toPrecision(2);
+    return currency === "USD" ? `$${digits}` : `${digits} ${currency}`;
+  }
+
+  /** Composer line: last turn's tokens · context used / window · session cost. */
+  function renderUsageLabel() {
+    const parts = [];
+    if (lastTurnTokens) parts.push(lastTurnTokens);
+    if (sessionContext) {
+      parts.push(`${formatTokenCount(sessionContext.used)} / ${formatTokenCount(sessionContext.size)} ctx`);
+      if (sessionContext.cost) parts.push(formatCost(sessionContext.cost));
+    }
+    usageLabel.textContent = parts.join(" · ");
+    usageLabel.title = sessionContext
+      ? `Context: ${sessionContext.used} of ${sessionContext.size} tokens${
+          sessionContext.cost ? `; session cost so far: ${formatCost(sessionContext.cost)}` : ""
+        }`
+      : "";
+  }
+
   function setConfigOptions(next) {
     configOptions = Array.isArray(next) ? next : [];
     // BYOK: the picked model is also the one a fresh session starts with.
@@ -620,6 +648,9 @@ export function mountAiDrawer({
     unsubConfigUpdates?.();
     unsubConfigUpdates = null;
     configOptions = [];
+    lastTurnTokens = "";
+    sessionContext = null;
+    renderUsageLabel();
     optionChangeSeq += 1;
     optionChangePending = false;
     renderConfigOptions();
@@ -731,8 +762,12 @@ export function mountAiDrawer({
 
     client = acp;
     unsubConfigUpdates = acp.onUpdate(({ sessionId: sid, update }) => {
-      if (acp === client && sid === sessionId && update?.sessionUpdate === "config_option_update") {
+      if (acp !== client || sid !== sessionId) return;
+      if (update?.sessionUpdate === "config_option_update") {
         setConfigOptions(update.configOptions);
+      } else if (update?.sessionUpdate === "usage_update") {
+        sessionContext = { used: update.used, size: update.size, cost: update.cost ?? null };
+        renderUsageLabel();
       }
     });
 
@@ -893,14 +928,6 @@ export function mountAiDrawer({
           img.title = "Click to zoom render";
           img.addEventListener("click", () => openLightbox(src));
           card.querySelector(".ai-tool-gallery").appendChild(img);
-        } else if (u.sessionUpdate === "usage_update" && u.usage) {
-          const parts = [];
-          if (u.usage.inputTokens != null) parts.push(`↑${u.usage.inputTokens}`);
-          if (u.usage.outputTokens != null) parts.push(`↓${u.usage.outputTokens}`);
-          if (parts.length > 0) {
-            usageLabel.textContent = `${parts.join(" / ")} tok`;
-            metaEl.textContent = `${parts.join(" / ")} tokens`;
-          }
         }
         messagesEl.scrollTop = messagesEl.scrollHeight;
       },
@@ -911,14 +938,15 @@ export function mountAiDrawer({
           textEl.textContent =
             turn.stopReason === "cancelled" ? "Cancelled." : "Done.";
         }
-        if (turn.usage && !metaEl.textContent) {
-          const parts = [];
-          if (turn.usage.inputTokens != null) parts.push(`↑${turn.usage.inputTokens}`);
-          if (turn.usage.outputTokens != null) parts.push(`↓${turn.usage.outputTokens}`);
-          if (parts.length > 0) {
-            usageLabel.textContent = `${parts.join(" / ")} tok`;
-            metaEl.textContent = `${parts.join(" / ")} tokens`;
-          }
+        if (turn.usage) {
+          const u = turn.usage;
+          const parts = [`↑${u.inputTokens}`, `↓${u.outputTokens}`];
+          const extra = [];
+          if (u.thoughtTokens) extra.push(`${u.thoughtTokens} reasoning`);
+          if (u.cachedReadTokens) extra.push(`${u.cachedReadTokens} cached`);
+          metaEl.textContent = `${parts.join(" / ")} tokens${extra.length ? ` (${extra.join(", ")})` : ""}`;
+          lastTurnTokens = `${parts.join(" / ")} tok`;
+          renderUsageLabel();
         }
         messagesEl.scrollTop = messagesEl.scrollHeight;
       },

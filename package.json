@@ -82,7 +82,7 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
-    "acp-web": "^0.8.0",
+    "acp-web": "^0.9.0",
     "typescript": "^7.0.2"
   },
   "keywords": [

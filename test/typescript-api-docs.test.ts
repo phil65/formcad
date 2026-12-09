@@ -42,6 +42,9 @@ describe("TypeScript API guide", () => {
       });
       const file = path.join(dir, `example-${i + 1}.ts`);
       fs.writeFileSync(file, source);
+      // Other test files run in this process and may leave solids for the GC to free meanwhile:
+      // a leak shows as more live solids than before, never fewer
+      Bun.gc(true);
       const before = liveSolidCount();
       const log = console.log;
       console.log = () => {};
@@ -50,7 +53,7 @@ describe("TypeScript API guide", () => {
       } finally {
         console.log = log;
       }
-      expect(liveSolidCount()).toBe(before);
+      expect(liveSolidCount()).toBeLessThanOrEqual(before);
     });
   });
 });

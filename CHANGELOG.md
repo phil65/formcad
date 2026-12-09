@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-09
 
 ### Added
 - TypeScript API reference (typedoc) at https://phil65.github.io/formcad/api/, built in CI (`bun run docs:api`; warnings fail the build), with a guide as its start page (`docs/typescript-api.md`: setup, solids, sketches, workplanes, selectors, measuring, exports, memory, recipes from code, errors, entry points). A test runs every example in the guide and checks it frees its solids.

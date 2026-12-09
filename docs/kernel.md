@@ -24,11 +24,13 @@ solidcore bump.
 
 - **Extruded circles and arcs are spline surfaces** (solidcore baa8e4c, seen 2026-12-09). The
   side faces of an extruded circle, a `roundedRect`'s corners, a sketch's circular hole or a
-  path's filleted corners are rational splines, so `topology()` reports them as `nurbs` without
-  `radius` or `axis`. A `cylinder` primitive, a fillet and a revolved line report `cylinder`.
-  Effect: the face selectors `cylindrical` and `radius` (TS and recipe) don't find an extruded
-  bore or boss; select it by position. Possible fix in formcad: recognize an extruded circle
-  (a rational spline that is exactly a cylinder) in `src/topology.rs` and report it as one.
+  path's filleted corners are rational splines in the kernel, their rims rational spline curves
+  and their seams straight splines. formcad works around it (`src/analytic.rs`): `topology()`
+  samples every spline face and edge and reports one that lies on a cylinder as `cylinder`
+  (origin on the axis next to the face, axis, radius), a circular edge as `circle` and a straight
+  one as `line`. Still a kernel matter: `offsetFaces` on such a wall is refused ("how far its
+  neighbours extend to meet it has no certified bound"), where a primitive cylinder's wall offsets.
+  Check after a solidcore bump whether extrude makes analytic cylinders itself.
 
 ## Alternatives to evaluate
 

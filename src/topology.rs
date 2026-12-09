@@ -3,6 +3,8 @@ use solidcore_ops::body::Body;
 use solidcore_ops::order::Order;
 use solidcore_record::brep::{Brep, Curve, Frame, Surface};
 
+use crate::analytic::{rational_cylinder, spline_curve, CurveFit};
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoundsInfo {
@@ -90,6 +92,17 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
         [v[0] / len, v[1] / len, v[2] / len]
     } else {
         v
+    }
+}
+
+/// The edge kind fields for a spline curve: `line`, `circle` or (neither) `nurbs`.
+type EdgeKindFields = (&'static str, Option<f64>, Option<[f64; 3]>, Option<[f64; 3]>);
+
+fn fitted_curve(fit: Option<CurveFit>) -> EdgeKindFields {
+    match fit {
+        Some(CurveFit::Line) => ("line", None, None, None),
+        Some(CurveFit::Circle { center, axis, radius }) => ("circle", Some(radius), Some(center), Some(axis)),
+        None => ("nurbs", None, None, None),
     }
 }
 
@@ -187,9 +200,20 @@ pub fn extract_topology(body: &Body, record: &Brep, order: &Order) -> Result<Top
             Surface::PlacedRevolution { origin, axis, .. } => {
                 ("revolution", Some(*origin), Some(normalize(*axis)), None, None)
             }
-            Surface::Spline { .. } | Surface::RationalSpline { .. } => {
-                ("nurbs", None, None, None, None)
+            Surface::RationalSpline { u_knots, v_knots, homogeneous } => {
+                // An extruded circle or arc is stored as a rational spline: report the cylinder,
+                // its origin the point of the axis nearest the face's centre (the spline can
+                // reach far past the face, e.g. a through-cut's tool)
+                match rational_cylinder(u_knots, v_knots, homogeneous) {
+                    Some(fit) => {
+                        let t = (0..3).map(|k| (center[k] - fit.origin[k]) * fit.axis[k]).sum::<f64>();
+                        let origin = [0, 1, 2].map(|k| fit.origin[k] + t * fit.axis[k]);
+                        ("cylinder", Some(origin), Some(fit.axis), Some(fit.radius), None)
+                    }
+                    None => ("nurbs", None, None, None, None),
+                }
             }
+            Surface::Spline { .. } => ("nurbs", None, None, None, None),
         };
 
         let normal = plane_normal.or_else(|| {
@@ -247,7 +271,12 @@ pub fn extract_topology(body: &Body, record: &Brep, order: &Order) -> Result<Top
                 Some(frame_axis(frame)),
             ),
             Curve::Polyline { .. } => ("polyline", None, None, None),
-            Curve::Spline { .. } | Curve::RationalSpline { .. } => ("nurbs", None, None, None),
+            // Extruded circles and their seams are splines in the kernel: report what they are
+            Curve::Spline { knots, points } => {
+                let homogeneous: Vec<[f64; 4]> = points.iter().map(|q| [q[0], q[1], q[2], 1.0]).collect();
+                fitted_curve(spline_curve(knots, &homogeneous))
+            }
+            Curve::RationalSpline { knots, homogeneous } => fitted_curve(spline_curve(knots, homogeneous)),
             Curve::SurfaceIntersection { .. } => ("intersection", None, None, None),
         };
 

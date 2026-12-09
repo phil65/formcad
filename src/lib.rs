@@ -1,3 +1,4 @@
+mod analytic;
 mod core;
 mod export;
 mod hlr_svg;

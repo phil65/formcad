@@ -10,6 +10,7 @@ All notable changes to **FormCAD** are documented in this file.
 - Type exports: `CornerPoint`, `DiffPart`, `DisposableSolid`, `GlbNodeSpec`, `Vec2Expr`, `Vec3Expr`, `WithStepCommon` (types that public signatures already used).
 
 ### Fixed
+- Extruded circles and arcs (a sketch's circular hole, `roundedRect` corners, `workplane().circle()` cuts and bosses, filleted path corners) are reported as `cylinder` faces with `origin`, `axis` and `radius` instead of `nurbs`, their rims as `circle` edges and their seams as `line` edges: the kernel stores them as splines, and `topology()` now recognizes a rational spline surface that lies on a cylinder and a spline curve that is a line or a circle (`src/analytic.rs`). Face selectors `cylindrical` / `radius`, edge selectors `circles` / `radius` / `vertical` (TS and recipes), `near` (exact distance), drawing bore callouts, `inspectReference` and the summaries see them now.
 - The `Solid` class comment sat on an internal helper and never showed; `Path2DBuilder`'s comment named a `close()` method that doesn't exist.
 
 ## [0.11.0] - 2026-12-09

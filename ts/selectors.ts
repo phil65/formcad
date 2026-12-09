@@ -586,11 +586,8 @@ export class EdgeQuery {
  * Position filters use the face's centre (area centroid), except `near`, which measures to the face
  * itself.
  *
- * Face kinds come from how the kernel stores the surface: a `cylinder` primitive, a fillet or a
- * revolved line report `cylinder`, but an extruded circle or arc (a sketch hole, a rounded
- * rectangle's corners) currently reports `nurbs` without a radius, so `cylindrical()` and
- * `radius()`
- * don't find it.
+ * Face kinds describe the surface: a `cylinder` primitive, a fillet, a revolved line and an
+ * extruded circle or arc (a sketch hole, a rounded rectangle's corners) all report `cylinder`.
  */
 export class FaceQuery {
   readonly #all: readonly FaceInfo[];
@@ -641,7 +638,7 @@ export class FaceQuery {
     return this.where((f) => f.kind === "plane");
   }
 
-  /** Faces of kind `cylinder` (not extruded circles: see the class notes). */
+  /** Faces of kind `cylinder` (primitives, fillets, extruded circles and arcs). */
   cylindrical(): FaceQuery {
     return this.where((f) => f.kind === "cylinder");
   }

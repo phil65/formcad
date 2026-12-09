@@ -170,10 +170,10 @@ Things to know:
 - **Indices belong to one solid.** Every operation can renumber faces and edges; read them again
   from the new solid's `topology()`.
 - **A selector that matches nothing is an error** (`TopologySelectorError`), not a silent no-op.
-- **Face kinds are how the kernel stores the surface.** A `cylinder` primitive, a fillet and a
-  revolved line report `cylinder`; an extruded circle or arc (a sketch's hole, a rounded
-  rectangle's corners) reports `nurbs` for now, without a radius, so `cylindrical()` and
-  `radius()` don't find it. Select such faces by position (`near`, `max`, `where`).
+- **Face kinds describe the surface, not how it was made.** A `cylinder` primitive, a fillet, a
+  revolved line and an extruded circle or arc (a sketch's hole, a rounded rectangle's corners)
+  all report `cylinder` with `origin`, `axis` and `radius`, so `cylindrical().radius(3)` finds a
+  bore however it was cut. Other spline surfaces report `nurbs`.
 
 ## Measuring and inspecting
 

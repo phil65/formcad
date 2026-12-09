@@ -154,7 +154,8 @@ export interface MeasureInfo {
 /**
  * The kind of surface a face lies on, as the kernel stores it: `blend` is a fillet's rolling-ball
  * surface where it is not a cylinder or torus, `sweep` and `revolution` come from those operations,
- * `nurbs` is any spline surface (also extruded circles and arcs, for now).
+ * `nurbs` is any other spline surface (a spline that is exactly a cylinder, such as an extruded
+ * circle, reports `cylinder`).
  */
 export type FaceKind =
   | "plane"

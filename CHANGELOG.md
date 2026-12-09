@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.12.1] - 2026-12-09
 
 ### Added
 - MCP `validate_recipe` gives the recipe's outline: `outline: true` (one line per param and step) or `focus: "<step id or param>"` (what it depends on and every step and output it changes), and takes a stored `modelId` instead of `recipe`.

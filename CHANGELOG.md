@@ -2,6 +2,14 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- solidcore baa8e4c -> 3381b19 (189 upstream commits, no code changes needed; every golden part unchanged): booleans of crossing and tangent cylinders, fillets that run tangent into a cylinder, a chamfer as wide as a thin wall no longer deleting a part on top of it, shell and STEP import fixes; slow fillets and shells faster with the same results. Kernel messages are worded anew (`too large: it builds at a Radius of ...`). Both known kernel bugs (`docs/kernel.md`) are still there.
+
+### Added
+- Kernel errors say what to do: a geometry error's `hint` carries solidcore's remedy, such as `use a radius of at most 14.999 mm` (rounded so it builds), `try a different size`, an edge to select too, or that the kernel does not build it yet. The MCP tools already print the hint; the CLI now prints it too (`hint: ...`).
+
 ## [0.12.1] - 2026-12-09
 
 ### Added

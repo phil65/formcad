@@ -1174,7 +1174,7 @@ export const CAD_RECIPE_SCHEMA = {
             edges: { $ref: "#/definitions/edgeSelector", description: "Edges to round." },
             radius: {
               $ref: "#/definitions/numExpr",
-              description: "Fillet radius, > 0, mm. Too large reports `the largest Radius that fits is ...`.",
+              description: "Fillet radius, > 0, mm. Too large reports `it builds at a Radius of ...`, and the error's hint the size that builds.",
             },
             followTangent: {
               type: "boolean",

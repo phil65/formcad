@@ -7,10 +7,11 @@ What formcad reports when a recipe fails, what each message means and how to fix
 A failed build names the step and the operation:
 
 ```text
-Step "rounded" (fillet): fillet: too large: the largest Radius that fits is 14.999999999995453
+Step "rounded" (fillet): fillet: too large: it builds at a Radius of 14.999999999995453
+hint: use a radius of at most 14.999 mm
 ```
 
-Errors carry a `code`. How it shows depends on the entry point: the MCP tools print `[CODE] message` and then `stepId`, `op` and `hint` on separate lines; the CLI prints only the message (no code, no hint) and exits with 1; the TypeScript API throws `FormCadError` subclasses with `code`, `stepId`, `op` and `hint` properties. The codes:
+Errors carry a `code`. How it shows depends on the entry point: the MCP tools print `[CODE] message` and then `stepId`, `op` and `hint` on separate lines; the CLI prints the message and the `hint` (no code) and exits with 1; the TypeScript API throws `FormCadError` subclasses with `code`, `stepId`, `op` and `hint` properties. The codes:
 
 | Code | Meaning | Typical fix |
 | --- | --- | --- |
@@ -97,9 +98,11 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 
 ### Geometry (`GEOMETRY_ERROR`)
 
+The kernel says what to do about many of these, as the error's `hint`: a size that builds (`use a radius of at most 14.999 mm`, `use a distance of at most 4.2 mm`; it is rounded so that it builds), `try a different size` where it names none, an edge to select too (a round that runs on tangentially), `the kernel does not build this yet` (build the shape another way) or `a kernel defect` (change the sizes or the approach; not your mistake). Follow the hint before the table below.
+
 | Message | Cause and fix |
 | --- | --- |
-| `fillet: too large: the largest Radius that fits is 14.99...` | The faces next to the edge are too small; use less than the number given (`chamfer` reports `largest Distance`) |
+| `fillet: too large: it builds at a Radius of 14.99...` | The faces next to the edge are too small; the hint names the size that builds (`use a radius of at most 14.999 mm`; `chamfer` reports a `Distance`) |
 | `fillet: edge 0 has no blend (Smooth)` | A selected edge joins two tangent faces (a cylinder seam, the line where an earlier fillet meets a wall). Select fewer edges |
 | `subtract: subtract produced an empty solid` | The tool swallows the whole target |
 | `intersect: intersect produced an empty solid` | The bodies don't overlap |

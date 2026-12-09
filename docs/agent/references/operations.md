@@ -310,7 +310,7 @@ Rounds the selected edges with a rolling-ball fillet of one radius.
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
 | `edges` | [edge selector](#edgeselector) | yes |  | Edges to round. |
-| `radius` | [number \| expr](#numexpr) | yes |  | Fillet radius, > 0, mm. Too large reports `the largest Radius that fits is ...`. |
+| `radius` | [number \| expr](#numexpr) | yes |  | Fillet radius, > 0, mm. Too large reports `it builds at a Radius of ...`, and the error's hint the size that builds. |
 | `followTangent` | boolean |  | `false` | Also round edges that continue the selected ones tangentially (a filleted outline picked by one edge). |
 
 Example:

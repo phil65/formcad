@@ -38,8 +38,72 @@ fn err_validation(op: &str, msg: impl std::fmt::Display) -> String {
     format!("[VALIDATION_ERROR] {op}: {msg}")
 }
 
-fn err_geometry(op: &str, msg: impl std::fmt::Display) -> String {
-    format!("[GEOMETRY_ERROR] {op}: {msg}")
+fn err_geometry<E: std::fmt::Display + 'static>(op: &str, msg: E) -> String {
+    // A kernel operation's error says what to do about it: passed on as a last line the
+    // TypeScript side turns into the error's hint (ts/errors.ts, REMEDY_MARK)
+    let remedy = (&msg as &dyn std::any::Any)
+        .downcast_ref::<solidcore_ops::Error>()
+        .and_then(remedy_text);
+    match remedy {
+        Some(r) => format!("[GEOMETRY_ERROR] {op}: {msg}\n[REMEDY] {r}"),
+        None => format!("[GEOMETRY_ERROR] {op}: {msg}"),
+    }
+}
+
+/// A size for a message: 3 decimals, rounded towards the sizes that build (down for an upper
+/// bound, up for a lower one), so the size named builds too.
+fn fit_size(size: f64, at_most: bool) -> String {
+    let scaled = size * 1000.0;
+    let rounded = if at_most { scaled.floor() } else { scaled.ceil() } / 1000.0;
+    let text = format!("{rounded:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// What to do about a kernel operation's error, in a recipe's terms; `None` where the kernel
+/// names no way out (the message says what went wrong).
+fn remedy_text(e: &solidcore_ops::Error) -> Option<String> {
+    use solidcore_ops::error::{Bound, FitMeasure, InputChange, Remedy};
+    Some(match e.remedy()? {
+        Remedy::Resize { fit: Some(fit) } if fit.names_a_size() => {
+            let at_most = matches!(fit.bound, Bound::AtMost);
+            let relation = match (at_most, fit.inclusive) {
+                (true, true) => "of at most",
+                (true, false) => "below",
+                (false, true) => "of at least",
+                (false, false) => "above",
+            };
+            let unit = if matches!(fit.measure, FitMeasure::Scale) { "" } else { " mm" };
+            format!(
+                "use a {} {relation} {}{unit}",
+                fit.measure.name(),
+                fit_size(fit.size, at_most)
+            )
+        }
+        Remedy::Resize { .. } => "try a different size".to_string(),
+        Remedy::ChangeInput { what: InputChange::AlsoBlend { .. } } => {
+            "the round ends where it runs on tangentially into another edge: select that edge too \
+             (or `followTangent: true`)"
+                .to_string()
+        }
+        Remedy::ChangeInput { what: InputChange::PlanarSplitEndSupport } => {
+            "the round's split end needs a flat face to end on: change the edges selected".to_string()
+        }
+        Remedy::ChangeInput { what: InputChange::RegularSideEdge } => {
+            "the round ends on a degenerate side edge: select fewer edges or change the shape there"
+                .to_string()
+        }
+        Remedy::Unsupported => {
+            "the kernel does not build this yet: build the shape another way (the message says what \
+             it refused)"
+                .to_string()
+        }
+        Remedy::MoreFuel => "the kernel ran out of work budget: simplify this step".to_string(),
+        Remedy::Report => {
+            "a kernel defect, not a recipe mistake: change this step's sizes or build it another way"
+                .to_string()
+        }
+        _ => return None,
+    })
 }
 
 fn err_io(op: &str, msg: impl std::fmt::Display) -> String {

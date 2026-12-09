@@ -275,5 +275,8 @@ async function main() {
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : String(err));
+  // What to do about it (a kernel remedy, a selector's candidates), where the error says
+  const hint = (err as { hint?: unknown }).hint;
+  if (typeof hint === "string" && hint) console.error(`hint: ${hint}`);
   process.exit(1);
 });

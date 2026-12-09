@@ -196,6 +196,9 @@ export class BuildCancelledError extends FormCadError {
   }
 }
 
+/** Starts the last line of a kernel error that says what to do about it (src/core.rs). */
+const REMEDY_MARK = "\n[REMEDY] ";
+
 const TAGGED_ERR_RE = /^\[(VALIDATION_ERROR|GEOMETRY_ERROR|IO_ERROR)\]\s*(?:([A-Za-z0-9_]+):\s*)?([\s\S]*)$/;
 
 function isWasmTrap(err: unknown): boolean {
@@ -227,8 +230,12 @@ export function classifyWasmError(op: string, err: unknown): FormCadError {
   const rawMsg = err instanceof Error ? err.message : String(err);
   const match = TAGGED_ERR_RE.exec(rawMsg);
   if (match) {
-    const [, tag, taggedOp, detail] = match;
+    const [, tag, taggedOp, tagged] = match;
     const resolvedOp = taggedOp || op;
+    // The kernel's remedy (src/core.rs, `err_geometry`): the error's hint, not its message
+    const at = tagged.lastIndexOf(REMEDY_MARK);
+    const detail = at >= 0 ? tagged.slice(0, at) : tagged;
+    const remedy = at >= 0 ? tagged.slice(at + REMEDY_MARK.length).trim() : undefined;
     const cleanMsg = `${resolvedOp}: ${detail}`;
     if (tag === "VALIDATION_ERROR") {
       return new ValidationError(cleanMsg, { op: resolvedOp, cause: err });
@@ -236,7 +243,7 @@ export function classifyWasmError(op: string, err: unknown): FormCadError {
     if (tag === "IO_ERROR") {
       return new IoError(cleanMsg, { op: resolvedOp, cause: err });
     }
-    return new GeometryError(cleanMsg, { op: resolvedOp, cause: err });
+    return new GeometryError(cleanMsg, { op: resolvedOp, cause: err, ...(remedy ? { hint: remedy } : {}) });
   }
   return new GeometryError(`${op}: ${rawMsg}`, { op, cause: err });
 }

@@ -123,5 +123,5 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
 | `edge index out of range: 99 (solid has 12 edges, E0..E11)` | Index list from another version of the model | Use a geometric selector |
 | `edge N has no blend (Smooth)` | A selected edge lies between tangent faces (a cylinder's seam line, the edge where a fillet meets a wall) | Exclude it: select by `radius`, `within` or `atZ` instead of `vertical`/`lines` |
 | `chamferAsymmetric: edge 1 is not adjacent to any selected alongFace` | `alongFaces` does not touch every selected edge | Select faces that border all the edges (`top` for top edges) |
-| `fillet: too large: the largest Radius that fits is 14.99...` | Radius larger than the neighbouring faces allow | Use a smaller radius than reported |
+| `fillet: too large: it builds at a Radius of 14.99...` | Radius larger than the neighbouring faces allow | Use the size the hint names (`use a radius of at most 14.999 mm`) |
 | No error, but the wrong edge got rounded | `{ near }` without `maxDistance` always picks something; with a large `maxDistance` it picks several | Use a small `maxDistance` (it then fails when nothing is that close), or `within` |

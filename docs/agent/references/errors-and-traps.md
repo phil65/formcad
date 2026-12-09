@@ -210,4 +210,6 @@ Times measured on a desktop CPU in 0.7.5; a busy machine or a browser is slower.
 
 Keep recipes under about 50 steps and 10 s of build time. Speed-ups: fewer, longer cutters (pattern once, subtract once); fillets in profiles (`path` fillets, `roundedRect`) instead of 3D fillets; short labels; only the thread turns you need.
 
+A diff (`diff: true`, `diff_models`) that says `"<part>": could not compare` hit a kernel bug: the booleans between the two versions of that part failed (known for a union of overlapping rounded extrusions, such as a lid of plate and lip). The build is fine; compare that part with the summaries (size, volume) instead.
+
 Numerical limits: selector tolerance is 0.001 mm (0.01 mm for the named face sides such as `top`); bodies a gap of 0.001 mm apart stay separate (`solids: 2`); an overlap of 0.001 mm already joins. Use 0.5 mm overlaps anyway: they survive parameter changes.

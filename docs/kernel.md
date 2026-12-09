@@ -7,6 +7,21 @@ steps, cache, selectors, warnings) is formcad's own.
 
 Today's WASM build: ~48 MB raw, ~7 MB Brotli (`pkg/formcad_bg.wasm`, release profile, no `wasm-opt`).
 
+## Known kernel bugs
+
+Not reported upstream while solidcore changes this fast (owner, 2026-12-09); check again after a
+solidcore bump.
+
+- **Booleans between two copies of a unioned rounded body fail** (solidcore baa8e4c, found
+  2026-12-09 with the eval's `case-edit` start model, `eval/reference/case-edit.start.json`). Its lid
+  is the union of two overlapping `roundedRect` extrusions (plate and lip). The build works, holes
+  into the lid too, but `subtract` / `intersect` of that body against a copy of itself, moved by
+  0.3 mm or built with a changed `length`, throws `not supported yet: SmFace handle of a surface's
+  face`. The plate and the lip alone subtract fine. Effect in formcad: `diffSolids` (MCP
+  `build_recipe` `diff: true`, `diff_models`, the CLI and worker diffs) reports such a part as
+  `"Lid": could not compare` with its volumes; the eval's `sameShape` falls back to volume and
+  bounds for it.
+
 ## Alternatives to evaluate
 
 Not plans: kernels worth a look at some point, with why and what to check. When one gets evaluated,

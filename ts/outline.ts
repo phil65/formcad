@@ -3,7 +3,8 @@
  * and what reads it. For finding your way in a large recipe, and for what a change reaches
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
-import { type CadRecipe, type RecipeStep, stepDependencies } from "./recipe.js";
+import type { CadRecipe, RecipeStep } from "./recipe.js";
+import { stepReferences } from "./schema.js";
 
 export interface OutlineParam {
   name: string;
@@ -83,14 +84,6 @@ function paramsUsed(value: unknown, params: ReadonlySet<string>, out: Set<string
   }
 }
 
-function safeDependencies(step: RecipeStep): string[] {
-  try {
-    return stepDependencies(step).filter((d): d is string => typeof d === "string");
-  } catch {
-    return [];
-  }
-}
-
 /** Where each step's `"id": "<id>"` is in the source (the first match). */
 function stepLines(source: string, ids: readonly string[]): Map<string, number> {
   const lines = new Map<string, number>();
@@ -142,7 +135,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
       op: String(step.op),
       ...(typeof name === "string" ? { name } : {}),
       ...(line !== undefined ? { line } : {}),
-      reads: [...new Set(safeDependencies(step))].filter((d) => known.has(d)),
+      reads: [...new Set(stepReferences(step as unknown as Record<string, unknown>))].filter((d) => known.has(d)),
       params: [...used].sort(),
       readBy: [],
     };

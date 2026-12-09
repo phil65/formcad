@@ -2229,7 +2229,8 @@ function validateNode(
   }
 }
 
-function collectStepRefs(step: Record<string, unknown>): string[] {
+/** The ids of the steps a step reads (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`); tolerates malformed steps. */
+export function stepReferences(step: Record<string, unknown>): string[] {
   const op = step.op;
   if (op === "union" && Array.isArray(step.bodies)) {
     return step.bodies.filter((x): x is string => typeof x === "string");
@@ -2424,7 +2425,7 @@ function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidati
     }
     // A body step: every body it reads must be a body (align `to` and stack `on` may be groups)
     const references = new Set(
-      collectStepRefs(step).filter(
+      stepReferences(step).filter(
         (r) => !((step.op === "align" && r === step.to) || (step.op === "stack" && r === step.on)) || r === target,
       ),
     );
@@ -2478,7 +2479,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         const s = rec.steps[i];
         if (!s || typeof s !== "object" || Array.isArray(s)) continue;
         const stepObj = s as Record<string, unknown>;
-        for (const ref of collectStepRefs(stepObj)) {
+        for (const ref of stepReferences(stepObj)) {
           if (!defined.has(ref)) {
             errors.push({
               path: `$.steps[${i}]`,

@@ -68,7 +68,7 @@ formcad mcp                                 # stdio MCP server
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
 | `diff_models` | Exact B-Rep visual & volumetric diff (green = added, red = removed, ghosted gray = unchanged) for a stored `modelId` vs its previous revision, candidate `patches`, param overrides, or two explicit recipes |
-| `validate_recipe` | Schema check only |
+| `validate_recipe` | Schema check without a build; `outline: true` adds one line per param and step (what each reads, uses and is read by), `focus: "holes"` what that step or param depends on and changes (before changing or deleting it in a large recipe). Takes `recipe` or a stored `modelId` |
 | `get_recipe_schema` | The JSON Schema with all descriptions (large; the references cover the same) |
 | `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, or an existing STEP file (`inspect_step` extracts mounting holes/bosses/faces and registers the STEP as a named asset for `{ op: "importStep", asset }`) |
 

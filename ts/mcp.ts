@@ -42,6 +42,7 @@ import {
   version,
 } from "./solid.js";
 import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
+import { formatRecipeOutline, outlineRecipe } from "./outline.js";
 import { formatStepTrace, summarizeScene } from "./summary.js";
 import { measureBetweenFaces } from "./three.js";
 
@@ -255,12 +256,18 @@ const MCP_TOOLS = [
   {
     name: "validate_recipe",
     description:
-      "Validates a declarative FormCAD JSON recipe against CAD_RECIPE_SCHEMA and semantic step-reference rules without executing geometry.",
+      "Validates a FormCAD JSON recipe (or a stored `modelId`) against CAD_RECIPE_SCHEMA and the step references, without building. With `outline` or `focus`, also its outline: one line per param and step (what each step reads and uses, what reads it), or what one step or param depends on and every step and output it changes. For finding your way in a large recipe and before changing or deleting a step.",
     inputSchema: {
       type: "object",
-      required: ["recipe"],
       properties: {
         recipe: { type: "object", description: "Candidate CadRecipe, as a JSON object (not a string)." },
+        modelId: { type: "string", description: "A model stored by `build_recipe`, instead of `recipe`." },
+        outline: { type: "boolean", description: "Add the outline of the whole recipe (default false)." },
+        focus: {
+          type: "string",
+          description:
+            "A step id or param name: what it depends on and every step and output it changes (instead of the whole outline).",
+        },
       },
       additionalProperties: false,
     },
@@ -845,11 +852,25 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "validate_recipe": {
-          const res = validateRecipe(args.recipe);
-          if (res.valid) {
+          const modelId = typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
+          const input = args.recipe ?? (modelId ? models.get(modelId) : undefined);
+          if (input === undefined) {
+            return textResult(
+              modelId ? `Unknown modelId "${modelId}".` : "Provide `recipe` or the `modelId` of a stored model.",
+              true,
+            );
+          }
+          const res = validateRecipe(input);
+          if (!res.valid) return textResult(JSON.stringify(res, null, 2), true);
+          const focus = typeof args.focus === "string" && args.focus ? args.focus : undefined;
+          if (args.outline !== true && focus === undefined) {
             return textResult(JSON.stringify({ valid: true, errors: [] }, null, 2));
           }
-          return textResult(JSON.stringify(res, null, 2), true);
+          try {
+            return textResult(`Valid.\n${formatRecipeOutline(outlineRecipe(input as CadRecipe, { focus }))}`);
+          } catch (e) {
+            return textResult(e instanceof Error ? e.message : String(e), true);
+          }
         }
 
         case "build_recipe": {

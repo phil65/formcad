@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type CadRecipe, formatRecipeOutline, outlineRecipe } from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
 
 const recipe: CadRecipe = {
   name: "plate",
@@ -81,5 +82,38 @@ describe("outlineRecipe", () => {
     const focused = formatRecipeOutline(outlineRecipe(recipe, { focus: "rounded" }));
     expect(focused).not.toContain("steps:");
     expect(focused).toContain("  changes: holes, out");
+  });
+});
+
+describe("MCP validate_recipe outline", () => {
+  const call = async (args: Record<string, unknown>) => {
+    const mcp = createMcpHandler();
+    const r = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "validate_recipe", arguments: args },
+    });
+    return r?.result as { isError?: boolean; content: { text: string }[] };
+  };
+
+  test("plain validation stays JSON", async () => {
+    const res = await call({ recipe });
+    expect(JSON.parse(res.content[0].text)).toEqual({ valid: true, errors: [] });
+  });
+
+  test("outline and focus", async () => {
+    const whole = await call({ recipe, outline: true });
+    expect(whole.isError).toBeUndefined();
+    expect(whole.content[0].text).toStartWith("Valid.\nplate: 5 params, 6 steps");
+    const focused = await call({ recipe, focus: "inset" });
+    expect(focused.content[0].text).toContain("changes: pinAt, holes, out");
+    const unknown = await call({ recipe, focus: "nope" });
+    expect(unknown.isError).toBe(true);
+  });
+
+  test("an unknown modelId, and no recipe at all", async () => {
+    expect((await call({ modelId: "none" })).content[0].text).toBe('Unknown modelId "none".');
+    expect((await call({})).isError).toBe(true);
   });
 });

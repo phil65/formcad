@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   AGENT_DOCS_MODULE_PATH,
+  SCHEMA_TYPES_PATH,
   OPERATIONS_PATH,
   operationSchemas,
   REPO_ROOT,
@@ -112,12 +113,14 @@ describe("Recipe schema documentation", () => {
 });
 
 describe("Generated agent docs", () => {
-  test("operations.md and ts/agent-docs.ts are up to date (bun run gen:agent-docs)", () => {
+  test("operations.md, ts/agent-docs.ts and the schema type check are up to date (bun run gen:agent-docs)", () => {
     for (const [rel, content] of Object.entries(renderGeneratedFiles())) {
       const onDisk = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
       expect({ file: rel, fresh: onDisk === content }).toEqual({ file: rel, fresh: true });
     }
-    expect(Object.keys(renderGeneratedFiles()).sort()).toEqual([AGENT_DOCS_MODULE_PATH, OPERATIONS_PATH].sort());
+    expect(Object.keys(renderGeneratedFiles()).sort()).toEqual(
+      [AGENT_DOCS_MODULE_PATH, OPERATIONS_PATH, SCHEMA_TYPES_PATH].sort(),
+    );
   });
 
   test("the exported manual lists SKILL.md and the references, which link only to each other", () => {

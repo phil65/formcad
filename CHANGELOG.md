@@ -9,6 +9,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 - Kernel errors say what to do: a geometry error's `hint` carries solidcore's remedy, such as `use a radius of at most 14.999 mm` (rounded so it builds), `try a different size`, an edge to select too, or that the kernel does not build it yet. The MCP tools already print the hint; the CLI now prints it too (`hint: ...`).
+- A guard against drift between the recipe types and the JSON schema: `bun run gen:agent-docs` writes `test/generated/schema-types.ts` (per op: the fields of `RecipeStep` and of `CAD_RECIPE_SCHEMA` agree in both directions, every schema example satisfies the type, the same ops), which `bun run typecheck` checks; a test fails when it is stale.
 
 ## [0.12.1] - 2026-12-09
 

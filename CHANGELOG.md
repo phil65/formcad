@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.11.0] - 2026-12-09
 
 ### Added
 - Param check: `checkParams(recipe, { values, paramOverrides, base })` builds a recipe once more at changed parameter values (default: every param given as a plain number +20 %; angles, integer pattern counts, expression params and zeros left alone; `defaultParamVariant()` gives those values) and reports what goes wrong there: the variant fails to build, warnings only it has (`expect` evaluated with the new values; `expect` values without any param are left out), outputs that were apart and now overlap, outputs whose bounds lined up (flush faces, a common centre, an origin plane) and no longer do, and outputs that did not change while others did. The variant uses no cache and frees its solids.

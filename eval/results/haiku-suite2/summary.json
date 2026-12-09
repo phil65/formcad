@@ -1,0 +1,183 @@
+{
+  "label": "haiku-suite2",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.10.1",
+  "results": [
+    {
+      "id": "case-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit a case and its lid: USB opening, boss fillets, cable notch, new size",
+      "pass": true,
+      "checksPassed": 235,
+      "checksTotal": 235,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "build_recipe": 9,
+        "read_manual": 2
+      },
+      "builds": 9,
+      "buildErrors": {
+        "VALIDATION_ERROR": 1,
+        "GEOMETRY_ERROR": 1
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "[loopSpec]",
+        "[box,translate,fillet,subtract]"
+      ],
+      "paramChecks": [
+        "ok",
+        "1 issue",
+        "ok",
+        "1 issue",
+        "2 issues",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 550681,
+      "completionTokens": 15452,
+      "costUsd": null,
+      "seconds": 154.5
+    },
+    {
+      "id": "bracket-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit an L-bracket: a rib in the filleted bend, holes to slots, rounded rib edges, new size and hole rule",
+      "pass": true,
+      "checksPassed": 167,
+      "checksTotal": 167,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 5
+      },
+      "builds": 5,
+      "buildErrors": {
+        "VALIDATION_ERROR": 1
+      },
+      "firstBuildOk": true,
+      "manualReads": [
+        "[extrude,planeSpec,profileSpec,loopSpec]",
+        "[pocket,edgeSelector]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 344210,
+      "completionTokens": 15126,
+      "costUsd": null,
+      "seconds": 90.7
+    },
+    {
+      "id": "pin-lid-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit a base with a pinned lid (groups, instances): six pins, a grip pocket, new size",
+      "pass": true,
+      "checksPassed": 193,
+      "checksTotal": 193,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": true,
+      "llmCalls": null,
+      "toolCalls": {
+        "build_recipe": 3,
+        "read_manual": 1
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[pocket,loopSpec]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 244698,
+      "completionTokens": 5444,
+      "costUsd": null,
+      "seconds": 47.3
+    },
+    {
+      "id": "trolley",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "A trolley of eleven parts: deck with axle carriers, two axles, four wheels with tyres",
+      "pass": true,
+      "checksPassed": 177,
+      "checksTotal": 177,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,box,rotate,translate,subtract,union,style,extrude,profileSpec,loopSpec,outputs]",
+        "[cylinder,box,rotate,translate,subtract,union,style,extrude,profileSpec,loopSpec]"
+      ],
+      "paramChecks": [
+        "2 issues",
+        "ok"
+      ],
+      "promptTokens": 160390,
+      "completionTokens": 21342,
+      "costUsd": null,
+      "seconds": 120.9
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Pencil box with a sliding lid in grooves and a finger notch",
+      "pass": true,
+      "checksPassed": 128,
+      "checksTotal": 128,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,cylinder,subtract,translate,group,style]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 65290,
+      "completionTokens": 7494,
+      "costUsd": null,
+      "seconds": 38.5
+    }
+  ]
+}

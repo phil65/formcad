@@ -1,17 +1,64 @@
 # Agent eval
 
-A small benchmark of how well an LLM agent builds parts with formcad's MCP tools. Each task is a
-prompt as a user would write it and a grader that checks the agent's last successful build with
-formcad itself (sizes, point probes, interference, a rebuild with changed parameters). The
-grading uses no LLM, so a recipe always gets the same grade.
+A small benchmark of how well an LLM agent builds and changes parts with formcad's MCP tools.
+Each task is a conversation as a user would have it (a request, or an existing model and a few
+change requests in turn) and a grader that checks the final recipe with formcad itself (sizes,
+bounds, point probes, volumes, interference, a B-Rep diff against the expected model, rebuilds
+with changed parameters). The grading uses no LLM, so a recipe always gets the same grade.
 
 ```bash
-bun eval/check-reference.ts          # the graders pass on the reference recipes (no API calls)
+bun eval/check-reference.ts [task,...]  # the graders pass on the reference recipes (no API calls)
 bun eval/regrade.ts <label>          # grade a recorded run's final recipes with the current graders
-OPENROUTER_API_KEY=... bun eval/run.ts --label <name> [--model google/gemini-3.8-flash] [--tasks plate,enclosure]
+OPENROUTER_API_KEY=... bun eval/run.ts --label <name> [--model google/gemini-3.8-flash] [--tasks case-edit,trolley]
 bun eval/run.ts --agent acp --model haiku --label <name>   # Claude Code on your Claude login
 bun eval/run.ts --agent acp --agent-cmd "<acp agent>" --label <name>
 ```
+
+## Suite 2 (since 2026-12-09)
+
+Suite 1 (below) stopped telling versions apart: Claude Haiku passed nearly every task since 0.9.
+Its tasks were too easy in four ways: the prompts worked the geometry out (`holes at x =
+±(length/2 - 8)`); every task built from an empty model, while real use (contexter, a live MCP
+session) is mostly changing an existing one; three parts at most, so part groups never paid off;
+and every grader's changed-parameter rebuild was "+20 % on all", exactly what `build_recipe`'s
+param check already runs for the agent. Suite 2 replaces it:
+
+| Task | Kind | What it measures |
+| --- | --- | --- |
+| `case-edit` | edit, 3 turns | A filleted, shelled case with bosses and a lid with a lip. (1) A USB-C slot through one end wall only; (2) r 1 fillets at the foot of the bosses (edges a union made) and a cable notch in the back wall, with the lid's lip cut to match (a change in two parts); (3) a new size, where the start model placed the bosses and the lid holes with plain numbers: they must follow now |
+| `bracket-edit` | edit, 3 turns | The suite-1 L-bracket (fillets after a union, holes). (1) A gusset in the filleted bend, measured from the inside corner; (2) the upright holes become vertical slots (a profile on a custom plane) and the gusset's sloped edges get r 1 (edges a union made); (3) a new width and thickness with a new hole rule (`width / 2 - 10` instead of the model's `width / 4`, equal at the start width) |
+| `pin-lid-edit` | edit, 3 turns | The manual's base with a lid on four dowel pins (a group, pins as instances). (1) Six pins: the pin pattern and the base's holes must change together; (2) a thicker lid with a grip pocket; (3) a new size |
+| `trolley` | from scratch | Eleven parts: a deck with two axle carriers (bored, 1 mm play to the wheels), two axles, four wheels (a recess on the outer face: the two sides are mirror images) with four tyres. The prompt describes the product, not how to model it; groups would pay off (one wheel set, four copies) but are not required |
+| `sliding-lid` | from scratch | Suite 1's sliding lid, hardened: the prompt gives intent (clearance on every side) instead of the derived groove height, plus a half-round finger notch |
+
+Dropped: `plate`, `enclosure` and `box-lid` (one or two simple parts, passed in every run since
+0.8; their features live on in case-edit); `axle-wheels` (three parts, its placement drift is
+covered by the trolley's eleven); `bracket` (its model is now bracket-edit's start).
+
+How they are graded:
+
+- **On the final state**, as built by the agent's last successful `build_recipe` (for an edit
+  task the stored model after its patches). Each requested change has probes (a point just inside
+  and just outside each new edge, so a wrong size, a square instead of a round end or a cut
+  through the far wall fails); **what was not asked to change** is checked by a B-Rep diff against
+  the expected end model (`sameShape`: less than 10 mm³ of material only one of them has).
+- **Three variants** per task besides the given values, unlike the param check: smaller values,
+  single parameters, non-uniform changes (`length 130` alone; `width 45, height 20`; `wall 2.5`
+  alone; `wheelDia 30, tyre 2.5`). Each variant runs the probes and the diff again.
+- **Outcomes, not usage**: parts are found by their size and position, not by step ids; a
+  correct trolley without groups passes. When the agent does use groups, the trolley grader
+  checks that no group splits a wheel from its tyre; the report records whether the final recipe
+  has a `group` step (`Groups`).
+
+Every task has a reference in `reference/` (edit tasks: `<id>.start.json`, the model the task
+starts from, and `<id>.json`, the expected end). `check-reference.ts` checks that every reference
+passes, that each start recipe builds and fails its grader (else the task asks for nothing), and
+the suite-1 references too. Before the run, alternative end recipes built differently (the slot as
+an extrude on a custom plane instead of a `pocket`, the boss fillets after the holes, the gusset
+exactly on the corner instead of embedded, slots from a box and two cylinders) passed the graders
+as well.
+
+## The runner
 
 Two kinds of agent:
 
@@ -24,31 +71,101 @@ Two kinds of agent:
   `ANTHROPIC_API_KEY` is removed, so it runs on the Claude subscription login, and its built-in
   tools, user and project settings (skills, CLAUDE.md, MCP config) are off and its system prompt is
   replaced. It gets the same tools, manual and instructions as the OpenRouter agent and nothing else.
-  The agent makes its own model requests, so there is no LLM call count and no cost; a task stops
-  after `--max-tool-calls` (40) or `--timeout` (900 s).
+  The agent makes its own model requests, so there is no LLM call count and no cost.
 
 Every agent gets formcad's MCP tools (in process, `browserMode`) and `CAD_AGENT_GUIDE` as system
 prompt. For the manual it uses the server's own `read_manual` tool (formcad >= 0.8: whole files or
 single operation sections); for older versions the runner adds a `read_manual` that returns whole
 files. The report header and every task result record which one ran (`manualTool`: `server` or
-`harness`). A task stops when the agent answers without a
-tool call, after `--max-turns` (16) LLM calls or once it has cost `--max-cost` ($0.40).
+`harness`).
 
-`eval/results/<label>/` keeps `report.md`, `summary.json` and one `<task>.jsonl` per task: every
-assistant message with its tool calls and token use, every tool result (text cut at 6000
-characters, manual reads and images only counted), and the final recipe with its checks.
+**Edit tasks and several turns:** for a task with a `start` model the runner stores the recipe
+in the server under its `modelId` before the first message (the prompt shows the recipe and
+names the `modelId`, as a host would that has the model open), so the agent can patch it. The
+task's `followUps` are sent one at a time once the agent has answered: over ACP another prompt in
+the same session, over OpenRouter appended user messages. A user turn ends when the agent answers
+without a tool call, after `--max-turns` (16) LLM calls (OpenRouter), `--max-tool-calls` (40) or
+`--timeout` (900 s) (ACP); these limits hold per user turn, `--max-cost` ($0.40) per task. A turn
+that stops early ends the task. The log has a `turn-end` entry with the stored recipe after each
+user turn.
+
+`eval/results/<label>/` keeps `report.md`, `summary.json` and one `<task>.jsonl` per task: the
+task (with its suite, follow-ups and start model), every assistant message with its tool calls
+and token use, every tool result (text cut at 6000 characters, manual reads and images only
+counted), the follow-up messages, the recipe after each user turn, and the final recipe with its
+checks.
 
 | File | |
 | --- | --- |
-| `tasks.ts` | The tasks and their graders |
-| `reference/` | A correct recipe per task |
-| `run.ts` | The runner (OpenRouter chat completions with tool calls, no SDK) |
+| `tasks.ts` | Suite 2: the tasks and their graders |
+| `grading.ts` | The checks the graders share |
+| `tasks-v1.ts` | Suite 1, for `regrade.ts` |
+| `reference/` | A correct recipe per task (edit tasks: start and end); `reference/v1/` for suite 1 |
+| `run.ts` | The runner |
 | `results/` | Recorded runs |
 
-With one run per task the numbers are noisy: compare effort (LLM calls, failed builds, tokens,
-cost) across runs only where the difference is clear.
+With one run per task the numbers are noisy: compare effort (builds, failed builds, tokens,
+time) across runs only where the difference is clear.
 
-## Recorded runs
+## Suite 2: recorded runs
+
+| Label | formcad | Notes |
+| --- | --- | --- |
+| `haiku-suite2-dev` | 0.10.1 (39b847f) + suite 2 | The one test run of the multi-turn runner: bracket-edit only, before its turn 2 asked for the rounded gusset edges (151/151 then; 155/167 regraded, as it was never asked) |
+| `haiku-suite2` | 0.10.1 (39b847f) + suite 2 | Haiku on the five tasks |
+
+### Haiku on suite 2 (`haiku-suite2`)
+
+| Task | Checks | Builds (failed) | Param check findings | Groups |
+| --- | --- | --- | --- | --- |
+| case-edit | 235/235 | 9 (2) | 3, each fixed in the next build | no |
+| bracket-edit | 167/167 | 5 (1) | none | no |
+| pin-lid-edit | 193/193 | 3 (0) | none | kept the start model's |
+| trolley | 177/177 | 2 (0) | 1 (an `expect` with a plain number, two lines) | no |
+| sliding-lid | 128/128 | 1 (0) | none | no |
+
+**5/5 tasks pass, 900/900 checks**, 20 builds (3 failed), 1,430,127 tokens, 452 s. n = 1: Haiku
+passes the new suite too, so at this n it does not tell Haiku runs apart either; what the run
+shows is where the effort went.
+
+- **case-edit** cost the most (9 builds, 155 s). Its first build used a `roundedRect` with the
+  radius half the short side (`VALIDATION_ERROR`; the hint pointed to `slot`). The second failed
+  with `[GEOMETRY_ERROR] union: not supported yet: SmFace handle of a surface's face`: not the
+  model but `build_recipe`'s `diff: true`, which unions the case and the lid to diff them and
+  fails on this model for any patch (reproduced with a plain `setParams`); the build itself is
+  fine. Haiku dropped `diff` and went on. **A formcad bug to fix**: the diff of a multi-output
+  model fails the whole call, and the error names `union`, not the diff. Then the param check
+  caught three plain numbers, each fixed in the next build: the USB cutter at `x = 36` (removed
+  nothing at +20 %), the boss-foot fillet selector `atZ: 2` (the wall), the notch and lip cutters
+  at plain coordinates. In turn 3 it rewrote the bosses and lid holes as expressions.
+- **bracket-edit**: the gusset went in with plain corner points (`[5, 5]`) and an `expect` of
+  plain numbers; the param check said ok, as the gusset only sinks 1 mm into the thicker walls at
+  +20 % (the build is fine, the shape is not the asked one). The thickness change in turn 3 made
+  Haiku rewrite it with `thickness` expressions on its own. Its union of the two slot cutters
+  gave the `2 solids` warning (harmless for a cutter); one failed build referenced a step id it had
+  renamed in the same call.
+- **pin-lid-edit**: three builds, no errors: it changed the pin group's pattern to 3 x 2 and the
+  hole list together, inserted the pocket before the group and re-pointed the group at it.
+- **trolley**: two builds, no groups: eleven parts, 48 steps, every wheel and tyre placed by its
+  own `translate` with parameter expressions (14 in all), all right under the four variants. Groups
+  would have saved steps, not errors.
+- **sliding-lid**: one build; read the `group` section and did not use it.
+
+The new kind of task found two things the old suite could not: a failing tool path on an existing
+two-part model (the diff bug) and plain numbers inside an existing model that the agent has to
+turn into expressions (case-edit, bracket-edit). Measured by pass/fail, Haiku handles both.
+
+Open: to separate runs, the next tasks need what Haiku has not yet had to do: longer edit
+sessions (five or more turns, where an early shortcut has to be undone later), requests that
+change an earlier feature's meaning rather than add one, edits on imported STEP bodies, and
+several runs per task (pass rates instead of n = 1).
+
+## Suite 1 (2026-12-07 .. 12-09): recorded runs
+
+The first suite: six tasks built from an empty model (`plate`, `enclosure`, `box-lid`, `bracket`,
+`axle-wheels`, `sliding-lid`), prompts with the geometry worked out, one changed-parameter rebuild
+each. Its tasks and references are in `tasks-v1.ts` and `reference/v1/`; `regrade.ts` grades
+these runs with them. **Its numbers are not comparable with suite 2.**
 
 | Label | formcad | Manual tool | Notes |
 | --- | --- | --- | --- |

@@ -11,9 +11,14 @@ instances, BOM counts, 3MF components, GLB nodes); see the CHANGELOG and `placem
 
 **Measured (haiku-groups, 2026-12-09):** Haiku read the `group` section but did not use it on
 axle-wheels and sliding-lid (3 runs each, all passing, placement followed the parameters). Those
-tasks are three or two parts with one move each. Next: an eval task where groups pay off (a lid
-sub-assembly with pins and magnets that moves with a parameter, four screws as separate parts) to
-see whether agents reach for them and whether it saves placement errors.
+tasks are three or two parts with one move each.
+
+**Measured again (haiku-suite2, 2026-12-09):** eval suite 2 has a task where groups pay off
+(`trolley`: eleven parts, four wheel sets) and one that starts from a grouped model
+(`pin-lid-edit`). Haiku built the trolley without groups (48 steps, every wheel and tyre placed by
+its own `translate` with expressions) and got it right under every variant; in pin-lid-edit it
+kept and edited the start model's groups correctly (pattern count, re-pointed member). n = 1:
+groups saved steps there, not errors.
 
 What was left out, and why:
 
@@ -57,6 +62,9 @@ check (`bracket`: fillets after a union; `axle-wheels`: rotated parts and patter
 string), and its first attempt, 5 tasks, 1 failed build (a misspelt key). The failures that cost
 agents something built cleanly but were wrong (a hole through the back wall, a lid overlapping its
 box, wheels that did not follow a parameter); the step trace and `expect` target those.
+Suite 2 (`haiku-suite2`, edits of existing models) again had no failing step: its one
+`GEOMETRY_ERROR` came from `build_recipe`'s `diff: true` on a two-output model (the diff's union of
+the outputs fails), not from the recipe.
 
 **Not built.** The error already names the step and, for a selector, lists what the body has.
 

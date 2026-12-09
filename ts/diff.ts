@@ -31,7 +31,20 @@ export interface DiffMetrics {
   boundsChanged: boolean;
   addedBounds: BoundsInfo | null;
   removedBounds: BoundsInfo | null;
+  /** One entry per compared part (outputs matched by name, the rest by position). */
+  parts: DiffPart[];
   summary: string;
+}
+
+/** How one part changed. `before` / `after` are null for a part only one side has. */
+export interface DiffPart {
+  name: string;
+  before: number | null;
+  after: number | null;
+  addedVolumeMm3: number;
+  removedVolumeMm3: number;
+  /** The kernel could not compare this part (its volumes are reported, the regions are not). */
+  failed?: string;
 }
 
 /**
@@ -40,20 +53,20 @@ export interface DiffMetrics {
  * - `removed` = `before \ after` (red)
  * - `unchanged` = `before ∩ after` (ghosted neutral slate)
  *
+ * Models with several parts are compared part by part (matched by name, the rest by position), so
+ * touching parts are never merged with a boolean union.
+ *
  * Dispose via `.dispose()` or `using diff = diffSolids(a, b)` to release all kernel handles.
  */
 export interface SolidDiffResult extends DiffMetrics {
-  readonly added: Solid | null;
-  readonly removed: Solid | null;
-  readonly unchanged: Solid | null;
+  /** Added material, one body per part that gained some. */
+  readonly added: Solid[];
+  /** Removed material, one body per part that lost some. */
+  readonly removed: Solid[];
+  /** Material in both, one body per part. */
+  readonly unchanged: Solid[];
   dispose(): void;
   [Symbol.dispose](): void;
-}
-
-function combineSolids(solids: readonly Solid[]): Solid | null {
-  if (solids.length === 0) return null;
-  if (solids.length === 1) return solids[0].clone();
-  return Solid.unionAll(solids);
 }
 
 function safeBoolean(
@@ -66,6 +79,7 @@ function safeBoolean(
   try {
     out = op === "subtract" ? a.subtract(b) : a.intersect(b);
   } catch {
+    // The kernel throws on some empty results (coincident faces); diffSolids checks the volumes
     return null;
   }
   try {
@@ -101,7 +115,7 @@ function fmtBounds(b: BoundsInfo): string {
 }
 
 export function formatDiffSummary(metrics: Omit<DiffMetrics, "summary">): string {
-  if (metrics.identical) {
+  if (metrics.identical && !metrics.parts.some((p) => p.failed)) {
     return `Geometric diff: identical geometry (${fmtNum(metrics.afterVolumeMm3)} mm³, 0 mm³ added/removed).`;
   }
   const sign = metrics.volumeDeltaMm3 >= 0 ? "+" : "";
@@ -123,13 +137,28 @@ export function formatDiffSummary(metrics: Omit<DiffMetrics, "summary">): string
   if (metrics.removedBounds) {
     parts.push(`Removed region: ${fmtBounds(metrics.removedBounds)}.`);
   }
+  const multi = metrics.parts.length > 1;
+  for (const p of metrics.parts) {
+    if (p.failed) {
+      parts.push(`"${p.name}": could not compare (${p.failed}).`);
+    } else if (p.before === null) {
+      parts.push(`"${p.name}": new part.`);
+    } else if (p.after === null) {
+      parts.push(`"${p.name}": part removed.`);
+    } else if (multi && (p.addedVolumeMm3 > 0 || p.removedVolumeMm3 > 0)) {
+      parts.push(`"${p.name}": +${fmtNum(p.addedVolumeMm3)} / -${fmtNum(p.removedVolumeMm3)} mm³.`);
+    }
+  }
   return parts.join(" ");
 }
 
-function styleDiffSolid(solid: Solid | null, name: string, color: Rgb): Solid | null {
-  if (!solid) return null;
-  const named = solid.withName(name);
-  solid.dispose();
+function styleDiffSolid(solid: Solid, name: string, color: Rgb): Solid {
+  let named: Solid;
+  try {
+    named = solid.withName(name);
+  } finally {
+    solid.dispose();
+  }
   try {
     const colored = named.withColor(color);
     named.dispose();
@@ -150,66 +179,103 @@ export function diffSolids(
   after: Solid | readonly Solid[],
   options: DiffSolidsOptions = {},
 ): SolidDiffResult {
-  const beforeList = Array.isArray(before) ? before : [before];
-  const afterList = Array.isArray(after) ? after : [after];
+  const beforeList: readonly Solid[] = Array.isArray(before) ? before : [before as Solid];
+  const afterList: readonly Solid[] = Array.isArray(after) ? after : [after as Solid];
   const tol = options.volumeToleranceMm3 ?? 1e-2;
   const addedColor = options.addedColor ?? DIFF_ADDED_COLOR;
   const removedColor = options.removedColor ?? DIFF_REMOVED_COLOR;
   const unchangedColor = options.unchangedColor ?? DIFF_UNCHANGED_COLOR;
 
-  const beforeCombined = combineSolids(beforeList);
-  const afterCombined = combineSolids(afterList);
-
-  let added: Solid | null = null;
-  let removed: Solid | null = null;
-  let unchanged: Solid | null = null;
+  const added: Solid[] = [];
+  const removed: Solid[] = [];
+  const unchanged: Solid[] = [];
+  const dispose = () => {
+    for (const s of [...added, ...removed, ...unchanged]) s.dispose();
+    added.length = removed.length = unchanged.length = 0;
+  };
 
   try {
-    const beforeMeasure = beforeCombined ? beforeCombined.measure() : null;
-    const afterMeasure = afterCombined ? afterCombined.measure() : null;
+    const beforeMeasures = beforeList.map((s) => s.measure());
+    const afterMeasures = afterList.map((s) => s.measure());
+    const beforeVolumeMm3 = sum(beforeMeasures.map((m) => m.volume));
+    const afterVolumeMm3 = sum(afterMeasures.map((m) => m.volume));
+    const boundsBefore = unionBounds(beforeMeasures.map((m) => m.bounds));
+    const boundsAfter = unionBounds(afterMeasures.map((m) => m.bounds));
 
-    const beforeVolumeMm3 = beforeMeasure?.volume ?? 0;
-    const afterVolumeMm3 = afterMeasure?.volume ?? 0;
-    const boundsBefore = beforeMeasure?.bounds ?? null;
-    const boundsAfter = afterMeasure?.bounds ?? null;
-
-    if (beforeCombined && afterCombined) {
-      added = safeBoolean(afterCombined, beforeCombined, "subtract", tol);
-      removed = safeBoolean(beforeCombined, afterCombined, "subtract", tol);
-      unchanged = safeBoolean(beforeCombined, afterCombined, "intersect", tol);
-
-      // Coplanar-identical fallback if intersect returned null on identical solids
-      if (
-        !added &&
-        !removed &&
-        !unchanged &&
-        Math.abs(beforeVolumeMm3 - afterVolumeMm3) <= tol &&
-        boundsEqual(boundsBefore, boundsAfter)
-      ) {
-        unchanged = afterCombined.clone();
+    const parts: DiffPart[] = [];
+    for (const [bi, ai] of matchParts(beforeList, afterList)) {
+      const b = bi === null ? null : beforeList[bi];
+      const a = ai === null ? null : afterList[ai];
+      const name = partName(a ?? b!, ai ?? bi!);
+      const part: DiffPart = { name, before: bi, after: ai, addedVolumeMm3: 0, removedVolumeMm3: 0 };
+      parts.push(part);
+      if (a && !b) {
+        added.push(styleDiffSolid(a.clone(), "Added", addedColor));
+        part.addedVolumeMm3 = afterMeasures[ai!].volume;
+        continue;
       }
-    } else if (afterCombined) {
-      added = afterCombined.clone();
-    } else if (beforeCombined) {
-      removed = beforeCombined.clone();
+      if (b && !a) {
+        removed.push(styleDiffSolid(b.clone(), "Removed", removedColor));
+        part.removedVolumeMm3 = beforeMeasures[bi!].volume;
+        continue;
+      }
+      const bm = beforeMeasures[bi!];
+      const am = afterMeasures[ai!];
+      let add: Solid | null = null;
+      let rem: Solid | null = null;
+      let same: Solid | null = null;
+      try {
+        add = safeBoolean(a!, b!, "subtract", tol);
+        rem = safeBoolean(b!, a!, "subtract", tol);
+        same = safeBoolean(b!, a!, "intersect", tol);
+        // Coplanar-identical fallback if the booleans returned nothing on identical solids
+        if (!add && !rem && !same && Math.abs(bm.volume - am.volume) <= tol && boundsEqual(bm.bounds, am.bounds)) {
+          same = a!.clone();
+        }
+        // A failed boolean reads as "nothing": both sides must still add up
+        // (before = removed + unchanged, after = added + unchanged)
+        const addVol = add ? add.measure().volume : 0;
+        const remVol = rem ? rem.measure().volume : 0;
+        const sameVol = same ? same.measure().volume : 0;
+        const slack = 3 * tol + 1e-6 * Math.max(bm.volume, am.volume);
+        if (Math.abs(remVol + sameVol - bm.volume) > slack || Math.abs(addVol + sameVol - am.volume) > slack) {
+          part.failed = `the kernel's booleans failed on this part; volume ${fmtNum(bm.volume)} → ${fmtNum(am.volume)} mm³`;
+          continue;
+        }
+        part.addedVolumeMm3 = addVol;
+        part.removedVolumeMm3 = remVol;
+        if (add) {
+          const styled = styleDiffSolid(add, "Added", addedColor);
+          add = null;
+          added.push(styled);
+        }
+        if (rem) {
+          const styled = styleDiffSolid(rem, "Removed", removedColor);
+          rem = null;
+          removed.push(styled);
+        }
+        if (same) {
+          const styled = styleDiffSolid(same, "Unchanged", unchangedColor);
+          same = null;
+          unchanged.push(styled);
+        }
+      } finally {
+        add?.dispose();
+        rem?.dispose();
+        same?.dispose();
+      }
     }
 
-    added = styleDiffSolid(added, "Added", addedColor);
-    removed = styleDiffSolid(removed, "Removed", removedColor);
-    unchanged = styleDiffSolid(unchanged, "Unchanged", unchangedColor);
-
-    const addedMeasure = added ? added.measure() : null;
-    const removedMeasure = removed ? removed.measure() : null;
-    const unchangedMeasure = unchanged ? unchanged.measure() : null;
-
-    const addedVolumeMm3 = addedMeasure?.volume ?? 0;
-    const removedVolumeMm3 = removedMeasure?.volume ?? 0;
-    const unchangedVolumeMm3 = unchangedMeasure?.volume ?? 0;
+    const addedMeasures = added.map((s) => s.measure());
+    const removedMeasures = removed.map((s) => s.measure());
+    const addedVolumeMm3 = sum(addedMeasures.map((m) => m.volume));
+    const removedVolumeMm3 = sum(removedMeasures.map((m) => m.volume));
+    const unchangedVolumeMm3 = sum(unchanged.map((s) => s.measure().volume));
     const volumeDeltaMm3 = afterVolumeMm3 - beforeVolumeMm3;
-    const volumeDeltaPercent =
-      beforeVolumeMm3 > 1e-9 ? (volumeDeltaMm3 / beforeVolumeMm3) * 100 : 0;
+    const volumeDeltaPercent = beforeVolumeMm3 > 1e-9 ? (volumeDeltaMm3 / beforeVolumeMm3) * 100 : 0;
     const boundsChanged = !boundsEqual(boundsBefore, boundsAfter);
-    const identical = added === null && removed === null && !boundsChanged;
+    const identical =
+      added.length === 0 && removed.length === 0 && !boundsChanged && !parts.some((p) => p.failed);
 
     const baseMetrics: Omit<DiffMetrics, "summary"> = {
       identical,
@@ -223,24 +289,14 @@ export function diffSolids(
       boundsBefore,
       boundsAfter,
       boundsChanged,
-      addedBounds: addedMeasure?.bounds ?? null,
-      removedBounds: removedMeasure?.bounds ?? null,
-    };
-
-    const summary = formatDiffSummary(baseMetrics);
-    let disposed = false;
-
-    const dispose = () => {
-      if (disposed) return;
-      disposed = true;
-      added?.dispose();
-      removed?.dispose();
-      unchanged?.dispose();
+      addedBounds: unionBounds(addedMeasures.map((m) => m.bounds)),
+      removedBounds: unionBounds(removedMeasures.map((m) => m.bounds)),
+      parts,
     };
 
     return {
       ...baseMetrics,
-      summary,
+      summary: formatDiffSummary(baseMetrics),
       added,
       removed,
       unchanged,
@@ -248,12 +304,69 @@ export function diffSolids(
       [Symbol.dispose]: dispose,
     };
   } catch (err) {
-    added?.dispose();
-    removed?.dispose();
-    unchanged?.dispose();
+    dispose();
     throw err;
-  } finally {
-    beforeCombined?.dispose();
-    afterCombined?.dispose();
   }
+}
+
+function sum(values: number[]): number {
+  return values.reduce((a, b) => a + b, 0);
+}
+
+function unionBounds(list: BoundsInfo[]): BoundsInfo | null {
+  if (list.length === 0) return null;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const b of list) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], b.min[i]);
+      max[i] = Math.max(max[i], b.max[i]);
+    }
+  }
+  const size: [number, number, number] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  return { min, max, size };
+}
+
+function partName(s: Solid, index: number): string {
+  return s.name || `Body ${index + 1}`;
+}
+
+/**
+ * Pairs before and after parts. One body on each side is always one pair. Otherwise a part with a name unique on its side matches only by name (a
+ * named part the other side lacks is new or removed); parts without a usable name (none, or one
+ * shared with another part) pair by position. A part only one side has is paired with null.
+ */
+function matchParts(before: readonly Solid[], after: readonly Solid[]): [number | null, number | null][] {
+  // One body on each side (a step delta, a single-part model): always the same part, whatever the names
+  if (before.length === 1 && after.length === 1) return [[0, 0]];
+  const pairs: [number | null, number | null][] = [];
+  const freeB = new Set(before.map((_, i) => i));
+  const freeA = new Set(after.map((_, i) => i));
+  const unique = (list: readonly Solid[]) => {
+    const seen = new Map<string, number>();
+    for (const [i, s] of list.entries()) if (s.name) seen.set(s.name, seen.has(s.name) ? -1 : i);
+    return seen;
+  };
+  const nb = unique(before);
+  const na = unique(after);
+  for (const [name, bi] of nb) {
+    if (bi < 0) continue;
+    const ai = na.get(name);
+    if (ai !== undefined && ai >= 0) pairs.push([bi, ai]);
+    else pairs.push([bi, null]);
+    freeB.delete(bi);
+    if (ai !== undefined && ai >= 0) freeA.delete(ai);
+  }
+  for (const [, ai] of na) {
+    if (ai >= 0 && freeA.has(ai)) {
+      pairs.push([null, ai]);
+      freeA.delete(ai);
+    }
+  }
+  const restB = [...freeB].sort((x, y) => x - y);
+  const restA = [...freeA].sort((x, y) => x - y);
+  for (let k = 0; k < Math.max(restB.length, restA.length); k++) {
+    pairs.push([restB[k] ?? null, restA[k] ?? null]);
+  }
+  return pairs.sort((p, q) => (p[1] ?? p[0] ?? 0) - (q[1] ?? q[0] ?? 0));
 }

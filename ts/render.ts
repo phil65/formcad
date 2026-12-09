@@ -1240,7 +1240,7 @@ function prepareDiffBodies(
   sectionPlane: SectionPlaneSpec | undefined,
   chordTolerance: number | undefined,
 ): { bodies: PreparedBody[]; disposeTemp: () => void } {
-  const parts = [diff.added, diff.removed, diff.unchanged].filter((s): s is Solid => s !== null);
+  const parts = [...diff.added, ...diff.removed, ...diff.unchanged];
   const prepared = prepareSolids(parts, sectionPlane, chordTolerance, false);
   // Styles by name (a section plane may skip a body)
   for (const b of prepared.bodies) {
@@ -1288,9 +1288,9 @@ export function renderSolidDiffPng(
   const showEdges = options.showEdges ?? true;
   const ghostOpacity = options.ghostOpacity ?? 0.28;
 
-  const addedColor = diff.added?.color ?? DIFF_ADDED_COLOR;
-  const removedColor = diff.removed?.color ?? DIFF_REMOVED_COLOR;
-  const unchangedColor = diff.unchanged?.color ?? DIFF_UNCHANGED_COLOR;
+  const addedColor = diff.added[0]?.color ?? DIFF_ADDED_COLOR;
+  const removedColor = diff.removed[0]?.color ?? DIFF_REMOVED_COLOR;
+  const unchangedColor = diff.unchanged[0]?.color ?? DIFF_UNCHANGED_COLOR;
 
   const { bodies, disposeTemp } = prepareDiffBodies(diff, ghostOpacity, options.sectionPlane, options.chordTolerance);
 

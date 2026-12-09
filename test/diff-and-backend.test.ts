@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { settleGc } from "./fixtures/settle-gc.js";
 import fs from "node:fs/promises";
@@ -6,6 +7,7 @@ import path from "node:path";
 import {
   activeBackend,
   type CadRecipe,
+  runRecipe,
   diffSolids,
   init,
   liveSolidCount,
@@ -47,6 +49,104 @@ describe("Kernel backend telemetry", () => {
 });
 
 describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
+  test("a case and its lid (the eval's case-edit start model) compare without failing the diff", () => {
+    const recipe = JSON.parse(readFileSync("eval/reference/case-edit.start.json", "utf8")) as CadRecipe;
+    const a = runRecipe(recipe);
+    const b = runRecipe(recipe, { paramOverrides: { length: (recipe.params?.length as number) + 6 } });
+    try {
+      // Before the per-part diff this threw: the union of case and lid fails in the kernel
+      const diff = diffSolids(a.outputs, b.outputs);
+      try {
+        expect(diff.parts.map((p) => p.name)).toEqual(["Case", "Lid"]);
+        const caseDiff = diff.parts[0];
+        expect(caseDiff.failed).toBeUndefined();
+        expect(caseDiff.addedVolumeMm3).toBeGreaterThan(0);
+        // A part the kernel can't compare is reported, not silently "unchanged"
+        for (const p of diff.parts) {
+          if (p.failed) expect(diff.summary).toContain(`"${p.name}": could not compare`);
+        }
+        expect(diff.identical).toBe(false);
+      } finally {
+        diff.dispose();
+      }
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
+  }, 30_000);
+
+  test("a named part only one side has is new or removed, never paired with another part", () => {
+    const beforeCount = liveSolidCount();
+    const mk = (n: string, x: number) => {
+      const box = Solid.box(4, 4, 4);
+      const s = box.translate(x, 0, 0);
+      box.dispose();
+      const out = s.withName(n);
+      s.dispose();
+      return out;
+    };
+    const before = [mk("Case", 0), mk("OldClip", 10), mk("Bolt", 20), mk("Bolt", 30)];
+    const after = [mk("Case", 0), mk("Bolt", 20), mk("NewPin", 40), mk("Bolt", 30)];
+    try {
+      const diff = diffSolids(before, after);
+      try {
+        const byName = Object.fromEntries(diff.parts.map((p) => [`${p.name}:${p.before}:${p.after}`, p]));
+        expect(Object.keys(byName).sort()).toEqual(
+          ["Bolt:2:1", "Bolt:3:3", "Case:0:0", "NewPin:null:2", "OldClip:1:null"].sort(),
+        );
+        expect(diff.summary).toContain('"OldClip": part removed.');
+        expect(diff.summary).toContain('"NewPin": new part.');
+        expect(diff.parts.some((p) => p.failed)).toBe(false);
+      } finally {
+        diff.dispose();
+      }
+    } finally {
+      for (const s of [...before, ...after]) s.dispose();
+    }
+    expect(liveSolidCount()).toBe(beforeCount);
+  });
+
+  test("compares several parts one by one: touching parts are never unioned, a new part is all added", () => {
+    const beforeCount = liveSolidCount();
+    const named = (s: Solid, n: string, z = 0) => {
+      const moved = z ? s.translate(0, 0, z) : s;
+      if (moved !== s) s.dispose();
+      const out = moved.withName(n);
+      moved.dispose();
+      return out;
+    };
+    // A box and a lid resting on it (touching faces), then the lid grows and a pin is added
+    const box = named(Solid.box(40, 30, 10, { center: [true, true, false] }), "Box");
+    const lid = named(Solid.box(40, 30, 2, { center: [true, true, false] }), "Lid", 10);
+    const box2 = named(Solid.box(40, 30, 10, { center: [true, true, false] }), "Box");
+    const lid2 = named(Solid.box(40, 30, 3, { center: [true, true, false] }), "Lid", 10);
+    const pin = named(Solid.cylinder(1, 5), "Pin", 13);
+    try {
+      // Order differs on purpose: parts match by name
+      const diff = diffSolids([box, lid], [lid2, box2, pin]);
+      try {
+        expect(diff.parts.map((p) => [p.name, p.before, p.after])).toEqual([
+          ["Lid", 1, 0],
+          ["Box", 0, 1],
+          ["Pin", null, 2],
+        ]);
+        expect(diff.parts.some((p) => p.failed)).toBe(false);
+        expect(diff.parts[1].addedVolumeMm3 + diff.parts[1].removedVolumeMm3).toBe(0);
+        expect(diff.parts[0].addedVolumeMm3).toBeCloseTo(1200, 0);
+        expect(diff.addedVolumeMm3).toBeCloseTo(1200 + Math.PI * 5, 0);
+        expect(diff.removedVolumeMm3).toBe(0);
+        expect(diff.added).toHaveLength(2);
+        expect(diff.summary).toContain('"Pin": new part.');
+        expect(diff.summary).toContain('"Lid": +1200 / -0 mm³.');
+      } finally {
+        diff.dispose();
+      }
+    } finally {
+      for (const s of [box, lid, box2, lid2, pin]) s.dispose();
+    }
+    expect(liveSolidCount()).toBe(beforeCount);
+  });
+
   test("detects identical solids with 0 added/removed volume and 0 leaks", () => {
     const beforeCount = liveSolidCount();
     const a = Solid.box(40, 30, 10, { center: [true, true, false] });
@@ -55,9 +155,9 @@ describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
       const diff = diffSolids(a, b);
       try {
         expect(diff.identical).toBe(true);
-        expect(diff.added).toBeNull();
-        expect(diff.removed).toBeNull();
-        expect(diff.unchanged).not.toBeNull();
+        expect(diff.added).toHaveLength(0);
+        expect(diff.removed).toHaveLength(0);
+        expect(diff.unchanged.length).toBeGreaterThan(0);
         expect(diff.addedVolumeMm3).toBe(0);
         expect(diff.removedVolumeMm3).toBe(0);
         expect(Math.abs(diff.unchangedVolumeMm3 - 12000)).toBeLessThan(1);
@@ -83,9 +183,9 @@ describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
       const diff = diffSolids(base, modified);
       try {
         expect(diff.identical).toBe(false);
-        expect(diff.added).not.toBeNull();
-        expect(diff.removed).not.toBeNull();
-        expect(diff.unchanged).not.toBeNull();
+        expect(diff.added.length).toBeGreaterThan(0);
+        expect(diff.removed.length).toBeGreaterThan(0);
+        expect(diff.unchanged.length).toBeGreaterThan(0);
 
         const expectedAdded = Math.PI * 5 * 5 * 8; // ~628.32 mm³
         const expectedRemoved = Math.PI * 4 * 4 * 10; // ~502.65 mm³

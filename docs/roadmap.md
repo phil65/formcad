@@ -64,7 +64,9 @@ agents something built cleanly but were wrong (a hole through the back wall, a l
 box, wheels that did not follow a parameter); the step trace and `expect` target those.
 Suite 2 (`haiku-suite2`, edits of existing models) again had no failing step: its one
 `GEOMETRY_ERROR` came from `build_recipe`'s `diff: true` on a two-output model (the diff's union of
-the outputs fails), not from the recipe.
+the outputs fails), not from the recipe. Fixed: `diffSolids` compares part by part now. The lid of that
+model still can't be compared (solidcore fails `subtract` on it alone: `SmFace handle of a surface's
+face`); the diff reports it as "could not compare" instead of failing. A kernel limit, upstream.
 
 **Not built.** The error already names the step and, for a selector, lists what the body has.
 

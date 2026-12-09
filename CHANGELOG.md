@@ -25,6 +25,7 @@ All notable changes to **FormCAD** are documented in this file.
 - Playground usage and cost: each reply shows its tokens with reasoning and cached ones; the composer line shows the session's context fill against the model's window and the session's cost so far (OpenRouter's reported cost, from ACP `usage_update`); acp-web 0.9.0.
 
 ### Changed
+- `diffSolids` compares models with several parts part by part (matched by name, the rest by position) instead of unioning each side: `added`, `removed` and `unchanged` are lists (one body per part), and the new `parts` says how each part changed (`failed` when the kernel could not compare it). The summary names the changed, new, removed and failed parts.
 - MCP `build_recipe` includes the step trace by default (`trace: false` leaves it out): in the haiku-trace eval run the agent asked for it in every build. `runRecipe` keeps it opt-in.
 - The short agent guide mentions `expect.min` and the param check; the manual has a section on it (recipes.md).
 - `Solid.alignTo` / `stackOn` compute their move with the new `alignOffset()` / `stackAlignOptions()` (same results).
@@ -35,6 +36,7 @@ All notable changes to **FormCAD** are documented in this file.
 - Playground custom URL works without an API key (like Ollama): local servers such as llama.cpp or vLLM often have none; the key field says "optional" there.
 
 ### Fixed
+- `build_recipe` with `diff: true` (and `diff_models`, the CLI's `diff`, the worker's diff) failed the whole call on a model with touching parts, such as a case with its lid (`union: not supported yet: SmFace handle of a surface's face`): the diff unioned the parts to compare them. A part whose booleans fail is now reported as "could not compare" (its volumes still given) instead of read as unchanged.
 - A `near` selector that matched nothing now says what was nearest: the hint names the nearest face or edge and its distance (`nearest face: F11 (plane, n=[0,1,0]) at 2 mm from [0, 24, 6] (maxDistance 1)`); a `near` inside an `and` that came out empty says which face or edge it picked and the nearest one the other parts of the `and` match. The list of planar faces in the hint stops after 12, so it could miss the face meant.
 - PNG previews outside Node/Bun (browsers, Web Workers, any host where `init()` could not register Node's zlib) were written as uncompressed stored DEFLATE blocks: a 960x720 preview took 2 MB. A built-in pure-TS deflate (`ts/deflate.ts`: LZ77 with lazy matching, dynamic Huffman blocks) compresses them now in every environment (about 13 KB for that preview, on par with zlib's default level); PNG, APNG turntables, storyboards and diff images all use it.
 

@@ -133,8 +133,8 @@ shows is where the effort went.
   with `[GEOMETRY_ERROR] union: not supported yet: SmFace handle of a surface's face`: not the
   model but `build_recipe`'s `diff: true`, which unions the case and the lid to diff them and
   fails on this model for any patch (reproduced with a plain `setParams`); the build itself is
-  fine. Haiku dropped `diff` and went on. **A formcad bug to fix**: the diff of a multi-output
-  model fails the whole call, and the error names `union`, not the diff. Then the param check
+  fine. Haiku dropped `diff` and went on. A formcad bug, fixed since: `diffSolids` compares
+  part by part now and reports a part the kernel can't compare instead of failing the call. Then the param check
   caught three plain numbers, each fixed in the next build: the USB cutter at `x = 36` (removed
   nothing at +20 %), the boss-foot fillet selector `atZ: 2` (the wall), the notch and lip cutters
   at plain coordinates. In turn 3 it rewrote the bosses and lid holes as expressions.

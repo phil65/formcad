@@ -267,7 +267,7 @@ function previewBodies(
   const body = res.solids[stepId];
   if (mode === "delta" && base !== undefined) {
     const delta = diffSolids(res.solids[base], body);
-    const solids = [delta.added, delta.removed, delta.unchanged].filter((s): s is Solid => s !== null);
+    const solids = [...delta.added, ...delta.removed, ...delta.unchanged];
     const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = delta;
     return { solids, preview: { stepId, mode: "delta" }, diff: metrics, dispose: () => delta.dispose() };
   }
@@ -416,10 +416,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             await checkpoint();
             const diff = diffSolids(beforeRes.outputs, afterRes.outputs);
             try {
-              const parts: Solid[] = [];
-              if (diff.added) parts.push(diff.added);
-              if (diff.removed) parts.push(diff.removed);
-              if (diff.unchanged) parts.push(diff.unchanged);
+              const parts: Solid[] = [...diff.added, ...diff.removed, ...diff.unchanged];
               const { bodies, transfer } = await packSolids(
                 parts,
                 {

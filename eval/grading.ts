@@ -161,6 +161,17 @@ export function paramValues(checks: Check[], recipe: CadRecipe, want: Record<str
 export function sameShape(checks: Check[], label: string, got: Solid, ref: Solid, tolMm3: number) {
   const d = diffSolids(ref, got, { volumeToleranceMm3: 0.001 });
   try {
+    if (d.parts.some((p) => p.failed)) {
+      // The kernel could not compare the shapes: fall back to volume and bounds
+      const dv = Math.abs(d.afterVolumeMm3 - d.beforeVolumeMm3);
+      const db = d.boundsChanged;
+      checks.push({
+        name: `${label}: matches the expected part (differs by < ${tolMm3} mm³)`,
+        pass: dv < tolMm3 && !db,
+        detail: `booleans failed on this part, compared volume and bounds only: ${dv.toFixed(1)} mm³ apart${db ? ", bounds differ" : ""}`,
+      });
+      return;
+    }
     const off = d.addedVolumeMm3 + d.removedVolumeMm3;
     checks.push({
       name: `${label}: matches the expected part (differs by < ${tolMm3} mm³)`,

@@ -62,8 +62,13 @@ let initialized = false;
 let activeKernel: KernelBackend | null = null;
 
 export type { KernelBackendKind } from "./backend.js";
+/**
+ * Where `init()` loads the WebAssembly from: a URL (string or `URL`), a fetch `Response`, the
+ * bytes, or a compiled module.
+ */
 export type WasmSource = string | URL | Response | BufferSource | WebAssembly.Module;
 
+/** Options for `init()`: which kernel backend to load and from where. */
 export interface InitOptions {
   /**
    * Kernel backend selection:
@@ -289,6 +294,7 @@ export function liveSolidCount(): number {
 const DEG_TO_RAD = Math.PI / 180;
 const HEX_COLOR_RE = /^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+/** Placement of `Solid.box`. */
 export interface BoxOptions {
   /** Center on all axes (`true`), or per-axis `[cx, cy, cz]`. Default: false (origin at `[0, 0, 0]`). */
   center?: boolean | readonly [boolean, boolean, boolean];
@@ -296,6 +302,7 @@ export interface BoxOptions {
   origin?: Vec3;
 }
 
+/** Placement of `Solid.cylinder` and `Solid.cone` (both stand on the XY plane along +Z). */
 export interface CylinderOptions {
   /** Center along Z (`true`). Default: false (base at `z = 0`). */
   center?: boolean;
@@ -303,8 +310,14 @@ export interface CylinderOptions {
   origin?: Vec3;
 }
 
+/**
+ * How `alignTo` lines up one axis of two bounding boxes: `min`, `center` or `max` against the same
+ * side of the target, `before` puts this body's max on the target's min, `after` its min on the
+ * target's max.
+ */
 export type AxisAlign = "min" | "center" | "max" | "before" | "after";
 
+/** Per-axis alignment for `Solid.alignTo` (axes left out are not moved). */
 export interface AlignOptions {
   /** X-axis alignment relative to target (`"before"` = `this.max = target.min`, `"after"` = `this.min = target.max`). */
   x?: AxisAlign;
@@ -316,8 +329,12 @@ export interface AlignOptions {
   offset?: Vec3;
 }
 
+/**
+ * A side of a bounding box: `top`/`bottom` are +Z/-Z, `right`/`left` +X/-X, `back`/`front` +Y/-Y.
+ */
 export type StackSide = "top" | "bottom" | "left" | "right" | "front" | "back";
 
+/** Options for `Solid.stackOn`. */
 export interface StackOptions {
   /**
    * Extra offset along the stacking normal in mm (default `0` = flush contact).
@@ -444,6 +461,18 @@ export function version(): string {
 }
 
 /**
+ * Freezes a parsed measurement or topology: copies of a body and the recipe cache share the same
+ * object, so a caller changing it would change every later build's numbers.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const v of Object.values(value)) deepFreeze(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
  * Immutable value-semantic B-Rep solid backed by the `solidcore` geometry kernel
  * (native Node-API addon or WebAssembly).
  *
@@ -458,18 +487,6 @@ export function version(): string {
  * - Unreferenced solids are also freed automatically on garbage collection via `FinalizationRegistry`,
  *   though explicit disposal or `withScope()` is recommended for tight loops and large models.
  */
-/**
- * Freezes a parsed measurement or topology: copies of a body and the recipe cache share the same
- * object, so a caller changing it would change every later build's numbers.
- */
-function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const v of Object.values(value)) deepFreeze(v);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 export class Solid {
   readonly #raw: KernelSolidHandle;
   #disposed = false;
@@ -491,6 +508,7 @@ export class Solid {
     return this.#raw;
   }
 
+  /** Whether `dispose()` has freed this solid; any further use throws `DisposedSolidError`. */
   get isDisposed(): boolean {
     return this.#disposed;
   }
@@ -506,6 +524,7 @@ export class Solid {
     }
   }
 
+  /** Same as `dispose()`, for `using solid = ...`. */
   [Symbol.dispose](): void {
     this.dispose();
   }
@@ -514,6 +533,15 @@ export class Solid {
   // Static constructors
   // ---------------------------------------------------------------------------
 
+  /**
+   * An axis-aligned box of `dx` x `dy` x `dz` mm. By default its corner is at `opts.origin`
+   * (`[0, 0, 0]`) and it extends along +X, +Y, +Z; `center` centres it on `origin` on all or
+   * some axes.
+   *
+   * ```ts
+   * const plate = Solid.box(60, 40, 5, { center: [true, true, false] }); // centred in XY, z = 0..5
+   * ```
+   */
   static box(dx: number, dy: number, dz: number, opts: BoxOptions = {}): Solid {
     const K = ensureInit("box").Solid;
     const c = opts.center;
@@ -527,6 +555,10 @@ export class Solid {
     return new Solid(wrapWasmCall("box", () => K.makeBox(ox, oy, oz, dx, dy, dz)));
   }
 
+  /**
+   * A cylinder along +Z: its base circle is centred on `opts.origin` (`[0, 0, 0]`), its top at
+   * `height` above. `center: true` puts `origin` at mid-height instead.
+   */
   static cylinder(radius: number, height: number, opts: CylinderOptions = {}): Solid {
     const K = ensureInit("cylinder").Solid;
     const base = opts.origin ?? [0, 0, 0];
@@ -536,6 +568,10 @@ export class Solid {
     );
   }
 
+  /**
+   * A cone or frustum along +Z, `baseRadius` at the bottom and `topRadius` at the top (either may
+   * be `0` for a pointed cone), placed like `cylinder`.
+   */
   static cone(
     baseRadius: number,
     topRadius: number,
@@ -564,6 +600,7 @@ export class Solid {
     );
   }
 
+  /** A sphere of `radius` around `center`. */
   static sphere(radius: number, center: Vec3 = [0, 0, 0]): Solid {
     const K = ensureInit("sphere").Solid;
     return new Solid(
@@ -571,6 +608,10 @@ export class Solid {
     );
   }
 
+  /**
+   * A torus around the Z axis through `center`: `majorRadius` from the axis to the tube's centre,
+   * `minorRadius` the tube's radius (must be smaller than `majorRadius`).
+   */
   static torus(majorRadius: number, minorRadius: number, center: Vec3 = [0, 0, 0]): Solid {
     const K = ensureInit("torus").Solid;
     return new Solid(
@@ -580,6 +621,11 @@ export class Solid {
     );
   }
 
+  /**
+   * Extrudes a planar profile along its plane's normal by `distance` mm (negative extrudes
+   * against the normal). `opts` gives an explicit `start`/`end` range, a `symmetric` extrusion or a
+   * draft angle. `Sketch.extrude` is the same with a `Sketch`.
+   */
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
     const K = ensureInit("extrude").Solid;
     const payload = {
@@ -595,6 +641,15 @@ export class Solid {
     );
   }
 
+  /**
+   * Revolves a planar profile by `angleDeg` (default a full turn) around the axis through `origin`
+   * along `axis` (world coordinates). The profile must not cross the axis.
+   *
+   * ```ts
+   * // a ring: a 4 x 10 mm rectangle 8..12 mm from the Z axis, turned around it
+   * const ring = Solid.revolve(Sketch.rect(4, 10, { center: [10, 0], plane: "XZ" }).toProfile(), [0, 0, 1]);
+   * ```
+   */
   static revolve(
     profile: ProfileSpec,
     axis: Vec3,
@@ -618,6 +673,11 @@ export class Solid {
     );
   }
 
+  /**
+   * Sweeps a planar profile along a 3D path of connected `line`, `arc` and `nurbs` curves. Draw the
+   * profile where the path starts, across it; `opts.frame` sets how it turns along the path
+   * (`follow` the path, `translate` without turning, `upright` keep `opts.up` up).
+   */
   static sweep(
     profile: ProfileSpec,
     path: readonly Curve3Spec[],
@@ -631,6 +691,10 @@ export class Solid {
     );
   }
 
+  /**
+   * A smooth solid through two or more planar sections, in order (`degree` of the surface across
+   * them, default 3). `Sketch.loft` is the same with sketches.
+   */
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
     const K = ensureInit("loft").Solid;
     return new Solid(
@@ -666,6 +730,10 @@ export class Solid {
     );
   }
 
+  /**
+   * The union of all `solids` (at least one); the inputs stay valid. The result keeps the first
+   * solid's name and color.
+   */
   static unionAll(solids: readonly Solid[]): Solid {
     if (solids.length === 0) {
       throw new ValidationError("unionAll requires at least one solid", { op: "unionAll" });
@@ -684,6 +752,7 @@ export class Solid {
     }
   }
 
+  /** Rebuilds a solid from `toBrepJson()` output (the kernel's exact B-Rep record). */
   static fromBrepJson(json: string): Solid {
     const K = ensureInit("fromBrepJson").Solid;
     return new Solid(wrapWasmCall("fromBrepJson", () => K.fromBrepJson(json)));
@@ -693,19 +762,23 @@ export class Solid {
   // Metadata
   // ---------------------------------------------------------------------------
 
+  /** The body's name (`""` when unset): used by exports, BOMs and assemblies. */
   get name(): string {
     return this._raw.name;
   }
 
+  /** The body's display color, if set: used by 3MF, GLB and STEP exports and renders. */
   get color(): Rgb | undefined {
     const c = this._raw.color;
     return c ? [c[0], c[1], c[2]] : undefined;
   }
 
+  /** A copy with `name` set. */
   withName(name: string): Solid {
     return new Solid(wrapWasmCall("withName", () => this._raw.withName(name)));
   }
 
+  /** A copy with its color set from `[r, g, b]` (0..255) or `"#rgb"` / `"#rrggbb"`. */
   withColor(color: Rgb | string): Solid {
     const [r, g, b] = parseColor(color);
     return new Solid(wrapWasmCall("withColor", () => this._raw.withColor(r, g, b)));
@@ -724,14 +797,20 @@ export class Solid {
   // Booleans
   // ---------------------------------------------------------------------------
 
+  /**
+   * This solid joined with `other`. Both inputs stay unchanged (true of every boolean); the result
+   * keeps this solid's name and color.
+   */
   union(other: Solid): Solid {
     return new Solid(wrapWasmCall("union", () => this._raw.union(other._raw)));
   }
 
+  /** This solid with `other` cut away. */
   subtract(other: Solid): Solid {
     return new Solid(wrapWasmCall("subtract", () => this._raw.subtract(other._raw)));
   }
 
+  /** The volume shared by this solid and `other`. */
   intersect(other: Solid): Solid {
     return new Solid(wrapWasmCall("intersect", () => this._raw.intersect(other._raw)));
   }
@@ -763,6 +842,15 @@ export class Solid {
     );
   }
 
+  /**
+   * Rounds edges with `radius` mm. `edges` is a selector (`e => e.vertical()`) or edge indices from
+   * `topology()`; a selector that matches nothing throws `TopologySelectorError`.
+   * `followTangent` adds the edges that continue the selection smoothly (see `tangentChain`).
+   *
+   * ```ts
+   * const rounded = Solid.box(40, 30, 10).fillet((e) => e.vertical(), 3);
+   * ```
+   */
   fillet(
     edges: number[] | EdgeSelectorFn,
     radius: number,
@@ -779,6 +867,10 @@ export class Solid {
     );
   }
 
+  /**
+   * Rounds the edge nearest to each of `points` (within `tolerance` mm, else an error): picking
+   * edges by position instead of by selector or index.
+   */
   filletByPoints(points: readonly Vec3[], radius: number, tolerance = 1.0): Solid {
     return new Solid(
       wrapWasmCall("filletByPoints", () =>
@@ -787,6 +879,10 @@ export class Solid {
     );
   }
 
+  /**
+   * Bevels edges with equal legs of `distance` mm. `edges` and `followTangent` work as in `fillet`;
+   * for unequal legs or a leg and an angle use `chamferAsymmetric`.
+   */
   chamfer(
     edges: number[] | EdgeSelectorFn,
     distance: number,
@@ -977,6 +1073,7 @@ export class Solid {
     }
   }
 
+  /** Chamfers the edges nearest to `points`, like `filletByPoints`. */
   chamferByPoints(points: readonly Vec3[], distance: number, tolerance = 1.0): Solid {
     return new Solid(
       wrapWasmCall("chamferByPoints", () =>
@@ -1003,6 +1100,11 @@ export class Solid {
     );
   }
 
+  /**
+   * Moves the selected faces along their outward normals by `distance` mm (negative moves them
+   * in), the neighbouring faces extended or trimmed to meet them: a pad or a pocket without a
+   * sketch.
+   */
   offsetFaces(faces: number[] | FaceSelectorFn, distance: number): Solid {
     const indices = resolveFaceIndices(this.topology(), faces, () => this.faceSurfaces());
     if (indices.length === 0) {
@@ -1015,10 +1117,22 @@ export class Solid {
     );
   }
 
+  /**
+   * The whole solid grown (`distance > 0`) or shrunk (`< 0`) by `distance` mm. With `round`
+   * (default)
+   * convex edges and corners become rounded; without it the moved faces are extended until they
+   * meet,
+   * keeping sharp edges.
+   */
   offsetSolid(distance: number, round = true): Solid {
     return new Solid(wrapWasmCall("offsetSolid", () => this._raw.offsetSolid(distance, round)));
   }
 
+  /**
+   * Tilts the selected faces by `angleDeg` for mold release. The faces turn about their line on the
+   * neutral plane (`neutralOrigin`, `neutralNormal`; default the XY plane), relative to the `pull`
+   * direction (default +Z).
+   */
   draft(
     faces: number[] | FaceSelectorFn,
     angleDeg: number,
@@ -1054,10 +1168,14 @@ export class Solid {
   // Transforms
   // ---------------------------------------------------------------------------
 
+  /** A copy moved by `[dx, dy, dz]` mm. */
   translate(dx: number, dy: number, dz: number): Solid {
     return new Solid(wrapWasmCall("translate", () => this._raw.translate(dx, dy, dz)));
   }
 
+  /**
+   * A copy rotated by `angleDeg` (right-hand rule) around the axis through `origin` along `axis`.
+   */
   rotate(axis: Vec3, angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
     return new Solid(
       wrapWasmCall("rotate", () =>
@@ -1074,28 +1192,36 @@ export class Solid {
     );
   }
 
+  /** `rotate` around an X-parallel axis through `origin`. */
   rotateX(angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
     return this.rotate([1, 0, 0], angleDeg, origin);
   }
 
+  /** `rotate` around a Y-parallel axis through `origin`. */
   rotateY(angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
     return this.rotate([0, 1, 0], angleDeg, origin);
   }
 
+  /** `rotate` around a Z-parallel axis through `origin`. */
   rotateZ(angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
     return this.rotate([0, 0, 1], angleDeg, origin);
   }
 
+  /** A copy scaled uniformly by `factor` about `center`. */
   scale(factor: number, center: Vec3 = [0, 0, 0]): Solid {
     return new Solid(
       wrapWasmCall("scale", () => this._raw.scale(center[0], center[1], center[2], factor)),
     );
   }
 
+  /**
+   * A copy scaled by `sx`, `sy`, `sz` along the axes, about the origin.
+   */
   scaleXYZ(sx: number, sy: number, sz: number): Solid {
     return new Solid(wrapWasmCall("scaleXYZ", () => this._raw.scaleXYZ(sx, sy, sz)));
   }
 
+  /** The mirror image across the plane through `origin` with `normal`. */
   mirror(normal: Vec3, origin: Vec3 = [0, 0, 0]): Solid {
     return new Solid(
       wrapWasmCall("mirror", () =>
@@ -1194,6 +1320,11 @@ export class Solid {
   // Measurement, Topology, Tessellation
   // ---------------------------------------------------------------------------
 
+  /**
+   * Exact measurements of the B-Rep (not of a mesh): volume, surface area, centroid, bounding box,
+   * face/edge/vertex counts, number of solids and whether it is manifold. Computed once and cached;
+   * the returned object is frozen.
+   */
   measure(): MeasureInfo {
     if (!this.#measureCache) {
       this.#measureCache = deepFreeze(
@@ -1203,6 +1334,15 @@ export class Solid {
     return this.#measureCache;
   }
 
+  /**
+   * The body's faces and edges with their indices, kinds and geometry (centres, normals, axes,
+   * radii, adjacency): what selectors filter, and what index-based arguments refer to. Indices
+   * belong to this solid: any operation can renumber them. Cached and frozen like `measure()`.
+   *
+   * ```ts
+   * const top = solid.topology().faces.filter((f) => f.kind === "plane" && (f.normal?.[2] ?? 0) > 0.99);
+   * ```
+   */
   topology(): TopologyInfo {
     if (!this.#topoCache) {
       this.#topoCache = deepFreeze(
@@ -1234,6 +1374,7 @@ export class Solid {
     return new FaceQuery(faces, faces, () => this.faceSurfaces()).distanceTo(faces[face], point);
   }
 
+  /** Whether `point` lies inside the solid, outside it, or on its boundary. */
   classifyPoint(point: Vec3): "inside" | "outside" | "on_boundary" {
     return wrapWasmCall("classifyPoint", () =>
       this._raw.classifyPoint(point[0], point[1], point[2]),
@@ -1245,6 +1386,12 @@ export class Solid {
     return JSON.parse(wrapWasmCall("check", () => this._raw.checkJson(level))) as CheckInfo;
   }
 
+  /**
+   * A triangle mesh of the body for display or mesh export, with the B-Rep face of every triangle
+   * and
+   * the edges as polylines. `chordTolerance` (mm) is the largest distance between mesh and surface;
+   * default: relative to the body's size.
+   */
   tessellate(chordTolerance?: number): MeshData {
     const rawMesh = wrapWasmCall("tessellate", () => this._raw.tessellate(chordTolerance));
     try {
@@ -1262,6 +1409,7 @@ export class Solid {
     }
   }
 
+  /** The mesh as a flat array of triangle corners (`[x0, y0, z0, ...]`, 9 numbers a triangle). */
   toFlatTriangles(chordTolerance?: number): Float32Array {
     return toFlatTriangles(this.tessellate(chordTolerance));
   }
@@ -1307,6 +1455,7 @@ export class Solid {
     );
   }
 
+  /** The exact B-Rep as the kernel's JSON record (lossless; `Solid.fromBrepJson` reads it back). */
   toBrepJson(): string {
     return wrapWasmCall("toBrepJson", () => this._raw.toBrepJson());
   }
@@ -1446,17 +1595,28 @@ export function importStep(stepText: string): Solid[] {
 // Fluent 2D Sketch Builder
 // -----------------------------------------------------------------------------
 
+/**
+ * An immutable planar profile: one outer loop with optional hole loops on a plane, turned into a
+ * solid with `extrude`, `revolve`, `sweep`, `screwSweep` or `Sketch.loft`. Sketch coordinates are
+ * `[u, v]` in mm on the plane (see `NamedPlane` for the standard planes).
+ *
+ * ```ts
+ * const bracket = Sketch.roundedRect(40, 20, 3).circleHole(4, [-12, 0]).circleHole(4, [12, 0]).extrude(5);
+ * ```
+ */
 export class Sketch {
   readonly #plane: PlaneSpec;
   readonly #outer: LoopSpec;
   readonly #holes: LoopSpec[];
 
+  /** A sketch from raw loops; the static constructors are shorter for the common shapes. */
   constructor(outer: LoopSpec, plane: PlaneSpec = "XY", holes: LoopSpec[] = []) {
     this.#plane = plane;
     this.#outer = outer;
     this.#holes = holes;
   }
 
+  /** A `width` x `height` rectangle centred on `opts.center` (default the plane's origin). */
   static rect(
     width: number,
     height: number,
@@ -1468,6 +1628,7 @@ export class Sketch {
     );
   }
 
+  /** A rectangle with all four corners rounded by `radius`. */
   static roundedRect(
     width: number,
     height: number,
@@ -1480,6 +1641,7 @@ export class Sketch {
     );
   }
 
+  /** A circle of `radius` around `opts.center`. */
   static circle(radius: number, opts: { plane?: PlaneSpec; center?: Vec2 } = {}): Sketch {
     return new Sketch(
       { kind: "circle", radius, center: opts.center ?? [0, 0] },
@@ -1487,6 +1649,10 @@ export class Sketch {
     );
   }
 
+  /**
+   * A stadium (obround) slot, `length` overall along u and `width` across, centred on
+   * `opts.center`.
+   */
   static slot(
     length: number,
     width: number,
@@ -1498,10 +1664,16 @@ export class Sketch {
     );
   }
 
+  /**
+   * A closed polygon through `points` (at least 3, in order; the last connects back to the first).
+   */
   static polygon(points: Vec2[], opts: { plane?: PlaneSpec } = {}): Sketch {
     return new Sketch({ kind: "polygon", points }, opts.plane ?? "XY");
   }
 
+  /**
+   * A closed loop of raw `line`, `arc` and `cubic` segments, end to end (arc angles in radians).
+   */
   static segments(segments: Seg2Spec[], opts: { plane?: PlaneSpec } = {}): Sketch {
     return new Sketch({ kind: "segments", segments }, opts.plane ?? "XY");
   }
@@ -1517,6 +1689,7 @@ export class Sketch {
     return new Sketch(builder.toLoop(), plane);
   }
 
+  /** `Solid.loft` through the sketches' profiles. */
   static loft(sketches: readonly Sketch[], degree = 3): Solid {
     return Solid.loft(
       sketches.map((s) => s.toProfile()),
@@ -1553,22 +1726,27 @@ export class Sketch {
     return this.#boolean2d(other, "intersect");
   }
 
+  /** A copy with `loop` cut out of the inside. */
   hole(loop: LoopSpec): Sketch {
     return new Sketch(this.#outer, this.#plane, [...this.#holes, loop]);
   }
 
+  /** A copy with a circular hole. */
   circleHole(radius: number, center: Vec2 = [0, 0]): Sketch {
     return this.hole({ kind: "circle", radius, center });
   }
 
+  /** A copy with a rectangular hole. */
   rectHole(width: number, height: number, center: Vec2 = [0, 0]): Sketch {
     return this.hole({ kind: "rect", width, height, center });
   }
 
+  /** A copy with a slot-shaped hole. */
   slotHole(length: number, width: number, center: Vec2 = [0, 0]): Sketch {
     return this.hole({ kind: "slot", length, width, center });
   }
 
+  /** The sketch as a plain `ProfileSpec` (for `Solid.extrude` and friends, or JSON). */
   toProfile(): ProfileSpec {
     return {
       plane: this.#plane,
@@ -1577,18 +1755,22 @@ export class Sketch {
     };
   }
 
+  /** `Solid.extrude` of this sketch: along the plane's normal by `distance` mm. */
   extrude(distance: number, opts: ExtrudeOptions = {}): Solid {
     return Solid.extrude(this.toProfile(), distance, opts);
   }
 
+  /** `Solid.revolve` of this sketch around the world axis through `origin` along `axis`. */
   revolve(axis: Vec3, angleDeg = 360, origin: Vec3 = [0, 0, 0]): Solid {
     return Solid.revolve(this.toProfile(), axis, angleDeg, origin);
   }
 
+  /** `Solid.sweep` of this sketch along `path`. */
   sweep(path: readonly Curve3Spec[], opts: SweepOptions = {}): Solid {
     return Solid.sweep(this.toProfile(), path, opts);
   }
 
+  /** `Solid.screwSweep` of this sketch: a helix of `turns` turns with `pitch` mm per turn. */
   screwSweep(
     pitch: number,
     turns: number,

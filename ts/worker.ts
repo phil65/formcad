@@ -1,4 +1,10 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+/**
+ * Builds in a Web Worker: `startCadWorker` runs in the worker, `createCadWorkerClient` on the main
+ * thread (queueing, cancelling, timeouts, restarts after a crash).
+ *
+ * @module formcad/worker
+ */
 import {
   analyzeAssembly,
   type AssemblyReport,
@@ -40,6 +46,10 @@ import { assertValidRecipe } from "./schema.js";
 import { summarizeScene } from "./summary.js";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo, Vec3 } from "./types.js";
 
+/**
+ * The file formats a worker request can export (`exportFormat`), returned as bytes or text with the
+ * build.
+ */
 export type ExportFormat = "step" | "stl" | "3mf" | "glb" | "svg";
 
 /**
@@ -119,8 +129,13 @@ export interface WorkerCancelRequest {
   kind: "cancel";
 }
 
+/** Any message the main thread sends the worker. */
 export type WorkerRequest = WorkerJobRequest | WorkerCancelRequest;
 
+/**
+ * One body of a worker answer: its mesh for display, its measurements and (on request) its
+ * topology.
+ */
 export interface WorkerBodyOutput {
   name: string;
   color?: Rgb;
@@ -138,6 +153,7 @@ export interface WorkerPreviewInfo {
   note?: string;
 }
 
+/** The worker's answer to one request: the build's results (`ok: true`) or a serialized error. */
 export type WorkerResponse =
   | {
       id: number;
@@ -478,7 +494,9 @@ export function startCadWorker(wasmUrl?: string | URL): void {
 export interface CadWorkerLike {
   onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null;
   onerror: ((event: { message?: string; error?: unknown }) => void) | null;
+  /** Sends a request to the worker. */
   postMessage(message: WorkerRequest): void;
+  /** Stops the worker. */
   terminate(): void;
 }
 
@@ -822,9 +840,14 @@ export function createCadWorkerClient(
   };
 
   return {
+    /** How many times the client replaced a crashed or terminated worker. */
     get restartCount(): number {
       return restarts;
     },
+    /**
+     * Builds a recipe in the worker: meshes and measurements of the outputs, optional topology,
+     * analysis, step trace and export.
+     */
     runRecipe(
       recipe: CadRecipe,
       options: {
@@ -844,6 +867,7 @@ export function createCadWorkerClient(
       const { signal, timeoutMs, onStart, ...rest } = options;
       return send({ kind: "runRecipe", recipe, ...rest }, { signal, timeoutMs, onStart });
     },
+    /** Imports a STEP file in the worker and returns its bodies like `runRecipe`. */
     importStep(
       stepText: string,
       options: {
@@ -859,6 +883,10 @@ export function createCadWorkerClient(
       const { signal, timeoutMs, onStart, ...rest } = options;
       return send({ kind: "importStep", stepText, ...rest }, { signal, timeoutMs, onStart });
     },
+    /**
+     * Builds two versions of a recipe and returns their diff (added, removed and unchanged
+     * material, with metrics).
+     */
     diffRecipes(
       beforeRecipe: CadRecipe,
       afterRecipe: CadRecipe,

@@ -180,6 +180,7 @@ export interface OutputGroupNode {
   children: OutputNode[];
 }
 
+/** A node of a recipe's output tree (`RecipeResult.tree`): a body or a group of nodes. */
 export type OutputNode = OutputBodyNode | OutputGroupNode;
 
 /** Whether the tree has a group (else it is a flat list of bodies). */

@@ -1,13 +1,23 @@
 import { ValidationError } from "./errors.js";
 import type { Vec3 } from "./types.js";
 
+/** The metric fastener sizes with hole presets in `METRIC_HOLES`. */
 export type MetricSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8";
+/**
+ * Hole diameter for a metric size: `close`, `normal` or `loose` clearance for the screw, or `tap`
+ * (the drill for cutting a thread).
+ */
 export type HoleFit = "close" | "normal" | "loose" | "tap";
 
+/** Hole dimensions for one metric size, in mm. */
 export interface MetricFastenerSpec {
+  /** Close-fit clearance diameter. */
   close: number;
+  /** Normal clearance diameter. */
   normal: number;
+  /** Loose clearance diameter. */
   loose: number;
+  /** Tap drill diameter. */
   tap: number;
   /** Standard socket-head cap screw counterbore diameter (mm). */
   cboreDiameter: number;
@@ -28,17 +38,23 @@ export const METRIC_HOLES: Record<MetricSize, MetricFastenerSpec> = {
   M8: { close: 8.4, normal: 9.0, loose: 10.0, tap: 6.8, cboreDiameter: 14.5, cboreDepth: 8.2, csinkDiameter: 17.2 },
 };
 
+/** A counterbore: a wider, flat-bottomed recess for a screw head. */
 export interface CounterboreSpec {
+  /** Diameter in mm. */
   diameter: number;
+  /** Depth from the surface in mm. */
   depth: number;
 }
 
+/** A countersink: a cone at the hole's entry for a flat-head screw. */
 export interface CountersinkSpec {
+  /** Diameter at the surface in mm. */
   diameter: number;
   /** Included cone angle in degrees (default 90°). */
   angleDeg?: number;
 }
 
+/** Options for `Solid.hole`: a hole at a world position, by diameter or metric size. */
 export interface HoleOptions {
   /** 3D entry point `[x, y, z]` on the target surface. */
   at: Vec3;

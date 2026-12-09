@@ -25,6 +25,7 @@ function summarizeEdge(e: EdgeInfo): string {
   return parts.join(" ");
 }
 
+/** Options of `summarizeSolid`. */
 export interface SummaryOptions {
   /** Maximum individual faces to list (defaults to 24). */
   maxFaces?: number;

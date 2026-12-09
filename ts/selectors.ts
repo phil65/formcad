@@ -1,6 +1,7 @@
 import { TopologySelectorError } from "./errors.js";
 import type { EdgeInfo, FaceInfo, MeshData, TopologyInfo, Vec3 } from "./types.js";
 
+/** A world axis, in either case. */
 export type AxisName = "x" | "y" | "z" | "X" | "Y" | "Z";
 
 function axisVec(axis: AxisName): [number, number, number] {
@@ -319,42 +320,73 @@ function snapToSurface(f: FaceInfo | undefined, q: Vec3): Vec3 | undefined {
 /** Faces whose surface distances differ by less than this count as equally near (mm). */
 export const FACE_NEAR_TIE = 1e-3;
 
-/** Where `FaceQuery.near` gets face surfaces from: called once, on the first `near`. */
+/**
+ * Where `FaceQuery.near` gets face surfaces from: called once, on the first `near`.
+ * @internal
+ */
 export type FaceSurfaceSource = () => FaceSurfaceIndex;
 
+/**
+ * A filter over a solid's edges (`EdgeInfo` from `topology()`), immutable and chainable: every
+ * method
+ * returns a narrower query. Fillet, chamfer and other edge arguments take a function from the query
+ * of
+ * all edges to the selection:
+ *
+ * ```ts
+ * solid.fillet((e) => e.vertical(), 3);                     // the vertical edges
+ * solid.chamfer((e) => e.top().or(e.bottom()), 1);         // top and bottom rims
+ * solid.fillet((e) => e.circles().radius(5).max("z"), 1);   // a hole's top rim
+ * solid.fillet((e) => e.where((x) => x.length > 20), 2);    // any predicate
+ * ```
+ *
+ * Position filters (`atZ`, `max`, `min`, `top`, `bottom`) require the whole edge (start, middle and
+ * end) at the coordinate; `within` and `near` use its midpoint. Tolerances are in mm, or a cosine
+ * margin for directions.
+ */
 export class EdgeQuery {
   readonly #all: readonly EdgeInfo[];
   readonly #items: readonly EdgeInfo[];
 
+  /**
+   * A query over `items` (default all) of the edges `all` of one body; `not` inverts against `all`.
+   */
   constructor(all: readonly EdgeInfo[], items: readonly EdgeInfo[] = all) {
     this.#all = all;
     this.#items = items;
   }
 
+  /** The edges selected so far. */
   get items(): readonly EdgeInfo[] {
     return this.#items;
   }
 
+  /** The indices of the selected edges. */
   resolve(): number[] {
     return this.#items.map((e) => e.index);
   }
 
+  /** The edges for which `pred` is true. */
   where(pred: (edge: EdgeInfo) => boolean): EdgeQuery {
     return new EdgeQuery(this.#all, this.#items.filter(pred));
   }
 
+  /** Straight edges. */
   lines(): EdgeQuery {
     return this.where((e) => e.kind === "line");
   }
 
+  /** Circular edges (full circles and arcs). */
   circles(): EdgeQuery {
     return this.where((e) => e.kind === "circle");
   }
 
+  /** Circular edges of radius `r`. */
   radius(r: number, tol = 1e-3): EdgeQuery {
     return this.where((e) => e.radius !== undefined && Math.abs(e.radius - r) <= tol);
   }
 
+  /** Straight edges parallel to `axis`. */
   parallel(axis: AxisName, tol = 1e-3): EdgeQuery {
     const u = axisVec(axis);
     return this.where((e) => {
@@ -363,6 +395,9 @@ export class EdgeQuery {
     });
   }
 
+  /**
+   * Straight edges perpendicular to `axis`, and circles whose axis is `axis` (they lie across it).
+   */
   perpendicular(axis: AxisName, tol = 1e-3): EdgeQuery {
     const u = axisVec(axis);
     return this.where((e) => {
@@ -383,6 +418,7 @@ export class EdgeQuery {
     return this.perpendicular("z", tol);
   }
 
+  /** Edges lying entirely at `axis = value`. */
   atCoord(axis: AxisName, value: number, tol = 1e-3): EdgeQuery {
     const i = axisIndex(axis);
     return this.where(
@@ -393,18 +429,24 @@ export class EdgeQuery {
     );
   }
 
+  /** Edges lying entirely at this X. */
   atX(x: number, tol = 1e-3): EdgeQuery {
     return this.atCoord("x", x, tol);
   }
 
+  /** Edges lying entirely at this Y. */
   atY(y: number, tol = 1e-3): EdgeQuery {
     return this.atCoord("y", y, tol);
   }
 
+  /** Edges lying entirely at this Z. */
   atZ(z: number, tol = 1e-3): EdgeQuery {
     return this.atCoord("z", z, tol);
   }
 
+  /**
+   * Edges lying entirely at the highest midpoint coordinate along `axis` among the selected edges.
+   */
   max(axis: AxisName, tol = 1e-3): EdgeQuery {
     if (this.#items.length === 0) return this;
     const i = axisIndex(axis);
@@ -420,6 +462,9 @@ export class EdgeQuery {
     );
   }
 
+  /**
+   * Edges lying entirely at the lowest midpoint coordinate along `axis` among the selected edges.
+   */
   min(axis: AxisName, tol = 1e-3): EdgeQuery {
     if (this.#items.length === 0) return this;
     const i = axisIndex(axis);
@@ -435,14 +480,17 @@ export class EdgeQuery {
     );
   }
 
+  /** `max("z")`: the edges at the top of the selection (of a plain box: the 4 top edges). */
   top(tol = 1e-3): EdgeQuery {
     return this.max("z", tol);
   }
 
+  /** `min("z")`: the edges at the bottom of the selection. */
   bottom(tol = 1e-3): EdgeQuery {
     return this.min("z", tol);
   }
 
+  /** Edges whose midpoint is inside the box `min`..`max`. */
   within(min: Vec3, max: Vec3, tol = 1e-3): EdgeQuery {
     return this.where(
       (e) =>
@@ -455,6 +503,10 @@ export class EdgeQuery {
     );
   }
 
+  /**
+   * The edge whose midpoint is nearest to `point`, or with `maxDistance` every edge whose midpoint
+   * is that close.
+   */
   near(point: Vec3, maxDistance?: number): EdgeQuery {
     if (this.#items.length === 0) return this;
     if (maxDistance !== undefined) {
@@ -472,19 +524,23 @@ export class EdgeQuery {
     return new EdgeQuery(this.#all, [best]);
   }
 
+  /** Edges longer than `minLen` mm. */
   longerThan(minLen: number): EdgeQuery {
     return this.where((e) => e.length > minLen);
   }
 
+  /** Edges shorter than `maxLen` mm. */
   shorterThan(maxLen: number): EdgeQuery {
     return this.where((e) => e.length < maxLen);
   }
 
+  /** The selected edges with these indices. */
   indices(...ids: number[]): EdgeQuery {
     const set = new Set(ids);
     return this.where((e) => set.has(e.index));
   }
 
+  /** Edges in both selections. */
   and(other: EdgeQuery): EdgeQuery {
     const set = new Set(other.#items.map((e) => e.index));
     return new EdgeQuery(
@@ -493,6 +549,7 @@ export class EdgeQuery {
     );
   }
 
+  /** Edges in either selection. */
   or(other: EdgeQuery): EdgeQuery {
     const set = new Set(this.#items.map((e) => e.index));
     const merged = [...this.#items];
@@ -505,6 +562,7 @@ export class EdgeQuery {
     return new EdgeQuery(this.#all, merged);
   }
 
+  /** All edges of the body that are not selected. */
   not(): EdgeQuery {
     const set = new Set(this.#items.map((e) => e.index));
     return new EdgeQuery(
@@ -514,6 +572,26 @@ export class EdgeQuery {
   }
 }
 
+/**
+ * A filter over a solid's faces (`FaceInfo` from `topology()`), immutable and chainable like
+ * `EdgeQuery`. Shell, workplane, draft and offset arguments take a function from the query of all
+ * faces to the selection:
+ *
+ * ```ts
+ * solid.shell((f) => f.top(), -2);                      // open the top, 2 mm walls
+ * solid.workplane((f) => f.planar().normal([1, 0, 0]).max("x"));
+ * solid.offsetFaces((f) => f.near([5, 5, 10]), 1.5);    // the face nearest a point
+ * ```
+ *
+ * Position filters use the face's centre (area centroid), except `near`, which measures to the face
+ * itself.
+ *
+ * Face kinds come from how the kernel stores the surface: a `cylinder` primitive, a fillet or a
+ * revolved line report `cylinder`, but an extruded circle or arc (a sketch hole, a rounded
+ * rectangle's corners) currently reports `nurbs` without a radius, so `cylindrical()` and
+ * `radius()`
+ * don't find it.
+ */
 export class FaceQuery {
   readonly #all: readonly FaceInfo[];
   readonly #items: readonly FaceInfo[];
@@ -543,43 +621,55 @@ export class FaceQuery {
     return s.index;
   }
 
+  /** The faces selected so far. */
   get items(): readonly FaceInfo[] {
     return this.#items;
   }
 
+  /** The indices of the selected faces. */
   resolve(): number[] {
     return this.#items.map((f) => f.index);
   }
 
+  /** The faces for which `pred` is true. */
   where(pred: (face: FaceInfo) => boolean): FaceQuery {
     return this.#with(this.#items.filter(pred));
   }
 
+  /** Planar faces. */
   planar(): FaceQuery {
     return this.where((f) => f.kind === "plane");
   }
 
+  /** Faces of kind `cylinder` (not extruded circles: see the class notes). */
   cylindrical(): FaceQuery {
     return this.where((f) => f.kind === "cylinder");
   }
 
+  /** Faces of kind `cone`. */
   conical(): FaceQuery {
     return this.where((f) => f.kind === "cone");
   }
 
+  /** Faces of kind `sphere`. */
   spherical(): FaceQuery {
     return this.where((f) => f.kind === "sphere");
   }
 
+  /** Faces whose normal (at the centre) points along `dir`. */
   normal(dir: Vec3, tol = 1e-2): FaceQuery {
     const u = norm3(dir);
     return this.where((f) => f.normal !== undefined && dot3(norm3(f.normal), u) >= 1 - tol);
   }
 
+  /**
+   * Faces with radius `r` (cylinders, cones at their origin, spheres; a torus by its major radius).
+   */
   radius(r: number, tol = 1e-3): FaceQuery {
     return this.where((f) => f.radius !== undefined && Math.abs(f.radius - r) <= tol);
   }
 
+  /** The faces whose centre is highest along `axis`. */
   max(axis: AxisName, tol = 1e-3): FaceQuery {
     if (this.#items.length === 0) return this;
     const i = axisIndex(axis);
@@ -590,6 +680,7 @@ export class FaceQuery {
     return this.where((f) => Math.abs(f.center[i] - m) <= tol);
   }
 
+  /** The faces whose centre is lowest along `axis`. */
   min(axis: AxisName, tol = 1e-3): FaceQuery {
     if (this.#items.length === 0) return this;
     const i = axisIndex(axis);
@@ -600,34 +691,42 @@ export class FaceQuery {
     return this.where((f) => Math.abs(f.center[i] - m) <= tol);
   }
 
+  /** The highest planar face(s) facing +Z. */
   top(tol = 1e-2): FaceQuery {
     return this.planar().normal([0, 0, 1], tol).max("z", tol);
   }
 
+  /** The lowest planar face(s) facing -Z. */
   bottom(tol = 1e-2): FaceQuery {
     return this.planar().normal([0, 0, -1], tol).min("z", tol);
   }
 
+  /** The frontmost planar face(s) facing -Y. */
   front(tol = 1e-2): FaceQuery {
     return this.planar().normal([0, -1, 0], tol).min("y", tol);
   }
 
+  /** The backmost planar face(s) facing +Y. */
   back(tol = 1e-2): FaceQuery {
     return this.planar().normal([0, 1, 0], tol).max("y", tol);
   }
 
+  /** The leftmost planar face(s) facing -X. */
   left(tol = 1e-2): FaceQuery {
     return this.planar().normal([-1, 0, 0], tol).min("x", tol);
   }
 
+  /** The rightmost planar face(s) facing +X. */
   right(tol = 1e-2): FaceQuery {
     return this.planar().normal([1, 0, 0], tol).max("x", tol);
   }
 
+  /** Faces whose centre is at height `z`. */
   atZ(z: number, tol = 1e-3): FaceQuery {
     return this.where((f) => Math.abs(f.center[2] - z) <= tol);
   }
 
+  /** The face with the largest area. */
   largest(): FaceQuery {
     if (this.#items.length === 0) return this;
     let best = this.#items[0];
@@ -637,6 +736,7 @@ export class FaceQuery {
     return this.#with([best]);
   }
 
+  /** The face with the smallest area. */
   smallest(): FaceQuery {
     if (this.#items.length === 0) return this;
     let best = this.#items[0];
@@ -687,16 +787,19 @@ export class FaceQuery {
     return index?.has(face.index) ? index.distance(face.index, point) : dist3(face.center, point);
   }
 
+  /** The selected faces with these indices. */
   indices(...ids: number[]): FaceQuery {
     const set = new Set(ids);
     return this.where((f) => set.has(f.index));
   }
 
+  /** Faces in both selections. */
   and(other: FaceQuery): FaceQuery {
     const set = new Set(other.#items.map((f) => f.index));
     return this.#with(this.#items.filter((f) => set.has(f.index)));
   }
 
+  /** Faces in either selection. */
   or(other: FaceQuery): FaceQuery {
     const set = new Set(this.#items.map((f) => f.index));
     const merged = [...this.#items];
@@ -709,13 +812,16 @@ export class FaceQuery {
     return this.#with(merged);
   }
 
+  /** All faces of the body that are not selected. */
   not(): FaceQuery {
     const set = new Set(this.#items.map((f) => f.index));
     return this.#with(this.#all.filter((f) => !set.has(f.index)));
   }
 }
 
+/** An edge argument: picks edges from the query of all edges (a query or plain indices). */
 export type EdgeSelectorFn = (q: EdgeQuery) => EdgeQuery | number[];
+/** A face argument: picks faces from the query of all faces (a query or plain indices). */
 export type FaceSelectorFn = (q: FaceQuery) => FaceQuery | number[];
 
 /**
@@ -737,6 +843,10 @@ export function checkTopologyIndices(
   }
 }
 
+/**
+ * The edge indices an edge argument (indices or a selector) picks on `topo`; throws on out-of-range
+ * indices.
+ */
 export function resolveEdgeIndices(
   topo: TopologyInfo,
   selector: number[] | EdgeSelectorFn,

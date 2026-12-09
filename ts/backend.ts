@@ -1,5 +1,6 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 
+/** The kernel backend `init()` loaded: the Node-API addon (`native`) or WebAssembly (`wasm`). */
 export type KernelBackendKind = "native" | "wasm";
 
 export interface KernelMeshHandle {

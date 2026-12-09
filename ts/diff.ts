@@ -2,10 +2,14 @@
 import { Solid } from "./solid.js";
 import type { BoundsInfo, Rgb } from "./types.js";
 
+/** Default color of added material in diff renders (green). */
 export const DIFF_ADDED_COLOR: Rgb = [34, 197, 94]; // emerald green (#22c55e)
+/** Default color of removed material in diff renders (red). */
 export const DIFF_REMOVED_COLOR: Rgb = [239, 68, 68]; // crimson red (#ef4444)
+/** Default color of unchanged material in diff renders (slate). */
 export const DIFF_UNCHANGED_COLOR: Rgb = [148, 163, 184]; // neutral slate (#94a3b8)
 
+/** Options for `diffSolids`. */
 export interface DiffSolidsOptions {
   /** Minimum volume (mm³) for an added/removed boolean remainder to count as a real change (default `1e-2`). */
   volumeToleranceMm3?: number;
@@ -17,6 +21,10 @@ export interface DiffSolidsOptions {
   unchangedColor?: Rgb;
 }
 
+/**
+ * The numbers of a diff between two versions of a model (volumes in mm³, bounds per side), with a
+ * text `summary`.
+ */
 export interface DiffMetrics {
   identical: boolean;
   beforeVolumeMm3: number;
@@ -65,7 +73,9 @@ export interface SolidDiffResult extends DiffMetrics {
   readonly removed: Solid[];
   /** Material in both, one body per part. */
   readonly unchanged: Solid[];
+  /** Frees the `added`, `removed` and `unchanged` bodies. */
   dispose(): void;
+  /** Same as `dispose()`, for `using`. */
   [Symbol.dispose](): void;
 }
 
@@ -114,6 +124,7 @@ function fmtBounds(b: BoundsInfo): string {
   return `[${fmtNum(b.min[0])}..${fmtNum(b.max[0])}, ${fmtNum(b.min[1])}..${fmtNum(b.max[1])}, ${fmtNum(b.min[2])}..${fmtNum(b.max[2])}] mm`;
 }
 
+/** The text summary `diffSolids` puts in `summary`, from the metrics. */
 export function formatDiffSummary(metrics: Omit<DiffMetrics, "summary">): string {
   if (metrics.identical && !metrics.parts.some((p) => p.failed)) {
     return `Geometric diff: identical geometry (${fmtNum(metrics.afterVolumeMm3)} mm³, 0 mm³ added/removed).`;

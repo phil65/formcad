@@ -70,8 +70,15 @@ import type {
 // Safe arithmetic expression evaluator (for parametric JSON recipes)
 // -----------------------------------------------------------------------------
 
+/**
+ * A number in a recipe: a plain number or an arithmetic expression over the recipe's parameters
+ * (`"width / 2 - wall"`), with `+ - * / %`, parentheses, `PI`, and functions such as `min`, `max`,
+ * `abs`, `sqrt`, `round`, `clamp` and the degree trigonometry `sind`, `cosd`, `atan2d`.
+ */
 export type NumExpr = number | string;
+/** A 2D point of `NumExpr`s. */
 export type Vec2Expr = readonly [NumExpr, NumExpr];
+/** A 3D point of `NumExpr`s. */
 export type Vec3Expr = readonly [NumExpr, NumExpr, NumExpr];
 
 const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
@@ -605,6 +612,10 @@ export function resolveParams(
   return params;
 }
 
+/**
+ * Evaluates a `NumExpr` with resolved `params` (see `resolveParams`). Throws `ValidationError`
+ * for unknown names, bad syntax or a non-finite result.
+ */
 export function evalNumber(expr: NumExpr, params: Record<string, number>): number {
   if (typeof expr === "number") {
     if (!Number.isFinite(expr)) {
@@ -764,6 +775,11 @@ function evalVec3(v: Vec3Expr, p: Record<string, number>): Vec3 {
 // Declarative Selector Specs
 // -----------------------------------------------------------------------------
 
+/**
+ * An edge selector in a recipe (`fillet`, `chamfer`): a keyword, edge indices or an object
+ * filter, combinable with `and`, `or` and `not`. The declarative twin of `EdgeQuery`; see
+ * `docs/agent/references/selectors.md` for every form.
+ */
 export type EdgeSelectorSpec =
   | "all"
   | "vertical"
@@ -791,6 +807,10 @@ export type EdgeSelectorSpec =
   | { or: EdgeSelectorSpec[] }
   | { not: EdgeSelectorSpec };
 
+/**
+ * A face selector in a recipe (`shell`, `workplane`, `draft`, ...), the declarative twin of
+ * `FaceQuery`.
+ */
 export type FaceSelectorSpec =
   | "all"
   | "top"
@@ -972,8 +992,10 @@ function resolveFaceSpec(
 // Recipe Schema & Runner
 // -----------------------------------------------------------------------------
 
+/** A corner of a recipe `path` loop: a point, or a point with its own fillet radius. */
 export type RecipePathPointSpec = Vec2Expr | { at: Vec2Expr; fillet?: NumExpr };
 
+/** A 2D loop in a recipe: `LoopSpec` with `NumExpr` numbers, plus `path` (corners with fillets). */
 export type RecipeLoopSpec =
   | { kind: "rect"; width: NumExpr; height: NumExpr; center?: Vec2Expr }
   | { kind: "roundedRect"; width: NumExpr; height: NumExpr; radius: NumExpr; center?: Vec2Expr }
@@ -982,6 +1004,7 @@ export type RecipeLoopSpec =
   | { kind: "polygon"; points: Vec2Expr[] }
   | { kind: "path"; points: RecipePathPointSpec[]; fillet?: NumExpr };
 
+/** A sketch plane in a recipe: a `NamedPlane` or a custom frame with `NumExpr` entries. */
 export type RecipePlaneSpec =
   | NamedPlane
   | {
@@ -990,6 +1013,7 @@ export type RecipePlaneSpec =
       y: Vec3Expr;
     };
 
+/** A planar profile in a recipe (`ProfileSpec` with `NumExpr` numbers). */
 export interface RecipeProfileSpec {
   plane?: RecipePlaneSpec;
   outer: RecipeLoopSpec;
@@ -1015,7 +1039,7 @@ export interface RecipeStepCommon {
 }
 
 /** Adds the common fields to each operation's step type, as one plain object type per op. */
-type WithStepCommon<S> = S extends unknown
+export type WithStepCommon<S> = S extends unknown
   ? { [K in keyof (S & RecipeStepCommon)]: (S & RecipeStepCommon)[K] }
   : never;
 
@@ -1285,6 +1309,11 @@ export function collectRecipeAssets(recipe: CadRecipe): string[] {
   return Array.from(seen);
 }
 
+/**
+ * A parametric model as JSON: named `params` and the `steps` that build bodies from them.
+ * `CAD_RECIPE_SCHEMA` is its JSON Schema, `runRecipe` builds it; the operations are listed in
+ * `docs/agent/references/operations.md`.
+ */
 export interface CadRecipe {
   /** Recipe schema version (currently `1`; omitted defaults to `1`). */
   schemaVersion?: 1;
@@ -1298,6 +1327,10 @@ export interface CadRecipe {
   outputs?: string[];
 }
 
+/**
+ * One edit for `applyRecipePatches`: set parameters, insert or replace a step, remove one, set the
+ * outputs or the name.
+ */
 export type RecipePatch =
   | { kind: "setParams"; params: Record<string, NumExpr> }
   | { kind: "upsertStep"; step: RecipeStep; afterStepId?: string }
@@ -1369,6 +1402,7 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
   return next;
 }
 
+/** How many steps a build took from the `RecipeCache` (`hits`) and built (`misses`). */
 export interface RecipeCacheStats {
   hits: number;
   misses: number;
@@ -1413,7 +1447,13 @@ export interface RecipeGroup {
   tree: OutputGroupNode;
 }
 
+/**
+ * What `runRecipe` built: the bodies (every step's and the outputs), groups, the output tree,
+ * warnings, the optional step trace and a text summary. It owns its solids: `dispose()` it (or
+ * `using result = runRecipe(...)`) when done.
+ */
 export interface RecipeResult {
+  /** The evaluated parameters (overrides applied). */
   params: Record<string, number>;
   /** Every body step's body by step id, intermediate ones too (disposed with the result). Group steps are in `groups`. */
   solids: Record<string, Solid>;
@@ -1436,7 +1476,9 @@ export interface RecipeResult {
   /** The scene summary, with the warnings at the end. */
   summary: string;
   cacheStats: RecipeCacheStats;
+  /** Frees every solid of the result (not those in the `RecipeCache`). */
   dispose(): void;
+  /** Same as `dispose()`, for `using`. */
   [Symbol.dispose](): void;
 }
 
@@ -1450,14 +1492,20 @@ export class RecipeCache {
   readonly #warnings = new Map<string, string[]>();
   readonly #maxEntries: number;
 
+  /**
+   * A cache holding at most `maxEntries` step bodies (at least 4), least recently used evicted
+   * first.
+   */
   constructor(maxEntries = 64) {
     this.#maxEntries = Math.max(4, maxEntries);
   }
 
+  /** Number of cached step bodies. */
   get size(): number {
     return this.#entries.size;
   }
 
+  /** The cached body for a step key (used by `runRecipe`). */
   get(key: string): Solid | undefined {
     const val = this.#entries.get(key);
     if (!val) return undefined;
@@ -1476,6 +1524,7 @@ export class RecipeCache {
     return this.#warnings.get(key) ?? [];
   }
 
+  /** Stores a step body (the cache takes ownership) with the warnings it had. */
   set(key: string, solid: Solid, warnings: readonly string[] = []): void {
     if (warnings.length > 0) this.#warnings.set(key, [...warnings]);
     else this.#warnings.delete(key);
@@ -1497,6 +1546,7 @@ export class RecipeCache {
     }
   }
 
+  /** Frees every cached body. */
   clear(): void {
     for (const s of this.#entries.values()) {
       if (!s.isDisposed) s.dispose();
@@ -1505,10 +1555,12 @@ export class RecipeCache {
     this.#warnings.clear();
   }
 
+  /** Same as `clear()`. */
   dispose(): void {
     this.clear();
   }
 
+  /** Same as `clear()`, for `using`. */
   [Symbol.dispose](): void {
     this.clear();
   }
@@ -1828,6 +1880,7 @@ function circularPattern(
   };
 }
 
+/** Options of `runRecipe()`. */
 export interface RunRecipeOptions {
   /** Override any named parameter values from `recipe.params`. */
   paramOverrides?: Record<string, number>;

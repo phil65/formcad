@@ -1,3 +1,9 @@
+/**
+ * A software renderer without browser or GPU: shaded PNG views and sheets, diffs, step storyboards
+ * and turntable APNGs.
+ *
+ * @module formcad/render
+ */
 import {
   DIFF_ADDED_COLOR,
   DIFF_REMOVED_COLOR,
@@ -11,6 +17,7 @@ import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./re
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
+/** A named camera for the software renderer: isometric views and the six orthographic ones. */
 export type RenderViewName =
   | "iso"
   | "iso-back"
@@ -21,6 +28,7 @@ export type RenderViewName =
   | "top"
   | "bottom";
 
+/** A camera: a named view or an orbit (`azimuthDeg`, `elevationDeg`) around the model. */
 export type RenderCameraSpec =
   | RenderViewName
   | {
@@ -30,6 +38,10 @@ export type RenderCameraSpec =
       elevationDeg: number;
     };
 
+/**
+ * A cutaway for renders: the model is cut by the plane through `origin` with `normal` and one side
+ * kept.
+ */
 export interface SectionPlaneSpec {
   origin: Vec3;
   normal: Vec3;
@@ -37,6 +49,10 @@ export interface SectionPlaneSpec {
   keep?: "negative" | "positive";
 }
 
+/**
+ * Options for `renderPreviewPng` (and the other renderers): layout, camera, size, colors and
+ * overlays.
+ */
 export interface RenderPreviewOptions {
   /** Single view, 2×2 four-view sheet (`FRONT/RIGHT/TOP/ISO`), or 3×2 six-view sheet (default `"four-view"`). */
   layout?: "single" | "four-view" | "six-view";
@@ -62,6 +78,7 @@ export interface RenderPreviewOptions {
   chordTolerance?: number;
 }
 
+/** Options for `renderDiffPng` and `renderSolidDiffPng`. */
 export interface RenderDiffOptions extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces"> {
   /** Opacity of the ghosted unchanged geometry in `(0, 1]` (default `0.28`). */
   ghostOpacity?: number;
@@ -71,6 +88,7 @@ export interface RenderDiffOptions extends Omit<RenderPreviewOptions, "highlight
   diffOptions?: DiffSolidsOptions;
 }
 
+/** Options for `renderTurntableApng`. */
 export interface TurntableApngOptions {
   /** Number of evenly spaced 360° orbital frames (default `24`). */
   frames?: number;

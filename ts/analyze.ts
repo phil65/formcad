@@ -4,6 +4,7 @@ import { type OutputNode, treeBodies, treeBodyLabels } from "./assembly.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 
+/** A material for mass estimates (`MATERIALS`). */
 export interface MaterialSpec {
   name: string;
   /** Density in g/cm³. */
@@ -28,8 +29,13 @@ export const MATERIALS = {
   Titanium: { name: "Titanium (Ti-6Al-4V)", densityGPerCm3: 4.43, category: "metal" },
 } as const satisfies Record<string, MaterialSpec>;
 
+/** The name of a built-in material (`"PLA"`, `"PETG"`, `"Aluminum6061"`, ...). */
 export type MaterialName = keyof typeof MATERIALS;
 
+/**
+ * One line of a bill of materials: a body (or a group of identical instances) with its size and
+ * mass.
+ */
 export interface BomItem {
   index: number;
   name: string;
@@ -47,6 +53,7 @@ export interface BomItem {
   isManifold: boolean;
 }
 
+/** A bill of materials (`generateBom`), per body and in total, with a text `summary`. */
 export interface BomReport {
   material: string;
   densityGPerCm3: number;
@@ -56,6 +63,7 @@ export interface BomReport {
   summary: string;
 }
 
+/** Options for `analyzePrintability`, `analyzeAssembly` and `generateBom`. */
 export interface PrintabilityOptions {
   /** Maximum self-supporting overhang angle from vertical in degrees (default `45`). */
   maxOverhangDeg?: number;
@@ -74,6 +82,10 @@ export interface PrintabilityOptions {
   tree?: readonly OutputNode[];
 }
 
+/**
+ * The DFM / 3D-printability analysis of one body (`analyzePrintability`); `warnings` say what to
+ * fix.
+ */
 export interface PrintabilityReport {
   name: string;
   /** `true` when manifold, passes `check("geometry")`, single solid, fits bed, and has no DFM warnings. */
@@ -97,6 +109,7 @@ export interface PrintabilityReport {
   warnings: string[];
 }
 
+/** Collision and clearance between two bodies (`checkInterference`), named `a` and `b`. */
 export interface InterferenceReport {
   a: string;
   b: string;
@@ -110,6 +123,7 @@ export interface InterferenceReport {
   minClearanceMm: number;
 }
 
+/** A hole or a cylindrical boss found by `inspectReference`. */
 export interface ReferenceCylinderFeature {
   kind: "hole" | "boss";
   center: Vec3;
@@ -123,6 +137,7 @@ export interface ReferenceCylinderFeature {
   faceIndices: number[];
 }
 
+/** A large planar face found by `inspectReference`, with the side it faces. */
 export interface ReferencePlanarFace {
   faceIndex: number;
   side: "top" | "bottom" | "front" | "back" | "left" | "right" | "angled";
@@ -131,6 +146,7 @@ export interface ReferencePlanarFace {
   areaMm2: number;
 }
 
+/** What `inspectReference` found on one body. */
 export interface ReferenceBodyFeatures {
   index: number;
   name: string;
@@ -144,11 +160,16 @@ export interface ReferenceBodyFeatures {
   planarFaces: ReferencePlanarFace[];
 }
 
+/** The result of `inspectReference`: features per body and a text `summary`. */
 export interface ReferenceReport {
   bodies: ReferenceBodyFeatures[];
   summary: string;
 }
 
+/**
+ * The result of `analyzeAssembly`: printability per body, collisions between every pair, a BOM and
+ * a `summary`.
+ */
 export interface AssemblyReport {
   bodies: PrintabilityReport[];
   interferences: InterferenceReport[];

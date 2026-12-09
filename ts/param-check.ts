@@ -24,6 +24,7 @@ const TOL = 0.01;
 /** At most this many issue lines; the rest are counted. */
 const MAX_LINES = 6;
 
+/** Options for `checkParams`. */
 export interface ParamCheckOptions {
   /**
    * The parameter values to check, instead of the default variant (every numeric parameter
@@ -41,6 +42,7 @@ export interface ParamCheckOptions {
   base?: { readonly outputs: readonly Solid[]; readonly warnings: readonly RecipeWarning[] };
 }
 
+/** One problem `checkParams` found in the variant. */
 export interface ParamCheckIssue {
   /**
    * `error`: the variant fails to build; `outputs`: it has another number of outputs;
@@ -53,6 +55,7 @@ export interface ParamCheckIssue {
   message: string;
 }
 
+/** The result of `checkParams`: the variant's values and what broke at them. */
 export interface ParamCheckResult {
   /** The parameters the variant changed, with the values it used. */
   values: Record<string, number>;

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "formcad",
+  "entryPoints": [
+    "ts/index.ts",
+    "ts/parts.ts",
+    "ts/worker.ts",
+    "ts/three.ts",
+    "ts/render.ts",
+    "ts/schema.ts",
+    "ts/mcp.ts",
+    "ts/agent-docs.ts"
+  ],
+  "tsconfig": "tsconfig.build.json",
+  "out": "_site/api",
+  "readme": "docs/typescript-api.md",
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "sort": ["source-order"],
+  "githubPages": true,
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": false
+  },
+  "treatValidationWarningsAsErrors": true,
+  "intentionallyNotExported": ["FaceSurfaceSource"],
+  "disableGit": true,
+  "sourceLinkTemplate": "https://github.com/phil65/formcad/blob/main/ts/{path}#L{line}",
+  "navigationLinks": {
+    "Playground": "https://phil65.github.io/formcad/",
+    "GitHub": "https://github.com/phil65/formcad",
+    "npm": "https://www.npmjs.com/package/formcad"
+  }
+}

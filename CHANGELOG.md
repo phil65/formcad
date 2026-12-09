@@ -2,6 +2,16 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- TypeScript API reference (typedoc) at https://phil65.github.io/formcad/api/, built in CI (`bun run docs:api`; warnings fail the build), with a guide as its start page (`docs/typescript-api.md`: setup, solids, sketches, workplanes, selectors, measuring, exports, memory, recipes from code, errors, entry points). A test runs every example in the guide and checks it frees its solids.
+- Doc comments on the public API: `Solid`, `Sketch`, `Workplane`, `EdgeQuery`, `FaceQuery`, `Path2DBuilder`, the shared types (`FaceInfo`, `EdgeInfo`, `MeasureInfo`, planes, loops, ...), the recipe types and the option and report types of every entry point. Each entry point has a module comment.
+- Type exports: `CornerPoint`, `DiffPart`, `DisposableSolid`, `GlbNodeSpec`, `Vec2Expr`, `Vec3Expr`, `WithStepCommon` (types that public signatures already used).
+
+### Fixed
+- The `Solid` class comment sat on an internal helper and never showed; `Path2DBuilder`'s comment named a `close()` method that doesn't exist.
+
 ## [0.11.0] - 2026-12-09
 
 ### Added

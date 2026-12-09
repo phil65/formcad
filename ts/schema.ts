@@ -1,3 +1,8 @@
+/**
+ * The recipe JSON Schema (`CAD_RECIPE_SCHEMA`) and `validateRecipe`.
+ *
+ * @module formcad/schema
+ */
 import { ValidationError } from "./errors.js";
 import type { CadRecipe } from "./recipe.js";
 
@@ -32,7 +37,11 @@ const PLACED_REF = {
     "Id of an earlier body or group. A group moves as one: all its members, and the result is the moved group under this step's `id`. The earlier body or group stays unchanged and usable.",
 } as const;
 
-/** Example steps in the schema refer to these two bodies (see `docs/agent/references/operations.md`). */
+/**
+ * Example steps in the schema refer to these two bodies (see
+ * `docs/agent/references/operations.md`).
+ * @internal
+ */
 export const CAD_SCHEMA_EXAMPLE_PRELUDE = [
   { op: "box", id: "base", size: [40, 30, 10], center: [true, true, false] },
   { op: "cylinder", id: "tool", radius: 4, height: 20, origin: [12, 0, -5] },
@@ -1920,11 +1929,14 @@ export const CAD_RECIPE_SCHEMA = {
   },
 } as const;
 
+/** One problem `validateRecipe` found. */
 export interface RecipeValidationIssue {
+  /** Where it is, as a JSON path (`$.steps[2].radius`). */
   path: string;
   message: string;
 }
 
+/** The result of `validateRecipe`: `valid`, or the problems. */
 export type RecipeValidationResult =
   | { valid: true; errors: [] }
   | { valid: false; errors: RecipeValidationIssue[] };
@@ -2418,6 +2430,11 @@ function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidati
   return issues;
 }
 
+/**
+ * Checks a recipe against `CAD_RECIPE_SCHEMA` and the rules a schema can't express (step ids
+ * unique, references to earlier bodies, outputs), without building it. `runRecipe` does the same
+ * first unless told not to.
+ */
 export function validateRecipe(input: unknown): RecipeValidationResult {
   const errors: RecipeValidationIssue[] = [];
   validateNode(CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, input, "$", errors);

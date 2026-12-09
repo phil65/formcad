@@ -1,4 +1,10 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+/**
+ * formcad's MCP server: `createMcpHandler` for any transport, `startMcpStdioServer` for stdio
+ * (`formcad mcp`).
+ *
+ * @module formcad/mcp
+ */
 import { AGENT_REFERENCE_DOCS, type AgentDoc, FORMCAD_SKILL } from "./agent-docs.js";
 import { CAD_AGENT_GUIDE } from "./agent-guide.js";
 import { analyzeAssembly, inspectReference, MATERIALS, type MaterialName } from "./analyze.js";
@@ -39,6 +45,7 @@ import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-c
 import { formatStepTrace, summarizeScene } from "./summary.js";
 import { measureBetweenFaces } from "./three.js";
 
+/** A JSON-RPC 2.0 request (or notification, without `id`) to the MCP handler. */
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
   id?: string | number | null;
@@ -46,6 +53,7 @@ export interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
+/** A JSON-RPC 2.0 response from the MCP handler. */
 export interface JsonRpcResponse {
   jsonrpc: "2.0";
   id: string | number | null;
@@ -704,6 +712,7 @@ async function writeModelArtifact(
   return { path: outputPath, bytes: exportByteLength(data) };
 }
 
+/** Options for `createMcpHandler`. */
 export interface McpHandlerOptions {
   /** When true, omits disk-only tools (`export_model`, `inspect_step`) from `tools/list`. */
   browserMode?: boolean;

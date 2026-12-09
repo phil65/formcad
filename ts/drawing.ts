@@ -2,18 +2,29 @@ import { ValidationError } from "./errors.js";
 import type { Solid } from "./solid.js";
 import type { MeasureInfo, Vec3 } from "./types.js";
 
+/**
+ * A named view for drawings: the six orthographic views (`front` looks along +Y) and an isometric
+ * one.
+ */
 export type OrthographicView = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso";
 
+/** A projected view as SVG (`Solid.projectSvg`), with its edge counts and size. */
 export interface ProjectedSvg {
   /** Standalone SVG markup of exact visible + dashed hidden vector edges. */
   svg: string;
+  /** Number of visible edge paths. */
   visibleCount: number;
+  /** Number of hidden (dashed) edge paths. */
   hiddenCount: number;
+  /** Drawing width in mm. */
   widthMm: number;
+  /** Drawing height in mm. */
   heightMm: number;
+  /** The drawing's 2D extent `[[minX, minY], [maxX, maxY]]` in mm. */
   bounds2d: [[number, number], [number, number]];
 }
 
+/** Options for `Solid.projectSvg`. */
 export interface ProjectSvgOptions {
   /** Include dashed hidden edges (default `true`). */
   showHidden?: boolean;
@@ -23,6 +34,7 @@ export interface ProjectSvgOptions {
   up?: Vec3;
 }
 
+/** Options for `projectViewSvg`. */
 export interface ViewSvgOptions extends ProjectSvgOptions {
   /** The named view (default `"iso"`); `direction` overrides it. */
   view?: OrthographicView;
@@ -30,6 +42,7 @@ export interface ViewSvgOptions extends ProjectSvgOptions {
   title?: string;
 }
 
+/** Options for `projectFourViewSvg`. */
 export interface FourViewDrawingOptions {
   /** Include dashed hidden edges (default `true`). */
   showHidden?: boolean;

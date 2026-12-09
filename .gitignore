@@ -3,5 +3,6 @@
 /pkg/
 /dist/
 /native/
+/_site/
 *.log
 .DS_Store

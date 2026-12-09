@@ -22,6 +22,14 @@ solidcore bump.
   `"Lid": could not compare` with its volumes; the eval's `sameShape` falls back to volume and
   bounds for it.
 
+- **Extruded circles and arcs are spline surfaces** (solidcore baa8e4c, seen 2026-12-09). The
+  side faces of an extruded circle, a `roundedRect`'s corners, a sketch's circular hole or a
+  path's filleted corners are rational splines, so `topology()` reports them as `nurbs` without
+  `radius` or `axis`. A `cylinder` primitive, a fillet and a revolved line report `cylinder`.
+  Effect: the face selectors `cylindrical` and `radius` (TS and recipe) don't find an extruded
+  bore or boss; select it by position. Possible fix in formcad: recognize an extruded circle
+  (a rational spline that is exactly a cylinder) in `src/topology.rs` and report it as one.
+
 ## Alternatives to evaluate
 
 Not plans: kernels worth a look at some point, with why and what to check. When one gets evaluated,

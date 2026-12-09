@@ -1,3 +1,4 @@
+/** The machine-readable `code` of a `FormCadError`, one per error class. */
 export type FormCadErrorCode =
   | "NOT_INITIALIZED"
   | "DISPOSED_SOLID"
@@ -9,14 +10,20 @@ export type FormCadErrorCode =
   | "TIMEOUT"
   | "CANCELLED";
 
+/** Constructor options of `FormCadError`. */
 export interface FormCadErrorOptions {
   code: FormCadErrorCode;
+  /** The operation that failed (`"fillet"`, `"importStep"`, ...). */
   op?: string;
+  /** The recipe step that failed, in `runRecipe`. */
   stepId?: string;
+  /** What to do about it, for people and agents. */
   hint?: string;
+  /** The underlying error. */
   cause?: unknown;
 }
 
+/** A `FormCadError` as plain data (`toJSON()`), for `postMessage` and JSON transport. */
 export interface SerializedFormCadError {
   code: FormCadErrorCode;
   message: string;
@@ -31,9 +38,13 @@ export interface SerializedFormCadError {
  * Provides machine-readable `code`, `op`, optional `stepId` (from `runRecipe`), and `hint`.
  */
 export class FormCadError extends Error {
+  /** Machine-readable error kind. */
   readonly code: FormCadErrorCode;
+  /** The operation that failed. */
   readonly op?: string;
+  /** The recipe step that failed (from `runRecipe`). */
   readonly stepId?: string;
+  /** What to do about it. */
   readonly hint?: string;
 
   constructor(message: string, opts: FormCadErrorOptions) {
@@ -45,6 +56,7 @@ export class FormCadError extends Error {
     this.hint = opts.hint;
   }
 
+  /** The error as plain data (`deserializeError` turns it back into the right class). */
   toJSON(): SerializedFormCadError {
     return {
       code: this.code,

@@ -40,22 +40,45 @@ export function planeFromOriginNormal(
   return { origin: [origin[0], origin[1], origin[2]], x, y, normal: n };
 }
 
+/**
+ * Options for `Workplane.hole`: like `HoleOptions`, with positions in the workplane's 2D
+ * coordinates.
+ */
 export interface WorkplaneHoleOptions {
-  /** Single 2D `[u, v]` or array of 2D positions on this workplane (default `[0, 0]`). */
+  /** One `[u, v]` position or several on this workplane (default `[0, 0]`, the plane's origin). */
   at?: Vec2 | readonly Vec2[];
+  /** Explicit hole diameter in mm (overrides `size`). */
   diameter?: number;
+  /** Standard metric fastener size (`"M2"` .. `"M8"`). */
   size?: MetricSize;
+  /** Clearance or tap fit when `size` is given (default `"normal"`). */
   fit?: HoleFit;
+  /** Blind hole depth in mm; omit to drill through the whole part. */
   depth?: number;
+  /** A counterbore (`true`: the standard socket-head size for `size`). */
   counterbore?: CounterboreSpec | boolean;
+  /** A countersink (`true`: the standard 90° flat-head size for `size`). */
   countersink?: CountersinkSpec | boolean;
 }
 
 /**
- * Face-relative 2D/3D CAD workplane (CadQuery / build123d style).
+ * A plane to sketch on, usually a face of a solid (CadQuery / build123d style). Immutable: every
+ * call returns a new workplane.
  *
- * Create via `solid.workplane(f => f.top())` or `Workplane.xy()`, then sketch shapes
- * and call `.extrude(h)` (unions onto parent solid), `.cut(depth)`, `.cutThruAll()`, or `.hole(...)`.
+ * Get one from `solid.workplane(f => f.top())` (attached to that solid) or `Workplane.xy()`, set a
+ * profile (`rect`, `circle`, `slot`, `polygon`, `path`, plus `addHole`), then finish with
+ * `extrude(h)` (a boss joined to the solid), `cut(depth)`, `cutThruAll()` or `hole(...)`; each of
+ * these returns a `Solid`. Profile coordinates are `[u, v]` on the plane, its origin at the face's
+ * centre for `solid.workplane`.
+ *
+ * ```ts
+ * const part = Solid.box(60, 40, 8, { center: [true, true, false] })
+ *   .workplane((f) => f.top()).hole({ at: [[-24, -14], [24, 14]], size: "M3", counterbore: true })
+ *   .workplane((f) => f.top()).rect(20, 10).extrude(6) // a boss on the plate
+ *   .workplane((f) => f.top()).circle(3).cutThruAll(); // a bore through boss and plate
+ * ```
+ *
+ * The order matters: `f.top()` is the highest upward face, so after the boss it is the boss's top.
  */
 export class Workplane {
   readonly #origin: Vec3;
@@ -82,10 +105,12 @@ export class Workplane {
     this.#pendingHoles = pendingHoles;
   }
 
+  /** The XY plane at height `z` (u = +X, v = +Y, normal +Z), optionally attached to `base`. */
   static xy(z = 0, base: Solid | null = null): Workplane {
     return new Workplane(planeFromOriginNormal([0, 0, z], [0, 0, 1]), base);
   }
 
+  /** The XZ plane at `y` (u = +X, v = -Z, normal +Y), the same frame as the named plane `"XZ"`. */
   static xz(y = 0, base: Solid | null = null): Workplane {
     return new Workplane(
       { origin: [0, y, 0], x: [1, 0, 0], y: [0, 0, -1], normal: [0, 1, 0] },
@@ -93,22 +118,27 @@ export class Workplane {
     );
   }
 
+  /** The YZ plane at `x` (u = +Y, v = +Z, normal +X). */
   static yz(x = 0, base: Solid | null = null): Workplane {
     return new Workplane(planeFromOriginNormal([x, 0, 0], [1, 0, 0]), base);
   }
 
+  /** A plane through `origin` facing `normal`, its u axis chosen like `planeFromOriginNormal`. */
   static fromOriginNormal(origin: Vec3, normal: Vec3, base: Solid | null = null): Workplane {
     return new Workplane(planeFromOriginNormal(origin, normal), base);
   }
 
+  /** The workplane as a custom `PlaneSpec` (`{ origin, x, y }`). */
   get plane(): PlaneSpec {
     return { origin: this.#origin, x: this.#x, y: this.#y };
   }
 
+  /** The plane's origin in world coordinates. */
   get origin(): Vec3 {
     return this.#origin;
   }
 
+  /** The plane's unit normal: `extrude` builds along it, `cut` and `hole` go against it. */
   get normal(): Vec3 {
     return this.#normal;
   }
@@ -152,6 +182,9 @@ export class Workplane {
     );
   }
 
+  /**
+   * Sets the profile to a `width` x `height` rectangle (replacing any earlier profile and holes).
+   */
   rect(width: number, height: number, center: Vec2 = [0, 0]): Workplane {
     return new Workplane(
       { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
@@ -161,6 +194,7 @@ export class Workplane {
     );
   }
 
+  /** Sets the profile to a rectangle with rounded corners. */
   roundedRect(width: number, height: number, radius: number, center: Vec2 = [0, 0]): Workplane {
     return new Workplane(
       { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
@@ -170,6 +204,7 @@ export class Workplane {
     );
   }
 
+  /** Sets the profile to a circle. */
   circle(radius: number, center: Vec2 = [0, 0]): Workplane {
     return new Workplane(
       { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
@@ -179,6 +214,7 @@ export class Workplane {
     );
   }
 
+  /** Sets the profile to a slot, `length` overall along u. */
   slot(length: number, width: number, center: Vec2 = [0, 0]): Workplane {
     return new Workplane(
       { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
@@ -188,6 +224,7 @@ export class Workplane {
     );
   }
 
+  /** Sets the profile to a closed polygon. */
   polygon(points: Vec2[]): Workplane {
     return new Workplane(
       { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
@@ -308,7 +345,8 @@ export class Workplane {
   }
 
   /**
-   * Drills one or more holes into the parent solid at 2D workplane coordinates `at`.
+   * Drills holes into the parent solid at the workplane positions `at`, against the normal (into
+   * the face): through the part unless `depth` is given, sized by `diameter` or a metric `size`.
    */
   hole(opts: WorkplaneHoleOptions): Solid {
     if (!this.#base) {

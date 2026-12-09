@@ -1,3 +1,9 @@
+/**
+ * The modeling API (`Solid`, `Sketch`, `Workplane`, selectors), JSON recipes, analysis, drawings,
+ * exports and errors.
+ *
+ * @module formcad
+ */
 export { CAD_AGENT_GUIDE, CAD_MCP_WORKFLOW_GUIDE, CAD_MODELING_GUIDE } from "./agent-guide.js";
 export {
   analyzeAssembly,
@@ -24,6 +30,7 @@ export {
   DIFF_REMOVED_COLOR,
   DIFF_UNCHANGED_COLOR,
   type DiffMetrics,
+  type DiffPart,
   type DiffSolidsOptions,
   diffSolids,
   formatDiffSummary,
@@ -53,7 +60,7 @@ export {
   ValidationError,
   WasmTrapError,
 } from "./errors.js";
-export { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
+export { export3mf, exportGlb, type GlbNodeSpec, toFlatTriangles } from "./exporters.js";
 export {
   type CounterboreSpec,
   type CountersinkSpec,
@@ -71,7 +78,7 @@ export {
   type ParamCheckOptions,
   type ParamCheckResult,
 } from "./param-check.js";
-export { buildFilletedPolygonSegments, Path2DBuilder } from "./path2d.js";
+export { buildFilletedPolygonSegments, type CornerPoint, Path2DBuilder } from "./path2d.js";
 export {
   bearing,
   type BearingDesignation,
@@ -139,6 +146,9 @@ export {
   stepDependencies,
   type StepExpect,
   type StepTraceEntry,
+  type Vec2Expr,
+  type WithStepCommon,
+  type Vec3Expr,
 } from "./recipe.js";
 export {
   encodeApngRgb,
@@ -165,7 +175,7 @@ export {
   type RecipeValidationResult,
   validateRecipe,
 } from "./schema.js";
-export { CadScope, withScope } from "./scope.js";
+export { CadScope, type DisposableSolid, withScope } from "./scope.js";
 export {
   type AxisName,
   EdgeQuery,

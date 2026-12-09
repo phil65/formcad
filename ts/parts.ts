@@ -1,3 +1,9 @@
+/**
+ * Standard mechanical parts as solids: heat-set boss, hex nut trap, bearing, NEMA stepper mount,
+ * 2020 extrusion, gusset rib and 3D text.
+ *
+ * @module formcad/parts
+ */
 import { ValidationError } from "./errors.js";
 import { METRIC_HOLES, type MetricSize } from "./holes.js";
 import { withScope } from "./scope.js";
@@ -8,8 +14,10 @@ import type { PlaneSpec, Vec2 } from "./types.js";
 // Standard Mechanical Engineering Spec Tables (all dimensions in mm)
 // -----------------------------------------------------------------------------
 
+/** The heat-set insert sizes in `HEAT_SET_INSERTS`. */
 export type HeatSetSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6";
 
+/** Dimensions of a brass heat-set insert and its pilot hole, in mm. */
 export interface HeatSetInsertSpec {
   /** Pilot hole diameter for thermal press-in (mm). */
   holeDiameter: number;
@@ -33,6 +41,7 @@ export const HEAT_SET_INSERTS: Record<HeatSetSize, HeatSetInsertSpec> = {
   M6: { holeDiameter: 8.0, leadInDiameter: 8.6, leadInDepth: 1.5, minDepth: 13.0, minBossDiameter: 15.0 },
 };
 
+/** ISO 4032 hex nut dimensions, in mm. */
 export interface HexNutSpec {
   /** Nominal width across flats `s` (ISO 4032, mm). */
   acrossFlats: number;
@@ -51,6 +60,7 @@ export const HEX_NUTS: Record<MetricSize, HexNutSpec> = {
   M8: { acrossFlats: 13.0, thickness: 6.8 },
 };
 
+/** The ball bearing designations in `BEARINGS` (`"608"`, `"6000"`, `"MR105"`, ...). */
 export type BearingDesignation =
   | "608"
   | "6000"
@@ -62,6 +72,7 @@ export type BearingDesignation =
   | "688"
   | "MR105";
 
+/** Dimensions of a deep-groove ball bearing, in mm. */
 export interface BearingSpec {
   /** Inner bore diameter (mm). */
   innerDiameter: number;
@@ -84,8 +95,10 @@ export const BEARINGS: Record<BearingDesignation, BearingSpec> = {
   "6203": { innerDiameter: 17, outerDiameter: 40, width: 12 },
 };
 
+/** The stepper motor frame sizes in `NEMA_STEPPERS`. */
 export type NemaSize = "NEMA14" | "NEMA17" | "NEMA23";
 
+/** Mounting dimensions of a NEMA stepper motor face, in mm. */
 export interface NemaStepperSpec {
   /** Standard square motor face width (mm). */
   faceSize: number;
@@ -108,7 +121,9 @@ export const NEMA_STEPPERS: Record<NemaSize, NemaStepperSpec> = {
 // Standard Parametric Part Builders (zero WASM handle leaks via withScope)
 // -----------------------------------------------------------------------------
 
+/** Options for `heatSetBoss`. */
 export interface HeatSetBossOptions {
+  /** Insert size. */
   size: HeatSetSize;
   /** Total standoff height in mm (must be >= insert depth or boss height). */
   height: number;
@@ -175,7 +190,9 @@ export function heatSetBoss(options: HeatSetBossOptions): Solid {
   });
 }
 
+/** Options for `hexNutTrap`. */
 export interface HexNutTrapOptions {
+  /** Nut size (ISO 4032). */
   size: MetricSize;
   /** Pocket thickness along Z in mm (defaults to ISO thickness + `clearance`). */
   depth?: number;
@@ -237,7 +254,9 @@ export function hexNutTrap(options: HexNutTrapOptions): Solid {
   });
 }
 
+/** Options for `bearing`. */
 export interface BearingOptions {
+  /** Which bearing (its dimensions come from `BEARINGS`). */
   designation: BearingDesignation;
   /** `"solid"` creates a realistic assembly bearing mock; `"pocket"` creates a housing cutout with inner clearance bore. */
   mode?: "solid" | "pocket";
@@ -309,7 +328,9 @@ export function bearing(options: BearingOptions): Solid {
   });
 }
 
+/** Options for `stepperMountPlate`. */
 export interface StepperMountOptions {
+  /** Motor frame size. */
   size: NemaSize;
   /** Plate thickness (or cutout depth) in mm (default `6`). */
   thickness?: number;
@@ -365,6 +386,7 @@ export function stepperMountPlate(options: StepperMountOptions): Solid {
   });
 }
 
+/** Options for `extrusion2020`. */
 export interface Extrusion2020Options {
   /** Extrusion length along Z in mm. */
   length: number;
@@ -446,6 +468,7 @@ export function extrusion2020(options: Extrusion2020Options): Solid {
   });
 }
 
+/** Options for `gussetRib`. */
 export interface GussetRibOptions {
   /** Base run along +X in mm. */
   width: number;
@@ -967,6 +990,7 @@ const GLYPHS: Record<string, readonly (readonly Vec2[])[]> = {
   ],
 };
 
+/** Options for `engraveText`. */
 export interface EngraveTextOptions {
   /** Text string to convert to 3D B-Rep geometry (A-Z, 0-9, -, ., _, /, +, :, (, )). */
   text: string;

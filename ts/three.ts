@@ -1,3 +1,9 @@
+/**
+ * A three.js adapter without a three.js dependency (pass your `THREE`): bodies, face highlights
+ * and measuring between faces, plus shareable recipe URLs.
+ *
+ * @module formcad/three
+ */
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
 /** Minimal body payload compatible with `WorkerBodyOutput` and `{ name, color, mesh }`. */
@@ -26,6 +32,7 @@ export interface ThreeModuleLike {
   SphereGeometry?: new (radius: number, wSegs?: number, hSegs?: number) => { dispose(): void };
 }
 
+/** The part of a three.js `Object3D` the adapter uses. */
 export interface ThreeObjectLike {
   name?: string;
   userData: Record<string, unknown>;
@@ -36,6 +43,7 @@ export interface ThreeObjectLike {
   traverse(cb: (child: ThreeObjectLike) => void): void;
 }
 
+/** Options for `buildThreeBody`. */
 export interface ThreeBodyOptions {
   /** Render crisp B-Rep edge polylines as `LineSegments` (default `true`). */
   showEdges?: boolean;
@@ -55,9 +63,13 @@ export interface ThreeBodyOptions {
   opacity?: number;
 }
 
+/** Options for `buildThreeFaceHighlight` (colors as hex numbers, `0xff8800`). */
 export interface ThreeFaceHighlightOptions {
+  /** Fill color of the highlight. */
   color?: number;
+  /** Emissive color, so the highlight shows in shadow too. */
   emissive?: number;
+  /** Opacity in `(0, 1]`. */
   opacity?: number;
 }
 
@@ -245,6 +257,7 @@ export function disposeThreeObject(root: ThreeObjectLike): void {
   }
 }
 
+/** The caliper reading between two faces (`measureBetweenFaces`). */
 export interface FaceMeasurement {
   /** Euclidean distance between face centers (mm). */
   centerDistanceMm: number;

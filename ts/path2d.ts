@@ -1,7 +1,8 @@
 import { ValidationError } from "./errors.js";
 import type { LoopSpec, PlaneSpec, Seg2Spec, Vec2 } from "./types.js";
 
-interface CornerPoint {
+/** A polygon corner with an optional fillet radius (mm), for `buildFilletedPolygonSegments`. */
+export interface CornerPoint {
   x: number;
   y: number;
   fillet?: number;
@@ -145,8 +146,18 @@ export function buildFilletedPolygonSegments(
 }
 
 /**
- * Fluent 2D path builder supporting lines, polar moves, arcs, cubics, and automatic
- * tangent corner filleting. Call `.toLoop()` or `.close()` to build a `LoopSpec` / `Sketch`.
+ * Fluent builder for one closed 2D loop of lines, arcs and cubic curves, with optional tangent
+ * fillets on the corners. Coordinates are `[u, v]` in mm on the plane; `toLoop()` closes the loop
+ * back to its start. `Sketch.path` and `Workplane.path` hand you a builder:
+ *
+ * ```ts
+ * const lBracket = Sketch.path((p) =>
+ *   p.moveTo(0, 0).hLine(40).vLine(5).hLine(-35).vLine(25).hLine(-5).filletCorners(1),
+ * ).extrude(20);
+ * ```
+ *
+ * Corner fillets (`filletCorners`, the `fillet` option of the line methods) apply only to paths
+ * made of straight lines; once the path has an arc or a cubic they are ignored.
  */
 export class Path2DBuilder {
   readonly #plane: PlaneSpec;
@@ -157,14 +168,20 @@ export class Path2DBuilder {
   #curr: Vec2 = [0, 0];
   #cornerFillet = 0;
 
+  /** A builder for a loop on `plane` (the plane is carried along for `Sketch.path`). */
   constructor(plane: PlaneSpec = "XY") {
     this.#plane = plane;
   }
 
+  /** The plane the loop is drawn on. */
   get plane(): PlaneSpec {
     return this.#plane;
   }
 
+  /**
+   * Sets the current point; the first call sets the loop's start. Call it once, first: the builder
+   * makes one loop, and a later `moveTo` only moves the pen without a line.
+   */
   moveTo(x: number, y: number): this {
     this.#curr = [x, y];
     if (!this.#start) {
@@ -174,6 +191,10 @@ export class Path2DBuilder {
     return this;
   }
 
+  /**
+   * A straight line to `(x, y)`. `opts.fillet` rounds the corner at `(x, y)` with that radius
+   * (overriding `filletCorners` there). Without a `moveTo` the path starts at `(0, 0)`.
+   */
   lineTo(x: number, y: number, opts?: { fillet?: number }): this {
     if (!this.#start) {
       this.#start = [0, 0];
@@ -188,14 +209,17 @@ export class Path2DBuilder {
     return this;
   }
 
+  /** A horizontal line by `dx` (along u). */
   hLine(dx: number, opts?: { fillet?: number }): this {
     return this.lineTo(this.#curr[0] + dx, this.#curr[1], opts);
   }
 
+  /** A vertical line by `dy` (along v). */
   vLine(dy: number, opts?: { fillet?: number }): this {
     return this.lineTo(this.#curr[0], this.#curr[1] + dy, opts);
   }
 
+  /** A line of `length` at `angleDeg` (counter-clockwise from +u). */
   polarLine(length: number, angleDeg: number, opts?: { fillet?: number }): this {
     const rad = (angleDeg * Math.PI) / 180;
     return this.lineTo(
@@ -206,8 +230,10 @@ export class Path2DBuilder {
   }
 
   /**
-   * Appends a circular arc centered at `(cx, cy)` with `startRad` and `sweepRad` in **radians**.
-   * For degrees, use `.arcDeg(cx, cy, radius, startDeg, sweepDeg)`.
+   * Appends a circular arc centered at `(cx, cy)` with `startRad` and `sweepRad` in **radians**
+   * (positive sweep is counter-clockwise). It should start at the current point: no line is drawn
+   * to it. For degrees, use `.arcDeg(cx, cy, radius, startDeg, sweepDeg)`; for an arc to a point,
+   * `arcTo`.
    */
   arc(cx: number, cy: number, radius: number, startRad: number, sweepRad: number): this {
     if (!Number.isFinite(radius) || radius <= 0) {
@@ -230,7 +256,10 @@ export class Path2DBuilder {
     return this.arc(cx, cy, radius, startDeg * k, sweepDeg * k);
   }
 
-  /** Circular arc from the current point to `(x, y)` with given radius. */
+  /**
+   * A circular arc from the current point to `(x, y)` with `radius` (grown to half the distance
+   * if smaller): counter-clockwise by default, the shorter of the two arcs unless `largeArc`.
+   */
   arcTo(
     x: number,
     y: number,
@@ -264,6 +293,7 @@ export class Path2DBuilder {
     return this.arc(cx, cy, r, start, sweep);
   }
 
+  /** A cubic Bézier curve to `(x, y)` with control points `(cp1x, cp1y)` and `(cp2x, cp2y)`. */
   cubicTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): this {
     this.#purePolygon = false;
     if (!this.#start) this.#start = this.#curr;
@@ -278,7 +308,10 @@ export class Path2DBuilder {
     return this;
   }
 
-  /** Applies a tangent fillet of `radius` mm to all line-to-line corners when closed. */
+  /**
+   * Rounds every corner of a straight-line path with `radius` mm (tangent arcs) when the loop is
+   * closed.
+   */
   filletCorners(radius: number): this {
     if (!Number.isFinite(radius) || radius < 0) {
       throw new ValidationError(`filletCorners radius must be >= 0 (got ${radius})`, {
@@ -289,7 +322,7 @@ export class Path2DBuilder {
     return this;
   }
 
-  /** Closes the path and returns a `LoopSpec` suitable for `Sketch` or `Solid.extrude`. */
+  /** Closes the path (a line back to the start if needed) and returns it as a `LoopSpec`. */
   toLoop(): LoopSpec {
     if (!this.#start) {
       throw new ValidationError("Cannot close an empty Path2DBuilder", { op: "path2d.toLoop" });

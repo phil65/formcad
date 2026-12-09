@@ -54,6 +54,9 @@ jobs:
           bun run test:node
           bun run test:pack
 
+      - name: API reference (typedoc, warnings fail)
+        run: bun run docs:api
+
       - name: Upload built artifacts for Node 20 verification
         uses: actions/upload-artifact@v4
         with:

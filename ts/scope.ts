@@ -1,7 +1,10 @@
 import { ValidationError } from "./errors.js";
 
+/** What a scope tracks: anything with `dispose()` and `isDisposed` (a `Solid`). */
 export interface DisposableSolid {
+  /** Frees the solid. */
   dispose(): void;
+  /** Whether it was freed. */
   readonly isDisposed: boolean;
 }
 
@@ -21,6 +24,7 @@ export function releaseFromScopes(solid: DisposableSolid): void {
   for (const scope of activeScopes) scope.delete(solid);
 }
 
+/** The handle `withScope` passes to its callback, to keep solids beyond the scope. */
 export class CadScope {
   readonly #tracked: Set<DisposableSolid>;
   readonly #parent: Set<DisposableSolid> | undefined;
@@ -68,6 +72,13 @@ function isThenable(val: unknown): boolean {
  * Every intermediate `Solid` created inside `fn` (including in long chained calls like
  * `Solid.box(...).fillet(...).subtract(...)`) is automatically disposed on exit,
  * while the returned `Solid` (or `Solid[]`) and any `scope.keep(...)` handles are preserved.
+ * Scopes nest: a solid kept or returned from an inner scope belongs to the outer one.
+ *
+ * ```ts
+ * const part = withScope(() =>
+ *   Solid.box(40, 30, 10).fillet((e) => e.vertical(), 3).subtract(Solid.cylinder(5, 10, { origin: [20, 15, 0] })),
+ * ); // the box, the filleted box and the cylinder are freed; `part` is not
+ * ```
  */
 export function withScope<T>(fn: (scope: CadScope) => T): T {
   const tracked = new Set<DisposableSolid>();

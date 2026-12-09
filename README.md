@@ -4,6 +4,8 @@ A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by the pure-R
 
 Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, 2D HLR SVG, binary STL, multi-color 3MF, and GLB** export.
 
+**API reference & TypeScript guide:** https://phil65.github.io/formcad/api/
+
 **Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, built-in **AI CAD Assistant powered by [`acp-web`](https://www.npmjs.com/package/acp-web)** with BYOK OpenRouter/OpenAI/Ollama + local ACP bridge + 3D camera-view vision capture, Undo/Redo history, click-to-pick B-Rep face inspector, **2-face click-to-measure caliper**, live **2D dimensioned drawing tab**, live **DFM & material BOM estimator**, **URL-shareable recipes**, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
 
 ## Features
@@ -38,6 +40,8 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 ## Quick Start
 
 ### Imperative TypeScript API (`withScope` + `Workplane` + `hole`)
+
+The [TypeScript guide](https://phil65.github.io/formcad/api/) ([source](docs/typescript-api.md)) walks through solids, sketches, workplanes, selectors, measuring, exports and memory; the [reference](https://phil65.github.io/formcad/api/modules/formcad.html) lists every export.
 
 ```ts
 import { init, Solid, withScope, projectFourViewSvg } from "formcad";
@@ -194,6 +198,7 @@ bun run build        # builds pkg/ (WASM) + dist/ (TypeScript)
 bun run typecheck
 bun run test:all     # runs Bun unit/golden tests + Node native tests + external npm pack smoke check
 bun run playground   # opens interactive 3D playground at http://localhost:4173
+bun run docs:api     # API reference (typedoc) into _site/api
 ```
 
 ## License & Attribution

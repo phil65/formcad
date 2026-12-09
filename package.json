@@ -72,6 +72,7 @@
     "build:native": "bash scripts/build-native.sh",
     "build:ts": "tsc -p tsconfig.build.json",
     "gen:agent-docs": "bun scripts/gen-agent-docs.ts",
+    "docs:api": "npx -y -p typescript@6.0.3 -p typedoc@0.28.20 typedoc",
     "build": "bun run build:wasm && bun run build:ts",
     "playground": "bun run examples/playground/serve.ts",
     "typecheck": "tsc --noEmit",

@@ -43,7 +43,7 @@ describe("checkParams", () => {
   test("a wheel placed with a plain number: the relation to the axle breaks", () => {
     const res = checkParams(axle(16));
     expect(res).not.toBeNull();
-    expect(res!.values).toEqual({ L: 48, W: 9.6, D: 24 });
+    expect(res!.variants.map((v) => [v.name, v.values])).toEqual([["all params +20%", { L: 48, W: 9.6, D: 24 }]]);
     expect(res!.issues.map((i) => i.kind)).toEqual(["relation"]);
     expect(res!.summary).toContain('"Axle" x max and "Wheel" x max were equal (20), now 24 and 20.8');
     expect(res!.summary).toContain('("Wheel" x centre stayed at 16)');
@@ -98,7 +98,7 @@ describe("checkParams", () => {
 
   test("a variant that fails to build is an issue, not an exception", () => {
     const res = checkParams(axle("L / 2 - W / 2"), { values: { W: -5 } })!;
-    expect(res.variant).toBe("given values");
+    expect(res.variants.map((v) => v.name)).toEqual(["given values"]);
     expect(res.issues).toHaveLength(1);
     expect(res.issues[0].kind).toBe("error");
     expect(res.summary).toMatch(/^Param check \(given values: W=-5\): 1 issue\n {2}- the build fails: \[\w+\]/);

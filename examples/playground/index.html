@@ -1206,15 +1206,19 @@
         for (const [key, raw] of entries) {
           if (typeof raw !== "number") continue;
           currentParams[key] = raw;
-          const isCount = /count/i.test(key);
-          const step = isCount ? 1 : raw < 10 ? 0.5 : 1;
-          const min = isCount ? 2 : Math.max(step, Math.floor((raw * 0.35) / step) * step);
-          const max = isCount ? Math.max(12, raw * 2) : Math.ceil(Math.max(raw * 2, raw + 10) / step) * step;
+          // The recipe's own range (paramMeta) where it gives one; else a guess around the value
+          const meta = recipe.paramMeta?.[key] ?? {};
+          const isCount = meta.integer ?? /count/i.test(key);
+          const step = meta.step ?? (isCount ? 1 : raw < 10 ? 0.5 : 1);
+          const min = meta.min ?? (isCount ? 2 : Math.max(step, Math.floor((raw * 0.35) / step) * step));
+          const max =
+            meta.max ?? (isCount ? Math.max(12, raw * 2) : Math.ceil(Math.max(raw * 2, raw + 10) / step) * step);
 
           const row = document.createElement("div");
           row.className = "param-row";
           const label = document.createElement("label");
-          label.textContent = key;
+          label.textContent = meta.label ?? key;
+          if (meta.label) label.title = key;
           const range = document.createElement("input");
           range.type = "range";
           range.min = String(min);

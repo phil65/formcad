@@ -3,7 +3,7 @@
  * and what reads it. For finding your way in a large recipe, and for what a change reaches
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
-import type { CadRecipe, RecipeStep } from "./recipe.js";
+import type { CadRecipe, ParamMeta, RecipeStep } from "./recipe.js";
 import { stepReferences } from "./schema.js";
 
 export interface OutlineParam {
@@ -14,6 +14,8 @@ export interface OutlineParam {
   usedByParams: string[];
   /** The steps whose fields use it (directly, not through another param). */
   usedBySteps: string[];
+  /** Its range and labels (`paramMeta`), when the recipe gives them. */
+  meta?: ParamMeta;
 }
 
 export interface OutlineStep {
@@ -143,9 +145,11 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
   const byId = new Map(outlineSteps.map((s) => [s.id, s]));
   for (const s of outlineSteps) for (const r of s.reads) byId.get(r)?.readBy.push(s.id);
 
+  const meta = recipe.paramMeta ?? {};
   const params: OutlineParam[] = paramEntries.map(([name, value]) => ({
     name,
     value: value as number | string,
+    ...(Object.hasOwn(meta, name) ? { meta: meta[name] } : {}),
     usedByParams: paramEntries.filter(([other]) => paramUses.get(other)?.has(name)).map(([other]) => other),
     usedBySteps: outlineSteps.filter((s) => s.params.includes(name)).map((s) => s.id),
   }));
@@ -258,7 +262,14 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
     out.push("params:");
     for (const p of outline.params) {
       const users = [...p.usedByParams, ...p.usedBySteps];
-      out.push(`  ${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}  used by: ${users.length ? users.join(", ") : "nothing"}`);
+      const m = p.meta;
+      const range =
+        m && (m.min !== undefined || m.max !== undefined)
+          ? ` [${m.min ?? ""} .. ${m.max ?? ""}${m.integer ? ", whole" : ""}]`
+          : m?.integer
+            ? " [whole]"
+            : "";
+      out.push(`  ${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}${range}  used by: ${users.length ? users.join(", ") : "nothing"}`);
     }
   }
   out.push("steps:");

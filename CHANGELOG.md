@@ -2,6 +2,14 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Parameter ranges: `paramMeta: { <param>: { min, max, step, integer, label, group } }` next to `params`, for params given as plain numbers. Validated (an unknown or expression param, `min` above `max`, a value outside its range, a fractional value of an integer param are errors, with "did you mean"); an override outside the range builds with a warning from `params`. `outlineRecipe` shows them (`w = 30 [10 .. 80]`).
+
+### Changed
+- The param check builds every range at its `min` and at its `max` (`at min`, `at max`), and the params without a range +20 % as before; an integer count with a range is checked at its ends instead of kept. **Breaking:** `ParamCheckResult` has `variants` (each with `name`, `values`, `issues`) instead of `values` and `variant`, and every issue names its `variant`; `rangeParamVariants()` is new. The summary groups issues by variant when there are several.
+
 ## [0.13.0] - 2026-12-10
 
 ### Changed

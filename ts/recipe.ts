@@ -1318,6 +1318,25 @@ export function collectRecipeAssets(recipe: CadRecipe): string[] {
  * `CAD_RECIPE_SCHEMA` is its JSON Schema, `runRecipe` builds it; the operations are listed in
  * `docs/agent/references/operations.md`.
  */
+/**
+ * What a param given as a plain number may be: its range, whether it counts, how people see it.
+ * Hosts make sliders of it; `checkParams` builds the recipe at `min` and at `max`.
+ */
+export interface ParamMeta {
+  /** Smallest value the design allows (mm, degrees or a count). */
+  min?: number;
+  /** Largest value the design allows. */
+  max?: number;
+  /** A slider's step, > 0. */
+  step?: number;
+  /** Whole numbers only (a count). */
+  integer?: boolean;
+  /** The name people see (a slider's label). */
+  label?: string;
+  /** A heading to group params under. */
+  group?: string;
+}
+
 export interface CadRecipe {
   /** Recipe schema version (currently `1`; omitted defaults to `1`). */
   schemaVersion?: 1;
@@ -1325,6 +1344,8 @@ export interface CadRecipe {
   name?: string;
   /** Named numeric parameters (can reference earlier parameters via expressions). */
   params?: Record<string, NumExpr>;
+  /** Ranges and labels of params given as plain numbers, by name (sliders, the param check). */
+  paramMeta?: Record<string, ParamMeta>;
   /** Ordered sequence of parametric B-Rep modeling operations. */
   steps: RecipeStep[];
   /** Body and group ids to output (defaults to the last step's `id`); a group outputs its tree. */
@@ -2005,6 +2026,32 @@ export function yieldToEventLoop(): Promise<void> {
  * id of each step before building it, and returns the result. Throwing into it at a yield
  * disposes what it built.
  */
+/**
+ * Overrides outside their param's range (`paramMeta`), or fractional for an integer param: the
+ * recipe still builds (a host may explore past the range), with a warning from `params`.
+ */
+function paramRangeWarnings(
+  meta: CadRecipe["paramMeta"],
+  overrides: Readonly<Record<string, number>>,
+): RecipeWarning[] {
+  const out: RecipeWarning[] = [];
+  if (!meta) return out;
+  for (const [name, value] of Object.entries(overrides)) {
+    const m = Object.hasOwn(meta, name) ? meta[name] : undefined;
+    if (!m) continue;
+    const message =
+      m.min !== undefined && value < m.min
+        ? `${name} = ${value} is below its min ${m.min}`
+        : m.max !== undefined && value > m.max
+          ? `${name} = ${value} is above its max ${m.max}`
+          : m.integer && !Number.isInteger(value)
+            ? `${name} = ${value} is not a whole number (an integer param)`
+            : undefined;
+    if (message) out.push({ stepId: "params", op: "params", message: `${message}: the design is not meant for it` });
+  }
+  return out;
+}
+
 function* evaluateRecipe(
   recipe: CadRecipe,
   opts: RunRecipeOptions,
@@ -2033,7 +2080,7 @@ function* evaluateRecipe(
   const stepKeys: Record<string, string> = {};
   const owned: Solid[] = [];
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
-  const warnings: RecipeWarning[] = [];
+  const warnings: RecipeWarning[] = paramRangeWarnings(recipe.paramMeta, paramOverrides);
   /** Whether a body's name was given on purpose (`style` name, a part's or text's own name). */
   const namedOnPurpose: Record<string, boolean> = {};
   const noteName = (step: RecipeStep) => {
@@ -2926,7 +2973,7 @@ function* evaluateRecipe(
     const scene = summarizeScene(outputs, { tree });
     const summary =
       warnings.length > 0
-        ? `${scene}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`).join("\n")}`
+        ? `${scene}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => (w.op === "params" ? `  - params: ${w.message}` : `  - step "${w.stepId}" (${w.op}): ${w.message}`)).join("\n")}`
         : scene;
 
     const dispose = () => {

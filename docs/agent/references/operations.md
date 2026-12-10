@@ -26,6 +26,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | `schemaVersion` | `1` |  | `1` | Recipe schema version (currently 1; omitted defaults to 1). |
 | `name` | string |  |  | Optional design name; tools use it as the export file name and drawing title. |
 | `params` | object |  |  | Named numeric parameters in millimetres, degrees or counts. A value is a number or an expression over the other parameters, in any order (they are evaluated by dependency; a cycle is an error). Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`). |
+| `paramMeta` | object |  |  | Ranges and labels of params given as plain numbers, by param name: what the design allows. Hosts make sliders of them, and the param check builds the recipe at every `min` and at every `max`. A value outside the range still builds, with a warning. Params without an entry are checked at +20 %. |
 | `steps` | [step](#operations)[] | yes |  | The operations, run in order. A step can only refer to bodies of steps before it. |
 | `outputs` | string[] |  |  | Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups). |
 
@@ -894,6 +895,19 @@ Example:
 ## Definitions
 
 The value types the operations share.
+
+### paramMeta
+
+What one param may be. `min` and `max` are plain numbers; the param's own value must lie between them.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `min` | number |  |  | Smallest value the design allows (mm, degrees or a count). |
+| `max` | number |  |  | Largest value the design allows. |
+| `step` | number |  |  | A slider's step, > 0. |
+| `integer` | boolean |  |  | Whole numbers only: a count (default false). |
+| `label` | string |  |  | The name people see, e.g. on a slider. |
+| `group` | string |  |  | A heading to group params under in a UI. |
 
 ### numExpr
 

@@ -17,7 +17,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 
 **Plan** (in your head or in the reply, before any tool call):
 
-- the parameters (overall size, wall, hole size, clearances);
+- the parameters (overall size, wall, hole size, clearances), each with the range the design allows (`paramMeta`, see [recipes.md](references/recipes.md#parameter-ranges)): where a hole would leave the plate or a wall get thinner than the nozzle, that is the end of the range;
 - placement: the part on z = 0, centred in X and Y; for a product of several parts, the sub-assemblies (parts that move together, built where they sit, then grouped and placed as one: [placement.md](references/placement.md#groups-products-of-several-parts));
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
 - the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
@@ -30,7 +30,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - size and bounds as planned (a wrong axis or sign shows here first);
 - the Warnings at the end of the summary: a cut or hole that removed nothing, a hole drilled away from the body, bodies that do not touch (they built, but are most likely not what you meant);
 - the volume dropped by each cut: the trace in every `build_recipe` result lists every step with its size, position and the volume it added or removed (see [recipes.md](references/recipes.md#the-step-trace));
-- the param check at the end of every `build_recipe` result: the model built again with every numeric param +20 %. A line there is most often a plain number where an expression belongs, a part that stays put while the rest grows (see [recipes.md](references/recipes.md#the-param-check));
+- the param check at the end of every `build_recipe` result: the model built again at every range's `min` and `max` (params without a range +20 %). A line there is most often a plain number where an expression belongs, a part that stays put while the rest grows (see [recipes.md](references/recipes.md#the-param-check));
 - `solids: 1` and `manifold: yes` for a one-piece part;
 - a preview image for the final look, with the camera on the side that shows the features (holes in a wall are hidden in some views): the default four-view sheet shows front, right, top and iso, `six-view` adds back and left; for any other angle use `layout: "single"` with a `view`.
 
@@ -64,7 +64,7 @@ formcad mcp                                 # stdio MCP server
 | Tool | Use |
 | --- | --- |
 | `read_manual` | This manual: a whole `file`, or only the reference `sections` you need (`["hole", "pocket", "loopSpec"]`): far shorter than all of operations.md |
-| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `diff` (`true` or options when updating a stored `modelId`), `measurements`, `drawing`, `exports: [{ path }]`, `trace` (one line per step: size, position, volume change; default true), `paramCheck` (build again with every numeric param +20 % and report what breaks; default on, `false` or `{ name: value }`), `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
+| `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `diff` (`true` or options when updating a stored `modelId`), `measurements`, `drawing`, `exports: [{ path }]`, `trace` (one line per step: size, position, volume change; default true), `paramCheck` (build again at the ranges' ends, params without a range +20 %, and report what breaks; default on, `false` or `{ name: value }`), `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
 | `diff_models` | Exact B-Rep visual & volumetric diff (green = added, red = removed, ghosted gray = unchanged) for a stored `modelId` vs its previous revision, candidate `patches`, param overrides, or two explicit recipes |

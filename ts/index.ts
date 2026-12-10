@@ -77,6 +77,8 @@ export {
   type ParamCheckIssue,
   type ParamCheckOptions,
   type ParamCheckResult,
+  type ParamCheckVariant,
+  rangeParamVariants,
 } from "./param-check.js";
 export {
   formatRecipeOutline,
@@ -128,6 +130,7 @@ export {
 export {
   applyRecipePatches,
   type CadRecipe,
+  type ParamMeta,
   collectRecipeAssets,
   type EdgeSelectorSpec,
   evalNumber,

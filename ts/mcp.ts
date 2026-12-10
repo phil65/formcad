@@ -306,7 +306,7 @@ const MCP_TOOLS = [
             { type: "object", additionalProperties: { type: "number" } },
           ],
           description:
-            "Builds the recipe once more with every numeric param +20 % (angles and counts kept) and reports what breaks there: the build fails, an `expect` with param expressions no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
+            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
         },
         maxFaces: {
           type: "integer",

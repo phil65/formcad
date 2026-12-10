@@ -80,6 +80,12 @@ export const CAD_RECIPE_SCHEMA = {
         "Named numeric parameters in millimetres, degrees or counts. A value is a number or an expression over the other parameters, in any order (they are evaluated by dependency; a cycle is an error). Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`).",
       additionalProperties: { $ref: "#/definitions/numExpr" },
     },
+    paramMeta: {
+      type: "object",
+      description:
+        "Ranges and labels of params given as plain numbers, by param name: what the design allows. Hosts make sliders of them, and the param check builds the recipe at every `min` and at every `max`. A value outside the range still builds, with a warning. Params without an entry are checked at +20 %.",
+      additionalProperties: { $ref: "#/definitions/paramMeta" },
+    },
     steps: {
       type: "array",
       minItems: 1,
@@ -95,6 +101,21 @@ export const CAD_RECIPE_SCHEMA = {
     },
   },
   definitions: {
+    paramMeta: {
+      type: "object",
+      additionalProperties: false,
+      description:
+        "What one param may be. `min` and `max` are plain numbers; the param's own value must lie between them.",
+      properties: {
+        min: { type: "number", description: "Smallest value the design allows (mm, degrees or a count)." },
+        max: { type: "number", description: "Largest value the design allows." },
+        step: { type: "number", description: "A slider's step, > 0." },
+        integer: { type: "boolean", description: "Whole numbers only: a count (default false)." },
+        label: { type: "string", description: "The name people see, e.g. on a slider." },
+        group: { type: "string", description: "A heading to group params under in a UI." },
+      },
+      examples: [{ min: 1.2, max: 4, step: 0.1, label: "Wall" }, { min: 2, max: 12, integer: true, label: "Holes" }],
+    },
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
@@ -2499,6 +2520,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         }
       }
       errors.push(...groupRules(rec.steps, rec.outputs));
+      errors.push(...paramMetaRules(rec.params, rec.paramMeta));
       if (Array.isArray(rec.outputs)) {
         for (let i = 0; i < rec.outputs.length; i++) {
           const outId = rec.outputs[i];
@@ -2514,6 +2536,55 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
   }
 
   return errors.length === 0 ? { valid: true, errors: [] } : { valid: false, errors };
+}
+
+/**
+ * `paramMeta` against `params`: an entry for a param that exists and is a plain number, a range
+ * that is one (min <= max), the param's value inside it, a positive step, a whole default for an
+ * integer param.
+ */
+function paramMetaRules(params: unknown, meta: unknown): RecipeValidationIssue[] {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return [];
+  const values = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
+  const out: RecipeValidationIssue[] = [];
+  for (const [name, entry] of Object.entries(meta as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object") continue;
+    const path = `$.paramMeta.${name}`;
+    const m = entry as { min?: unknown; max?: unknown; step?: unknown; integer?: unknown };
+    if (!Object.hasOwn(values, name)) {
+      out.push({ path, message: `paramMeta names "${name}", which is not a param${didYouMean(name, Object.keys(values))}` });
+      continue;
+    }
+    const value = values[name];
+    if (typeof value !== "number") {
+      out.push({
+        path,
+        message: `"${name}" is an expression: only params given as a plain number take a range (it follows the others)`,
+      });
+      continue;
+    }
+    const min = typeof m.min === "number" ? m.min : undefined;
+    const max = typeof m.max === "number" ? m.max : undefined;
+    if (min !== undefined && max !== undefined && min > max) {
+      out.push({ path, message: `"${name}": min ${min} is above max ${max}` });
+    } else if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
+      out.push({
+        path,
+        message: `"${name}" = ${value} lies outside its range ${min ?? "-∞"} .. ${max ?? "∞"}`,
+      });
+    }
+    if (typeof m.step === "number" && !(m.step > 0)) {
+      out.push({ path: `${path}.step`, message: `"${name}": step must be > 0 (got ${m.step})` });
+    }
+    if (m.integer === true) {
+      for (const [key, v] of [["value", value], ["min", min], ["max", max]] as const) {
+        if (v !== undefined && !Number.isInteger(v)) {
+          out.push({ path, message: `"${name}" is an integer param: its ${key} ${v} must be a whole number` });
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** Validates `input` as a `CadRecipe` or throws a structured `ValidationError`. */

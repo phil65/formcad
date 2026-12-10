@@ -22,6 +22,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | --- | --- |
 | `steps` | Required. The operations, run top to bottom. Each one is `{ "op": ..., "id": ..., ...fields }` and creates one body named `id`. |
 | `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over the other params, in any order. |
+| `paramMeta` | The range and label of params given as plain numbers: what the design allows (see [Parameter ranges](#parameter-ranges)). |
 | `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
@@ -73,6 +74,36 @@ What expressions support (and nothing else):
 - Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params that use it are re-evaluated from the new value. An override of an undeclared name is an error in the CLI.
 
 Make every dimension that should follow a size a parameter or an expression; a plain number never follows a parameter.
+
+## Parameter ranges
+
+`paramMeta` says, per param given as a plain number, which values the design allows:
+
+```json recipe size=40x40x10
+{
+  "params": { "w": 40, "wall": 2 },
+  "paramMeta": {
+    "w": { "min": 20, "max": 120, "step": 1, "label": "Width" },
+    "wall": { "min": 1.2, "max": 4, "step": 0.1, "label": "Wall" }
+  },
+  "steps": [
+    { "op": "box", "id": "block", "size": ["w", "w", 10], "center": [true, true, false] },
+    { "op": "shell", "id": "tray", "target": "block", "openFaces": "top", "thickness": "-wall" }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `min`, `max` | The smallest and largest value the design allows (plain numbers). The param's own value must lie between them. |
+| `step` | A slider's step, > 0. |
+| `integer` | Whole numbers only: a count. |
+| `label`, `group` | The name people see, and a heading to group params under. |
+
+- Hosts make sliders of them (contexter's editor), so a person can't drag a part into pieces.
+- The [param check](#the-param-check) builds the recipe with every range at its `min`, and again at its `max`: give the ranges the design really has, and fix what breaks at their ends (a hole inset that leaves the plate at the smallest width, a wall thinner than the hole it carries).
+- Only params given as plain numbers take a range: an expression follows the others. A name that is not a param, `min` above `max` or a value outside its range is a validation error.
+- A value outside the range (`paramOverrides`, `--param`) still builds, with a warning from `params`: the design is not meant for it.
 
 ## Steps, ids and bodies
 
@@ -179,7 +210,7 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 
 ## The param check
 
-A model can look right at its given values and still have a plain number where an expression belongs: a wheel moved by `36` instead of `"axleLength / 2 - wheelWidth / 2"` sits at the axle end until the axle gets longer. MCP `build_recipe` therefore builds every recipe with numeric params once more, at changed values, and adds one section at the end:
+A model can look right at its given values and still have a plain number where an expression belongs: a wheel moved by `36` instead of `"axleLength / 2 - wheelWidth / 2"` sits at the axle end until the axle gets longer. And it can break at a value its ranges allow. MCP `build_recipe` therefore builds every recipe with numeric params again, at changed values, and adds one section at the end:
 
 ```text
 Param check (all params +20%: axleLength=96, axleDia=7.2, wheelDia=48, wheelWidth=9.6, clearance=0.24): 2 issues
@@ -188,8 +219,9 @@ Param check (all params +20%: axleLength=96, axleDia=7.2, wheelDia=48, wheelWidt
   (paramOverrides with these values builds the variant to look at it)
 ```
 
-- The default variant scales every param given as a plain number by +20 %. Params written as expressions follow the others; angles (used in a `...Deg` field) and integer params used as pattern `count`s stay as they are.
+- The variants: every param with a range (`paramMeta`) at its `min` in one build and at its `max` in another (`at min`, `at max`); the params without a range scaled by +20 % in a third (`other params +20%`, or `all params +20%` when there are no ranges). Params written as expressions follow the others; without a range, angles (used in a `...Deg` field) and integer params used as pattern `count`s stay as they are.
+- With several variants the section groups the issues by variant: `Param check (at min, at max, other params +20%): 1 issue`, then `  at min (w=20):` and its lines, `  at max: ok`. An issue at a range's end is real: a slider gets there. Fix the design or narrow the range.
 - It reports: the variant fails to build (the error, one line); warnings only the variant has, `expect` included (its values evaluated with the new params; an `expect` value without any param is left out there); outputs that were apart and now overlap; outputs whose bounds lined up (a face flush with another output's, a common centre, an origin plane) and no longer do; outputs that did not change at all while others did.
-- When nothing is wrong it is one line: `Param check (all params +20%): ok`.
+- When nothing is wrong it is one line: `Param check (at min, at max): ok`.
 - `paramCheck: { "axleLength": 120 }` checks those values instead; `paramCheck: false` turns it off. It never fails the build and is not stored: the model, the cache and the result stay those of the given values.
-- In code: `checkParams(recipe, { base, paramOverrides, values })` returns the same as data (`issues`, `values`, `summary`).
+- In code: `checkParams(recipe, { base, paramOverrides, values })` returns the same as data (`variants` with their `values` and `issues`, all `issues`, `summary`).

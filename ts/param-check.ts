@@ -53,16 +53,29 @@ export interface ParamCheckIssue {
    */
   kind: "error" | "outputs" | "warning" | "overlap" | "relation" | "unchanged";
   message: string;
+  /** The variant it was found in (`ParamCheckVariant.name`). */
+  variant: string;
 }
 
-/** The result of `checkParams`: the variant's values and what broke at them. */
-export interface ParamCheckResult {
-  /** The parameters the variant changed, with the values it used. */
+/** One build of the check: the values it changed and what broke there. */
+export interface ParamCheckVariant {
+  /**
+   * `"at min"` / `"at max"` (every param with a range in `paramMeta` at that end),
+   * `"all params +20%"` (no ranges) or `"other params +20%"` (the params without one), or
+   * `"given values"`.
+   */
+  name: string;
+  /** The parameters it changed, with the values it used. */
   values: Record<string, number>;
-  /** How the values were chosen: `"all params +20%"` (the default) or `"given values"`. */
-  variant: string;
-  /** Numeric parameters the default variant left alone: angles, and integers used as counts. */
+  issues: ParamCheckIssue[];
+}
+
+/** The result of `checkParams`: each variant built, and what broke. */
+export interface ParamCheckResult {
+  variants: ParamCheckVariant[];
+  /** Numeric parameters without a range that the +20 % variant left alone: angles, and integers used as counts. */
   kept: string[];
+  /** Every variant's issues, in variant order. */
   issues: ParamCheckIssue[];
   /** A few lines for an agent: one line when nothing is wrong. */
   summary: string;
@@ -119,11 +132,12 @@ function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<strin
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
 /**
- * The default variant of `checkParams`: every parameter the recipe gives as a plain number (or
- * that `paramOverrides` sets) scaled by +20 %. Parameters written as expressions are left out:
- * they follow the others. Angles (used in a `...Deg` / `angle` field) are kept, a changed angle
- * turns parts out of place; so are integers used as pattern counts (a changed count is a
- * different design, not a drift). Zeros stay zero.
+ * The +20 % variant of `checkParams`: every parameter the recipe gives as a plain number (or
+ * that `paramOverrides` sets) scaled by +20 %, except those with a range in `paramMeta` (the
+ * range's ends are checked instead). Parameters written as expressions are left out: they follow
+ * the others. Angles (used in a `...Deg` / `angle` field) are kept, a changed angle turns parts
+ * out of place; so are integers used as pattern counts (a changed count is a different design,
+ * not a drift). Zeros stay zero.
  */
 export function defaultParamVariant(
   recipe: CadRecipe,
@@ -136,7 +150,7 @@ export function defaultParamVariant(
   const kept: string[] = [];
   for (const name of Object.keys(raw)) {
     const numeric = typeof raw[name] === "number" || Object.hasOwn(paramOverrides, name);
-    if (!numeric) continue;
+    if (!numeric || hasRange(recipe, name)) continue;
     const v = base[name];
     if (angles.has(name) || (counts.has(name) && Number.isInteger(v))) {
       kept.push(name);
@@ -146,6 +160,37 @@ export function defaultParamVariant(
     values[name] = round6(v * DEFAULT_FACTOR);
   }
   return { values, kept };
+}
+
+/** Whether `paramMeta` gives the param a `min` or a `max`. */
+function hasRange(recipe: CadRecipe, name: string): boolean {
+  const m = recipe.paramMeta && Object.hasOwn(recipe.paramMeta, name) ? recipe.paramMeta[name] : undefined;
+  return m?.min !== undefined || m?.max !== undefined;
+}
+
+/**
+ * The range variants: every param with a range at its `min`, and at its `max` (each left out
+ * where the param already has that value). Ends of params written as expressions are skipped
+ * (validation refuses a range on one).
+ */
+export function rangeParamVariants(
+  recipe: CadRecipe,
+  paramOverrides: Readonly<Record<string, number>> = {},
+): { name: "at min" | "at max"; values: Record<string, number> }[] {
+  const raw = recipe.params ?? {};
+  const meta = recipe.paramMeta ?? {};
+  const base = resolveParams(raw, paramOverrides);
+  const low: Record<string, number> = {};
+  const high: Record<string, number> = {};
+  for (const [name, m] of Object.entries(meta)) {
+    if (!Object.hasOwn(raw, name) || (typeof raw[name] !== "number" && !Object.hasOwn(paramOverrides, name))) continue;
+    if (m.min !== undefined && m.min !== base[name]) low[name] = m.min;
+    if (m.max !== undefined && m.max !== base[name]) high[name] = m.max;
+  }
+  return [
+    { name: "at min" as const, values: low },
+    { name: "at max" as const, values: high },
+  ].filter((v) => Object.keys(v.values).length > 0);
 }
 
 /** Whether the recipe has a parameter given as a plain number (what the default variant changes). */
@@ -259,8 +304,8 @@ function relationIssues(
   base: readonly OutputShape[],
   variant: readonly OutputShape[],
   skip: readonly boolean[],
-): ParamCheckIssue[] {
-  const issues: ParamCheckIssue[] = [];
+): Omit<ParamCheckIssue, "variant">[] {
+  const issues: Omit<ParamCheckIssue, "variant">[] = [];
   const withPair = new Set<number>();
   for (let i = 0; i < base.length; i++) {
     if (skip[i]) continue;
@@ -334,38 +379,59 @@ const shapeOf = (s: Solid): OutputShape => {
 
 function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
   const keptNote = result.kept.length > 0 ? `; kept ${result.kept.join(", ")}` : "";
+  const names = result.variants.map((v) => v.name).join(", ");
   if (result.issues.length === 0) {
-    return `Param check (${result.variant}${keptNote}): ok`;
+    return `Param check (${names}${keptNote}): ok`;
   }
-  const values = Object.entries(result.values)
-    .map(([k, v]) => `${k}=${fmt(v)}`)
-    .join(", ");
   const n = result.issues.length;
-  const lines = [
-    `Param check (${result.variant}: ${values}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`,
-    ...result.issues.slice(0, MAX_LINES).map((issue) => `  - ${issue.message}`),
-  ];
-  if (n > MAX_LINES) lines.push(`  - ... ${n - MAX_LINES} more`);
-  lines.push("  (paramOverrides with these values builds the variant to look at it)");
+  const valuesOf = (v: ParamCheckVariant) =>
+    Object.entries(v.values)
+      .map(([k, x]) => `${k}=${fmt(x)}`)
+      .join(", ");
+  if (result.variants.length === 1) {
+    const [only] = result.variants;
+    const lines = [
+      `Param check (${only.name}: ${valuesOf(only)}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`,
+      ...only.issues.slice(0, MAX_LINES).map((issue) => `  - ${issue.message}`),
+    ];
+    if (n > MAX_LINES) lines.push(`  - ... ${n - MAX_LINES} more`);
+    lines.push("  (paramOverrides with these values builds the variant to look at it)");
+    return lines.join("\n");
+  }
+  const lines = [`Param check (${names}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`];
+  for (const variant of result.variants) {
+    if (variant.issues.length === 0) {
+      lines.push(`  ${variant.name}: ok`);
+      continue;
+    }
+    lines.push(`  ${variant.name} (${valuesOf(variant)}):`);
+    lines.push(...variant.issues.slice(0, MAX_LINES).map((issue) => `    - ${issue.message}`));
+    if (variant.issues.length > MAX_LINES) lines.push(`    - ... ${variant.issues.length - MAX_LINES} more`);
+  }
+  lines.push("  (paramOverrides with a variant's values builds it to look at it)");
   return lines.join("\n");
 }
 
 /**
- * Builds `recipe` once more at changed parameter values and compares the result with the
- * base build: the variant fails, has warnings (an `expect` that uses parameters, evaluated with
- * the new values) the base build didn't, outputs that were apart now overlap, outputs that lined
- * up no longer do, or an output stayed exactly as it was while the others changed. That last pair
+ * Builds `recipe` again at changed parameter values and compares each result with the base
+ * build: the variant fails, has warnings (an `expect` that uses parameters, evaluated with the
+ * new values) the base build didn't, outputs that were apart now overlap, outputs that lined up
+ * no longer do, or an output stayed exactly as it was while the others changed. That last pair
  * is what a plain number where an expression belongs looks like.
  *
- * Returns `null` when there is nothing to vary (no numeric parameters and no `values`). A
- * variant that fails to build is an issue, not an exception; unknown names in `values` are a
- * `ValidationError`. The variant uses no cache and frees every solid it makes.
+ * The variants: with `values`, those values. Otherwise every param with a range in `paramMeta`
+ * at its `min` (one build) and at its `max` (another), and the params without a range +20 %
+ * (`defaultParamVariant`) in a third. The ends are what the design claims to allow, so an issue
+ * there is a real one: a slider can get there.
+ *
+ * Returns `null` when there is nothing to vary. A variant that fails to build is an issue, not
+ * an exception; unknown names in `values` are a `ValidationError`. The variants use no cache and
+ * free every solid they make.
  */
 export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}): ParamCheckResult | null {
   const paramOverrides = options.paramOverrides ?? {};
-  let values: Record<string, number>;
+  let planned: { name: string; values: Record<string, number> }[];
   let kept: string[] = [];
-  let variant: string;
   if (options.values) {
     const names = Object.keys(recipe.params ?? {});
     for (const [name, value] of Object.entries(options.values)) {
@@ -379,82 +445,94 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
         throw new ValidationError(`paramCheck: "${name}" must be a finite number`, { op: "checkParams" });
       }
     }
-    values = { ...options.values };
-    variant = "given values";
+    planned = [{ name: "given values", values: { ...options.values } }];
   } else {
-    ({ values, kept } = defaultParamVariant(recipe, paramOverrides));
-    variant = "all params +20%";
+    const ranges = rangeParamVariants(recipe, paramOverrides);
+    const scaled = defaultParamVariant(recipe, paramOverrides);
+    kept = scaled.kept;
+    planned = [
+      ...ranges,
+      { name: ranges.length > 0 ? "other params +20%" : "all params +20%", values: scaled.values },
+    ].filter((v) => Object.keys(v.values).length > 0);
   }
-  if (Object.keys(values).length === 0) return null;
-
-  const finish = (issues: ParamCheckIssue[]): ParamCheckResult => {
-    const result = { values, variant, kept, issues };
-    return { ...result, summary: formatSummary(result) };
-  };
+  if (planned.length === 0) return null;
 
   const ownBase = options.base
     ? undefined
     : runRecipe(recipe, { paramOverrides, assets: options.assets });
   try {
     const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
-    let res: ReturnType<typeof runRecipe>;
-    try {
-      res = runRecipe(withParametricExpects(recipe), {
-        paramOverrides: { ...paramOverrides, ...values },
-        assets: options.assets,
-        validate: false,
-      });
-    } catch (err) {
-      return finish([{ kind: "error", message: `the build fails: ${oneLineError(err)}` }]);
-    }
-    try {
-      const issues: ParamCheckIssue[] = [];
-      const known = new Set(base.warnings.map(warningKey));
-      for (const w of res.warnings) {
-        if (!known.has(warningKey(w))) {
-          issues.push({ kind: "warning", message: `step "${w.stepId}" (${w.op}): ${w.message}` });
-        }
-      }
-      if (res.outputs.length !== base.outputs.length) {
-        issues.push({
-          kind: "outputs",
-          message: `${res.outputs.length} outputs instead of ${base.outputs.length}`,
-        });
-        return finish(issues);
-      }
-      for (let i = 0; i < res.outputs.length; i++) {
-        for (let j = i + 1; j < res.outputs.length; j++) {
-          const v = overlapVolume(res.outputs[i], res.outputs[j]);
-          if (v > 0 && overlapVolume(base.outputs[i], base.outputs[j]) === 0) {
-            issues.push({
-              kind: "overlap",
-              message: `"${res.outputs[i].name}" and "${res.outputs[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,
-            });
-          }
-        }
-      }
-      const before = base.outputs.map(shapeOf);
-      const after = res.outputs.map(shapeOf);
-      const unchanged = before.map((b, i) => sameShape(b, after[i]));
-      if (unchanged.every(Boolean)) {
-        issues.push({
-          kind: "unchanged",
-          message: `no output changed: the steps don't use the changed params (${HINT})`,
-        });
-      } else {
-        for (let i = 0; i < before.length; i++) {
-          if (unchanged[i]) {
-            issues.push({ kind: "unchanged", message: `"${before[i].name}": unchanged when params change: ${HINT}` });
-          }
-        }
-        // an unchanged output already has its line
-        issues.push(...relationIssues(before, after, unchanged));
-      }
-      return finish(issues);
-    } finally {
-      res.dispose();
-    }
+    const checked = withParametricExpects(recipe);
+    const variants = planned.map(({ name, values }) => ({
+      name,
+      values,
+      issues: checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets).map((issue) => ({
+        ...issue,
+        variant: name,
+      })),
+    }));
+    const result = { variants, kept, issues: variants.flatMap((v) => v.issues) };
+    return { ...result, summary: formatSummary(result) };
   } finally {
     ownBase?.dispose();
+  }
+}
+
+/** Builds one variant and compares it with the base build. */
+function checkVariant(
+  recipe: CadRecipe,
+  base: NonNullable<ParamCheckOptions["base"]>,
+  paramOverrides: Record<string, number>,
+  assets: ParamCheckOptions["assets"],
+): Omit<ParamCheckIssue, "variant">[] {
+  let res: ReturnType<typeof runRecipe>;
+  try {
+    res = runRecipe(recipe, { paramOverrides, assets, validate: false });
+  } catch (err) {
+    return [{ kind: "error", message: `the build fails: ${oneLineError(err)}` }];
+  }
+  try {
+    const issues: Omit<ParamCheckIssue, "variant">[] = [];
+    const known = new Set(base.warnings.map(warningKey));
+    for (const w of res.warnings) {
+      if (!known.has(warningKey(w))) {
+        issues.push({
+          kind: "warning",
+          message: w.op === "params" ? `params: ${w.message}` : `step "${w.stepId}" (${w.op}): ${w.message}`,
+        });
+      }
+    }
+    if (res.outputs.length !== base.outputs.length) {
+      issues.push({ kind: "outputs", message: `${res.outputs.length} outputs instead of ${base.outputs.length}` });
+      return issues;
+    }
+    for (let i = 0; i < res.outputs.length; i++) {
+      for (let j = i + 1; j < res.outputs.length; j++) {
+        const v = overlapVolume(res.outputs[i], res.outputs[j]);
+        if (v > 0 && overlapVolume(base.outputs[i], base.outputs[j]) === 0) {
+          issues.push({
+            kind: "overlap",
+            message: `"${res.outputs[i].name}" and "${res.outputs[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,
+          });
+        }
+      }
+    }
+    const before = base.outputs.map(shapeOf);
+    const after = res.outputs.map(shapeOf);
+    const unchanged = before.map((b, i) => sameShape(b, after[i]));
+    if (unchanged.every(Boolean)) {
+      issues.push({ kind: "unchanged", message: `no output changed: the steps don't use the changed params (${HINT})` });
+    } else {
+      for (let i = 0; i < before.length; i++) {
+        if (unchanged[i]) {
+          issues.push({ kind: "unchanged", message: `"${before[i].name}": unchanged when params change: ${HINT}` });
+        }
+      }
+      // an unchanged output already has its line
+      issues.push(...relationIssues(before, after, unchanged));
+    }
+    return issues;
+  } finally {
+    res.dispose();
   }
 }

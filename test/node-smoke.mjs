@@ -107,7 +107,7 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
 
   test("runRecipeAsync yields between steps and cancels at a step boundary under Node.js", async () => {
     const steps = [{ op: "box", id: "s0", size: [10, 10, 10] }];
-    for (let i = 1; i < 20; i++) steps.push({ op: "translate", id: `s${i}`, target: `s${i - 1}`, by: [1, 0, 0] });
+    for (let i = 1; i < 20; i++) steps.push({ op: "translate", id: `s${i}`, target: `s${i - 1}`, offset: [1, 0, 0] });
     const beforeCount = liveSolidCount();
     let timerRan = false;
     setTimeout(() => {

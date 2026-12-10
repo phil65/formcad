@@ -1714,10 +1714,10 @@ export const CAD_RECIPE_SCHEMA = {
         },
         {
           type: "object",
-          required: ["op", "id", "target", "by"],
+          required: ["op", "id", "target", "offset"],
           additionalProperties: false,
           description: "Moves a body, or a group with all its members.",
-          examples: [{ op: "translate", id: "raised", target: "base", by: [0, 0, 10] }],
+          examples: [{ op: "translate", id: "raised", target: "base", offset: [0, 0, 10] }],
           properties: {
             op: { const: "translate", description: "Translation." },
             id: STEP_ID,
@@ -1725,7 +1725,7 @@ export const CAD_RECIPE_SCHEMA = {
             repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
-            by: { $ref: "#/definitions/vec3Expr", description: "Offset `[dx, dy, dz]`, mm." },
+            offset: { $ref: "#/definitions/vec3Expr", description: "The vector to move by, `[dx, dy, dz]`, mm." },
           },
         },
         {
@@ -2564,6 +2564,14 @@ function validateNode(
         if (s !== undefined) typoOf.set(k, s);
       }
     }
+    // A field an op used to have: one issue naming the new field, not "missing" plus "unknown"
+    const op = node.properties?.op?.const;
+    const renamed = typeof op === "string" ? RENAMED_FIELDS[op] : undefined;
+    for (const [oldKey, r] of Object.entries(renamed ?? {})) {
+      if (obj[oldKey] === undefined || node.properties?.[oldKey]) continue;
+      out.push({ path: `${path}.${oldKey}`, message: `${op}: \`${oldKey}\` was renamed to \`${r.to}\` (${r.what})` });
+      typoOf.set(oldKey, r.to);
+    }
     const covered = new Set(typoOf.values());
     for (const key of missing) {
       if (!covered.has(key)) {
@@ -2576,6 +2584,7 @@ function validateNode(
       if (propSchema) {
         validateNode(root, propSchema, v, `${path}.${k}`, out);
       } else if (node.additionalProperties === false) {
+        if (renamed?.[k]) continue;
         const s = typoOf.get(k);
         const hint =
           s !== undefined ? ` (did you mean "${s}"?)` : known.length ? `; the fields are: ${known.join(", ")}` : "";
@@ -2748,6 +2757,11 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   }
   return issues;
 }
+
+/** Fields an op had under another name, by op: the new name and what it holds. */
+const RENAMED_FIELDS: Readonly<Record<string, Readonly<Record<string, { to: string; what: string }>>>> = {
+  translate: { by: { to: "offset", what: "the vector to move by" } },
+};
 
 /**
  * Ops that take no `repeat`, with the reason: their fields can't differ from copy to copy, or

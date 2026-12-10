@@ -237,9 +237,9 @@ describe("building a use", () => {
       steps: [
         { op: "use", id: "a", component: "wheel", params: { d: 30 } },
         { op: "use", id: "bRaw", component: "wheel", params: { d: 30 } },
-        { op: "translate", id: "b", target: "bRaw", by: [50, 0, 0] },
+        { op: "translate", id: "b", target: "bRaw", offset: [50, 0, 0] },
         { op: "use", id: "cRaw", component: "wheel", params: { d: 40 } },
-        { op: "translate", id: "c", target: "cRaw", by: [100, 0, 0] },
+        { op: "translate", id: "c", target: "cRaw", offset: [100, 0, 0] },
       ],
       outputs: ["a", "b", "c"],
     };

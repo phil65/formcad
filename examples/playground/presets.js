@@ -141,7 +141,7 @@ export const PRESETS = [
           op: "translate",
           id: "pcbMoved",
           target: "pcbRaw",
-          by: [0, 0, "wall + standoffH - 0.5"],
+          offset: [0, 0, "wall + standoffH - 0.5"],
         },
         {
           op: "style",
@@ -369,7 +369,7 @@ export const PRESETS = [
           op: "translate",
           id: "bearingPocket",
           target: "bearingPocketRaw",
-          by: [0, 0, "baseH - 7"],
+          offset: [0, 0, "baseH - 7"],
         },
         {
           op: "subtract",
@@ -388,13 +388,13 @@ export const PRESETS = [
           op: "translate",
           id: "bossL",
           target: "bossRaw",
-          by: ["-baseW / 2 + 8", 0, "baseH - 0.5"],
+          offset: ["-baseW / 2 + 8", 0, "baseH - 0.5"],
         },
         {
           op: "translate",
           id: "bossR",
           target: "bossRaw",
-          by: ["baseW / 2 - 8", 0, "baseH - 0.5"],
+          offset: ["baseW / 2 - 8", 0, "baseH - 0.5"],
         },
         {
           op: "text",
@@ -408,7 +408,7 @@ export const PRESETS = [
           op: "translate",
           id: "label",
           target: "labelRaw",
-          by: [0, "-baseD / 2 + 4.5", "baseH - 0.2"],
+          offset: [0, "-baseD / 2 + 4.5", "baseH - 0.2"],
         },
         {
           op: "union",
@@ -433,7 +433,7 @@ export const PRESETS = [
           op: "translate",
           id: "bearing608",
           target: "bearingRaw",
-          by: [0, 0, "baseH - 6.8"],
+          offset: [0, 0, "baseH - 6.8"],
         },
       ],
       outputs: ["housing", "bearing608"],

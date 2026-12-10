@@ -9,7 +9,7 @@ const recipe: CadRecipe = {
     { op: "box", id: "plate", size: ["w", "d", "t"], center: [true, true, false] },
     { op: "fillet", id: "rounded", target: "plate", edges: "vertical", radius: 4 },
     { op: "cylinder", id: "pin", radius: 2, height: "t + 4" },
-    { op: "translate", id: "pinAt", target: "pin", by: ["half", 0, 0] },
+    { op: "translate", id: "pinAt", target: "pin", offset: ["half", 0, 0] },
     { op: "subtract", id: "holes", target: "rounded", tool: "pinAt" },
     { op: "style", id: "out", target: "holes", name: "Plate", color: "#2563eb" },
   ],

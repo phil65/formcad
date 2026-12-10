@@ -5,7 +5,7 @@
   "steps": [
     { "op": "cylinder", "id": "rod", "radius": "axleDia / 2", "height": "axleLength", "center": true },
     { "op": "rotate", "id": "rodX", "target": "rod", "axis": [0, 1, 0], "angleDeg": 90 },
-    { "op": "translate", "id": "rodPlaced", "target": "rodX", "by": [0, 0, "axisZ"] },
+    { "op": "translate", "id": "rodPlaced", "target": "rodX", "offset": [0, 0, "axisZ"] },
     { "op": "style", "id": "axle", "target": "rodPlaced", "name": "Axle" },
 
     { "op": "cylinder", "id": "disc", "radius": "wheelDia / 2", "height": "wheelWidth", "center": true },
@@ -15,8 +15,8 @@
     { "op": "patternCircular", "id": "windows", "target": "window", "count": 5 },
     { "op": "subtract", "id": "wheelZ", "target": "discEased", "tool": ["bore", "windows"] },
     { "op": "rotate", "id": "wheelX", "target": "wheelZ", "axis": [0, 1, 0], "angleDeg": 90 },
-    { "op": "translate", "id": "right", "target": "wheelX", "by": ["wheelX", 0, "axisZ"] },
-    { "op": "translate", "id": "left", "target": "wheelX", "by": ["-wheelX", 0, "axisZ"] },
+    { "op": "translate", "id": "right", "target": "wheelX", "offset": ["wheelX", 0, "axisZ"] },
+    { "op": "translate", "id": "left", "target": "wheelX", "offset": ["-wheelX", 0, "axisZ"] },
     { "op": "style", "id": "wheelRight", "target": "right", "name": "Right wheel" },
     { "op": "style", "id": "wheelLeft", "target": "left", "name": "Left wheel" }
   ],

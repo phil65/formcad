@@ -156,7 +156,7 @@ describe("Recipe JSON Schema & runtime contract", () => {
         { op: "boss", id: "s_boss", target: "s_box", face: "top", outer: { kind: "circle", radius: 2 }, height: 2 },
         { op: "pocket", id: "s_pocket", target: "s_box", face: "top", outer: { kind: "circle", radius: 1 }, depth: 1 },
         { op: "draft", id: "s_drf", target: "s_box", faces: { not: "top" }, angleDeg: 3 },
-        { op: "translate", id: "s_trn", target: "s_box", by: [1, 2, 3] },
+        { op: "translate", id: "s_trn", target: "s_box", offset: [1, 2, 3] },
         { op: "rotate", id: "s_rot", target: "s_box", axis: [0, 0, 1], angleDeg: 45 },
         { op: "scale", id: "s_scl", target: "s_box", factor: 1.5 },
         { op: "mirror", id: "s_mir", target: "s_box", normal: [1, 0, 0] },
@@ -215,6 +215,15 @@ describe("Recipe JSON Schema & runtime contract", () => {
         steps: [{ op: "box", id: "b", size: [10, 10, 10] }],
       }),
     ).toThrow(ValidationError);
+  });
+
+  test("translate's old `by` is one issue that names `offset`", () => {
+    const res = validateRecipe({
+      steps: [{ op: "box", id: "b", size: [1, 1, 1] }, { op: "translate", id: "t", target: "b", by: [0, 0, 1] }],
+    });
+    expect(res.errors).toEqual([
+      { path: "$.steps[1].by", message: "translate: `by` was renamed to `offset` (the vector to move by)" },
+    ]);
   });
 
   for (const preset of PRESETS) {

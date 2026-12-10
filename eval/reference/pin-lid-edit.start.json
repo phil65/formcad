@@ -14,7 +14,7 @@
     { "op": "patternLinear", "id": "pins", "target": "onePin", "count": 2, "step": ["L - 2 * inset", 0, 0],
       "count2": 2, "step2": [0, "W - 2 * inset", 0] },
     { "op": "group", "id": "lidGroup", "members": ["lidPlate", "pins"], "name": "Lid assembly" },
-    { "op": "translate", "id": "lidOn", "target": "lidGroup", "by": [0, 0, "T"] }
+    { "op": "translate", "id": "lidOn", "target": "lidGroup", "offset": [0, 0, "T"] }
   ],
   "outputs": ["base", "lidOn"]
 }

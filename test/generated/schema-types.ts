@@ -103,9 +103,9 @@ export const draftOnlyInType: None<Exclude<keyof Step<"draft">, "op" | "id" | "w
 export const draftOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "faces" | "angleDeg" | "neutralOrigin" | "neutralNormal" | "pull", keyof Step<"draft">>> = true;
 export const draftExample0 = {"op":"draft","id":"drafted","target":"base","faces":{"not":{"or":["top","bottom"]}},"angleDeg":3} as const satisfies RecipeStep;
 // translate
-export const translateOnlyInType: None<Exclude<keyof Step<"translate">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "by">> = true;
-export const translateOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "by", keyof Step<"translate">>> = true;
-export const translateExample0 = {"op":"translate","id":"raised","target":"base","by":[0,0,10]} as const satisfies RecipeStep;
+export const translateOnlyInType: None<Exclude<keyof Step<"translate">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "offset">> = true;
+export const translateOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "offset", keyof Step<"translate">>> = true;
+export const translateExample0 = {"op":"translate","id":"raised","target":"base","offset":[0,0,10]} as const satisfies RecipeStep;
 // rotate
 export const rotateOnlyInType: None<Exclude<keyof Step<"rotate">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "axis" | "angleDeg" | "origin">> = true;
 export const rotateOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "axis" | "angleDeg" | "origin", keyof Step<"rotate">>> = true;

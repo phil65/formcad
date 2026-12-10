@@ -22,7 +22,7 @@ const axle = (wheelX: number | string, wheelExpect?: Record<string, unknown>): C
     { op: "box", id: "rod", size: ["L", 4, 4], center: true },
     { op: "style", id: "axle", target: "rod", name: "Axle" },
     { op: "box", id: "disc", size: ["W", "D", "D"], center: true },
-    { op: "translate", id: "placed", target: "disc", by: [wheelX, 0, 0] },
+    { op: "translate", id: "placed", target: "disc", offset: [wheelX, 0, 0] },
     { op: "style", id: "wheel", target: "placed", name: "Wheel", ...(wheelExpect ? { expect: wheelExpect as never } : {}) },
   ],
   outputs: ["axle", "wheel"],
@@ -182,7 +182,7 @@ describe("MCP build_recipe paramCheck", () => {
     await buildText(mcp, { modelId: "m", recipe: axle("L / 2 - W / 2") });
     const patched = await buildText(mcp, {
       modelId: "m",
-      patches: [{ kind: "upsertStep", step: { op: "translate", id: "placed", target: "disc", by: [26, 0, 0] } }],
+      patches: [{ kind: "upsertStep", step: { op: "translate", id: "placed", target: "disc", offset: [26, 0, 0] } }],
       paramOverrides: { L: 60 },
     });
     expect(patched.text).toContain("Param check (all params +20%: L=72, W=9.6, D=24): 1 issue");

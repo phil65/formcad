@@ -26,7 +26,7 @@ const plate: CadRecipe = {
     { op: "box", id: "base", size: ["w", "d", "t"], center: [true, true, false] },
     { op: "fillet", id: "rounded", target: "base", edges: "vertical", radius: 3 },
     { op: "cylinder", id: "pin", radius: 4, height: 20, origin: [0, 0, -5] },
-    { op: "translate", id: "pinMoved", target: "pin", by: [10, 0, 0] },
+    { op: "translate", id: "pinMoved", target: "pin", offset: [10, 0, 0] },
     { op: "subtract", id: "drilled", target: "rounded", tool: "pinMoved" },
   ],
 };

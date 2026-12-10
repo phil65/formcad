@@ -22,7 +22,7 @@ function plate(withHole = 1): CadRecipe {
       { op: "box", id: "cutter", size: [4, 4, 20], origin: [18, 8, -5] },
       { op: "subtract", id: "holed", target: "ribbed", tool: "cutter", when: "withHole" },
       { op: "box", id: "lid", size: ["w", 20, 2] },
-      { op: "translate", id: "lidUp", target: "lid", by: [0, 0, "lift"] },
+      { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, "lift"] },
       { op: "use", id: "peg1", component: "peg", params: { r: 1.5 } },
       { op: "style", id: "out", target: "holed", color: "#336699" },
     ],

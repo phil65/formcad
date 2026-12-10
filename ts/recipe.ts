@@ -1078,7 +1078,7 @@ export type RecipeStep = WithStepCommon<
       neutralNormal?: Vec3Expr;
       pull?: Vec3Expr;
     }
-  | { op: "translate"; id: string; target: string; by: Vec3Expr }
+  | { op: "translate"; id: string; target: string; offset: Vec3Expr }
   | { op: "rotate"; id: string; target: string; axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr }
   | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
   | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr; keepOriginal?: boolean }
@@ -2598,7 +2598,7 @@ function* evaluateRecipe(
     });
     switch (step.op) {
       case "translate":
-        return shifted(evalVec3(step.by, params));
+        return shifted(evalVec3(step.offset, params));
       case "rotate": {
         const axis = evalVec3(step.axis, params);
         const deg = evalNumber(step.angleDeg, params);
@@ -3037,7 +3037,7 @@ function* evaluateRecipe(
         break;
       }
       case "translate": {
-        const [dx, dy, dz] = evalVec3(step.by, p);
+        const [dx, dy, dz] = evalVec3(step.offset, p);
         result = input(step.target).translate(dx, dy, dz);
         break;
       }

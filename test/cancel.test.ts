@@ -29,7 +29,7 @@ beforeAll(async () => {
 function chain(n: number): CadRecipe {
   const steps: CadRecipe["steps"] = [{ op: "box", id: "s0", size: [10, 10, 10] }];
   for (let i = 1; i < n; i++) {
-    steps.push({ op: "translate", id: `s${i}`, target: `s${i - 1}`, by: [1, 0, 0] });
+    steps.push({ op: "translate", id: `s${i}`, target: `s${i - 1}`, offset: [1, 0, 0] });
   }
   return { name: "chain", steps };
 }
@@ -175,7 +175,7 @@ describe("runRecipeAsync", () => {
     const bad: CadRecipe = {
       steps: [
         { op: "box", id: "a", size: [10, 10, 10] },
-        { op: "translate", id: "b", target: "missing", by: [1, 0, 0] },
+        { op: "translate", id: "b", target: "missing", offset: [1, 0, 0] },
       ],
     };
     await settleGc();

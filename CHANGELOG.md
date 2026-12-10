@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `translate` takes `offset` (the vector to move by) instead of `by`, like the `offset` of `align`, `stack` and `attach`. A recipe with `by` gets one validation error that names the new field.
+
 ## [0.22.0] - 2026-12-10
 
 ### Fixed

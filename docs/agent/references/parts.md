@@ -88,7 +88,7 @@ A round boss on z = 0..`height` with the pilot bore for a brass heat-set insert 
 | M5 | 6.4 | 7.0 x 1.4 | 10.0 | 12.2 |
 | M6 | 8.0 | 8.6 x 1.5 | 13.0 | 15.0 |
 
-Put it on a floor with a 0.5 mm overlap and union it: `translate` by `[x, y, floorTop - 0.5]`, or `stack` on a plate with `offset: -0.5`.
+Put it on a floor with a 0.5 mm overlap and union it: `translate` with `offset: [x, y, floorTop - 0.5]`, or `stack` on a plate with `offset: -0.5`.
 
 ### hexNutTrap: captive nut pocket (CUTTER)
 
@@ -155,7 +155,7 @@ A seat opening at the top of a housing of height h: translate the pocket to z = 
 | NEMA17 | 42.3 | 31.0 | 22.5 | M3 (3.4) | 51 |
 | NEMA23 | 57.2 | 47.14 | 38.6 | M5 (5.5) | 66 |
 
-The cutter's holes go exactly through z = 0..thickness: for a clean cut, make it thicker than the wall and start it below (translate by -1, `thickness: wall + 2`). To mount the plate upright, rotate it 90° about X ([examples.md](examples.md), the motor mount).
+The cutter's holes go exactly through z = 0..thickness: for a clean cut, make it thicker than the wall and start it below (`translate` with `offset: [0, 0, -1]`, `thickness: wall + 2`). To mount the plate upright, rotate it 90° about X ([examples.md](examples.md), the motor mount).
 
 ### extrusion2020: aluminium T-slot profile
 
@@ -167,7 +167,7 @@ The slots are B-type 6 mm slots as on standard profiles: a 1.8 mm lip on each si
 
 A right triangle in the XZ plane: the right angle at the origin, x = 0..`width` (default 15), z = 0..`height` (default 15), `thickness` (default 4) centred on y = 0. `tipFlat` (default 0) cuts the two sharp tips flat by that much (at most 35% of width and height).
 
-To brace the inside corner of an L bracket whose wall is at x = 0..t and floor at z = 0..t: translate the rib by `[t - 0.5, y, t - 0.5]` and union. For other orientations rotate it first (about Z by 90° to run along +Y).
+To brace the inside corner of an L bracket whose wall is at x = 0..t and floor at z = 0..t: `translate` the rib with `offset: [t - 0.5, y, t - 0.5]` and union. For other orientations rotate it first (about Z by 90° to run along +Y).
 
 ## Text
 

@@ -584,12 +584,12 @@ Moves a body, or a group with all its members.
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier body or group. A group moves as one: all its members, and the result is the moved group under this step's `id`. The earlier body or group stays unchanged and usable. |
-| `by` | [[x, y, z]](#vec3expr) | yes |  | Offset `[dx, dy, dz]`, mm. |
+| `offset` | [[x, y, z]](#vec3expr) | yes |  | The vector to move by, `[dx, dy, dz]`, mm. |
 
 Example:
 
 ```json step
-{ "op": "translate", "id": "raised", "target": "base", "by": [0, 0, 10] }
+{ "op": "translate", "id": "raised", "target": "base", "offset": [0, 0, 10] }
 ```
 
 ### `rotate`

@@ -37,7 +37,7 @@ const LID: CadRecipe = {
     { op: "group", id: "pinGroup", members: ["pin"], name: "Pin" },
     { op: "patternLinear", id: "pins", target: "pinGroup", count: 2, step: [-30, 0, 0], count2: 2, step2: [0, -20, 0] },
     { op: "group", id: "lid", members: ["plate", "pins"], name: "Lid" },
-    { op: "translate", id: "lidUp", target: "lid", by: [0, 0, "lift"] },
+    { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, "lift"] },
     { op: "box", id: "tray", size: [40, 30, 10], center: [true, true, false] },
   ],
   outputs: ["tray", "lidUp"],
@@ -75,7 +75,7 @@ describe("group validation", () => {
       { op: "box", id: "b", size: [1, 1, 1], origin: [3, 0, 0] },
       { op: "group", id: "g1", members: ["a", "b"] },
       { op: "group", id: "g2", members: ["a"] },
-      { op: "translate", id: "g1moved", target: "g1", by: [0, 0, 5] },
+      { op: "translate", id: "g1moved", target: "g1", offset: [0, 0, 5] },
     ];
     expect(validateRecipe({ steps, outputs: ["g1"] }).valid).toBe(true);
     expect(issues({ steps, outputs: ["g1", "g2"] })).toEqual([
@@ -92,7 +92,7 @@ describe("group validation", () => {
         { op: "box", id: "a", size: [1, 1, 1] },
         { op: "box", id: "b", size: [1, 1, 1], origin: [3, 0, 0] },
         { op: "group", id: "g", members: ["a", "b"] },
-        { op: "translate", id: "up", target: "g", by: [0, 0, 5] },
+        { op: "translate", id: "up", target: "g", offset: [0, 0, 5] },
         { op: "rotate", id: "turned", target: "g", axis: [0, 0, 1], angleDeg: 90 },
       ],
       outputs: ["g", "up", "turned"],
@@ -129,7 +129,7 @@ describe("group validation", () => {
       expect(issues({ steps: [...single, ok] })).toEqual([]);
     }
     for (const ok of [
-      { op: "translate", id: "x", target: "g", by: [1, 0, 0] },
+      { op: "translate", id: "x", target: "g", offset: [1, 0, 0] },
       { op: "rotate", id: "x", target: "g", axis: [0, 0, 1], angleDeg: 90 },
       { op: "mirror", id: "x", target: "g", normal: [1, 0, 0] },
       { op: "align", id: "x", target: "g", to: "b", x: "min" },
@@ -227,7 +227,7 @@ describe("building groups", () => {
 
   test("expect on a group checks the bounds of all its bodies", () => {
     const recipe = applyRecipePatches(LID, [
-      { kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", by: [0, 0, "lift"], expect: { size: [40, 30, 8], min: [-20, -15, 0] } } },
+      { kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, "lift"], expect: { size: [40, 30, 8], min: [-20, -15, 0] } } },
     ]);
     using res = runRecipe(recipe);
     expect(res.warnings.map((w) => w.message)).toEqual(["expected min corner [-20, -15, 0], got [-20, -15, 14]"]);
@@ -290,7 +290,7 @@ describe("building groups", () => {
     using cache = new RecipeCache();
     using first = runRecipe(LID, { cache });
     expect(first.cacheStats.misses).toBe(4); // plate, pinBody, pin, tray
-    const moved = applyRecipePatches(LID, [{ kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", by: [0, 0, 25] } }]);
+    const moved = applyRecipePatches(LID, [{ kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, 25] } }]);
     using second = runRecipe(moved, { cache });
     expect(second.cacheStats).toEqual({ hits: 4, misses: 0 });
     expect(round(second.outputs[1].measure().bounds.min)).toEqual([-20, -15, 25]);
@@ -307,7 +307,7 @@ describe("building groups", () => {
       steps: [
         { op: "box", id: "a", size: [10, 10, 10] },
         { op: "group", id: "g", members: ["a"] },
-        { op: "translate", id: "gm", target: "g", by: ["x", 0, 0] },
+        { op: "translate", id: "gm", target: "g", offset: ["x", 0, 0] },
         { op: "box", id: "m", size: [2, 2, 2] },
         { op: "stack", id: "top", target: "m", on: "gm", side: "top" },
       ],
@@ -407,7 +407,7 @@ describe("no leaked solids", () => {
           { op: "box", id: "a", size: [1, 1, 1] },
           { op: "box", id: "b", size: [1, 1, 1], origin: [5, 0, 0] },
           { op: "group", id: "g", members: ["a", "b"] },
-          { op: "translate", id: "m", target: "g", by: [1, 0, 0] },
+          { op: "translate", id: "m", target: "g", offset: [1, 0, 0] },
           { op: "fillet", id: "x", target: "m", edges: "all", radius: 0.1 },
         ],
       }, { validate: false }),

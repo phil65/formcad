@@ -14,7 +14,7 @@ const pins = (use: "cutter" | "part"): CadRecipe => ({
     { op: "cylinder", id: "a", radius: 2, height: 10, origin: [10, 10, -3] },
     { op: "cylinder", id: "b", radius: 2, height: 10, origin: [50, 10, -3] },
     { op: "union", id: "cutters", bodies: ["a", "b"] },
-    { op: "translate", id: "moved", target: "cutters", by: [0, 0, 0] },
+    { op: "translate", id: "moved", target: "cutters", offset: [0, 0, 0] },
     ...(use === "cutter"
       ? [{ op: "subtract" as const, id: "holed", target: "plate", tool: "moved" }]
       : [{ op: "union" as const, id: "joined", bodies: ["plate", "moved"] }]),

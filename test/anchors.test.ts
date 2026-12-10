@@ -237,7 +237,7 @@ describe("attach", () => {
   test("anchors follow translate, rotate, mirror, align and stack of the part", () => {
     const att = (to: string): RecipeStep => ({ op: "attach", id: "w", target: "wheel", anchor: "hub", to: `${to}.axleL[1]` });
     const cases: [RecipeStep[], number[]][] = [
-      [[{ op: "translate", id: "m", target: "chassis", by: [0, 0, 50] }], [-45, -39, 50]],
+      [[{ op: "translate", id: "m", target: "chassis", offset: [0, 0, 50] }], [-45, -39, 50]],
       // axleL[1] (-45, -35) turns to (35, -45), its dir -Y to +X
       [[{ op: "rotate", id: "m", target: "chassis", axis: [0, 0, 1], angleDeg: 90 }], [39, -45, 0]],
       // Mirrored through y = 0: the left axle is now on the +Y side, facing +Y

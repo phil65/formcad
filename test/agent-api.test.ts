@@ -475,7 +475,7 @@ describe("regressions from the reviews", () => {
   });
 
   test("res.solids holds the same renamed body as the output", () => {
-    const res = runRecipe({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, { op: "translate", id: "moved", target: "a", by: [1, 0, 0] }] });
+    const res = runRecipe({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, { op: "translate", id: "moved", target: "a", offset: [1, 0, 0] }] });
     expect(res.outputs[0].name).toBe("moved");
     expect(res.solids.moved).toBe(res.outputs[0]);
   });

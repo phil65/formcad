@@ -51,7 +51,7 @@ The post stands centred on the plate (z 5.5..18), the tab sits on the plate's to
 
 | Op | Fields | Notes |
 | --- | --- | --- |
-| `translate` | `by: [dx, dy, dz]` | |
+| `translate` | `offset: [dx, dy, dz]` (the vector to move by) | |
 | `rotate` | `axis`, `angleDeg`, `origin` (default `[0, 0, 0]`) | Right-hand rule: +90° about Z takes +X to +Y. Rotation is about an axis **through `origin`**: to turn a part in place, give its centre as `origin`. |
 | `scale` | `factor` (> 0), `center` (default `[0, 0, 0]`) | Uniform only. Scaling about the origin also moves an off-centre part. |
 | `mirror` | `normal`, `origin` (default `[0, 0, 0]`), `keepOriginal` | The result is **only the mirrored copy**, unless `keepOriginal: true` joins it with the original (a symmetric part from one half). |
@@ -142,12 +142,12 @@ An axle with two wheels, built around the X axis at z = 0 and lifted as one grou
     { "op": "cylinder", "id": "bore", "radius": "axleDia / 2 + clearance", "height": "wheelWidth + 2", "center": true },
     { "op": "subtract", "id": "wheelZ", "target": "disc", "tool": "bore" },
     { "op": "rotate", "id": "wheelX", "target": "wheelZ", "axis": [0, 1, 0], "angleDeg": 90 },
-    { "op": "translate", "id": "leftAt", "target": "wheelX", "by": ["-wheelX", 0, 0] },
+    { "op": "translate", "id": "leftAt", "target": "wheelX", "offset": ["-wheelX", 0, 0] },
     { "op": "style", "id": "left", "target": "leftAt", "name": "Left wheel" },
-    { "op": "translate", "id": "rightAt", "target": "wheelX", "by": ["wheelX", 0, 0] },
+    { "op": "translate", "id": "rightAt", "target": "wheelX", "offset": ["wheelX", 0, 0] },
     { "op": "style", "id": "right", "target": "rightAt", "name": "Right wheel" },
     { "op": "group", "id": "wheelset", "members": ["axle", "left", "right"], "name": "Wheelset" },
-    { "op": "translate", "id": "placed", "target": "wheelset", "by": [0, 0, "wheelDia / 2"],
+    { "op": "translate", "id": "placed", "target": "wheelset", "offset": [0, 0, "wheelDia / 2"],
       "expect": { "size": ["axleLength", "wheelDia", "wheelDia"], "min": ["-axleLength / 2", "-wheelDia / 2", 0] } }
   ],
   "outputs": ["placed"]
@@ -174,7 +174,7 @@ A base with a lid held by four dowel pins. The lid sub-assembly is built on z = 
     { "op": "patternLinear", "id": "pins", "target": "onePin", "count": 2, "step": ["L - 2 * inset", 0, 0],
       "count2": 2, "step2": [0, "W - 2 * inset", 0] },
     { "op": "group", "id": "lidGroup", "members": ["lidPlate", "pins"], "name": "Lid assembly" },
-    { "op": "translate", "id": "lidOn", "target": "lidGroup", "by": [0, 0, "T"],
+    { "op": "translate", "id": "lidOn", "target": "lidGroup", "offset": [0, 0, "T"],
       "expect": { "size": ["L", "W", "lid + pinL"], "min": ["-L/2", "-W/2", "T - pinL"] } }
   ],
   "outputs": ["base", "lidOn"]
@@ -185,7 +185,7 @@ What to know:
 
 - **Body operations take bodies, not groups of several**: `union`, `subtract`, `fillet`, `hole`, `style` and the other features refuse a group of several bodies (a validation error); change a member before the `group` step. A group of one body counts as that body.
 - **A pattern of a group makes separate parts** (instances): four pins stay four bodies, STEP writes the pin once and places it four times, the BOM says `4× Dowel pin`. A pattern of a body still unions its copies into one body (right for a cutter); `separate: true` keeps them apart.
-- **`align` and `stack` use the bounding box of the whole group**, pins included: stacking the lid group `on` the base would put the pin tips on the base's top. Seat a group by the number you know (`translate` by `T` above), or align a member first and build the rest of the sub-assembly from it.
+- **`align` and `stack` use the bounding box of the whole group**, pins included: stacking the lid group `on` the base would put the pin tips on the base's top. Seat a group by the number you know (`translate` with `offset` `[0, 0, T]` above), or align a member first and build the rest of the sub-assembly from it.
 - `mirror` of a group mirrors every member; with `keepOriginal: true` the result is a group of the original and its mirror image. `scale` does not take a group.
 - A group can be the reference of another placement: `align` `to` a group, `stack` `on` a group.
 - A body is in a group only once (also not through a nested group). It may be in two groups, but no body is output twice: output either the group or the body. A moved group (translate, rotate, align, stack, attach) is a new copy: the group and its moved copies can all be outputs.
@@ -235,9 +235,9 @@ Four wheels of one wheel component, placed by one `translate` and one grid patte
   },
   "steps": [
     { "op": "box", "id": "frame", "size": ["base + 20", "track - 14", 12], "center": [true, true, false] },
-    { "op": "translate", "id": "chassis", "target": "frame", "by": [0, 0, "wheelD / 2 - 6"] },
+    { "op": "translate", "id": "chassis", "target": "frame", "offset": [0, 0, "wheelD / 2 - 6"] },
     { "op": "use", "id": "wheel", "component": "wheel", "params": { "d": "wheelD" } },
-    { "op": "translate", "id": "wheelFL", "target": "wheel", "by": ["-base / 2", "-track / 2", "wheelD / 2"] },
+    { "op": "translate", "id": "wheelFL", "target": "wheel", "offset": ["-base / 2", "-track / 2", "wheelD / 2"] },
     { "op": "patternLinear", "id": "wheels", "target": "wheelFL", "count": 2, "step": ["base", 0, 0],
       "count2": 2, "step2": [0, "track", 0],
       "expect": { "size": ["base + wheelD", "track + 10", "wheelD"], "min": ["-base / 2 - wheelD / 2", "-track / 2 - 5", 0] } }
@@ -260,7 +260,7 @@ A vent slot as a component, patterned into one cutter and subtracted once:
   "steps": [
     { "op": "box", "id": "plate", "size": ["L", "W", "t"], "center": [true, true, false] },
     { "op": "use", "id": "slot", "component": "slot", "params": { "len": "W - 20" } },
-    { "op": "translate", "id": "firstSlot", "target": "slot", "by": [-30, 0, 0] },
+    { "op": "translate", "id": "firstSlot", "target": "slot", "offset": [-30, 0, 0] },
     { "op": "patternLinear", "id": "vents", "target": "firstSlot", "count": 7, "step": [10, 0, 0], "separate": false },
     { "op": "subtract", "id": "vented", "target": "plate", "tool": "vents" }
   ]
@@ -366,11 +366,11 @@ Checks belong on the recipe, not on components (yet), and name whole steps: one 
   "steps": [
     { "op": "cylinder", "id": "housingRaw", "radius": 15, "height": 10 },
     { "op": "part", "id": "seat", "kind": "bearing", "designation": "608", "mode": "pocket" },
-    { "op": "translate", "id": "seatTop", "target": "seat", "by": [0, 0, 3] },
+    { "op": "translate", "id": "seatTop", "target": "seat", "offset": [0, 0, 3] },
     { "op": "subtract", "id": "housingCut", "target": "housingRaw", "tool": "seatTop" },
     { "op": "style", "id": "housing", "target": "housingCut", "name": "Housing", "color": "#2563eb" },
     { "op": "part", "id": "bearingRaw", "kind": "bearing", "designation": "608" },
-    { "op": "translate", "id": "bearingIn", "target": "bearingRaw", "by": [0, 0, 3] },
+    { "op": "translate", "id": "bearingIn", "target": "bearingRaw", "offset": [0, 0, 3] },
     { "op": "style", "id": "bearing", "target": "bearingIn", "name": "608 bearing" }
   ],
   "outputs": ["housing", "bearing"]

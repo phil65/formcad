@@ -67,7 +67,7 @@ describe("review fixes", () => {
   test("prototype names are not functions, params or bodies", () => {
     expect(() => evalNumber("constructor(1)", {})).toThrow(/Unknown function "constructor"/);
     expect(() =>
-      runRecipe({ steps: [{ op: "translate", id: "t", target: "toString", by: [1, 0, 0] }] } as never),
+      runRecipe({ steps: [{ op: "translate", id: "t", target: "toString", offset: [1, 0, 0] }] } as never),
     ).toThrow(/unknown body "toString"/);
   });
 });

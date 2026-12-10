@@ -138,7 +138,7 @@ describe("Materials, BOM & Declarative part/text ops", () => {
       steps: [
         { op: "part" as const, id: "plate", kind: "stepperMount" as const, size: "NEMA17" as const, thickness: "t" },
         { op: "text" as const, id: "lblRaw", text: "M1", height: 5, depth: 1.0 },
-        { op: "translate" as const, id: "lbl", target: "lblRaw", by: [0, -19, "t - 0.2"] as [number, number, string] },
+        { op: "translate" as const, id: "lbl", target: "lblRaw", offset: [0, -19, "t - 0.2"] as [number, number, string] },
         { op: "union" as const, id: "final", bodies: ["plate", "lbl"] },
       ],
       outputs: ["final"],

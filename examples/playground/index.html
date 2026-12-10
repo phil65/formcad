@@ -188,6 +188,11 @@
       .step-list li .op { color: var(--muted); }
       .step-list li .dv { margin-left: auto; }
       .step-list li.warn .dv::after { content: " ⚠"; color: #f59e0b; }
+      .step-list li .fam { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; }
+      .step-list li .rep { color: #a78bfa; }
+      .step-list li.skipped { opacity: 0.5; }
+      .step-list li.skipped .dv { font-style: italic; }
+      .step-list li.rel { background: #131a26; box-shadow: inset 2px 0 #475569; }
       .step-note { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 1em; }
       .step-tools { display: flex; gap: 6px; align-items: center; }
       .step-tools label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
@@ -836,6 +841,8 @@
         measureBetweenFaces,
       } from "./dist/three.js";
       import { createCadWorkerClient } from "./dist/worker.js";
+      import { OP_FAMILIES } from "./dist/ops.js";
+      import { recipeTimeline } from "./dist/timeline.js";
       import { PRESETS } from "./presets.js";
       import { mountAiDrawer } from "./ai-drawer.js";
 
@@ -1309,7 +1316,7 @@
         walk(res.tree, false);
       }
 
-      function applyWorkerResult(res, dt) {
+      function applyWorkerResult(res, dt, recipe) {
         notePaths(res);
         explodeOffsets = res.explode ?? null;
         lastBodies = res.bodies;
@@ -1361,48 +1368,90 @@
         if (viewMode === "2d" && typeof res.exported === "string") {
           drawingPane.innerHTML = res.exported;
         }
-        renderStepList(res);
+        renderStepList(res, recipe);
       }
 
       function fmtVolume(v) {
         return Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : fmt(v, 1);
       }
 
-      /** The step list from the build's trace; a diff of two recipes has none. */
-      function renderStepList(res) {
+      /** A colour per op family (formcad names the families, the host picks the colours). */
+      const FAMILY_COLORS = {
+        primitive: "#60a5fa",
+        profile: "#22d3ee",
+        boolean: "#f472b6",
+        feature: "#f59e0b",
+        transform: "#a78bfa",
+        placement: "#818cf8",
+        pattern: "#34d399",
+        group: "#fb923c",
+        part: "#facc15",
+        import: "#94a3b8",
+        presentation: "#e879f9",
+      };
+      const FAMILY_TITLES = Object.fromEntries(OP_FAMILIES.map((f) => [f.id, f.title]));
+
+      /** The step list: the recipe's timeline with the build's numbers; a diff of two recipes has none. */
+      function renderStepList(res, recipe) {
         stepList.replaceChildren();
-        if (!res.stepTrace) {
+        if (!res.stepTrace || !recipe) {
           stepNote.textContent = "No step list for a diff of two recipes.";
           return;
         }
-        res.stepTrace.forEach((t, i) => {
+        const timeline = recipeTimeline(recipe, { stepTrace: res.stepTrace, paramOverrides: currentParams });
+        for (const s of timeline.steps) {
+          const b = s.build;
           const li = document.createElement("li");
-          li.dataset.stepId = t.id;
-          if (t.id === previewStepId) li.classList.add("active");
-          if (t.warnings.length > 0) li.classList.add("warn");
-          const change =
-            t.volumeDelta !== undefined
-              ? `${t.volumeDelta >= 0 ? "+" : "−"}${fmtVolume(Math.abs(t.volumeDelta))}`
-              : fmtVolume(t.volume);
+          li.dataset.stepId = s.id;
+          li.dataset.related = [...s.reads, ...s.readBy].join(" ");
+          if (s.id === previewStepId) li.classList.add("active");
+          if (b?.warnings.length) li.classList.add("warn");
+          if (b?.skipped !== undefined || s.off) li.classList.add("skipped");
+          const change = !b
+            ? ""
+            : b.skipped !== undefined
+              ? b.absent ? "absent" : "skipped"
+              : b.volumeDelta !== undefined
+                ? `${b.volumeDelta >= 0 ? "+" : "−"}${fmtVolume(Math.abs(b.volumeDelta))} mm³`
+                : `${fmtVolume(b.volume)} mm³`;
           li.title = [
-            `${t.bounds.size.map((v) => fmt(v, 2)).join(" × ")} mm at [${t.bounds.min.map((v) => fmt(v, 2)).join(", ")}]`,
-            t.bodies !== undefined
-              ? `group of ${t.bodies} bod${t.bodies === 1 ? "y" : "ies"}: ${fmtVolume(t.volume)} mm³`
-              : `${fmtVolume(t.volume)} mm³, ${t.solidCount} solid${t.solidCount === 1 ? "" : "s"}`,
-            `${fmt(t.durationMs, 1)} ms${t.cached ? " (cached)" : ""}`,
-            ...t.warnings,
+            `${s.label}${s.component ? ` ${s.component}` : ""}${s.family ? ` (${FAMILY_TITLES[s.family]}, ${s.effect})` : ""}`,
+            // the build's reason covers the outline's `skipped (when: ...)`
+            ...(b?.skipped !== undefined ? [`skipped: ${b.skipped}`] : [s.when, s.repeat].filter(Boolean)),
+            ...(s.reads.length ? [`reads: ${s.reads.join(", ")}`] : []),
+            ...(s.readBy.length ? [`read by: ${s.readBy.join(", ")}`] : []),
+            ...(b && !b.absent
+              ? [
+                  `${b.bounds.size.map((v) => fmt(v, 2)).join(" × ")} mm at [${b.bounds.min.map((v) => fmt(v, 2)).join(", ")}]`,
+                  b.bodies !== undefined
+                    ? `group of ${b.bodies} bod${b.bodies === 1 ? "y" : "ies"}: ${fmtVolume(b.volume)} mm³`
+                    : `${fmtVolume(b.volume)} mm³, ${b.solidCount} solid${b.solidCount === 1 ? "" : "s"}`,
+                  `${fmt(b.durationMs, 1)} ms${b.cached ? " (cached)" : ""}`,
+                ]
+              : []),
+            ...(b?.warnings ?? []),
           ].join("\n");
+          const fam = document.createElement("span");
+          fam.className = "fam";
+          fam.style.background = FAMILY_COLORS[s.family] ?? "#475569";
           const label = document.createElement("span");
-          label.textContent = `${i} ${t.id}`;
+          label.textContent = `${s.index} ${s.id}`;
           const op = document.createElement("span");
           op.className = "op";
-          op.textContent = t.op;
+          op.textContent = s.component ? `${s.label} ${s.component}` : s.label;
+          li.append(fam, label, op);
+          if (b?.repeat !== undefined) {
+            const rep = document.createElement("span");
+            rep.className = "rep";
+            rep.textContent = `×${b.repeat}`;
+            li.append(rep);
+          }
           const dv = document.createElement("span");
           dv.className = "dv";
-          dv.textContent = `${change} mm³`;
-          li.append(label, op, dv);
+          dv.textContent = change;
+          li.append(dv);
           stepList.append(li);
-        });
+        }
         if (res.preview) {
           const delta = res.preview.mode === "delta";
           stepNote.textContent =
@@ -1416,6 +1465,14 @@
         stepList.querySelector("li.active")?.scrollIntoView({ block: "nearest" });
       }
 
+      stepList.addEventListener("mouseover", (e) => {
+        const li = e.target.closest("li");
+        const related = new Set(li?.dataset.related?.split(" ") ?? []);
+        for (const row of stepList.children) row.classList.toggle("rel", related.has(row.dataset.stepId));
+      });
+      stepList.addEventListener("mouseleave", () => {
+        for (const row of stepList.children) row.classList.remove("rel");
+      });
       stepList.addEventListener("click", (e) => {
         const li = e.target.closest("li");
         if (!li) return;
@@ -1467,7 +1524,7 @@
                 previewMode: stepDeltaToggle.checked ? "delta" : "solid",
               });
           if (seq !== buildSeq) return;
-          applyWorkerResult(res, Math.round(performance.now() - t0));
+          applyWorkerResult(res, Math.round(performance.now() - t0), recipe);
         } catch (err) {
           if (seq !== buildSeq) return;
           setStatus(baseline ? "Diff failed" : "Build failed", "err");

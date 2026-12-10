@@ -8,6 +8,7 @@ import { ValidationError } from "./errors.js";
 import { EdgeQuery, FaceQuery } from "./selectors.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, EdgeKind, FaceInfo, FaceKind, Vec3 } from "./types.js";
+import { type WallThicknessAt, wallThickness, wallThicknessAt } from "./wall-thickness.js";
 
 /**
  * What `inspectTopology` lists and how it filters. Every filter narrows; `near` sorts. A filter
@@ -308,4 +309,52 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
   }
   out.push("Selectors after each row find the same face or edge again; F/E indices change with every edit.");
   return out.join("\n");
+}
+
+/** What `inspectThickness` measures: the wall at the surface point nearest `at`, or the thinnest. */
+export interface ThicknessQuery {
+  /** A point near the surface: the wall straight inward from the surface point nearest it. */
+  at?: Vec3;
+}
+
+function faceLabel(solid: Solid, face: number): string {
+  const f = solid.topology().faces[face];
+  return f ? `F${face} ${f.kind}` : `F${face}`;
+}
+
+/**
+ * Wall thickness as text for an agent: with `at`, the wall at the surface point nearest to it
+ * (of all `bodies`), measured straight inward to where the ray leaves; without, the thinnest
+ * wall of each body (`wallThickness`). Measured on the tessellation.
+ */
+export function inspectThickness(bodies: readonly InspectBody[], query: ThicknessQuery = {}): string {
+  const at = query.at;
+  const many = bodies.length > 1;
+  if (at === undefined) {
+    const rows = bodies.map(({ label, solid }) => ({ label, solid, wall: wallThickness(solid.tessellate()) }));
+    rows.sort((a, z) => (a.wall?.thicknessMm ?? Infinity) - (z.wall?.thicknessMm ?? Infinity));
+    const lines = rows.map(({ label, solid, wall }) => {
+      const on = many ? ` on ${label}` : "";
+      return wall
+        ? `Thinnest wall${on}: ${fmt(wall.thicknessMm)} mm at ${fmtPoint(wall.at)} (${faceLabel(solid, wall.face)}) through to ${fmtPoint(wall.to)} (${faceLabel(solid, wall.toFace)})`
+        : `Thinnest wall${on}: none found (an open surface)`;
+    });
+    return [...lines, "`thickness: { at: [x, y, z] }` measures the wall at a point."].join("\n");
+  }
+  if (!(Array.isArray(at) && at.length === 3 && at.every((v) => Number.isFinite(v)))) {
+    throw new ValidationError(`\`thickness.at\` must be a point [x, y, z]; got ${JSON.stringify(at)}`, { op: "inspect_model" });
+  }
+  // The body whose surface is nearest the point
+  let best: { label: string; solid: Solid; wall: WallThicknessAt } | undefined;
+  for (const { label, solid } of bodies) {
+    const wall = wallThicknessAt(solid.tessellate(), at);
+    if (wall && (!best || wall.distanceMm < best.wall.distanceMm)) best = { label, solid, wall };
+  }
+  if (!best) return `No wall near ${fmtPoint(at)}: no closed surface to measure.`;
+  const { label, solid, wall } = best;
+  const on = many ? ` on ${label}` : "";
+  const asked = wall.distanceMm > 0.005 ? `, the surface point nearest ${fmtPoint(at)}, ${fmt(wall.distanceMm)} mm away` : "";
+  const line = `Wall at ${fmtPoint(wall.at)} (${faceLabel(solid, wall.face)}${on}${asked}): ${fmt(wall.thicknessMm)} mm, straight inward through to ${fmtPoint(wall.to)} (${faceLabel(solid, wall.toFace)})`;
+  if (wall.wall) return wall.angleDeg >= 1 ? `${line}, leaving at ${fmt(wall.angleDeg, 1)}° (the width across a slanted wall)` : line;
+  return `${line}; the ray left at ${fmt(wall.angleDeg, 1)}° to that face: a corner, not a wall across (the thinnest-wall measurement skips it).`;
 }

@@ -1,15 +1,17 @@
 /**
- * Checks between parts (a recipe's `checks`): clearance, touching, apart. A side is one body or
- * several (a group or part, its bodies together): every pair across the two sides is measured,
- * the gap is the smallest, the overlap the sum. Bounding boxes settle what they can (a lower
- * bound on the real gap), so parts far apart cost no mesh distance and no boolean.
+ * A recipe's `checks`: between parts (clearance, touching, apart) and of one part (`minWall`).
+ * A side is one body or several (a group or part, its bodies together): every pair across the
+ * two sides is measured, the gap is the smallest, the overlap the sum. Bounding boxes settle
+ * what they can (a lower bound on the real gap), so parts far apart cost no mesh distance and
+ * no boolean.
  */
-import { minMeshSurfaceDistance } from "./analyze.js";
+import { minMeshSurfaceDistance, wallText } from "./analyze.js";
 import { FormCadError, GeometryError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
 import type { RecipeCheck } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData } from "./types.js";
+import { type WallThickness, wallThickness } from "./wall-thickness.js";
 
 export { CHECK_KINDS, type CheckKind, checkSides, checkTitle } from "./check-sides.js";
 
@@ -122,7 +124,7 @@ class Measure {
  * `undefined`. Throws what the kernel throws (the caller reports it as not measurable).
  */
 export function evaluateCheck(
-  kind: CheckKind,
+  kind: Exclude<CheckKind, "minWall">,
   a: readonly Solid[],
   b: readonly Solid[],
   min?: number,
@@ -150,6 +152,24 @@ export function evaluateCheck(
   const gap = m.gap();
   const ok = (min === undefined || gap >= min - GAP_TOL) && (max === undefined || gap <= max + GAP_TOL);
   return ok ? undefined : `${fmt(gap)} mm, ${wanted}`;
+}
+
+/**
+ * The thinnest wall of a part (its bodies together) against `min`: what was found when it is
+ * thinner (`thinnest wall 0.8 mm at [5, 0, 1] (F3), wanted >= 1.2`), otherwise `undefined`.
+ */
+export function evaluateMinWall(bodies: readonly Solid[], min: number): string | undefined {
+  let thinnest: { wall: WallThickness; body: Solid } | undefined;
+  for (const body of bodies) {
+    const wall = wallThickness(body.tessellate());
+    if (wall && (!thinnest || wall.thicknessMm < thinnest.wall.thicknessMm)) thinnest = { wall, body };
+  }
+  const wanted = `wanted ${rangeText(min, undefined)}`;
+  if (!thinnest) return bodies.length > 0 ? `no wall to measure (an open surface), ${wanted}` : undefined;
+  if (thinnest.wall.thicknessMm >= min - GAP_TOL) return undefined;
+  // Face numbers are per body: with several, say which
+  const where = bodies.length > 1 && thinnest.body.name ? ` in "${thinnest.body.name}"` : "";
+  return `thinnest wall ${wallText(thinnest.wall)}${where}, ${wanted}`;
 }
 
 /** A kernel error as one line, for "could not be measured". */

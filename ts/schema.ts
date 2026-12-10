@@ -154,7 +154,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "array",
       items: { $ref: "#/definitions/check" },
       description:
-        "Relations between parts, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
+        "Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
     },
   },
   definitions: {
@@ -162,11 +162,12 @@ export const CAD_RECIPE_SCHEMA = {
       type: "object",
       additionalProperties: false,
       description:
-        "One relation between two parts: exactly one of `clearance`, `touching`, `apart`, each naming two step ids (a body, or a group or part: all its bodies together, measured pair by pair across the two sides).",
+        "One check: exactly one of `clearance`, `touching`, `apart`, each naming two step ids (a body, or a group or part: all its bodies together, measured pair by pair across the two sides), or `minWall`, naming one.",
       examples: [
         { clearance: ["lid", "case"], min: 0.2, max: 0.5, label: "lid fit" },
         { touching: ["wheelFL", "chassis"] },
         { apart: ["pin", "frame"] },
+        { minWall: "cup", min: 1.2 },
       ],
       properties: {
         clearance: {
@@ -181,7 +182,16 @@ export const CAD_RECIPE_SCHEMA = {
           $ref: "#/definitions/checkPair",
           description: "The two share no volume; touching is fine.",
         },
-        min: { $ref: "#/definitions/numExpr", description: "For `clearance`: the smallest gap allowed, mm." },
+        minWall: {
+          type: "string",
+          minLength: 1,
+          description:
+            "A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall).",
+        },
+        min: {
+          $ref: "#/definitions/numExpr",
+          description: "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm.",
+        },
         max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm." },
         label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },
       },
@@ -3313,8 +3323,9 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
 }
 
 /**
- * The recipe's `checks`: one kind each, two different step ids that exist, and for `clearance`
- * a range (`min` and/or `max`, min <= max where both are plain numbers).
+ * The recipe's `checks`: one kind each, two different step ids that exist (one for `minWall`),
+ * for `clearance` a range (`min` and/or `max`, min <= max where both are plain numbers), for
+ * `minWall` a `min`.
  */
 function checkRules(checks: readonly unknown[], steps: readonly unknown[]): RecipeValidationIssue[] {
   const ids = steps.flatMap((s) => {
@@ -3327,19 +3338,22 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
     const c = raw as Record<string, unknown>;
     const path = `$.checks[${i}]`;
-    const kinds = ["clearance", "touching", "apart"].filter((k) => c[k] !== undefined);
+    const kinds = ["clearance", "touching", "apart", "minWall"].filter((k) => c[k] !== undefined);
     if (kinds.length !== 1) {
       out.push({
         path,
         message:
           kinds.length === 0
-            ? "A check needs one of `clearance`, `touching`, `apart`, naming two parts"
+            ? "A check needs one of `clearance`, `touching`, `apart` (naming two parts) or `minWall` (naming one)"
             : `A check has one kind, not ${kinds.join(" and ")}: write one check for each`,
       });
       return;
     }
     const [kind] = kinds;
     const sides = c[kind];
+    if (kind === "minWall" && typeof sides === "string" && sides.length > 0 && !known.has(sides)) {
+      out.push({ path: `${path}.minWall`, message: `Check names unknown step "${sides}"${didYouMean(sides, ids)}` });
+    }
     if (Array.isArray(sides) && sides.length === 2) {
       sides.forEach((id, j) => {
         if (typeof id === "string" && id.length > 0 && !known.has(id)) {
@@ -3363,6 +3377,9 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
       } else if (typeof c.min === "number" && typeof c.max === "number" && c.min > c.max) {
         out.push({ path, message: `Clearance min ${c.min} is above max ${c.max}` });
       }
+    } else if (kind === "minWall") {
+      if (c.min === undefined) out.push({ path, message: "A minWall check needs `min`: the thinnest wall allowed (mm)" });
+      if (c.max !== undefined) out.push({ path: `${path}.max`, message: "`max` belongs to clearance checks, not minWall" });
     } else {
       for (const key of ["min", "max"]) {
         if (c[key] !== undefined) out.push({ path: `${path}.${key}`, message: `\`${key}\` belongs to clearance checks, not ${kind}` });

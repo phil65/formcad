@@ -49,7 +49,7 @@ import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-c
 import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { formatRecipeOutline, outlineRecipe } from "./outline.js";
 import { formatStepTrace, formatStepTraceDiff, summarizeScene } from "./summary.js";
-import { type InspectBody, inspectTopology, type TopologyQuery } from "./inspect.js";
+import { type InspectBody, inspectThickness, inspectTopology, type ThicknessQuery, type TopologyQuery } from "./inspect.js";
 import { diffStepTraces } from "./timeline.js";
 import { treeBodyLabels } from "./assembly.js";
 import { didYouMean } from "./suggest.js";
@@ -325,6 +325,11 @@ const MCP_TOOLS = [
           type: "number",
           description: "Maximum self-supporting overhang angle in degrees (default 45).",
         },
+        minWallMm: {
+          type: "number",
+          description:
+            "The thinnest wall allowed in the printability analysis, mm (default 1.2, FDM-typical); a thinner one is a warning naming where.",
+        },
         material: {
           type: "string",
           enum: Object.keys(MATERIALS),
@@ -418,7 +423,7 @@ const MCP_TOOLS = [
   {
     name: "inspect_model",
     description:
-      "Questions about a model `build_recipe` stored (`modelId`), built at the params of its last build (cheap: from the cache). Lists its faces and/or edges, filtered (`kind`, `facing`, `atZ`, `radius`) and with `near` sorted by distance from a point, each with its numbers (kind, normal or axis, centre, radius, area; an edge's ends or centre and radius) and a selector to copy into a step (`{ \"near\": [...] }`, checked to pick that face or edge alone). Ask it when a step needs a face or edge: with a point you know (`near`) or a filter, not by reading indices. `body`: one output by name, or the body of a step by its id (what a later step's selector sees).",
+      "Questions about a model `build_recipe` stored (`modelId`), built at the params of its last build (cheap: from the cache). Lists its faces and/or edges, filtered (`kind`, `facing`, `atZ`, `radius`) and with `near` sorted by distance from a point, each with its numbers (kind, normal or axis, centre, radius, area; an edge's ends or centre and radius) and a selector to copy into a step (`{ \"near\": [...] }`, checked to pick that face or edge alone). Ask it when a step needs a face or edge: with a point you know (`near`) or a filter, not by reading indices. `thickness` measures walls instead: `{ \"at\": [x, y, z] }` the wall at the surface point nearest that point, `{}` the thinnest wall of each body. `body`: one output by name, or the body of a step by its id (what a later step's selector sees).",
     inputSchema: {
       type: "object",
       required: ["modelId"],
@@ -459,6 +464,21 @@ const MCP_TOOLS = [
           type: "integer",
           minimum: 1,
           description: "At most this many faces and this many edges (default 20); a note says how many more matched.",
+        },
+        thickness: {
+          type: "object",
+          properties: {
+            at: {
+              type: "array",
+              items: { type: "number" },
+              minItems: 3,
+              maxItems: 3,
+              description: "A point on or near the surface [x, y, z]: the wall straight inward from the surface point nearest it.",
+            },
+          },
+          additionalProperties: false,
+          description:
+            "Wall thickness instead of the face and edge lists (ask `faces` or `edges` too for both): with `at`, the wall there (its thickness, the faces on both sides, where the ray came out); `{}`: the thinnest wall of each body. Measured on the tessellation.",
         },
       },
       additionalProperties: false,
@@ -1004,6 +1024,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               tree: res.tree,
               maxOverhangDeg:
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
+              minWallMm: typeof args.minWallMm === "number" ? args.minWallMm : undefined,
               material:
                 typeof args.material === "string" && args.material in MATERIALS
                   ? (args.material as MaterialName)
@@ -1216,7 +1237,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               limit: typeof args.limit === "number" ? args.limit : undefined,
             };
             const at = paramOverrides ? ` at ${JSON.stringify(paramOverrides)}` : "";
-            return textResult(`Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${inspectTopology(bodies, query)}`);
+            const sections: string[] = [];
+            const thickness = args.thickness;
+            if (thickness !== undefined) {
+              if (!thickness || typeof thickness !== "object" || Array.isArray(thickness)) {
+                return textResult("`thickness` is an object: `{}` for the thinnest wall, `{ \"at\": [x, y, z] }` for the wall at a point.", true);
+              }
+              sections.push(inspectThickness(bodies, thickness as ThicknessQuery));
+            }
+            if (thickness === undefined || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
+            return textResult(`Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${sections.join("\n")}`);
           } finally {
             res.dispose();
           }

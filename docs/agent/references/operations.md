@@ -50,7 +50,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | `components` | object |  |  | Parts defined once and built by `use` steps, by name (a wheel used four times, a cutter used in two places). Each is a recipe of its own: its params, steps and outputs; its steps see only its own params and steps. |
 | `steps` | [step](#operations)[] | yes |  | The operations, run in order. A step can only refer to bodies of steps before it. |
 | `outputs` | string[] |  |  | Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups). |
-| `checks` | [check](#check)[] |  |  | Relations between parts, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame. A check that doesn't hold is a warning (`check clearance "lid"/"case": 0.08 mm, wanted 0.2 .. 0.5`). |
+| `checks` | [check](#check)[] |  |  | Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance "lid"/"case": 0.08 mm, wanted 0.2 .. 0.5`). |
 
 ## Operations
 
@@ -956,14 +956,15 @@ The value types the operations share.
 
 ### check
 
-One relation between two parts: exactly one of `clearance`, `touching`, `apart`, each naming two step ids (a body, or a group or part: all its bodies together, measured pair by pair across the two sides).
+One check: exactly one of `clearance`, `touching`, `apart`, each naming two step ids (a body, or a group or part: all its bodies together, measured pair by pair across the two sides), or `minWall`, naming one.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `clearance` | [checkPair](#checkpair) |  |  | The smallest gap between the two lies within `min` .. `max` (give at least one). An overlap always misses. |
 | `touching` | [checkPair](#checkpair) |  |  | The two meet (a gap under 0.02 mm) and don't overlap. |
 | `apart` | [checkPair](#checkpair) |  |  | The two share no volume; touching is fine. |
-| `min` | [number \| expr](#numexpr) |  |  | For `clearance`: the smallest gap allowed, mm. |
+| `minWall` | string |  |  | A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall). |
+| `min` | [number \| expr](#numexpr) |  |  | For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. |
 | `max` | [number \| expr](#numexpr) |  |  | For `clearance`: the largest gap allowed, mm. |
 | `label` | string |  |  | A name for the check, shown in its message (`lid fit`). |
 

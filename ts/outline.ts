@@ -159,7 +159,7 @@ function checkLine(check: RecipeCheck): string {
         : max !== undefined
           ? ` <= ${v(max)}`
           : "";
-  return `${kind} "${sides[0]}"/"${sides[1]}"${range}${check.label ? ` (${check.label})` : ""}`;
+  return `${kind} ${sides.map((id) => `"${id}"`).join("/")}${range}${check.label ? ` (${check.label})` : ""}`;
 }
 
 /** The outline of a recipe (see the module comment). Needs no build and no engine. */

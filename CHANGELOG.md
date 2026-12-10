@@ -4,6 +4,17 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Wall thickness: `wallThickness(mesh)` gives the thinnest wall of a tessellation (thickness, the point it was measured from, where the ray came out, the faces on both sides); `wallThicknessAt(mesh, point)` the wall at the surface point nearest a point. Rays go from points spread over the surface (by area, at least one per triangle) straight inward to where they leave the body, through a BVH over the triangles. Where two faces meet at an angle (the edge of a wedge) is a corner, not a wall, and is skipped; a rib that tapers counts its width across the middle. No engine needed.
+- `analyzePrintability` measures the thinnest wall (`thinnestWall`) and warns below `minWallMm` (default 1.2 mm, three lines of a 0.4 mm FDM nozzle): `Thinnest wall 0.8 mm at [3.75, -12.46, 0.8] (F10) is below 1.2 mm`. The analysis summary (MCP `build_recipe`, `formcad inspect`) names it per body; `build_recipe` takes `minWallMm`. `measureWalls: false` skips it (it costs about as much as the tessellation: 5 to 60 ms on a plate, a shelled box and a lattice cup).
+- `checks` take `{ "minWall": "<id>", "min": 1.2 }`: the part's (a body's, or a group's or part's) thinnest wall is at least `min` mm (an expression over the params, like the other checks). A miss is a `kind: "check"` warning with the place: `check minWall "tray": thinnest wall 0.8 mm at [3.75, -12.46, 0.8] (F10), wanted >= 1.2`; the param check runs it in every variant, the outline lists it. Validation: an unknown id with did-you-mean, `min` required, no `max`.
+- MCP `inspect_model` `thickness`: `{ "at": [x, y, z] }` the wall at the surface point nearest that point (its thickness, the faces on both sides, where the ray came out; a corner says so), `{}` the thinnest wall of each body. `inspectThickness()` gives the same text in TypeScript.
+
+### Changed
+
+- The build summary's heading for missed checks is `Checks not met (the recipe's checks)` (was `(between parts)`), as a check can now be about one part.
+
 ## [0.24.0] - 2026-12-10
 
 ### Changed

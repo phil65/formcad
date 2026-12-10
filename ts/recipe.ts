@@ -56,7 +56,7 @@ import {
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
-import { checkSides, checkTitle, evaluateCheck, measureError } from "./checks.js";
+import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
   describeRepeat,
@@ -1281,17 +1281,20 @@ export interface CadRecipe {
 }
 
 /**
- * A relation between two parts, checked after every build (`checks`). Each side is a step id: a
- * body, or a group or part (all its bodies together). `label` names the check in its message.
+ * A relation between two parts, or a property of one, checked after every build (`checks`).
+ * Each side is a step id: a body, or a group or part (all its bodies together). `label` names
+ * the check in its message.
  * - `clearance`: the smallest gap between the two lies within `min` .. `max` (at least one;
  *   numbers or expressions over the params); an overlap always misses.
  * - `touching`: they meet (a gap under 0.02 mm) without overlapping.
  * - `apart`: they share no volume (touching is fine).
+ * - `minWall`: the part's thinnest wall is at least `min` mm (`wallThickness`).
  */
 export type RecipeCheck =
   | { clearance: [string, string]; min?: NumExpr; max?: NumExpr; label?: string }
   | { touching: [string, string]; label?: string }
-  | { apart: [string, string]; label?: string };
+  | { apart: [string, string]; label?: string }
+  | { minWall: string; min: NumExpr; label?: string };
 
 /**
  * A part defined inside a recipe and built by `use` steps: a recipe of its own, without
@@ -2298,7 +2301,7 @@ export function formatWarnings(warnings: readonly RecipeWarning[]): string {
   const others = warnings.filter((w) => w.kind !== "expect" && w.kind !== "check");
   return [
     misses.length ? `Expectations not met (the recipe's own numbers):\n${misses.map(line).join("\n")}` : "",
-    checks.length ? `Checks not met (between parts):\n${checks.map(line).join("\n")}` : "",
+    checks.length ? `Checks not met (the recipe's checks):\n${checks.map(line).join("\n")}` : "",
     others.length ? `Warnings (built, but most likely not what the recipe means):\n${others.map(line).join("\n")}` : "",
   ]
     .filter(Boolean)
@@ -2319,13 +2322,16 @@ function runChecks(
   (checks ?? []).forEach((check, i) => {
     const { kind, sides } = checkSides(check);
     // A part switched off by `when` has nothing to measure: the check doesn't apply
-    if (isAbsent(sides[0]) || isAbsent(sides[1])) return;
+    if (sides.some(isAbsent)) return;
     const range = check as { min?: NumExpr; max?: NumExpr };
-    const min = kind === "clearance" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
+    const min = kind !== "touching" && kind !== "apart" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
     const max = kind === "clearance" && range.max !== undefined ? evalNumber(range.max, params) : undefined;
     let found: string | undefined;
     try {
-      found = evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max);
+      found =
+        kind === "minWall"
+          ? evaluateMinWall(bodiesOf(sides[0]), min ?? 0)
+          : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max);
     } catch (err) {
       // A trap leaves the engine unusable: that one stays an error
       if (!(err instanceof GeometryError)) throw err;

@@ -3,6 +3,7 @@ import { METRIC_HOLES } from "./holes.js";
 import { type OutputNode, treeBodies, treeBodyLabels } from "./assembly.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
+import { type WallThickness, wallThickness } from "./wall-thickness.js";
 
 /** A material for mass estimates (`MATERIALS`). */
 export interface MaterialSpec {
@@ -76,6 +77,13 @@ export interface PrintabilityOptions {
   /** Optional tessellation chord tolerance in mm. */
   chordTolerance?: number;
   /**
+   * A wall thinner than this is a warning, mm (default `1.2`: three 0.4 mm lines of an FDM
+   * nozzle, a common minimum for a wall that holds; SLA prints thinner, CNC wants more).
+   */
+  minWallMm?: number;
+  /** Measure the thinnest wall (default `true`; costs about as much as the tessellation). */
+  measureWalls?: boolean;
+  /**
    * The output tree of the solids (`RecipeResult.tree`): the BOM counts instances ("4× screw")
    * and names each item's group; reports name bodies by their path (`lid/pin`).
    */
@@ -108,6 +116,11 @@ export interface PrintabilityReport {
   overhangFaceIds: number[];
   /** The steepest unsupported overhang found, degrees from vertical (0 when there is none past the limit). */
   steepestOverhangDeg: number;
+  /**
+   * The thinnest wall (`wallThickness` on the tessellation): its thickness, where and on which
+   * faces. Absent when `measureWalls` is `false` or no wall was found (an open mesh).
+   */
+  thinnestWall?: WallThickness;
   warnings: string[];
 }
 
@@ -278,6 +291,7 @@ export function analyzePrintability(
   options: PrintabilityOptions = {},
 ): PrintabilityReport {
   const maxOverhangDeg = options.maxOverhangDeg ?? 45;
+  const minWallMm = options.minWallMm ?? DEFAULT_MIN_WALL_MM;
   const bed = options.bedSizeMm ?? ([250, 250, 250] as const);
   const { density } = resolveMaterial(options);
 
@@ -359,6 +373,7 @@ export function analyzePrintability(
   const solidMassGrams = volumeCm3 * density;
   const overhangPercent = m.area > 1e-9 ? (overhangAreaMm2 / m.area) * 100 : 0;
   const steepestOverhangDeg = (Math.asin(Math.min(1, -steepestNz)) * 180) / Math.PI;
+  const thinnestWall = options.measureWalls === false ? undefined : wallThickness(mesh);
 
   const warnings: string[] = [];
   if (!m.isManifold) {
@@ -392,6 +407,11 @@ export function analyzePrintability(
       `${overhangAreaMm2.toFixed(1)} mm² (${overhangPercent.toFixed(1)}%) of surface area exceeds ${maxOverhangDeg}° overhang (steepest ${steepestOverhangDeg.toFixed(1)}° from vertical)${faceList}; consider chamfers, supports, or reorienting.`,
     );
   }
+  if (thinnestWall && thinnestWall.thicknessMm < minWallMm) {
+    warnings.push(
+      `Thinnest wall ${wallText(thinnestWall)} is below ${fmtMm(minWallMm)} mm (minWallMm); thicken it there.`,
+    );
+  }
 
   return {
     name: solid.name || "Solid",
@@ -408,8 +428,25 @@ export function analyzePrintability(
     overhangPercent,
     overhangFaceIds,
     steepestOverhangDeg,
+    ...(thinnestWall ? { thinnestWall } : {}),
     warnings,
   };
+}
+
+/** The default `minWallMm`: three lines of a 0.4 mm FDM nozzle. */
+const DEFAULT_MIN_WALL_MM = 1.2;
+
+function fmtMm(v: number): string {
+  const r = Math.round(v * 100) / 100;
+  return String(r === 0 ? 0 : r);
+}
+
+/**
+ * `2.4 mm at [12.5, 0, 30] (F7)`: a wall as the analysis and the checks write it.
+ * @internal
+ */
+export function wallText(w: WallThickness): string {
+  return `${fmtMm(w.thicknessMm)} mm at [${w.at.map(fmtMm).join(", ")}] (F${w.face})`;
 }
 
 function pointToTriDistSq(
@@ -691,6 +728,7 @@ export function analyzeAssembly(
         `  - "${b.name}": ${b.boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm, ` +
         `${b.volumeCm3.toFixed(2)} cm³ (~${b.solidMassGrams.toFixed(1)} g solid), ` +
         `bed=${b.bedContactAreaMm2.toFixed(0)} mm², overhang=${b.overhangPercent.toFixed(1)}%, ` +
+        (b.thinnestWall ? `thinnest wall ${wallText(b.thinnestWall)}, ` : "") +
         `${b.printable ? "PRINTABLE" : "NEEDS ATTENTION"}`,
     ),
     `  Total mass (${bom.material}): ${bom.totalMassGrams.toFixed(1)} g (${bom.totalVolumeCm3.toFixed(2)} cm³)`,

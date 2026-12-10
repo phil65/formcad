@@ -178,7 +178,7 @@ Things to know:
 ## Measuring and inspecting
 
 ```ts
-import { analyzePrintability, init, Solid, summarizeSolid, withScope } from "formcad";
+import { analyzePrintability, init, Solid, summarizeSolid, wallThickness, withScope } from "formcad";
 
 await init();
 
@@ -189,14 +189,16 @@ console.log(m.volume, m.bounds.size, m.isManifold);
 console.log(part.classifyPoint([20, 15, 1])); // "inside": the floor is 2 mm thick
 console.log(part.check().valid); // the kernel's geometry checks
 console.log(summarizeSolid(part)); // faces and edges as compact text (for agents and logs)
-console.log(analyzePrintability(part).warnings); // overhangs, bed contact, islands
+console.log(analyzePrintability(part).warnings); // overhangs, bed contact, islands, thin walls
+console.log(wallThickness(part.tessellate())); // the thinnest wall: 2 mm, where, on which faces
 
 part.dispose();
 ```
 
-Also: `checkInterference(a, b)` for collisions and clearance, `analyzeAssembly` and `generateBom`
-for several bodies, `inspectReference` for the holes and faces of an imported STEP model, and
-`diffSolids(before, after)` for what changed between two versions.
+Also: `wallThicknessAt(mesh, point)` for the wall at a point, `checkInterference(a, b)` for
+collisions and clearance, `analyzeAssembly` and `generateBom` for several bodies,
+`inspectReference` for the holes and faces of an imported STEP model, and `diffSolids(before,
+after)` for what changed between two versions.
 
 ## Exports
 

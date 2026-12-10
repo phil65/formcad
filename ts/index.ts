@@ -26,6 +26,13 @@ export {
   type ReferenceReport,
 } from "./analyze.js";
 export {
+  type WallThickness,
+  type WallThicknessAt,
+  type WallThicknessOptions,
+  wallThickness,
+  wallThicknessAt,
+} from "./wall-thickness.js";
+export {
   DIFF_ADDED_COLOR,
   DIFF_REMOVED_COLOR,
   DIFF_UNCHANGED_COLOR,
@@ -286,7 +293,9 @@ export {
   edgeNearSelector,
   faceNearSelector,
   type InspectBody,
+  inspectThickness,
   inspectTopology,
+  type ThicknessQuery,
   type TopologyQuery,
 } from "./inspect.js";
 export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.js";

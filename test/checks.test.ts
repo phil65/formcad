@@ -59,7 +59,7 @@ describe("validation", () => {
 
   test("no kind, two kinds, a misspelt kind", () => {
     expect(errorsOf(cubes([{ label: "x" } as unknown as RecipeCheck]))).toEqual([
-      "$.checks[0]: A check needs one of `clearance`, `touching`, `apart`, naming two parts",
+      "$.checks[0]: A check needs one of `clearance`, `touching`, `apart` (naming two parts) or `minWall` (naming one)",
     ]);
     expect(errorsOf(cubes([{ apart: ["a", "b"], touching: ["a", "b"] } as unknown as RecipeCheck]))).toEqual([
       "$.checks[0]: A check has one kind, not touching and apart: write one check for each",
@@ -67,6 +67,14 @@ describe("validation", () => {
     expect(errorsOf(cubes([{ toching: ["a", "b"] } as unknown as RecipeCheck]))[0]).toBe(
       '$.checks[0].toching: Unknown property "toching" (did you mean "touching"?)',
     );
+  });
+
+  test("minWall: one id (did-you-mean), `min` required, no `max`", () => {
+    expect(errorsOf(cubes([{ minWall: "a", min: 1.2 }, { minWall: "b", min: "gap + 1", label: "x" }]))).toEqual([]);
+    expect(errorsOf(cubes([{ minWall: "aa", min: 1 }]))).toEqual(['$.checks[0].minWall: Check names unknown step "aa" (did you mean "a"?)']);
+    expect(errorsOf(cubes([{ minWall: "a" } as unknown as RecipeCheck]))).toEqual(["$.checks[0]: A minWall check needs `min`: the thinnest wall allowed (mm)"]);
+    expect(errorsOf(cubes([{ minWall: "a", min: 1, max: 2 } as RecipeCheck]))).toEqual(["$.checks[0].max: `max` belongs to clearance checks, not minWall"]);
+    expect(errorsOf(cubes([{ minWall: ["a", "b"], min: 1 } as unknown as RecipeCheck]))[0]).toMatch(/^\$\.checks\[0\]\.minWall: /);
   });
 
   test("checks in a component belong on the recipe", () => {
@@ -133,8 +141,47 @@ describe("each kind", () => {
   test("a check that can't be measured is a warning, never a build failure", () => {
     // Not reachable with healthy bodies; the message form is what matters here
     expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
-      'Checks not met (between parts):\n  - check apart "a"/"b": could not be measured: x',
+      `Checks not met (the recipe's checks):\n  - check apart "a"/"b": could not be measured: x`,
     );
+  });
+});
+
+/** A 40 x 30 x 15 tray: side walls `wall` thick, its floor `floor`. */
+function tray(checks: RecipeCheck[], params: Record<string, number> = {}): CadRecipe {
+  return {
+    params: { wall: 2, floor: 0.8, ...params },
+    steps: [
+      { op: "box", id: "block", size: [40, 30, 15], center: [true, true, false] },
+      { op: "box", id: "pocket", size: ["40 - 2 * wall", "30 - 2 * wall", 20], center: [true, true, false], origin: [0, 0, "floor"] },
+      { op: "subtract", id: "tray", target: "block", tool: "pocket" },
+      { op: "box", id: "lid", size: [40, 30, 3], origin: [-20, -15, 20] },
+      { op: "group", id: "set", members: ["tray", "lid"] },
+    ],
+    outputs: ["set"],
+    checks,
+  };
+}
+
+describe("minWall", () => {
+  test("holds, misses with where, min as an expression", () => {
+    expect(checkMessages(tray([{ minWall: "tray", min: 0.8 }]))).toEqual([]);
+    const [miss] = checkMessages(tray([{ minWall: "tray", min: 1.2, label: "print" }]));
+    expect(miss).toMatch(/^minWall "tray" \(print\): thinnest wall 0\.8 mm at \[[-\d., ]+, 0\.8\] \(F\d+\), wanted >= 1\.2$/);
+    expect(checkMessages(tray([{ minWall: "tray", min: "wall - 1.5" }]))).toEqual([]);
+    expect(checkMessages(tray([{ minWall: "tray", min: "wall" }]))[0]).toContain("wanted >= 2");
+  });
+
+  test("a group: its thinnest body, named", () => {
+    const [miss] = checkMessages(tray([{ minWall: "set", min: 2.5 }]));
+    expect(miss).toMatch(/^minWall "set": thinnest wall 0\.8 mm at .* in "tray", wanted >= 2\.5$/);
+  });
+
+  test("the outline and the param check", () => {
+    const recipe: CadRecipe = { ...tray([{ minWall: "tray", min: 0.6 }]), paramMeta: { floor: { min: 0.4, max: 2 } } };
+    expect(formatRecipeOutline(outlineRecipe(recipe))).toContain('checks:\n  minWall "tray" >= 0.6');
+    const result = checkParams(recipe);
+    const atMin = result?.variants.find((v) => v.name === "at min");
+    expect(atMin?.issues.map((i) => i.message)).toContainEqual(expect.stringContaining('check minWall "tray": thinnest wall 0.4 mm'));
   });
 });
 
@@ -229,7 +276,7 @@ describe("reporting", () => {
     using res = runRecipe(recipe);
     const text = formatWarnings(res.warnings);
     const expectAt = text.indexOf("Expectations not met");
-    const checksAt = text.indexOf("Checks not met (between parts):\n  - check apart \"a\"/\"b\": overlap 100 mm³, wanted apart");
+    const checksAt = text.indexOf("Checks not met (the recipe's checks):\n  - check apart \"a\"/\"b\": overlap 100 mm³, wanted apart");
     const othersAt = text.indexOf("Warnings (built");
     expect(expectAt).toBe(0);
     expect(checksAt).toBeGreaterThan(expectAt);
@@ -263,7 +310,7 @@ describe("reporting", () => {
       return result.content.map((c) => c.text ?? "").join("\n");
     };
     const missed = await call(cubes([{ touching: ["a", "b"] }], 0.5));
-    expect(missed.startsWith('Checks not met (between parts):\n  - check touching "a"/"b": 0.5 mm apart, wanted touching')).toBe(true);
+    expect(missed.startsWith(`Checks not met (the recipe's checks):\n  - check touching "a"/"b": 0.5 mm apart, wanted touching`)).toBe(true);
     const variant = await call({
       params: { caseW: 40, lidW: 39 },
       paramMeta: { lidW: { min: 36, max: 40 } },

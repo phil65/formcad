@@ -315,14 +315,15 @@ The frame and wheels of the components example, now by anchors: change `base` or
 
 ## Checks between parts
 
-`expect` checks one body; `checks` (beside `steps`) checks how parts sit together, after every build. Each check names two step ids, a body or a group or part (all its bodies together):
+`expect` checks one body; `checks` (beside `steps`) checks how parts sit together, and the walls of a part, after every build. Each check names step ids, a body or a group or part (all its bodies together):
 
 - `{ "clearance": ["lip", "case"], "min": 0.2, "max": 0.4 }`: the smallest gap between them lies in the range (give `min`, `max` or both). An overlap always misses.
 - `{ "touching": ["lid", "case"] }`: they meet (a gap under 0.02 mm) and don't overlap.
 - `{ "apart": ["pin", "frame"] }`: they share no volume; touching is fine.
+- `{ "minWall": "cup", "min": 1.2 }`: one part's thinnest wall is at least `min` mm (required). For walls the design thins somewhere you can't see from the numbers: ribs between cells cut through a curved wall, a floor under a pocket, a hole near an edge.
 - `"label"` names a check in its message; `min` and `max` may be expressions over the params.
 
-A check that doesn't hold is a warning (`kind: "check"`), listed right after the `expect` misses under `Checks not met (between parts)`: `check clearance "lip"/"case": 0.08 mm, wanted 0.2 .. 0.4`. The [param check](recipes.md#the-param-check) runs the checks in every variant, so a fit that closes at a range's end shows there (`at max (lidW=40): - check clearance ...`). Gaps are measured on the tessellation (within about 0.01 mm on curved faces); parts whose bounding boxes settle a check cost nothing more.
+A check that doesn't hold is a warning (`kind: "check"`), listed right after the `expect` misses under `Checks not met (the recipe's checks)`: `check clearance "lip"/"case": 0.08 mm, wanted 0.2 .. 0.4`. The [param check](recipes.md#the-param-check) runs the checks in every variant, so a fit that closes at a range's end shows there (`at max (lidW=40): - check clearance ...`). Gaps are measured on the tessellation (within about 0.01 mm on curved faces); parts whose bounding boxes settle a check cost nothing more.
 
 A case and its lid: the lid rests on the rim, its lip sits in the opening with `fit` all round.
 
@@ -353,6 +354,33 @@ A post meant to stand on its base, but placed 1 mm above it:
   { "op": "cylinder", "id": "post", "radius": 4, "height": 10, "origin": [20, 15, 6] }
 ], "outputs": ["base", "post"], "checks": [{ "touching": ["post", "base"] }] }
 ```
+
+`minWall` measures on the tessellation: from points all over the surface (a few per mm², at least one per facet, so a thin rib is found) straight inward to where the ray leaves the part. Where two faces meet at an angle (the edge of a wedge) is a corner, not a wall, and is skipped; between faces at an angle (a rib that tapers) it counts the width across the rib's middle. The miss says where: `check minWall "cup": thinnest wall 0.8 mm at [3.75, -12.46, 0.8] (F10), wanted >= 1.2`. A tray whose walls hold `minWall` at both ends of the wall range:
+
+```json recipe size=40x30x15
+{
+  "params": { "wall": 2, "floor": 1.5 },
+  "paramMeta": { "wall": { "min": 1.2, "max": 4 } },
+  "steps": [
+    { "op": "box", "id": "block", "size": [40, 30, 15], "center": [true, true, false] },
+    { "op": "box", "id": "pocket", "size": ["40 - 2 * wall", "30 - 2 * wall", 20], "center": [true, true, false], "origin": [0, 0, "floor"] },
+    { "op": "subtract", "id": "tray", "target": "block", "tool": "pocket" }
+  ],
+  "checks": [{ "minWall": "tray", "min": 1.2, "label": "printable" }]
+}
+```
+
+The same tray with a 0.8 mm floor:
+
+```json recipe-warning=thinnest-wall-0.8-mm
+{ "steps": [
+  { "op": "box", "id": "block", "size": [40, 30, 15], "center": [true, true, false] },
+  { "op": "box", "id": "pocket", "size": [36, 26, 20], "center": [true, true, false], "origin": [0, 0, 0.8] },
+  { "op": "subtract", "id": "tray", "target": "block", "tool": "pocket" }
+], "checks": [{ "minWall": "tray", "min": 1.2 }] }
+```
+
+`inspect_model` with `thickness` measures a wall at a point (see [selectors.md](selectors.md#finding-the-right-edge-or-face)); the printability analysis of every `build_recipe` names the thinnest wall of each output and warns below `minWallMm` (default 1.2 mm).
 
 Checks belong on the recipe, not on components (yet), and name whole steps: one instance of a pattern (`wheels[3]`) can't be named yet.
 

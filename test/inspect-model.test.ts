@@ -104,4 +104,17 @@ describe("MCP inspect_model", () => {
     const facing = await call("inspect_model", { modelId: "p", facing: "up" });
     expect(facing.text).toContain("`facing` must be");
   });
+
+  test("thickness: the thinnest wall, and the wall at a point", async () => {
+    const { mcp, call, inspect } = await session();
+    using _ = mcp;
+    const thinnest = await inspect({ thickness: {} });
+    expect(thinnest).toMatch(/^Model "p", all outputs:\nThinnest wall: 5 mm at \[[-\d., ]+\] \(F\d+ plane\) through to \[[-\d., ]+\] \(F\d+ plane\)\n/);
+    expect(thinnest).not.toContain("Faces");
+    // Beside a hole: from its wall to the plate's side, 8 mm
+    const beside = await inspect({ thickness: { at: [12.5, 5, 2.5] } });
+    expect(beside).toMatch(/^Model "p", all outputs:\nWall at \[12, 5, 2\.5\] \(F\d+ cylinder, the surface point nearest \[12\.5, 5, 2\.5\], 0\.5 mm away\): 8 mm, straight inward through to \[20, 5, 2\.5\] \(F\d+ plane\)$/);
+    expect(await inspect({ thickness: {}, faces: true })).toContain("Faces: 8 match");
+    expect((await call("inspect_model", { modelId: "p", thickness: { at: [1, 2] } })).text).toContain("`thickness.at` must be a point");
+  });
 });

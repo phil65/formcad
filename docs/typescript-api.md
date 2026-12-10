@@ -285,7 +285,7 @@ WebAssembly module crashed; in a worker the client starts a new one), `BuildTime
 | `formcad/worker` | `startCadWorker` and `createCadWorkerClient`: builds in a Web Worker with cancelling and crash recovery |
 | `formcad/three` | three.js adapter: bodies, face highlights, measuring between faces, shareable recipe URLs |
 | `formcad/render` | software renderer: shaded PNG views, sheets, diffs, storyboards, turntable APNGs |
-| `formcad/schema` | `CAD_RECIPE_SCHEMA` and `validateRecipe` |
+| `formcad/schema` | `CAD_RECIPE_SCHEMA`, `validateRecipe`, and `paramsSchema`: a recipe's inputs as JSON Schema for forms (no engine) |
 | `formcad/ops` | the op catalog: each operation's family, effect and label, for hosts that draw recipes (no engine) |
 | `formcad/timeline` | `recipeTimeline`: a recipe's steps as rows for a timeline or step list, with a build's numbers when given (no engine) |
 | `formcad/mcp` | the MCP server (`createMcpHandler`, `startMcpStdioServer`) |

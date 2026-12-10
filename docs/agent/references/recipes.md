@@ -111,6 +111,7 @@ Make every dimension that should follow a size a parameter or an expression; a p
 - The [param check](#the-param-check) builds the recipe with every range at its `min`, and again at its `max`: give the ranges the design really has, and fix what breaks at their ends (a hole inset that leaves the plate at the smallest width, a wall thinner than the hole it carries).
 - Only params given as plain numbers take a range: an expression follows the others. A name that is not a param, `min` above `max` or a value outside its range is a validation error.
 - A value outside the range (`paramOverrides`, `--param`) still builds, with a warning from `params`: the design is not meant for it.
+- Hosts: `paramsSchema(recipe)` (`formcad/schema`, no engine) gives the inputs as JSON Schema (draft 2020-12) for forms, MCP elicitation or zod: each param given as a plain number with its value as `default`, `min`/`max` as `minimum`/`maximum`, `label` as `title`, `integer` as `type: "integer"`; a toggle is `enum: [0, 1]` with `x-toggle: true`, `step` and `group` are `x-step` and `x-group`, params written as expressions are listed under `x-derived`. `{ component: "wheel" }` gives one component's inputs.
 
 ## Optional and repeated steps: `when` and `repeat`
 

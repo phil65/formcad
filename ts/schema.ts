@@ -1,5 +1,6 @@
 /**
- * The recipe JSON Schema (`CAD_RECIPE_SCHEMA`) and `validateRecipe`.
+ * The recipe JSON Schema (`CAD_RECIPE_SCHEMA`), `validateRecipe`, and `paramsSchema` (a recipe's
+ * inputs as JSON Schema, for forms).
  *
  * @module formcad/schema
  */
@@ -8,6 +9,8 @@ import { didYouMean, suggestName } from "./suggest.js";
 import { expressionNames, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import { opsWithEffect } from "./ops.js";
 import type { CadRecipe } from "./recipe.js";
+
+export { type ParamJsonSchema, type ParamsJsonSchema, paramsSchema, type ParamsSchemaOptions } from "./params-schema.js";
 
 /** Current `CadRecipe` schema version. */
 export const CAD_RECIPE_SCHEMA_VERSION = 1 as const;

@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
 ### Added
 - Anchors: a component can name its connection points, `anchors: { "hub": { "at": [0, "w/2", 0], "dir": [0, 1, 0], "x": [1, 0, 0] } }`, as expressions over its params (`x` optional; a list of points under `at` makes `name[1]`, `name[2]`, ...). The new op `attach` places a part by one of its anchors onto another part's anchor: `{ "op": "attach", "id": "wheelFL", "target": "wheel", "anchor": "hub", "to": "chassis.axle[1]" }`. The points meet and the directions face each other; with `x` on both anchors the `x` line up, else the part turns as little as possible; `spin` turns it further about the anchor direction, `offset` leaves a gap (or overlaps). Anchors move with their part through `translate`, `rotate`, `mirror`, `align`, `stack`, `attach` and patterns (a pattern's instances can't be addressed yet). Validation checks parts, anchor names (with "did you mean") and indices; `outlineRecipe` lists each component's anchors. The manual's [placement.md](docs/agent/references/placement.md#anchors-parts-that-connect) has a frame-and-wheels example.
 

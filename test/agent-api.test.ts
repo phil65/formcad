@@ -42,7 +42,7 @@ describe("warnings for what built but is most likely wrong", () => {
       ]),
     );
     expect(res.warnings).toEqual([
-      { stepId: "cut", op: "subtract", message: expect.stringContaining("removed nothing") },
+      { stepId: "cut", op: "subtract", message: expect.stringContaining("removed nothing"), kind: "step" },
     ]);
     expect(res.summary).toContain('step "cut" (subtract): removed nothing');
   });
@@ -504,7 +504,7 @@ describe("through cuts in hollow parts, and wrapped values", () => {
   test("a hole or pocket without depth through two walls warns, with the depths for one or all", () => {
     const { res, out } = build(hollow([{ op: "hole", id: "h", target: "open", face: "front", at: [0, 5], diameter: 3 }]));
     expect(res.warnings).toEqual([
-      { stepId: "h", op: "hole", message: expect.stringContaining("goes through 2 walls") },
+      { stepId: "h", op: "hole", message: expect.stringContaining("goes through 2 walls"), kind: "step" },
     ]);
     expect(res.warnings[0].message).toContain("`depth: 1.5`");
     expect(res.warnings[0].message).toContain("`depth: 30.5`");

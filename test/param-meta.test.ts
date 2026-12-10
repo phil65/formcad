@@ -65,7 +65,7 @@ describe("builds with ranges", () => {
   test("an override outside the range builds, with a warning from params", () => {
     using res = runRecipe(tray({ w: { min: 10, max: 80 } }), { paramOverrides: { w: 100 } });
     expect(res.warnings).toEqual([
-      { stepId: "params", op: "params", message: "w = 100 is above its max 80: the design is not meant for it" },
+      { stepId: "params", op: "params", message: "w = 100 is above its max 80: the design is not meant for it", kind: "params" },
     ]);
     expect(res.summary).toContain("  - params: w = 100 is above its max 80");
   });

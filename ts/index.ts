@@ -147,6 +147,7 @@ export {
   type RecipeResult,
   type RecipeStep,
   type RecipeWarning,
+  formatWarnings,
   resolveParams,
   type RunRecipeAsyncOptions,
   type RecipeStepCommon,

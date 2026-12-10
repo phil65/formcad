@@ -17,6 +17,7 @@ import {
   applyRecipePatches,
   type CadRecipe,
   collectRecipeAssets,
+  formatWarnings,
   RecipeCache,
   type RecipePatch,
   runRecipe,
@@ -996,16 +997,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               base: res,
             });
 
-            // The summaries once, then only what they don't say (no JSON copy of them)
+            // The recipe's own numbers that don't hold come first, above everything (the plan
+            // is off: the most telling); then the summaries once, and only what they don't say
+            const misses = res.warnings.filter((w) => w.kind === "expect");
+            const others = res.warnings.filter((w) => w.kind !== "expect");
             const lines = [
+              ...(misses.length > 0 ? [formatWarnings(misses), ""] : []),
               summary,
-              ...(res.warnings.length > 0
-                ? [
-                    "",
-                    "Warnings (built, but most likely not what the recipe means):",
-                    ...res.warnings.map((w) => `  - step "${w.stepId}" (${w.op}): ${w.message}`),
-                  ]
-                : []),
+              ...(others.length > 0 ? ["", formatWarnings(others)] : []),
               ...(res.stepTrace ? ["", formatStepTrace(res.stepTrace)] : []),
               "",
               analysis.summary,

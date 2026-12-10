@@ -150,7 +150,7 @@ An output is named by its id in `outputs` (or the last step's id), unless a name
 
 ## Expected numbers in the recipe
 
-Write the numbers of the plan into the recipe: `expect` on a step says what its body should measure, and the build checks it every time. A mismatch is a warning like the others (`step "part" (union): expected 1 solid, got 2`).
+Write the numbers of the plan into the recipe: `expect` on a step says what its body should measure, and the build checks it every time. A mismatch is a warning of its own kind (`kind: "expect"`), listed first under `Expectations not met (the recipe's own numbers)` (`step "part" (union): expected 1 solid, got 2`); MCP `build_recipe` puts it above everything else. Your plan and the part disagree: find out which is wrong before you go on.
 
 ```json recipe size=60x40x18
 {

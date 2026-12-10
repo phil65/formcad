@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- An `expect` that doesn't hold is told apart from the other warnings: `RecipeWarning` has a `kind` (`"expect"`, `"step"`, `"params"`), the summary lists the misses first under `Expectations not met (the recipe's own numbers)`, and MCP `build_recipe` puts them above everything else. `formatWarnings()` formats a list of warnings that way.
+
 ## [0.14.0] - 2026-12-10
 
 ### Added

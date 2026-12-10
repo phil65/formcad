@@ -139,7 +139,7 @@ Every build validates the recipe first: an unknown `op`, a misspelled field or a
 
 ## Warnings: built, but most likely wrong
 
-The build succeeds and the summary ends with `Warnings (built, but most likely not what the recipe means)`, one line per step (`RecipeResult.warnings` in the API). Fix them like errors.
+The build succeeds and the summary ends with `Warnings (built, but most likely not what the recipe means)`, one line per step (`RecipeResult.warnings` in the API, `kind: "step"`). Fix them like errors. A step whose `expect` doesn't hold is listed before them, under `Expectations not met (the recipe's own numbers)` (`kind: "expect"`); a param outside its range is `kind: "params"`.
 
 | Warning | What happened | Fix |
 | --- | --- | --- |

@@ -1438,6 +1438,12 @@ export interface RecipeWarning {
   stepId: string;
   op: string;
   message: string;
+  /**
+   * `expect`: the step's own `expect` doesn't hold (the plan's numbers, so the most telling);
+   * `step`: the build's own check (a cut that removed nothing, bodies that don't touch);
+   * `params`: a param outside its range (`stepId` and `op` are `"params"`).
+   */
+  kind: "expect" | "step" | "params";
 }
 
 /** What one step made (`runRecipe(recipe, { trace: true })`): one entry per step, in step order. */
@@ -2027,6 +2033,23 @@ export function yieldToEventLoop(): Promise<void> {
  * disposes what it built.
  */
 /**
+ * A build's warnings for its summary: the recipe's own `expect` misses first, in a section of
+ * their own (the plan's numbers don't hold: the most telling), then the other warnings.
+ */
+export function formatWarnings(warnings: readonly RecipeWarning[]): string {
+  const line = (w: RecipeWarning) =>
+    w.kind === "params" ? `  - params: ${w.message}` : `  - step "${w.stepId}" (${w.op}): ${w.message}`;
+  const misses = warnings.filter((w) => w.kind === "expect");
+  const others = warnings.filter((w) => w.kind !== "expect");
+  return [
+    misses.length ? `Expectations not met (the recipe's own numbers):\n${misses.map(line).join("\n")}` : "",
+    others.length ? `Warnings (built, but most likely not what the recipe means):\n${others.map(line).join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
  * Overrides outside their param's range (`paramMeta`), or fractional for an integer param: the
  * recipe still builds (a host may explore past the range), with a warning from `params`.
  */
@@ -2047,7 +2070,9 @@ function paramRangeWarnings(
           : m.integer && !Number.isInteger(value)
             ? `${name} = ${value} is not a whole number (an integer param)`
             : undefined;
-    if (message) out.push({ stepId: "params", op: "params", message: `${message}: the design is not meant for it` });
+    if (message) {
+      out.push({ stepId: "params", op: "params", message: `${message}: the design is not meant for it`, kind: "params" });
+    }
   }
   return out;
 }
@@ -2111,9 +2136,13 @@ function* evaluateRecipe(
     bodies?: number,
   ) => {
     // Checked on every build, not cached: changing `expect` does not rebuild the body
-    if (step.expect) stepWarnings.push(...checkExpect(step.expect, measure(), params));
     for (const message of stepWarnings) {
-      warnings.push({ stepId: step.id, op: step.op, message });
+      warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });
+    }
+    if (step.expect) {
+      const misses = checkExpect(step.expect, measure(), params);
+      for (const message of misses) warnings.push({ stepId: step.id, op: step.op, message, kind: "expect" });
+      stepWarnings.push(...misses);
     }
     if (trace) {
       const m = measure();
@@ -2971,10 +3000,7 @@ function* evaluateRecipe(
       groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
     }
     const scene = summarizeScene(outputs, { tree });
-    const summary =
-      warnings.length > 0
-        ? `${scene}\n\nWarnings (built, but most likely not what the recipe means):\n${warnings.map((w) => (w.op === "params" ? `  - params: ${w.message}` : `  - step "${w.stepId}" (${w.op}): ${w.message}`)).join("\n")}`
-        : scene;
+    const summary = [scene, formatWarnings(warnings)].filter(Boolean).join("\n\n");
 
     const dispose = () => {
       for (const s of owned) s.dispose();

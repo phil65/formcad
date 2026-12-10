@@ -1,5 +1,6 @@
 import {
   AcpClient,
+  applyUsageUpdate,
   approveAllPermissions,
   createByokTransport,
   createHttpSseTransport,
@@ -230,9 +231,15 @@ export function mountAiDrawer({
   /** The session's ACP config options (`configOptions`), as the agent last reported them. */
   let configOptions = [];
   let unsubConfigUpdates = null;
-  /** The last turn's tokens and the agent's last `usage_update` (context fill, session cost). */
+  /**
+   * The last turn's tokens and the agent's `usage_update`s folded together (each one is a patch:
+   * context fill, window, session cost; a value the agent cleared or never sent is `null`).
+   */
   let lastTurnTokens = "";
   let sessionContext = null;
+  /** The agent's quota snapshot (`quota/status`, replaced by each `quota/status_update`). */
+  let quota = null;
+  let unsubQuota = null;
   /** Counts option changes: only the newest one's reply is applied. */
   let optionChangeSeq = 0;
   let optionChangePending = false;
@@ -580,20 +587,69 @@ export function mountAiDrawer({
     return currency === "USD" ? `$${digits}` : `${digits} ${currency}`;
   }
 
-  /** Composer line: last turn's tokens · context used / window · session cost. */
+  function formatAmount(value, unit) {
+    if (unit && /^[A-Z]{3}$/.test(unit)) return formatCost({ amount: value, currency: unit });
+    const n = Number.isInteger(value) ? String(value) : value.toFixed(2);
+    return unit ? `${n} ${unit}` : n;
+  }
+
+  /** One meter as text: "42% used", "71.3% used, $14.35 left", "3 of 1000 requests". */
+  function describeMeter(m) {
+    const left = m.remaining != null ? `${formatAmount(m.remaining, m.unit)} left` : "";
+    if (m.usedPercent != null) return [`${+m.usedPercent.toFixed(1)}% used`, left].filter(Boolean).join(", ");
+    if (left) return left;
+    if (m.used != null && m.limit != null) return `${formatAmount(m.used, m.unit)} of ${formatAmount(m.limit, m.unit)}`;
+    if (m.used != null) return `${formatAmount(m.used, m.unit)} used`;
+    return "";
+  }
+
+  /** Short quota summary: an exhausted pool, else the most used meter. */
+  function quotaSummary(pools) {
+    const exhausted = pools.find((p) => p.state === "exhausted");
+    if (exhausted) return `${exhausted.label ?? exhausted.poolId} exhausted`;
+    let best = null;
+    for (const pool of pools) {
+      for (const m of pool.meters ?? []) {
+        if (m.usedPercent != null && (!best || m.usedPercent > best.meter.usedPercent)) best = { pool, meter: m };
+      }
+    }
+    if (best) return `${best.pool.label ?? best.pool.poolId} ${Math.round(best.meter.usedPercent)}%`;
+    const left = pools.flatMap((p) => (p.meters ?? []).map((m) => ({ p, m }))).find(({ m }) => m.remaining != null);
+    return left ? `${left.p.label ?? left.p.poolId}: ${formatAmount(left.m.remaining, left.m.unit)} left` : "";
+  }
+
+  /** Composer line: last turn's tokens · context used / window · session cost · quota. */
   function renderUsageLabel() {
     const parts = [];
+    const titles = [];
     if (lastTurnTokens) parts.push(lastTurnTokens);
-    if (sessionContext) {
-      parts.push(`${formatTokenCount(sessionContext.used)} / ${formatTokenCount(sessionContext.size)} ctx`);
-      if (sessionContext.cost) parts.push(formatCost(sessionContext.cost));
+    const used = sessionContext?.used ?? null;
+    const size = sessionContext?.size ?? null;
+    if (used != null && size != null) {
+      parts.push(`${formatTokenCount(used)} / ${formatTokenCount(size)} ctx`);
+      titles.push(`Context: ${used} of ${size} tokens`);
+    } else if (used != null) {
+      parts.push(`${formatTokenCount(used)} ctx`);
+      titles.push(`Context: ${used} tokens (window unknown)`);
+    }
+    if (sessionContext?.cost) {
+      parts.push(formatCost(sessionContext.cost));
+      titles.push(`Session cost so far: ${formatCost(sessionContext.cost)}`);
+    }
+    const pools = quota?.pools ?? [];
+    const summary = pools.length ? quotaSummary(pools) : "";
+    if (summary) {
+      parts.push(summary);
+      for (const pool of pools) {
+        const name = pool.label ?? pool.poolId;
+        const meters = (pool.meters ?? []).map((m) => `${m.label ?? m.meterId}: ${describeMeter(m)}`).filter(Boolean);
+        const state = pool.state && pool.state !== "available" ? ` (${pool.state})` : "";
+        const detail = meters.length ? meters.join("; ") : (pool.description ?? "");
+        titles.push(`${name}${state}${detail ? ` — ${detail}` : ""}`);
+      }
     }
     usageLabel.textContent = parts.join(" · ");
-    usageLabel.title = sessionContext
-      ? `Context: ${sessionContext.used} of ${sessionContext.size} tokens${
-          sessionContext.cost ? `; session cost so far: ${formatCost(sessionContext.cost)}` : ""
-        }`
-      : "";
+    usageLabel.title = titles.join("\n");
   }
 
   function setConfigOptions(next) {
@@ -650,6 +706,9 @@ export function mountAiDrawer({
     configOptions = [];
     lastTurnTokens = "";
     sessionContext = null;
+    unsubQuota?.();
+    unsubQuota = null;
+    quota = null;
     renderUsageLabel();
     optionChangeSeq += 1;
     optionChangePending = false;
@@ -766,7 +825,7 @@ export function mountAiDrawer({
       if (update?.sessionUpdate === "config_option_update") {
         setConfigOptions(update.configOptions);
       } else if (update?.sessionUpdate === "usage_update") {
-        sessionContext = { used: update.used, size: update.size, cost: update.cost ?? null };
+        sessionContext = applyUsageUpdate(sessionContext, update);
         renderUsageLabel();
       }
     });
@@ -774,6 +833,15 @@ export function mountAiDrawer({
     let res;
     try {
       await acp.initialize();
+      if (acp.supportsQuota) {
+        // Quota is per connection: each snapshot (the answer and every update) replaces the last.
+        unsubQuota = acp.onQuotaStatus((snapshot) => {
+          if (acp !== client) return;
+          quota = snapshot;
+          renderUsageLabel();
+        });
+        acp.quotaStatus().catch(() => {}); // Unknown quota: nothing to show
+      }
       // Bridge: the folder the bridge runs the agent in; elsewhere no local folder applies.
       const cwd = mode === "bridge" ? await bridgeSessionCwd(bridgeUrl) : "/";
       // Reset meanwhile: don't open a session nobody will use.

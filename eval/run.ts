@@ -43,6 +43,7 @@ const { values: opts } = parseArgs({
     temperature: { type: "string", default: "0.2" },
     "max-tool-calls": { type: "string", default: "40" },
     timeout: { type: "string", default: "900" },
+    "no-debrief": { type: "boolean", default: false },
   },
 });
 
@@ -57,6 +58,26 @@ const MAX_TOOL_CALLS = Number(opts["max-tool-calls"]);
 const TIMEOUT_S = Number(opts.timeout);
 const MAX_COST = Number(opts["max-cost"]);
 const OUT = path.join(import.meta.dir, "results", opts.label as string);
+const DEBRIEF = !opts["no-debrief"];
+const DEBRIEF_TIMEOUT_S = 300;
+
+/**
+ * One more user turn after the task, in the same session: the agent's own account of the friction.
+ * The agent learns of it only here (not in the system prompt or the task). Not graded: the grade
+ * is the final state before it, and its tool calls are refused. Self-reports are leads, to be
+ * checked against the log.
+ */
+const DEBRIEF_PROMPT = [
+  "The task is over; nothing you say now changes the grade, and no more tool calls will run. A short debrief about the tools, not about your result:",
+  "",
+  "1. What got in your way most, ranked? For each, name the tool call or the message it gave.",
+  "2. What did you work around, and how?",
+  "3. What did you look for in the manual and not find (which section or op)?",
+  "4. Which tool, option or feature would have saved you the most steps?",
+  "5. What would you do differently next time?",
+  "",
+  "No praise, only friction; say \"nothing\" where nothing applies. Answer in text, without tool calls.",
+].join("\n");
 
 // ---------------------------------------------------------------------------------------------
 // The agent's tools: formcad's MCP tools plus the manual, as a skill host would offer it.
@@ -112,7 +133,7 @@ async function chat(messages: Message[], tools: unknown[]) {
       body: JSON.stringify({
         model: MODEL,
         messages,
-        tools,
+        ...(tools.length ? { tools } : {}),
         temperature: Number(opts.temperature),
         usage: { include: true },
       }),
@@ -166,6 +187,8 @@ interface TaskResult {
   seconds: number;
   /** The task's profile of the final recipe (`EvalTask.profile`), when it has one. */
   profile?: Record<string, unknown>;
+  /** The agent's answer to the debrief turn (not graded; its time and tokens are not in the totals above). */
+  debrief?: string;
 }
 
 function errorCode(text: string) {
@@ -193,6 +216,9 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
   let toolCallCount = 0;
   // The tool budget holds per user turn: the count when the current turn began
   let turnBase = 0;
+  // In the debrief no tool runs (the grade is the state before it)
+  let debriefing = false;
+  let endedAt: number | undefined;
 
   /** Counts a finished tools/call: tool, manual reads, builds and their errors, the stored model. */
   function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number) {
@@ -237,7 +263,8 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       name,
       args,
       isError,
-      text: name === "read_manual" ? `(${text.length} chars)` : text.slice(0, 6000),
+      // manual text only counted, but an error kept (the friction log)
+      text: name === "read_manual" && !isError ? `(${text.length} chars)` : text.slice(0, 6000),
       ...(paramCheck ? { paramCheck } : {}),
       ...(warnings ? { warnings } : {}),
       ...(geometry ? { geometry } : {}),
@@ -266,6 +293,10 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       if (req.method !== "tools/call") return handler.handleRequest(req as never) as never;
       const params = (req.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
       const name = String(params.name);
+      if (debriefing) {
+        record({ type: "debrief-tool", name, args: params.arguments ?? {} });
+        return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "No tool calls in the debrief: answer in text." }], isError: true } };
+      }
       if (toolCallCount - turnBase >= maxToolCalls(task)) {
         return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true } };
       }
@@ -288,6 +319,15 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
     },
     beginTurn() {
       turnBase = toolCallCount;
+    },
+    /** From now on every tool call is refused (and logged as `debrief-tool`, not counted). */
+    beginDebrief() {
+      debriefing = true;
+      endedAt = performance.now();
+    },
+    /** When the task ended (the debrief began), for its time. */
+    get endedAt() {
+      return endedAt;
     },
     lastRecipe: () => lastRecipe,
   };
@@ -338,7 +378,21 @@ async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnT
     for (let calls = 0; calls < MAX_TURNS && (result.stopped as TaskResult["stopped"]) === "max-turns"; calls++, turn++) await llmCall();
     record({ type: "turn-end", userTurn, recipe: server.lastRecipe() ?? null });
     // llmCall set it (TypeScript still sees the "max-turns" assigned above)
-    if ((result.stopped as TaskResult["stopped"]) !== "done") return;
+    if ((result.stopped as TaskResult["stopped"]) !== "done") break;
+  }
+  if (DEBRIEF && (result.stopped as TaskResult["stopped"]) !== "error") {
+    // One call without tools: the model can only answer in text
+    server.beginDebrief();
+    messages.push({ role: "user", content: DEBRIEF_PROMPT });
+    record({ type: "user", debrief: true, content: DEBRIEF_PROMPT });
+    try {
+      const res = await chat(messages, []);
+      const msg = res.choices[0].message;
+      result.debrief = String(msg.content ?? "");
+      record({ type: "debrief", content: msg.content, usage: res.usage });
+    } catch (e) {
+      record({ type: "debrief", error: String((e as Error).message ?? e) });
+    }
   }
 
   /** One LLM call and the tool calls it asks for; sets `result.stopped` when the turn ends. */
@@ -479,6 +533,22 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       record({ type: "turn-end", userTurn, recipe: server.lastRecipe() ?? null });
       if (result.stopped !== "done") break;
     }
+    if (DEBRIEF) {
+      server.beginDebrief();
+      record({ type: "user", debrief: true, content: DEBRIEF_PROMPT });
+      timer = setTimeout(() => {
+        if (sessionId) void client.cancel(sessionId);
+      }, DEBRIEF_TIMEOUT_S * 1000);
+      try {
+        const turn = await client.prompt(sessionId, DEBRIEF_PROMPT);
+        result.debrief = turn.text;
+        record({ type: "debrief", content: turn.text, stopReason: turn.stopReason, usage: turn.usage });
+      } catch (e) {
+        record({ type: "debrief", error: String((e as Error).message ?? e) });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
   } catch (e) {
     if (result.stopped === "max-turns") {
       result.stopped = "error";
@@ -525,7 +595,7 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
     result.stopped = "error";
     result.error = String((e as Error).message ?? e);
   }
-  result.seconds = Math.round((performance.now() - started) / 100) / 10;
+  result.seconds = Math.round(((server.endedAt ?? performance.now()) - started) / 100) / 10;
 
   const lastRecipe = server.lastRecipe();
   let checks: Check[];
@@ -575,6 +645,9 @@ function report(results: TaskResult[]) {
   for (const r of results) {
     if (r.profile) {
       lines.push(`## ${r.id}: profile of the final recipe`, "", ...Object.entries(r.profile).map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join(", ") || "none" : String(v)}`), "");
+    }
+    if (r.debrief) {
+      lines.push(`## ${r.id}: debrief (the agent's own account, not graded)`, "", ...r.debrief.trim().split("\n").map((l) => `> ${l}`), "");
     }
     if (r.failedChecks.length || r.error) {
       lines.push(`## ${r.id}: failed checks`, "");

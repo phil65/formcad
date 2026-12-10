@@ -14,9 +14,9 @@ const tasks = only ? only.split(",") : fs.readdirSync(dir).filter((f) => f.endsW
 /** What a tool call asked for, in one line. */
 function asked(name: string, args: Record<string, unknown>) {
   if (name === "build_recipe") {
-    const patches = args.patches as { op?: string; step?: { id?: string }; stepId?: string }[] | undefined;
+    const patches = args.patches as { kind?: string; step?: { id?: string }; stepId?: string }[] | undefined;
     const what = patches
-      ? `patches: ${patches.map((p) => `${p.op}${p.step?.id ? ` ${p.step.id}` : p.stepId ? ` ${p.stepId}` : ""}`).join(", ")}`
+      ? `patches: ${patches.map((p) => `${p.kind}${p.step?.id ? ` ${p.step.id}` : p.stepId ? ` ${p.stepId}` : ""}`).join(", ")}`
       : args.recipe && typeof args.recipe === "object"
         ? `recipe (${((args.recipe as { steps?: unknown[] }).steps ?? []).length} steps)`
         : typeof args.recipe === "string"
@@ -65,4 +65,8 @@ for (const task of tasks) {
   console.log(`  ${n} tool calls, ${builds} builds; errors: ${Object.entries(errors).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
   const final = entries.find((e) => e.type === "assistant" && e.userTurn === Math.max(...entries.filter((x) => x.type === "assistant").map((x) => x.userTurn ?? 0)));
   if (final?.content) console.log(`  -- final answer\n${indent(String(final.content))}`);
+  const refused = entries.filter((e) => e.type === "debrief-tool");
+  if (refused.length) console.log(`  -- debrief: ${refused.length} tool calls refused (${refused.map((e) => e.name).join(", ")})`);
+  const debrief = entries.find((e) => e.type === "debrief");
+  if (debrief) console.log(`  -- debrief\n${indent(String(debrief.content ?? debrief.error))}`);
 }

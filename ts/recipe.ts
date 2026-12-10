@@ -3554,7 +3554,14 @@ function* evaluateRecipe(
       const [node] = publishAsm([g], bodies);
       groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
     }
-    warnings.push(...runChecks(recipe.checks, params, (id) => (isGroup(id) ? asmSolids(groups[id]) : [solids[id]])));
+    warnings.push(
+      ...runChecks(recipe.checks, params, (id) => {
+        if (isGroup(id)) return asmSolids(groups[id]);
+        if (Object.hasOwn(solids, id)) return [solids[id]];
+        // Validation refuses it; a build with `validate: false` gets here
+        throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
+      }),
+    );
     const scene = summarizeScene(outputs, { tree });
     const summary = [scene, formatWarnings(warnings)].filter(Boolean).join("\n\n");
 

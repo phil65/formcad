@@ -13,7 +13,7 @@
  * The first suite (six from-scratch tasks) is in tasks-v1.ts.
  */
 import fs from "node:fs";
-import { type CadRecipe, checkGeometry, checkParams, type OutputNode, opInfo, runRecipe, type Solid } from "../ts/index.js";
+import { type CadRecipe, checkGeometry, checkParams, type OutputNode, opInfo, outlineRecipe, runRecipe, type Solid } from "../ts/index.js";
 import {
   allApart,
   apart,
@@ -683,6 +683,8 @@ const invent: EvalTask = {
     const p = inventProfile(recipe);
     // The build at the given values: it, its geometry and the recipe's own numbers
     let res: ReturnType<typeof runRecipe> | undefined;
+    // Body name -> the top-level outputs it belongs to (to read the param check's `unchanged`)
+    const outputsOfName = new Map<string, Set<string>>();
     try {
       res = runRecipe(recipe);
       checks.push({ name: "builds", pass: true });
@@ -691,6 +693,12 @@ const invent: EvalTask = {
     }
     if (res) {
       try {
+        for (const node of res.tree) {
+          for (const i of bodyIndices(node)) {
+            const name = res.outputs[i].name;
+            outputsOfName.set(name, (outputsOfName.get(name) ?? new Set()).add(node.id));
+          }
+        }
         const geo = checkGeometry(res.outputs, { tree: res.tree });
         checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
         checks.push({
@@ -721,11 +729,37 @@ const invent: EvalTask = {
         checks.push({ name: "param check runs", pass: false, detail: String((e as Error).message ?? e) });
       }
       if (pc) {
+        // formcad 0.27 reports an output as `unchanged` ("a plain number that should be an
+        // expression") whenever it stays put while others move, also when none of the params the
+        // variant changed reaches it (a pin that follows only ranged params, in the "other params
+        // +20%" variant). Such an issue is left out here when the outline proves it: no changed
+        // param reaches the output.
+        const reach = new Map<string, Set<string>>();
+        const reaches = (param: string) => {
+          let r = reach.get(param);
+          if (!r) {
+            r = new Set(outlineRecipe(recipe, { focus: param }).focus?.affectsOutputs ?? []);
+            reach.set(param, r);
+          }
+          return r;
+        };
         for (const v of pc.variants) {
+          const changed = Object.keys(v.values);
+          const spurious = (i: { kind: string; message: string }) => {
+            if (i.kind !== "unchanged") return false;
+            const name = /^"([^"]*)"/.exec(i.message)?.[1];
+            const outs = name === undefined ? undefined : outputsOfName.get(name);
+            return Boolean(outs) && [...(outs as Set<string>)].every((o) => changed.every((p) => !reaches(p).has(o)));
+          };
+          const real = v.issues.filter((i) => !spurious(i));
+          const left = v.issues.length - real.length;
           checks.push({
             name: `param check ${v.name}: no issues`,
-            pass: v.issues.length === 0,
-            detail: v.issues.length ? v.issues.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ") : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
+            pass: real.length === 0,
+            detail: [
+              real.length ? real.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ") : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
+              left ? `(${left} "unchanged" left out: no changed param reaches that output)` : "",
+            ].filter(Boolean).join(" "),
           });
         }
       }

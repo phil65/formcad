@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) built; the rest open.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -25,35 +25,57 @@ on everything.
 
 ## Steps
 
-### 1. Parameter ranges (built, unreleased)
+### 1. Parameter ranges (released in 0.14.0)
 
 `paramMeta: { w: { min, max, step, integer, label, group } }`: what a part allows. Validated;
 the param check builds at every `min` and every `max`; the outline shows them; hosts make
 sliders of them (the playground does; contexter next). This is the interface's first half: what
 may be set, within which limits.
 
-### 2. Components: a recipe file as an op
+### 2. Components: parts defined in the recipe, used by `use`
+
+As in the backlog: a recipe defines components, and a `use` step builds one with its params.
 
 ```json
-{ "op": "component", "id": "wheelL", "file": "wheel.cad.json", "params": { "d": "wheel_d" } }
+{
+  "params": { "wheelD": 40 },
+  "components": {
+    "wheel": {
+      "params": { "d": 40, "w": 12 },
+      "paramMeta": { "d": { "min": 20, "max": 80 } },
+      "steps": [
+        { "op": "cylinder", "id": "tyre", "radius": "d / 2", "height": "w" },
+        { "op": "cylinder", "id": "hub", "radius": "d / 4", "height": "w + 2" }
+      ],
+      "outputs": ["tyre", "hub"]
+    }
+  },
+  "steps": [
+    { "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": "wheelD" } },
+    { "op": "patternLinear", "id": "leftWheels", "target": "wheelFL", "count": 2, "step": [60, 0, 0] }
+  ]
+}
 ```
 
-Builds the other recipe with the given params (expressions over the outer params) and gives
-its outputs as one body or group under `id`.
+- A component is a recipe without `components` of its own (first stage: no nesting): `params`,
+  `paramMeta`, `steps`, `outputs`. One output gives a body, several a group (with their names).
+- `use` sets the component's plain params with expressions over the outer params; unset params
+  keep their defaults; a value outside the component's range is the usual range warning.
+- Cache: a component build is keyed by the component's text and its resolved params, so four
+  identical wheels build once and come back as instances (as patterns of groups do now).
+- Errors and warnings name both: `Step "wheelFL" (use wheel): Step "hub" (cylinder): ...`.
+- Outline, trace, param check: a `use` is one line (the component and its params); `outline`
+  of a component shows its own steps; the param check varies the outer params (the
+  component's own ranges are checked when it is built on its own).
 
-Open questions:
-- **Files:** resolved beside the recipe, as `importStep` assets are; hosts hand them in as
-  assets (contexter: the VFS). No URLs.
-- **Cycles:** a component that includes itself, directly or further down: a validation error
-  naming the chain.
-- **Params:** only the component's plain params can be set; a value outside its range is the
-  same warning as an override. Unset params keep the component's defaults.
-- **Cache key:** the component file's text plus the resolved params; the inner steps cache as
-  they do now.
-- **Outputs:** one output gives a body, several a group (with the component's names).
-- **Errors:** an inner failure names both: `Step "wheelL" (component wheel.cad.json): Step "rim"
-  (fillet): ...`.
-- **Outline and trace:** the component is one line; `--focus` on it lists the params it takes.
+Second stage, once the first has proved itself: components from other files (`"component":
+"./wheel.cad.json"`), resolved beside the recipe as `importStep` assets are, handed in by hosts
+(contexter: the VFS); a cycle is an error naming the chain.
+
+Open questions for the owner:
+- `use` as the op name (backlog) or `component`?
+- First stage without nesting (a component can't `use` another), or nesting from the start?
+- Patterns of a `use` (a group): separate instances, as `patternLinear` of a group does now?
 
 ### 3. Anchors: named points to attach by
 
@@ -80,10 +102,17 @@ existing `align`/`stack` merge into this.
 `{ "clearance": ["lid", "case"], "min": 0.2 }`, `{ "touching": ["wheel", "axle"] }`. contexter's
 `cad clearance` and formcad's `checkInterference` already measure it.
 
-### 5. Generators: code that writes steps
+### 5. Bounded control in JSON: `when` and `repeat`
 
-For what JSON can't express well: an involute gear, a grid of a computed count, threads per
-standard. A generator is a TypeScript function with a typed parameter schema that returns
+From the backlog, before code: `when: "<expr>"` on a step skips it when the expression is <= 0
+(an optional lid, mounting ears), with clear rules for steps that refer to a skipped one;
+`repeat` with a computed, capped count binds `$i` (and `$t` from 0 to 1) for ribs and vents
+that follow a size. Both keep a recipe data, not a program. Open: what a reference to a skipped
+step means (an error, or the step falls out of a `union`), and `repeat`'s cap.
+
+### 6. Generators: code that writes steps
+
+For what JSON can't express even with `repeat`: an involute gear, threads per standard. A generator is a TypeScript function with a typed parameter schema that returns
 recipe steps (or a component): `{ "op": "generate", "id": "g", "kind": "gear", "params": { "module": 1, "teeth": 24 } }`.
 The steps it produces are visible (outline, trace) and cached by the generator's params.
 

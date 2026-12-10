@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -32,7 +32,7 @@ the param check builds at every `min` and every `max`; the outline shows them; h
 sliders of them (the playground does; contexter next). This is the interface's first half: what
 may be set, within which limits.
 
-### 2. Components: parts defined in the recipe, used by `use` (built, unreleased)
+### 2. Components: parts defined in the recipe, used by `use` (released in 0.17.0)
 
 As in the backlog: a recipe defines components, and a `use` step builds one with its params.
 
@@ -111,7 +111,7 @@ Decided while building (2026-12-10), beyond the list above:
 - Not done yet: the outline of a component's own steps (the outline lists components briefly),
   MCP patches that edit a component (the recipe has to be sent again), components from files.
 
-### 3. Anchors: named points to attach by
+### 3. Anchors: named points to attach by (built, unreleased)
 
 Decided (owner, 2026-12-10). A component declares anchors: named points with a direction, as
 expressions over its own params, so they follow a size change. An `attach` step places a part
@@ -153,6 +153,30 @@ by one of its anchors onto another part's anchor.
 - **`align` and `stack` stay** for quick placement by bounding boxes.
 - Later: attaching to an anchor of one instance of a pattern (`wheels[3].hub`); anchors on plain
   steps; showing anchors in the outline and the viewer; exploding along anchor directions.
+
+Decided while building (2026-12-10), beyond the list above:
+- `spin` turns by the right-hand rule about the `to` anchor's `dir` (thumb pointing out of the
+  part attached to, towards the attached part).
+- `x` counts only across `dir`: it is made square to `dir` when the part is built. With `x` on
+  only one of the two anchors it is ignored (the smallest turn), with a step warning.
+- Where the smallest turn is a half turn (the two `dir`s already point the same way), it turns
+  about the world axis least along `dir`, made square to it: the same result every build.
+- An anchor with several points needs its index (`axle` of 2 is an error naming `axle[1]` to
+  `axle[2]`); one of one point also takes `name[1]`. Anchor names are identifiers.
+- Anchors are stored on the part's group in world coordinates and moved in `moveAsm` /
+  `mirrorAsm`, with every group below it (so a pattern's instances keep theirs). They are not in
+  the public output tree yet.
+- `mirror` without `keepOriginal` keeps the part with its anchors mirrored (points, `dir`, `x`);
+  with `keepOriginal` the result is a group of the two, not a part (attaching to it is an error).
+  A `group` of parts is not a part either.
+- Validation: an attached part counts as new bodies (as a `use` does), so several attaches of one
+  `use` can be output side by side. Moved groups (`translate`, ...) keep the old rule.
+- Attaching a part to itself is an error; `anchors` on the recipe itself is refused with a
+  message that says they belong on components.
+- An unknown part in `attach` gets a "did you mean" at validation (the general "references
+  unknown body" message does not, as before).
+- Cache: `attach` is a group step like `translate` of a group: not cached itself, keyed by its
+  fields and the keys of its two parts for the steps after it.
 
 ### 4. Checks between components
 

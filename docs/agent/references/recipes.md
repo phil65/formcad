@@ -64,10 +64,17 @@ What expressions support (and nothing else):
 | `+ - * /`, unary `-`/`+`, parentheses | units (`"10 mm"`, `"30 deg"`) |
 | `abs min max clamp(x, lo, hi) sqrt pow floor ceil round` | implicit multiplication (`"2w"`: write `"2 * w"`) |
 | `sind cosd tand asind acosd atand atan2d(y, x)`, in **degrees** | `sin cos tan` are in radians: `sin(30)` is sin of 30 rad |
-| `sin cos tan`, in radians; constants `PI`, `TAU`, `E` | `log`, comparisons, conditionals |
+| `sin cos tan`, in radians; constants `PI`, `TAU`, `E` | `log`, `%` |
+| comparisons `< <= > >= == !=`: 1 when true, 0 when false | chained comparisons (`a < b < c`: write `a < b and b < c`) |
+| `and`, `or`, `not`: 0 is false, anything else true; they give 1 or 0 | `&&`, `\|\|`, `!` |
+| `if(cond, a, b)`: `a` when `cond` is true, else `b` | `?:` |
 | parameter names (case-sensitive) | names of bodies or other fields |
 
 - `params` may use each other in any order: they are evaluated by dependency (`{"h": "w * 2", "w": 10}` works). A cycle (`{"a": "b", "b": "a"}`) is an error naming it.
+- Precedence, from tight to loose: unary `-`, `* /`, `+ -`, comparisons, `not`, `and`, `or`. `"w > 50 and not lid"` is `(w > 50) and (not lid)`; `"2 * (n > 3)"` is 2 or 0.
+- Comparisons treat two numbers as equal when they differ by less than a billionth of the larger (at least 1e-9): `"0.1 * 3 == 0.3"` is true, rounding in the arithmetic never decides one.
+- `if` evaluates only the branch it takes, and `and` / `or` stop once the result is known: `"if(n > 0, w / n, 0)"` is fine at `n = 0`. An unknown name is an error in either branch.
+- `and`, `or`, `not` and `if` are words of the language: no param may be called so.
 - Division by zero, an unknown name or a non-finite result is a `VALIDATION_ERROR` that names the expression.
 - Counts (`patternLinear` `count`, `patternCircular` `count`) are rounded to whole numbers.
 - **Plain numbers only** (no expressions): selector `tol`, the whole `sweep` `path` and `options`, `loft` `degree`, `screwSweep` `tolerance`, edge/face index lists and RGB colour arrays. Compute those yourself.

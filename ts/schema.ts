@@ -5,6 +5,7 @@
  */
 import { ValidationError } from "./errors.js";
 import { didYouMean, suggestName } from "./suggest.js";
+import { expressionNames, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import type { CadRecipe } from "./recipe.js";
 
 /** Current `CadRecipe` schema version. */
@@ -266,7 +267,7 @@ export const CAD_RECIPE_SCHEMA = {
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
-        "A number, or an arithmetic expression string over `params`: `+ - * /`, unary minus, parentheses; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Example: `\"width / 2 - wall\"`.",
+        "A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Examples: `\"width / 2 - wall\"`, `\"if(len > 80, 3, 2)\"`.",
     },
     stepExpect: {
       type: "object",
@@ -2640,6 +2641,22 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   return issues;
 }
 
+/** Param names the expressions can't read as names: the language's words, and `$` names. */
+function paramNameRules(params: unknown, base: string): RecipeValidationIssue[] {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return [];
+  const out: RecipeValidationIssue[] = [];
+  for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
+    if (RESERVED_NAMES.includes(name)) {
+      out.push({ path: `${base}.params.${name}`, message: `"${name}" is a word of the expression language (${RESERVED_NAMES.join(", ")}): name the param otherwise` });
+    } else if (name.startsWith("$")) {
+      out.push({ path: `${base}.params.${name}`, message: `Param names can't start with "$" (${REPEAT_NAMES.join(", ")} are bound by \`repeat\`)` });
+    }
+    const repeatName = expressionNames(value).find((n) => n.startsWith("$"));
+    if (repeatName) out.push({ path: `${base}.params.${name}`, message: `"${repeatName}" is only defined in a step with \`repeat\`` });
+  }
+  return out;
+}
+
 /** Steps that move or repeat a group when their `target` is one (their result is then a group). */
 const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set([
   "translate",
@@ -2982,6 +2999,7 @@ function stepsRules(
   errors.push(...attachRules(steps, base, components ?? new Map()));
   errors.push(...groups.issues);
   errors.push(...paramMetaRules(owner.params, owner.paramMeta, base));
+  errors.push(...paramNameRules(owner.params, base));
   if (Array.isArray(owner.outputs)) {
     for (let i = 0; i < owner.outputs.length; i++) {
       const outId = owner.outputs[i];

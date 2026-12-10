@@ -57,6 +57,7 @@ import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, parseAnchorRef } from "./schema.js";
 import { checkSides, checkTitle, evaluateCheck, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
+import { evalNumber, expressionNames, resolveParams } from "./expr.js";
 import { edgeDistance } from "./edge-distance.js";
 import { planeFromOriginNormal } from "./workplane.js";
 import type {
@@ -76,49 +77,23 @@ import type {
   Vec3,
 } from "./types.js";
 
+export { evalNumber, resolveParams };
+
 // -----------------------------------------------------------------------------
-// Safe arithmetic expression evaluator (for parametric JSON recipes)
+// Recipe numbers (the evaluator is in expr.ts)
 // -----------------------------------------------------------------------------
 
 /**
- * A number in a recipe: a plain number or an arithmetic expression over the recipe's parameters
- * (`"width / 2 - wall"`), with `+ - * / %`, parentheses, `PI`, and functions such as `min`, `max`,
- * `abs`, `sqrt`, `round`, `clamp` and the degree trigonometry `sind`, `cosd`, `atan2d`.
+ * A number in a recipe: a plain number or an expression over the recipe's parameters
+ * (`"width / 2 - wall"`), with `+ - * /`, parentheses, `PI`, functions such as `min`, `max`,
+ * `abs`, `sqrt`, `round`, `clamp` and the degree trigonometry `sind`, `cosd`, `atan2d`;
+ * comparisons (`<`, `==`, ...: 1 or 0), `and`, `or`, `not` and `if(cond, a, b)`.
  */
 export type NumExpr = number | string;
 /** A 2D point of `NumExpr`s. */
 export type Vec2Expr = readonly [NumExpr, NumExpr];
 /** A 3D point of `NumExpr`s. */
 export type Vec3Expr = readonly [NumExpr, NumExpr, NumExpr];
-
-const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
-  abs: Math.abs,
-  min: Math.min,
-  max: Math.max,
-  sin: Math.sin,
-  cos: Math.cos,
-  tan: Math.tan,
-  sqrt: Math.sqrt,
-  pow: Math.pow,
-  floor: Math.floor,
-  ceil: Math.ceil,
-  round: Math.round,
-  // Degrees: sin(30) means radians, the classic slip in a CAD file that is otherwise all degrees
-  sind: (deg) => Math.sin((deg * Math.PI) / 180),
-  cosd: (deg) => Math.cos((deg * Math.PI) / 180),
-  tand: (deg) => Math.tan((deg * Math.PI) / 180),
-  asind: (x) => (Math.asin(x) * 180) / Math.PI,
-  acosd: (x) => (Math.acos(x) * 180) / Math.PI,
-  atand: (x) => (Math.atan(x) * 180) / Math.PI,
-  atan2d: (y, x) => (Math.atan2(y, x) * 180) / Math.PI,
-  clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),
-};
-
-const MATH_CONSTS: Record<string, number> = {
-  PI: Math.PI,
-  TAU: Math.PI * 2,
-  E: Math.E,
-};
 
 /**
  * The 2D frame on a planar face: its origin is the world origin projected onto the face's plane,
@@ -572,208 +547,6 @@ function checkExpect(expect: StepExpect, m: Measured, params: Record<string, num
     out.push(`expected ${expect.solids} solid${expect.solids === 1 ? "" : "s"}, got ${m.solidCount}`);
   }
   return out;
-}
-
-/**
- * Evaluates the recipe's parameters in dependency order, so a parameter may refer to one
- * written after it (JSON objects from tools and models often come in any key order).
- * Overrides replace a parameter's expression; a cycle is a `ValidationError`.
- */
-export function resolveParams(
-  raw: Readonly<Record<string, NumExpr>>,
-  overrides: Readonly<Record<string, number>> = {},
-): Record<string, number> {
-  const params: Record<string, number> = {};
-  const state = new Map<string, "busy" | "done">();
-  const scope: Record<string, number> = new Proxy(params, {
-    has: (target, key) => typeof key === "string" && (Object.hasOwn(target, key) || Object.hasOwn(raw, key)),
-    get: (target, key) => {
-      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
-        resolve(key);
-      }
-      return Reflect.get(target, key);
-    },
-    getOwnPropertyDescriptor: (target, key) => {
-      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
-        resolve(key);
-      }
-      return Reflect.getOwnPropertyDescriptor(target, key);
-    },
-  });
-  const chain: string[] = [];
-  function resolve(key: string): void {
-    if (state.get(key) === "done") return;
-    if (state.get(key) === "busy") {
-      throw new ValidationError(
-        `Parameter cycle: ${[...chain.slice(chain.indexOf(key)), key].join(" -> ")}`,
-        { op: "params", hint: "A parameter cannot depend on itself, directly or through others." },
-      );
-    }
-    state.set(key, "busy");
-    chain.push(key);
-    params[key] = Object.hasOwn(overrides, key) ? overrides[key] : evalNumber(raw[key], scope);
-    chain.pop();
-    state.set(key, "done");
-  }
-  for (const key of Object.keys(raw)) resolve(key);
-  for (const [key, val] of Object.entries(overrides)) {
-    if (!Object.hasOwn(params, key)) params[key] = val;
-  }
-  return params;
-}
-
-/**
- * Evaluates a `NumExpr` with resolved `params` (see `resolveParams`). Throws `ValidationError`
- * for unknown names, bad syntax or a non-finite result.
- */
-export function evalNumber(expr: NumExpr, params: Record<string, number>): number {
-  if (typeof expr === "number") {
-    if (!Number.isFinite(expr)) {
-      throw new ValidationError(`Non-finite numeric value: ${expr}`, { op: "evalNumber" });
-    }
-    return expr;
-  }
-  const src = expr.trim();
-  if (!src) throw new ValidationError("Empty numeric expression", { op: "evalNumber" });
-  let pos = 0;
-
-  const skipWs = () => {
-    while (pos < src.length && /\s/.test(src[pos])) pos++;
-  };
-
-  const parseExpr = (): number => {
-    let val = parseTerm();
-    while (true) {
-      skipWs();
-      const ch = src[pos];
-      if (ch === "+") {
-        pos++;
-        val += parseTerm();
-      } else if (ch === "-") {
-        pos++;
-        val -= parseTerm();
-      } else {
-        break;
-      }
-    }
-    return val;
-  };
-
-  const parseTerm = (): number => {
-    let val = parseUnary();
-    while (true) {
-      skipWs();
-      const ch = src[pos];
-      if (ch === "*") {
-        pos++;
-        val *= parseUnary();
-      } else if (ch === "/") {
-        pos++;
-        const rhs = parseUnary();
-        if (rhs === 0) {
-          throw new ValidationError(`Division by zero in expression "${expr}"`, {
-            op: "evalNumber",
-          });
-        }
-        val /= rhs;
-      } else {
-        break;
-      }
-    }
-    return val;
-  };
-
-  const parseUnary = (): number => {
-    skipWs();
-    if (src[pos] === "+") {
-      pos++;
-      return parseUnary();
-    }
-    if (src[pos] === "-") {
-      pos++;
-      return -parseUnary();
-    }
-    return parsePrimary();
-  };
-
-  const parsePrimary = (): number => {
-    skipWs();
-    if (src[pos] === "(") {
-      pos++;
-      const v = parseExpr();
-      skipWs();
-      if (src[pos] !== ")") {
-        throw new ValidationError(`Expected ')' in expression "${expr}"`, { op: "evalNumber" });
-      }
-      pos++;
-      return v;
-    }
-    const numMatch = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(pos));
-    if (numMatch) {
-      pos += numMatch[0].length;
-      return Number(numMatch[0]);
-    }
-    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(pos));
-    if (idMatch) {
-      const name = idMatch[0];
-      pos += name.length;
-      skipWs();
-      if (src[pos] === "(") {
-        const fn = Object.hasOwn(MATH_FUNCS, name) ? MATH_FUNCS[name] : undefined;
-        if (!fn) {
-          throw new ValidationError(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, Object.keys(MATH_FUNCS))}`, {
-            op: "evalNumber",
-          });
-        }
-        pos++;
-        const args: number[] = [];
-        skipWs();
-        if (src[pos] !== ")") {
-          while (true) {
-            args.push(parseExpr());
-            skipWs();
-            if (src[pos] === ",") {
-              pos++;
-              continue;
-            }
-            break;
-          }
-        }
-        if (src[pos] !== ")") {
-          throw new ValidationError(`Expected ')' after ${name}(...) in "${expr}"`, {
-            op: "evalNumber",
-          });
-        }
-        pos++;
-        return fn(...args);
-      }
-      if (Object.hasOwn(params, name)) return params[name];
-      if (Object.hasOwn(MATH_CONSTS, name)) return MATH_CONSTS[name];
-      throw new ValidationError(
-        `Unknown parameter "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(params), ...Object.keys(MATH_CONSTS)])}`,
-        {
-          op: "evalNumber",
-        },
-      );
-    }
-    throw new ValidationError(`Unexpected token at ${pos} in expression "${expr}"`, {
-      op: "evalNumber",
-    });
-  };
-
-  const result = parseExpr();
-  skipWs();
-  if (pos !== src.length) {
-    throw new ValidationError(`Trailing characters at ${pos} in expression "${expr}"`, {
-      op: "evalNumber",
-    });
-  }
-  if (!Number.isFinite(result)) {
-    throw new ValidationError(`Expression "${expr}" evaluated to non-finite number`, {
-      op: "evalNumber",
-    });
-  }
-  return result;
 }
 
 function evalVec2(v: Vec2Expr, p: Record<string, number>): Vec2 {
@@ -1910,8 +1683,7 @@ export function stepDeltaBase(
 
 function collectUsedParams(value: unknown, params: Record<string, number>, out: Record<string, number>): void {
   if (typeof value === "string") {
-    for (const match of value.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-      const id = match[0];
+    for (const id of expressionNames(value)) {
       if (Object.hasOwn(params, id)) out[id] = params[id];
     }
   } else if (Array.isArray(value)) {

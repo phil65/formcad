@@ -49,9 +49,9 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | --- | --- |
 | `Unknown parameter "widht" in expression "widht / 2" (did you mean "width"?)` | Not in `params`, a typo or a case mismatch (the order of `params` does not matter) |
 | `Parameter cycle: a -> b -> a` | Params that depend on each other in a circle |
-| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) exist |
+| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) and if(cond, a, b) exist |
 | `Trailing characters at 3 in expression "10 mm"` | Units, `^`, implicit multiplication (`2w`) or another unsupported token |
-| `Division by zero in expression "w / n"` | A divisor param is 0 |
+| `Division by zero in expression "w / n"` | A divisor param is 0 (`"if(n > 0, w / n, 0)"` guards it) |
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |
 | `shell: thickness must be non-zero` | |
 | `rotate: axis must be a non-zero vector` | |

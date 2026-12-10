@@ -17,6 +17,64 @@ describe("parametric expression evaluator", () => {
     expect(() => evalNumber("foo + 1", {})).toThrow(/Unknown parameter/);
     expect(() => evalNumber("10 / 0", {})).toThrow(/Division by zero/);
   });
+
+  test("comparisons give 1 or 0, equal within rounding", () => {
+    const p = { a: 2, b: 3 };
+    expect([evalNumber("a < b", p), evalNumber("a < a", p), evalNumber("b < a", p)]).toEqual([1, 0, 0]);
+    expect([evalNumber("a <= a", p), evalNumber("b <= a", p)]).toEqual([1, 0]);
+    expect([evalNumber("b > a", p), evalNumber("a > a", p)]).toEqual([1, 0]);
+    expect([evalNumber("a >= a", p), evalNumber("a >= b", p)]).toEqual([1, 0]);
+    expect([evalNumber("a == 2", p), evalNumber("a != 2", p), evalNumber("a != b", p)]).toEqual([1, 0, 1]);
+    // arithmetic rounding doesn't decide a comparison
+    expect(evalNumber("0.1 * 3 == 0.3", {})).toBe(1);
+    expect(evalNumber("0.1 * 3 > 0.3", {})).toBe(0);
+    expect(evalNumber("0.1 * 3 <= 0.3", {})).toBe(1);
+    expect(() => evalNumber("a < b < 4", p)).toThrow(/don't chain/);
+  });
+
+  test("and, or, not: 0 is false, anything else true", () => {
+    const p = { on: 1, off: 0, two: 2 };
+    expect([evalNumber("on and two", p), evalNumber("on and off", p)]).toEqual([1, 0]);
+    expect([evalNumber("off or two", p), evalNumber("off or off", p)]).toEqual([1, 0]);
+    expect([evalNumber("not off", p), evalNumber("not two", p), evalNumber("not not two", p)]).toEqual([1, 0, 1]);
+    expect(evalNumber("-1 and 1", p)).toBe(1);
+    // words, not prefixes: a param may start with one
+    expect(evalNumber("order + notch + android", { order: 1, notch: 2, android: 3 })).toBe(6);
+    // and / or stop early: the other side is not evaluated
+    expect(evalNumber("off and 1 / off", p)).toBe(0);
+    expect(evalNumber("on or 1 / off", p)).toBe(1);
+  });
+
+  test("precedence: arithmetic, comparison, not, and, or", () => {
+    const p = { a: 1, b: 0, c: 1 };
+    expect(evalNumber("1 + 2 * 3 > 6", p)).toBe(1); // (1 + 6) > 6
+    expect(evalNumber("-2 < 1", p)).toBe(1);
+    expect(evalNumber("not 1 > 2", p)).toBe(1); // not (1 > 2)
+    expect(evalNumber("not a and b", p)).toBe(0); // (not a) and b
+    expect(evalNumber("a or b and 0", p)).toBe(1); // a or (b and 0)
+    expect(evalNumber("(a or b) and 0", p)).toBe(0);
+    expect(evalNumber("b and c or a", p)).toBe(1); // (b and c) or a
+    expect(evalNumber("2 * (a < c + 1)", p)).toBe(2);
+  });
+
+  test("if(cond, a, b) evaluates only the branch it takes", () => {
+    const p = { n: 0, w: 60 };
+    expect(evalNumber("if(w > 50, 3, 2)", p)).toBe(3);
+    expect(evalNumber("if(w > 80, 3, 2)", p)).toBe(2);
+    expect(evalNumber("if(n > 0, w / n, 0)", p)).toBe(0);
+    expect(evalNumber("1 + if(n, 10, 20) * 2", p)).toBe(41);
+    expect(() => evalNumber("if(n, 1)", p)).toThrow(/if\(cond, a, b\) takes 3 arguments, got 2/);
+    // an unknown name fails in the branch not taken too: the typo shows on the first build
+    expect(() => evalNumber("if(1, 2, widht)", { width: 1 })).toThrow(/Unknown parameter "widht".*did you mean "width"/);
+  });
+
+  test("the words of the language are no names; $ names only in a repeat", () => {
+    expect(() => evalNumber("and + 1", { and: 1 })).toThrow(/Unexpected "and"/);
+    expect(() => evalNumber("if + 1", {})).toThrow(/"if" .* is a function/);
+    expect(() => evalNumber("$i * 2", {})).toThrow(/"\$i" in expression "\$i \* 2" is only defined in a step with `repeat`/);
+    expect(() => evalNumber("$k", { $i: 0 })).toThrow(/Unknown name "\$k"/);
+    expect(evalNumber("$i * 10 + $n", { $i: 2, $n: 5 })).toBe(25);
+  });
 });
 
 describe("declarative JSON CAD recipes", () => {

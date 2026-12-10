@@ -7,6 +7,7 @@
  * without rebuilding by hand.
  */
 import { FormCadError, GeometryError, ValidationError } from "./errors.js";
+import { expressionNames } from "./expr.js";
 import {
   type CadRecipe,
   type NumExpr,
@@ -83,13 +84,12 @@ export interface ParamCheckResult {
   summary: string;
 }
 
-const IDENT = /[A-Za-z_][A-Za-z0-9_]*/g;
 const ANGLE_KEY = /deg$|angle/i;
 const COUNT_KEY = /^count\d*$/;
 
 function identifiers(expr: unknown, names: ReadonlySet<string>): string[] {
   if (typeof expr !== "string") return [];
-  return (expr.match(IDENT) ?? []).filter((id) => names.has(id));
+  return expressionNames(expr).filter((id) => names.has(id));
 }
 
 /** The parameters referenced in angle fields (`angleDeg`, ...) and in pattern counts, with the parameters they are computed from. */

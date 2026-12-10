@@ -4,6 +4,7 @@
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
 import { checkSides } from "./checks.js";
+import { expressionNames } from "./expr.js";
 import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep } from "./recipe.js";
 import { stepReferences } from "./schema.js";
 
@@ -100,7 +101,7 @@ const REFERENCE_KEYS = new Set(["target", "bodies", "tool", "a", "b", "to", "on"
 function paramsUsed(value: unknown, params: ReadonlySet<string>, out: Set<string>, key?: string): void {
   if (typeof value === "string") {
     if (key !== undefined && NON_EXPRESSION_KEYS.has(key)) return;
-    for (const m of value.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) if (params.has(m[0])) out.add(m[0]);
+    for (const name of expressionNames(value)) if (params.has(name)) out.add(name);
   } else if (Array.isArray(value)) {
     for (const v of value) paramsUsed(v, params, out, key);
   } else if (value && typeof value === "object") {

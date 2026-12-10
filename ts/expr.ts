@@ -1,0 +1,362 @@
+/**
+ * The recipe's expression language: arithmetic, comparisons and logic over named numbers.
+ * Parsed once per text (cached), then evaluated; no engine needed.
+ *
+ * @module formcad/expr
+ */
+import { ValidationError } from "./errors.js";
+import { didYouMean } from "./suggest.js";
+
+const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
+  abs: Math.abs,
+  min: Math.min,
+  max: Math.max,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  sqrt: Math.sqrt,
+  pow: Math.pow,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+  // Degrees: sin(30) means radians, the classic slip in a CAD file that is otherwise all degrees
+  sind: (deg) => Math.sin((deg * Math.PI) / 180),
+  cosd: (deg) => Math.cos((deg * Math.PI) / 180),
+  tand: (deg) => Math.tan((deg * Math.PI) / 180),
+  asind: (x) => (Math.asin(x) * 180) / Math.PI,
+  acosd: (x) => (Math.acos(x) * 180) / Math.PI,
+  atand: (x) => (Math.atan(x) * 180) / Math.PI,
+  atan2d: (y, x) => (Math.atan2(y, x) * 180) / Math.PI,
+  clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),
+};
+
+const MATH_CONSTS: Record<string, number> = {
+  PI: Math.PI,
+  TAU: Math.PI * 2,
+  E: Math.E,
+};
+
+/** Words of the language itself: no param may be called so. @internal */
+export const RESERVED_NAMES: readonly string[] = ["and", "or", "not", "if"];
+
+/** The names a step with `repeat` binds in its expressions: copy number, count, 0..1. @internal */
+export const REPEAT_NAMES: readonly string[] = ["$i", "$n", "$t"];
+
+/**
+ * Two numbers closer than this (relative to the larger, at least 1) are equal for `==`, `!=`,
+ * `<=` and the others: arithmetic rounding (`0.1 * 3 == 0.3`) never decides a comparison.
+ */
+const EQ_EPS = 1e-9;
+
+type Node =
+  | { k: "num"; v: number }
+  | { k: "name"; name: string }
+  | { k: "neg"; a: Node }
+  | { k: "not"; a: Node }
+  | { k: "bin"; op: "+" | "-" | "*" | "/"; a: Node; b: Node }
+  | { k: "cmp"; op: "<" | "<=" | ">" | ">=" | "==" | "!="; a: Node; b: Node }
+  | { k: "and" | "or"; a: Node; b: Node }
+  | { k: "call"; fn: string; args: Node[] }
+  | { k: "if"; c: Node; a: Node; b: Node };
+
+interface Parsed {
+  node: Node;
+  /** Every name it reads (params, constants, `$` names), in order of appearance. */
+  names: string[];
+}
+
+const PARSED = new Map<string, Parsed>();
+const PARSED_MAX = 4096;
+
+const fail = (message: string): never => {
+  throw new ValidationError(message, { op: "evalNumber" });
+};
+
+function parse(expr: string): Parsed {
+  const known = PARSED.get(expr);
+  if (known) return known;
+  const src = expr.trim();
+  if (!src) fail("Empty numeric expression");
+  let pos = 0;
+  const names: string[] = [];
+  const skipWs = () => {
+    while (pos < src.length && /\s/.test(src[pos])) pos++;
+  };
+  /** The keyword `word` next (a whole word), consumed if so. */
+  const keyword = (word: string): boolean => {
+    skipWs();
+    if (!src.startsWith(word, pos) || /[A-Za-z0-9_$]/.test(src[pos + word.length] ?? "")) return false;
+    pos += word.length;
+    return true;
+  };
+
+  const parseOr = (): Node => {
+    let a = parseAnd();
+    while (keyword("or")) a = { k: "or", a, b: parseAnd() };
+    return a;
+  };
+  const parseAnd = (): Node => {
+    let a = parseNot();
+    while (keyword("and")) a = { k: "and", a, b: parseNot() };
+    return a;
+  };
+  const parseNot = (): Node => (keyword("not") ? { k: "not", a: parseNot() } : parseCmp());
+  const CMP = ["<=", ">=", "==", "!=", "<", ">"] as const;
+  const cmpOp = () => {
+    skipWs();
+    return CMP.find((op) => src.startsWith(op, pos));
+  };
+  const parseCmp = (): Node => {
+    const a = parseSum();
+    const op = cmpOp();
+    if (!op) return a;
+    pos += op.length;
+    const b = parseSum();
+    if (cmpOp()) fail(`Comparisons don't chain in "${expr}": write "a < b and b < c"`);
+    return { k: "cmp", op, a, b };
+  };
+  const parseSum = (): Node => {
+    let a = parseTerm();
+    for (;;) {
+      skipWs();
+      const ch = src[pos];
+      if (ch !== "+" && ch !== "-") return a;
+      pos++;
+      a = { k: "bin", op: ch, a, b: parseTerm() };
+    }
+  };
+  const parseTerm = (): Node => {
+    let a = parseUnary();
+    for (;;) {
+      skipWs();
+      const ch = src[pos];
+      if (ch !== "*" && ch !== "/") return a;
+      pos++;
+      a = { k: "bin", op: ch, a, b: parseUnary() };
+    }
+  };
+  const parseUnary = (): Node => {
+    skipWs();
+    if (src[pos] === "+") {
+      pos++;
+      return parseUnary();
+    }
+    if (src[pos] === "-") {
+      pos++;
+      return { k: "neg", a: parseUnary() };
+    }
+    return parsePrimary();
+  };
+  const parsePrimary = (): Node => {
+    skipWs();
+    if (src[pos] === "(") {
+      pos++;
+      const v = parseOr();
+      skipWs();
+      if (src[pos] !== ")") fail(`Expected ')' in expression "${expr}"`);
+      pos++;
+      return v;
+    }
+    const numMatch = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(pos));
+    if (numMatch) {
+      pos += numMatch[0].length;
+      return { k: "num", v: Number(numMatch[0]) };
+    }
+    const idMatch = /^\$?[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(pos));
+    if (idMatch) {
+      const name = idMatch[0];
+      const at = pos;
+      pos += name.length;
+      skipWs();
+      if (src[pos] === "(" && !name.startsWith("$")) {
+        const isIf = name === "if";
+        if (!isIf && !Object.hasOwn(MATH_FUNCS, name)) {
+          fail(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(MATH_FUNCS), "if"])}`);
+        }
+        pos++;
+        const args: Node[] = [];
+        skipWs();
+        if (src[pos] !== ")") {
+          for (;;) {
+            args.push(parseOr());
+            skipWs();
+            if (src[pos] !== ",") break;
+            pos++;
+          }
+        }
+        if (src[pos] !== ")") fail(`Expected ')' after ${name}(...) in "${expr}"`);
+        pos++;
+        if (!isIf) return { k: "call", fn: name, args };
+        if (args.length !== 3) fail(`if(cond, a, b) takes 3 arguments, got ${args.length} in "${expr}"`);
+        return { k: "if", c: args[0], a: args[1], b: args[2] };
+      }
+      if (RESERVED_NAMES.includes(name)) {
+        fail(
+          name === "if"
+            ? `"if" in expression "${expr}" is a function: if(cond, a, b)`
+            : `Unexpected "${name}" at ${at} in expression "${expr}"`,
+        );
+      }
+      names.push(name);
+      return { k: "name", name };
+    }
+    return fail(`Unexpected token at ${pos} in expression "${expr}"`);
+  };
+
+  const node = parseOr();
+  skipWs();
+  if (pos !== src.length) fail(`Trailing characters at ${pos} in expression "${expr}"`);
+  const parsed = { node, names };
+  if (PARSED.size >= PARSED_MAX) PARSED.clear();
+  PARSED.set(expr, parsed);
+  return parsed;
+}
+
+const truthy = (v: number) => v !== 0;
+
+function equal(a: number, b: number): boolean {
+  return Math.abs(a - b) <= EQ_EPS * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function compare(op: "<" | "<=" | ">" | ">=" | "==" | "!=", a: number, b: number): boolean {
+  const eq = equal(a, b);
+  switch (op) {
+    case "==":
+      return eq;
+    case "!=":
+      return !eq;
+    case "<":
+      return a < b && !eq;
+    case "<=":
+      return a < b || eq;
+    case ">":
+      return a > b && !eq;
+    case ">=":
+      return a > b || eq;
+  }
+}
+
+/**
+ * Evaluates a recipe number (a `NumExpr`) with resolved `params` (see `resolveParams`): a number
+ * as it is, or an expression with `+ - * /`, parentheses, comparisons (`< <= > >= == !=`, 1 or 0;
+ * equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true), `if(cond, a,
+ * b)`, the functions of the manual and the constants `PI`, `TAU`, `E`. Only the branch `if` takes
+ * is evaluated, and `and` / `or` stop early. Throws `ValidationError` for unknown names (in any
+ * branch), bad syntax, a division by zero or a non-finite result.
+ */
+export function evalNumber(expr: number | string, params: Record<string, number>): number {
+  if (typeof expr === "number") {
+    if (!Number.isFinite(expr)) fail(`Non-finite numeric value: ${expr}`);
+    return expr;
+  }
+  const { node, names } = parse(expr);
+  // Every name up front, also in the branch not taken: a typo shows on the first build
+  for (const name of names) {
+    if (Object.hasOwn(params, name)) continue;
+    if (name.startsWith("$")) {
+      fail(
+        REPEAT_NAMES.includes(name)
+          ? `"${name}" in expression "${expr}" is only defined in a step with \`repeat\``
+          : `Unknown name "${name}" in expression "${expr}" (a step with \`repeat\` binds ${REPEAT_NAMES.join(", ")})`,
+      );
+    }
+    if (Object.hasOwn(MATH_CONSTS, name)) continue;
+    fail(`Unknown parameter "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(params), ...Object.keys(MATH_CONSTS)])}`);
+  }
+  const ev = (n: Node): number => {
+    switch (n.k) {
+      case "num":
+        return n.v;
+      case "name":
+        return Object.hasOwn(params, n.name) ? params[n.name] : MATH_CONSTS[n.name];
+      case "neg":
+        return -ev(n.a);
+      case "not":
+        return truthy(ev(n.a)) ? 0 : 1;
+      case "bin": {
+        const a = ev(n.a);
+        const b = ev(n.b);
+        if (n.op === "+") return a + b;
+        if (n.op === "-") return a - b;
+        if (n.op === "*") return a * b;
+        if (b === 0) fail(`Division by zero in expression "${expr}"`);
+        return a / b;
+      }
+      case "cmp":
+        return compare(n.op, ev(n.a), ev(n.b)) ? 1 : 0;
+      case "and":
+        return truthy(ev(n.a)) && truthy(ev(n.b)) ? 1 : 0;
+      case "or":
+        return truthy(ev(n.a)) || truthy(ev(n.b)) ? 1 : 0;
+      case "if":
+        return truthy(ev(n.c)) ? ev(n.a) : ev(n.b);
+      case "call":
+        return MATH_FUNCS[n.fn](...n.args.map(ev));
+    }
+  };
+  const result = ev(node);
+  if (!Number.isFinite(result)) fail(`Expression "${expr}" evaluated to non-finite number`);
+  return result;
+}
+
+/**
+ * The names an expression reads (params, constants and `$` names), without functions and
+ * keywords; tolerant of bad syntax, for tools that only look (outline, cache keys, param check).
+ * @internal
+ */
+export function expressionNames(expr: unknown): string[] {
+  if (typeof expr !== "string") return [];
+  const out: string[] = [];
+  for (const m of expr.matchAll(/(?<![\w$.])\$?[A-Za-z_]\w*(?!\w|\s*\()/g)) {
+    if (!RESERVED_NAMES.includes(m[0])) out.push(m[0]);
+  }
+  return out;
+}
+
+/**
+ * Evaluates the recipe's parameters in dependency order, so a parameter may refer to one
+ * written after it (JSON objects from tools and models often come in any key order).
+ * Overrides replace a parameter's expression; a cycle is a `ValidationError`.
+ */
+export function resolveParams(
+  raw: Readonly<Record<string, number | string>>,
+  overrides: Readonly<Record<string, number>> = {},
+): Record<string, number> {
+  const params: Record<string, number> = {};
+  const state = new Map<string, "busy" | "done">();
+  const scope: Record<string, number> = new Proxy(params, {
+    has: (target, key) => typeof key === "string" && (Object.hasOwn(target, key) || Object.hasOwn(raw, key)),
+    get: (target, key) => {
+      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
+        resolve(key);
+      }
+      return Reflect.get(target, key);
+    },
+    getOwnPropertyDescriptor: (target, key) => {
+      if (typeof key === "string" && !Object.hasOwn(target, key) && Object.hasOwn(raw, key)) {
+        resolve(key);
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const chain: string[] = [];
+  function resolve(key: string): void {
+    if (state.get(key) === "done") return;
+    if (state.get(key) === "busy") {
+      throw new ValidationError(
+        `Parameter cycle: ${[...chain.slice(chain.indexOf(key)), key].join(" -> ")}`,
+        { op: "params", hint: "A parameter cannot depend on itself, directly or through others." },
+      );
+    }
+    state.set(key, "busy");
+    chain.push(key);
+    params[key] = Object.hasOwn(overrides, key) ? overrides[key] : evalNumber(raw[key], scope);
+    chain.pop();
+    state.set(key, "done");
+  }
+  for (const key of Object.keys(raw)) resolve(key);
+  for (const [key, val] of Object.entries(overrides)) {
+    if (!Object.hasOwn(params, key)) params[key] = val;
+  }
+  return params;
+}

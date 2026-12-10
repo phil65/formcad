@@ -152,6 +152,8 @@ interface TaskResult {
   toolCalls: Record<string, number>;
   builds: number;
   buildErrors: Record<string, number>;
+  /** Failed tool calls per tool (build_recipe included). */
+  toolErrors: Record<string, number>;
   firstBuildOk: boolean | null;
   manualReads: string[];
   /** Per successful build, the param check's verdict: `ok`, `N issues`, `off` or `-` (none: no numeric params). */
@@ -162,6 +164,8 @@ interface TaskResult {
   /** Dollars as billed (OpenRouter); null for an ACP agent on a subscription. */
   costUsd: number | null;
   seconds: number;
+  /** The task's profile of the final recipe (`EvalTask.profile`), when it has one. */
+  profile?: Record<string, unknown>;
 }
 
 function errorCode(text: string) {
@@ -194,7 +198,10 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
   function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number) {
     toolCallCount++;
     let paramCheck: string | undefined;
+    let warnings: string | undefined;
+    let geometry: string | undefined;
     result.toolCalls[name] = (result.toolCalls[name] ?? 0) + 1;
+    if (isError) result.toolErrors[name] = (result.toolErrors[name] ?? 0) + 1;
     if (name === "read_manual") {
       result.manualReads.push(
         Array.isArray(args.sections) && args.sections.length > 0
@@ -211,6 +218,9 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       }
       // the param check's section, kept whole in the log (the text is cut at 6000 characters)
       paramCheck = /^Param check[^\n]*(\n {2}[^\n]*)*/m.exec(text)?.[0];
+      // the same for the recipe's misses, the warnings and the geometry check (the friction log)
+      warnings = text.match(/^(Expectations not met|Checks not met|Warnings \(built)[^\n]*(\n {2}- [^\n]*)*/gm)?.join("\n");
+      geometry = /^Geometry:[^\n]*(\n {2}! [^\n]*)*/m.exec(text)?.[0];
       if (!isError) {
         const verdict = paramCheck ? (/: (ok|\d+ issues?)$/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error") : args.paramCheck === false ? "off" : "-";
         result.paramChecks?.push(verdict);
@@ -229,6 +239,8 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       isError,
       text: name === "read_manual" ? `(${text.length} chars)` : text.slice(0, 6000),
       ...(paramCheck ? { paramCheck } : {}),
+      ...(warnings ? { warnings } : {}),
+      ...(geometry ? { geometry } : {}),
       images,
     });
   }
@@ -254,7 +266,7 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       if (req.method !== "tools/call") return handler.handleRequest(req as never) as never;
       const params = (req.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
       const name = String(params.name);
-      if (toolCallCount - turnBase >= MAX_TOOL_CALLS) {
+      if (toolCallCount - turnBase >= maxToolCalls(task)) {
         return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true } };
       }
       const rpc = await handler.handleRequest({ jsonrpc: "2.0", id: req.id ?? 1, method: "tools/call", params: { name, arguments: params.arguments ?? {} } });
@@ -298,6 +310,7 @@ function newResult(task: EvalTask, manualTool: TaskResult["manualTool"]): TaskRe
     toolCalls: {},
     builds: 0,
     buildErrors: {},
+    toolErrors: {},
     firstBuildOk: null,
     manualReads: [],
     paramChecks: [],
@@ -380,6 +393,11 @@ async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnT
   }
 }
 
+/** The tool calls a user turn of this task may make. */
+function maxToolCalls(task: EvalTask) {
+  return task.limits?.maxToolCalls ?? MAX_TOOL_CALLS;
+}
+
 /** The user messages of a task: the prompt, then the follow-ups one by one. */
 function userTurns(task: EvalTask): string[] {
   return [task.prompt, ...(task.followUps ?? [])];
@@ -442,10 +460,10 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       timer = setTimeout(() => {
         result.stopped = "timeout";
         if (sessionId) void client.cancel(sessionId);
-      }, TIMEOUT_S * 1000);
+      }, (task.limits?.timeoutS ?? TIMEOUT_S) * 1000);
       const turn = await client.prompt(sessionId, text, {
         onUpdate: () => {
-          if (server.turnToolCalls >= MAX_TOOL_CALLS && result.stopped !== "max-tool-calls") {
+          if (server.turnToolCalls >= maxToolCalls(task) && result.stopped !== "max-tool-calls") {
             result.stopped = "max-tool-calls";
             void client.cancel(sessionId as string);
           }
@@ -519,6 +537,13 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
     checks = [{ name: "grading", pass: false, detail: String((e as Error).message ?? e) }];
   }
   result.usesGroups = Boolean(lastRecipe?.steps.some((s) => s.op === "group"));
+  if (lastRecipe && task.profile) {
+    try {
+      result.profile = task.profile(lastRecipe);
+    } catch {
+      // a recipe the profile can't read is graded anyway
+    }
+  }
   result.checksTotal = checks.length;
   result.checksPassed = checks.filter((c) => c.pass).length;
   result.failedChecks = checks.filter((c) => !c.pass).map(({ name, detail }) => ({ name, detail }));
@@ -535,19 +560,22 @@ function report(results: TaskResult[]) {
   const lines = [
     `# Eval ${opts.label}`,
     "",
-    `Agent \`${AGENT_LABEL}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, ${AGENT === "openrouter" ? `temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task` : `at most ${MAX_TOOL_CALLS} tool calls and ${TIMEOUT_S} s per task; the agent's own tools, settings and system prompt off`}. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files, single sections or examples)" : "the harness's read_manual (whole files only)"}.`,
+    `Agent \`${AGENT_LABEL}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, ${AGENT === "openrouter" ? `temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task` : `at most ${MAX_TOOL_CALLS} tool calls and ${TIMEOUT_S} s per user turn${selected.filter((t) => t.limits).map((t) => ` (${t.id}: ${maxToolCalls(t)} and ${t.limits?.timeoutS ?? TIMEOUT_S} s)`).join("")}; the agent's own tools, settings and system prompt off`}. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files, single sections or examples)" : "the harness's read_manual (whole files only)"}.`,
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; ${cost}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",
-    "| Task | Pass | Checks | Turns | Stopped | LLM calls | Builds (errors) | First build | Param check | Groups | Manual | Cost | Time |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Task | Pass | Checks | Turns | Stopped | LLM calls | Builds (errors) | Tool errors | First build | Param check | Groups | Manual | Cost | Time |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...results.map((r) => {
       const errs = Object.entries(r.buildErrors).map(([k, v]) => `${v} ${k}`).join(", ");
-      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.userTurns} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.usesGroups ? "yes" : "no"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
+      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.userTurns} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${Object.entries(r.toolErrors ?? {}).map(([k, v]) => `${v} ${k}`).join(", ") || "-"} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.usesGroups ? "yes" : "no"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
     }),
     "",
   ];
   for (const r of results) {
+    if (r.profile) {
+      lines.push(`## ${r.id}: profile of the final recipe`, "", ...Object.entries(r.profile).map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join(", ") || "none" : String(v)}`), "");
+    }
     if (r.failedChecks.length || r.error) {
       lines.push(`## ${r.id}: failed checks`, "");
       if (r.error) lines.push(`- error: ${r.error}`);

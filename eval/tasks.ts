@@ -13,7 +13,7 @@
  * The first suite (six from-scratch tasks) is in tasks-v1.ts.
  */
 import fs from "node:fs";
-import { type CadRecipe, type OutputNode, runRecipe, type Solid } from "../ts/index.js";
+import { type CadRecipe, checkGeometry, checkParams, type OutputNode, opInfo, runRecipe, type Solid } from "../ts/index.js";
 import {
   allApart,
   apart,
@@ -611,7 +611,144 @@ const pinLidEdit: EvalTask = {
   },
 };
 
-export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid];
+// ---------------------------------------------------------------------------------------------
+
+/** Every step of a recipe, its components' steps included. */
+function allSteps(recipe: CadRecipe): { op: string; [key: string]: unknown }[] {
+  const comps = Object.values((recipe.components ?? {}) as Record<string, { steps?: unknown[] }>);
+  return [...recipe.steps, ...comps.flatMap((c) => c.steps ?? [])] as { op: string; [key: string]: unknown }[];
+}
+
+/** The structure features of formcad 0.11 .. 0.20 that `invent` looks for. */
+const STRUCTURE_FEATURES = ["components", "attach", "group", "when", "repeat"] as const;
+
+/** What an invented design is made of: size of the recipe, breadth of ops, the newer features. */
+export function inventProfile(recipe: CadRecipe) {
+  const steps = allSteps(recipe);
+  const ops = [...new Set(steps.map((s) => s.op))].sort();
+  const families = [...new Set(ops.map((op) => opInfo(op)?.family).filter(Boolean))].sort() as string[];
+  const comps = (recipe.components ?? {}) as Record<string, { anchors?: Record<string, unknown> }>;
+  const checks = (recipe.checks ?? []) as Record<string, unknown>[];
+  const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
+  const used = {
+    components: ops.includes("use"),
+    attach: ops.includes("attach"),
+    group: ops.includes("group"),
+    when: steps.some((s) => s.when !== undefined),
+    repeat: steps.some((s) => s.repeat !== undefined),
+  };
+  return {
+    steps: steps.length,
+    ops: ops.length,
+    opList: ops,
+    families,
+    components: Object.keys(comps).length,
+    anchors: Object.values(comps).reduce((n, c) => n + Object.keys(c.anchors ?? {}).length, 0),
+    checks: checks.length,
+    checkKinds: [...new Set(checks.flatMap((c) => ["clearance", "touching", "apart", "minWall"].filter((k) => k in c)))],
+    expects: steps.filter((s) => s.expect !== undefined).length,
+    params: Object.keys(recipe.params ?? {}).length,
+    ranged: Object.keys(meta).length,
+    structure: STRUCTURE_FEATURES.filter((f) => used[f]),
+  };
+}
+
+/** A range that lets the param move: at least 20 % of its value (or of the range's end), or a toggle. */
+function realRange(value: unknown, m: { min?: number; max?: number }) {
+  if (typeof value !== "number" || typeof m.min !== "number" || typeof m.max !== "number") return false;
+  const span = m.max - m.min;
+  return span > 0 && span >= 0.2 * Math.max(Math.abs(value), Math.abs(m.max) / 2, 1e-9);
+}
+
+const INVENT_MIN = { parts: 3, expects: 2, checks: 2, ranged: 4, steps: 20, ops: 10, families: 5, structure: 2 };
+
+const invent: EvalTask = {
+  id: "invent",
+  title: "Design something complex of your own choosing: several parts, ranges, checks",
+  limits: { maxToolCalls: 80, timeoutS: 1800 },
+  prompt: [
+    "Design something of your own choosing with formcad: a part or a small assembly that is genuinely complex and shows what formcad can do. Push it: pick something you are not sure formcad can do, not the safest thing.",
+    "",
+    "- Several parts (at least three) that fit together in their assembled position: parts that turn, slide, clip or sit on each other, with real clearances where something moves.",
+    "- Parametric: the main sizes are params, and those a user would change (at least four) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.",
+    "- Use the formcad features that fit the design, as many kinds as make sense.",
+    "- Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.",
+    "",
+    "When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.",
+    "",
+    "The last successful build is the result.",
+  ].join("\n"),
+  grade(recipe) {
+    const checks: Check[] = [];
+    const p = inventProfile(recipe);
+    // The build at the given values: it, its geometry and the recipe's own numbers
+    let res: ReturnType<typeof runRecipe> | undefined;
+    try {
+      res = runRecipe(recipe);
+      checks.push({ name: "builds", pass: true });
+    } catch (e) {
+      checks.push({ name: "builds", pass: false, detail: String((e as Error).message ?? e) });
+    }
+    if (res) {
+      try {
+        const geo = checkGeometry(res.outputs, { tree: res.tree });
+        checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
+        checks.push({
+          name: `at least ${INVENT_MIN.parts} output parts`,
+          pass: res.outputs.length >= INVENT_MIN.parts,
+          detail: `${res.outputs.length}: ${res.outputs.map((s) => s.name).join(", ")}`,
+        });
+        const of = (kind: string) => res.warnings.filter((w) => w.kind === kind).map((w) => `${w.stepId}: ${w.message}`);
+        checks.push({ name: `expect on at least ${INVENT_MIN.expects} steps`, pass: p.expects >= INVENT_MIN.expects, detail: `${p.expects}` });
+        checks.push({ name: "its expects hold", pass: of("expect").length === 0, detail: of("expect").join("; ") || undefined });
+        checks.push({ name: `at least ${INVENT_MIN.checks} checks between parts`, pass: p.checks >= INVENT_MIN.checks, detail: `${p.checks} (${p.checkKinds.join(", ")})` });
+        checks.push({ name: "its checks hold", pass: of("check").length === 0, detail: of("check").join("; ") || undefined });
+        const other = [...of("step"), ...of("params")];
+        checks.push({ name: "no other build warnings", pass: other.length === 0, detail: other.join("; ") || undefined });
+      } finally {
+        res.dispose();
+      }
+    }
+    // Ranges that let the params move, and the param check over them (no time budget: every variant)
+    const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
+    const real = Object.entries(meta).filter(([k, m]) => realRange(recipe.params?.[k], m)).map(([k]) => k);
+    checks.push({ name: `at least ${INVENT_MIN.ranged} params with a range (>= 20 % wide, or a toggle)`, pass: real.length >= INVENT_MIN.ranged, detail: `${real.length}: ${real.join(", ")}` });
+    if (res) {
+      let pc: ReturnType<typeof checkParams> = null;
+      try {
+        pc = checkParams(recipe);
+      } catch (e) {
+        checks.push({ name: "param check runs", pass: false, detail: String((e as Error).message ?? e) });
+      }
+      if (pc) {
+        for (const v of pc.variants) {
+          checks.push({
+            name: `param check ${v.name}: no issues`,
+            pass: v.issues.length === 0,
+            detail: v.issues.length ? v.issues.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ") : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
+          });
+        }
+      }
+    }
+    // Breadth
+    checks.push({ name: `at least ${INVENT_MIN.steps} steps (components included)`, pass: p.steps >= INVENT_MIN.steps, detail: `${p.steps}` });
+    checks.push({ name: `at least ${INVENT_MIN.ops} distinct ops`, pass: p.ops >= INVENT_MIN.ops, detail: `${p.ops}: ${p.opList.join(", ")}` });
+    checks.push({ name: `at least ${INVENT_MIN.families} op families`, pass: p.families.length >= INVENT_MIN.families, detail: `${p.families.length}: ${p.families.join(", ")}` });
+    checks.push({
+      name: `at least ${INVENT_MIN.structure} of components, attach, group, when, repeat`,
+      pass: p.structure.length >= INVENT_MIN.structure,
+      detail: p.structure.join(", ") || "none",
+    });
+    return checks;
+  },
+  profile: inventProfile,
+};
+
+function fmtNum(x: number) {
+  return String(Math.round(x * 1000) / 1000);
+}
+
+export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent];
 
 /** The reference recipe of a task, and for an edit task the one it starts from. */
 export function referenceFiles(task: EvalTask): { end: string; start?: string } {

@@ -26,7 +26,11 @@ export interface EvalTask {
    * changes an existing model). The prompt shows its recipe.
    */
   start?: { modelId: string; recipe: CadRecipe };
+  /** Per-turn limits of this task instead of the runner's (an open task needs more room). */
+  limits?: { maxToolCalls?: number; timeoutS?: number };
   grade(recipe: CadRecipe): Check[];
+  /** What the recipe is made of (not graded): recorded with the result, shown in the report. */
+  profile?(recipe: CadRecipe): Record<string, unknown>;
 }
 
 export type Vec3 = [number, number, number];

@@ -1,6 +1,7 @@
 // Grades the reference recipes: every check must pass (proves the graders, not the agent). For an
 // edit task the start recipe must build and fail its grader (else the task asks for nothing).
-// The first suite's references (reference/v1) are graded with its graders too.
+// A task without a fixed geometry (invent) must fail on references of other tasks that are too
+// small for it. The first suite's references (reference/v1) are graded with its graders too.
 //   bun eval/check-reference.ts [task,...]     (v1 tasks as v1/<id>)
 import fs from "node:fs";
 import { init, runRecipe } from "../ts/index.js";
@@ -12,6 +13,8 @@ await init();
 const only = process.argv[2]?.split(",");
 const read = (file: string) => JSON.parse(fs.readFileSync(new URL(`./reference/${file}`, import.meta.url), "utf8"));
 let failed = 0;
+/** References of other tasks that a task's grader must fail. */
+const MUST_FAIL: Record<string, string[]> = { invent: ["sliding-lid.json", "trolley.json"] };
 
 function grade(label: string, task: EvalTask, recipe: unknown) {
   const t0 = performance.now();
@@ -27,6 +30,13 @@ for (const task of TASKS) {
   const { bad } = grade(task.id, task, read(files.end));
   failed += bad.length;
   for (const c of bad) console.log(`  FAIL ${c.name}: ${c.detail ?? ""}`);
+  for (const file of MUST_FAIL[task.id] ?? []) {
+    const res = grade(`${task.id} (${file}, must fail)`, task, read(file));
+    if (res.bad.length === 0) {
+      failed++;
+      console.log(`  FAIL ${file} passes: the grader asks for too little`);
+    }
+  }
   if (files.start) {
     const start = read(files.start);
     try {

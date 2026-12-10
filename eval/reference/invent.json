@@ -1,0 +1,131 @@
+{
+  "name": "spool-holder",
+  "params": {
+    "spoolD": 80,
+    "spoolW": 50,
+    "axleD": 8,
+    "wall": 6,
+    "clearance": 0.3,
+    "holes": 3,
+    "feet": 1,
+    "side": 2,
+    "lift": 6,
+    "T": 5,
+    "flange": 3,
+    "px": "spoolW / 2 + side + wall / 2",
+    "axleZ": "T + lift + spoolD / 2",
+    "postW": "axleD + 16",
+    "postH": "axleZ - T + postW / 2",
+    "L": "2 * px + wall + 20",
+    "W": "max(postW + 20, spoolD * 0.7)",
+    "bore": "axleD + 2 * clearance",
+    "axleL": "2 * px + wall + 6",
+    "core": "max(spoolD * 0.3, bore / 2 + 4)"
+  },
+  "paramMeta": {
+    "spoolD": { "min": 50, "max": 120, "label": "Spool diameter" },
+    "spoolW": { "min": 30, "max": 80, "label": "Spool width" },
+    "axleD": { "min": 5, "max": 12, "label": "Axle diameter" },
+    "wall": { "min": 4, "max": 10, "label": "Upright thickness" },
+    "clearance": { "min": 0.15, "max": 0.6, "label": "Bore clearance" },
+    "holes": { "min": 0, "max": 4, "integer": true, "label": "Lightening holes" },
+    "feet": { "min": 0, "max": 1, "integer": true, "label": "Rubber feet" }
+  },
+  "components": {
+    "base": {
+      "params": { "L": 92, "W": 56, "T": 5, "px": 30, "wall": 6, "n": 3 },
+      "steps": [
+        { "op": "box", "id": "slab", "size": ["L", "W", "T"], "center": [true, true, false] },
+        { "op": "fillet", "id": "rounded", "target": "slab", "edges": "vertical", "radius": 6 },
+        {
+          "op": "hole",
+          "id": "light",
+          "target": "rounded",
+          "repeat": "n",
+          "at": ["-(2 * px - wall - 8) / 2 + (2 * px - wall - 8) * ($i + 0.5) / $n", 0, "T"],
+          "diameter": "min(12, (2 * px - wall - 8) / $n - 4, W - 16)"
+        },
+        { "op": "style", "id": "plate", "target": "light", "name": "Base", "color": "#64748b" }
+      ],
+      "anchors": {
+        "post": { "at": [["-px", 0, "T"], ["px", 0, "T"]], "dir": [0, 0, 1], "x": [1, 0, 0] }
+      }
+    },
+    "upright": {
+      "params": { "wall": 6, "w": 24, "h": 59, "bore": 8.6 },
+      "steps": [
+        { "op": "box", "id": "post", "size": ["wall", "w", "h - w / 2"], "center": [true, true, false] },
+        { "op": "cylinder", "id": "capZ", "radius": "w / 2", "height": "wall", "center": true },
+        { "op": "rotate", "id": "capX", "target": "capZ", "axis": [0, 1, 0], "angleDeg": 90 },
+        { "op": "translate", "id": "cap", "target": "capX", "offset": [0, 0, "h - w / 2"] },
+        { "op": "union", "id": "blank", "bodies": ["post", "cap"], "expect": { "size": ["wall", "w", "h"], "solids": 1 } },
+        { "op": "hole", "id": "bored", "target": "blank", "at": ["wall / 2", 0, "h - w / 2"], "direction": [-1, 0, 0], "diameter": "bore" },
+        { "op": "chamfer", "id": "eased", "target": "bored", "edges": { "atZ": 0 }, "distance": 0.6 },
+        { "op": "style", "id": "part", "target": "eased", "name": "Upright", "color": "#2563eb" }
+      ],
+      "anchors": {
+        "foot": { "at": [0, 0, 0], "dir": [0, 0, -1], "x": [1, 0, 0] },
+        "axle": { "at": [0, 0, "h - w / 2"], "dir": [1, 0, 0] }
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "use",
+      "id": "base",
+      "component": "base",
+      "params": { "L": "L", "W": "W", "T": "T", "px": "px", "wall": "wall", "n": "holes" },
+      "expect": { "size": ["L", "W", "T"], "min": ["-L / 2", "-W / 2", 0], "solids": 1 }
+    },
+    { "op": "use", "id": "upright", "component": "upright", "params": { "wall": "wall", "w": "postW", "h": "postH", "bore": "bore" } },
+    { "op": "attach", "id": "uprightL", "target": "upright", "anchor": "foot", "to": "base.post[1]",
+      "expect": { "size": ["wall", "postW", "postH"], "min": ["-px - wall / 2", "-postW / 2", "T"] } },
+    { "op": "attach", "id": "uprightR", "target": "upright", "anchor": "foot", "to": "base.post[2]",
+      "expect": { "min": ["px - wall / 2", "-postW / 2", "T"] } },
+    { "op": "cylinder", "id": "rodZ", "radius": "axleD / 2", "height": "axleL", "center": true },
+    { "op": "rotate", "id": "rodX", "target": "rodZ", "axis": [0, 1, 0], "angleDeg": 90 },
+    { "op": "translate", "id": "rodAt", "target": "rodX", "offset": [0, 0, "axleZ"] },
+    { "op": "chamfer", "id": "rodEased", "target": "rodAt", "edges": "circles", "distance": 0.5 },
+    { "op": "style", "id": "axle", "target": "rodEased", "name": "Axle", "color": "#a3a3a3",
+      "expect": { "size": ["axleL", "axleD", "axleD"], "min": ["-axleL / 2", "-axleD / 2", "axleZ - axleD / 2"] } },
+    {
+      "op": "revolve",
+      "id": "spoolRaw",
+      "profile": {
+        "plane": { "origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 0, 1] },
+        "outer": {
+          "kind": "path",
+          "points": [
+            ["-spoolW / 2", "bore / 2"],
+            ["spoolW / 2", "bore / 2"],
+            ["spoolW / 2", "spoolD / 2"],
+            ["spoolW / 2 - flange", "spoolD / 2"],
+            ["spoolW / 2 - flange", "core"],
+            ["-spoolW / 2 + flange", "core"],
+            ["-spoolW / 2 + flange", "spoolD / 2"],
+            ["-spoolW / 2", "spoolD / 2"]
+          ]
+        }
+      },
+      "axis": [1, 0, 0]
+    },
+    { "op": "chamfer", "id": "spoolEased", "target": "spoolRaw", "edges": { "radius": "spoolD / 2" }, "distance": 0.8 },
+    { "op": "translate", "id": "spoolAt", "target": "spoolEased", "offset": [0, 0, "axleZ"] },
+    { "op": "style", "id": "spool", "target": "spoolAt", "name": "Spool", "color": "#f59e0b",
+      "expect": { "size": ["spoolW", "spoolD", "spoolD"], "min": ["-spoolW / 2", "-spoolD / 2", "T + lift"], "solids": 1 } },
+    { "op": "cylinder", "id": "footRaw", "radius": 5, "height": 2, "origin": ["-L / 2 + 9", "-W / 2 + 9", -2], "when": "feet" },
+    { "op": "style", "id": "foot", "target": "footRaw", "name": "Foot", "color": "#111827" },
+    { "op": "patternLinear", "id": "feetSet", "target": "foot", "count": 2, "step": ["L - 18", 0, 0], "count2": 2, "step2": [0, "W - 18", 0], "separate": true }
+  ],
+  "outputs": ["base", "uprightL", "uprightR", "axle", "spool", "feetSet"],
+  "checks": [
+    { "touching": ["uprightL", "base"], "label": "left upright on the base" },
+    { "touching": ["uprightR", "base"], "label": "right upright on the base" },
+    { "clearance": ["axle", "spool"], "min": "clearance - 0.05", "max": "clearance + 0.05", "label": "spool turns on the axle" },
+    { "clearance": ["axle", "uprightL"], "min": "clearance - 0.05", "max": "clearance + 0.05", "label": "axle in the left bore" },
+    { "clearance": ["spool", "uprightR"], "min": "side - 0.05", "max": "side + 0.05", "label": "spool clears the upright" },
+    { "clearance": ["spool", "base"], "min": "lift - 0.05", "label": "spool clears the base" },
+    { "touching": ["feetSet", "base"], "label": "feet under the base" },
+    { "minWall": "spool", "min": 2, "label": "spool walls" }
+  ]
+}

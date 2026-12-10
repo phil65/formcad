@@ -229,3 +229,21 @@ describe("exploded render", () => {
     expect(image(await call(1))).not.toBe(image(await call()));
   });
 });
+
+describe("tied exits alternate sides", () => {
+  test("two loose axles through a centred frame leave on opposite sides", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "box", id: "frame", size: [40, 10, 20], center: [true, true, true] },
+        { op: "cylinder", id: "a1raw", radius: 2, height: 20, origin: [-10, 0, -10] },
+        { op: "cylinder", id: "a2raw", radius: 2, height: 20, origin: [10, 0, -10] },
+      ],
+      outputs: ["frame", "a1raw", "a2raw"],
+    } as CadRecipe);
+    const [frame, a1, a2] = explodeOffsets(res.outputs, res.tree).map((o) => o.offset);
+    expect(frame).toEqual([0, 0, 0]);
+    // through the frame along Z, both centred on it: a tie, so one goes up and one down
+    expect([a1[0], a1[1], a2[0], a2[1]]).toEqual([0, 0, 0, 0]);
+    expect(Math.sign(a1[2]) * Math.sign(a2[2])).toBe(-1);
+  });
+});

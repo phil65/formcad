@@ -137,20 +137,29 @@ function separatingAxis(part: Box, main: Box, tol: number): V | undefined {
 /**
  * The way a part inside `container` comes out. A part that fills its container along exactly
  * one axis passes through it (an axle in its bores, a hub in its tyre): it slides out along that
- * axis, away from the container's centre (or the assembly's when it sits on that one). Anything
- * else comes out the top, like a board out of a case.
+ * axis, away from the container's centre (or the assembly's when it sits on that one). Where
+ * both are centred too (two axles through a symmetric frame) it is a tie: `flip` sends it to the
+ * minus side, so tied siblings alternate sides instead of all sticking out of one. Anything else
+ * comes out the top, like a board out of a case.
  */
-function exitOf(part: Box, container: Box | undefined, world: V, tol: number): V {
+function exitOf(
+  part: Box,
+  container: Box | undefined,
+  world: V,
+  tol: number,
+  flip = false,
+): { dir: V; tie: boolean } {
   const out: V = [0, 0, 1];
-  if (!container) return out;
+  if (!container) return { dir: out, tie: false };
   const fills = [0, 1, 2].filter((k) => size(part)[k] >= FILLS * size(container)[k]);
-  if (fills.length !== 1) return out;
+  if (fills.length !== 1) return { dir: out, tie: false };
   const k = fills[0];
   const c = centre(part)[k];
   const away = Math.abs(c - centre(container)[k]) > tol ? c - centre(container)[k] : c - world[k];
+  const tie = Math.abs(away) <= tol;
   const dir: V = [0, 0, 0];
-  dir[k] = away < -tol ? -1 : 1;
-  return dir;
+  dir[k] = tie ? (flip ? -1 : 1) : away < 0 ? -1 : 1;
+  return { dir, tie };
 }
 
 /**
@@ -190,6 +199,7 @@ function levelOffsets(units: readonly Unit[], world: V, options: Required<Explod
   const m = centre(main);
 
   const moving: { i: number; dir: V; along: number }[] = [];
+  let ties = 0; // parts that slid out of a centred container, for alternating sides
   order.forEach((i, rank) => {
     const box = units[i].built;
     // The main part stays, and so does a part that stands clear of the others already
@@ -198,10 +208,13 @@ function levelOffsets(units: readonly Unit[], world: V, options: Required<Explod
     const d = sub(centre(box), m);
     const beside = options.snap === false ? undefined : separatingAxis(box, main, tol);
     let dir: V;
-    if (container !== undefined) dir = exitOf(box, units[container].built, world, tol);
-    else if (beside) dir = beside;
+    if (container !== undefined) {
+      const exit = exitOf(box, units[container].built, world, tol, ties % 2 === 1);
+      if (exit.tie) ties++;
+      dir = exit.dir;
+    } else if (beside) dir = beside;
     else if (Math.hypot(...d) > tol) dir = direction(d, options.snap);
-    else dir = exitOf(box, undefined, world, tol);
+    else dir = exitOf(box, undefined, world, tol).dir;
     moving.push({ i, dir, along: d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2] });
   });
 

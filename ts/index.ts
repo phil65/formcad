@@ -89,6 +89,19 @@ export {
   suggestManualSection,
 } from "./manual.js";
 export {
+  OP_CATALOG,
+  OP_FAMILIES,
+  type OpEffect,
+  type OpFamily,
+  type OpFamilyId,
+  opInfo,
+  type OpInfo,
+  type OpName,
+  OP_NAMES,
+  opsOfFamily,
+  opsWithEffect,
+} from "./ops.js";
+export {
   formatRecipeOutline,
   type OutlineComponent,
   type OutlineFocus,

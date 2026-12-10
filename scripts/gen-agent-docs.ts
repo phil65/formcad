@@ -9,6 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { OP_FAMILIES, opsOfFamily } from "../ts/ops.js";
 import { CAD_RECIPE_SCHEMA, CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PARTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -29,23 +30,11 @@ export const REFERENCE_ORDER = [
   "examples.md",
 ] as const;
 
-/** Operation groups of the reference, in order; every op of the schema must be in one. */
-export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] }[] = [
-  { title: "Primitives", ops: ["box", "cylinder", "cone", "sphere", "torus"] },
-  { title: "Solids from profiles", ops: ["extrude", "revolve", "sweep", "loft", "screwSweep"] },
-  { title: "Booleans", ops: ["union", "subtract", "intersect"] },
-  {
-    title: "Features on a body",
-    ops: ["fillet", "chamfer", "hole", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"],
-  },
-  { title: "Transforms", ops: ["translate", "rotate", "scale", "mirror"] },
-  { title: "Placement", ops: ["align", "stack", "attach"] },
-  { title: "Patterns", ops: ["patternLinear", "patternCircular"] },
-  { title: "Groups and components", ops: ["group", "use"] },
-  { title: "Standard parts and text", ops: ["part", "text"] },
-  { title: "External geometry", ops: ["importStep"] },
-  { title: "Presentation", ops: ["style"] },
-];
+/** Operation groups of the reference, in order: the catalog's families (`ts/ops.ts`). */
+export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] }[] = OP_FAMILIES.map((f) => ({
+  title: f.title,
+  ops: opsOfFamily(f.id),
+}));
 
 // ---------------------------------------------------------------------------------------------
 // Schema access

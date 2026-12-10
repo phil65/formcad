@@ -24,7 +24,7 @@ function runtimeImports(file: string, seen = new Set<string>()): Set<string> {
 // Subpaths that hosts load outside their CAD worker (an editor, a docs page): they must not pull
 // in the WASM glue or the modules that need it
 describe("engine-free subpaths", () => {
-  for (const name of ["schema", "outline", "manual", "agent-docs"]) {
+  for (const name of ["schema", "outline", "manual", "agent-docs", "ops"]) {
     test(`formcad/${name}`, () => {
       const loaded = [...runtimeImports(path.join(ROOT, "ts", `${name}.ts`))].map((p) => path.relative(ROOT, p));
       expect(loaded.filter((p) => p.startsWith("pkg") || p === "ts/solid.ts" || p === "ts/recipe.ts")).toEqual([]);

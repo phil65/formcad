@@ -46,6 +46,10 @@
       "types": "./dist/manual.d.ts",
       "import": "./dist/manual.js"
     },
+    "./ops": {
+      "types": "./dist/ops.d.ts",
+      "import": "./dist/ops.js"
+    },
     "./mcp": {
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"

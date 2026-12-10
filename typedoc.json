@@ -8,6 +8,7 @@
     "ts/three.ts",
     "ts/render.ts",
     "ts/schema.ts",
+    "ts/ops.ts",
     "ts/mcp.ts",
     "ts/agent-docs.ts"
   ],

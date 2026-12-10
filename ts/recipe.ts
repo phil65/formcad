@@ -55,6 +55,7 @@ import {
 } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal } from "./schema.js";
+import { OP_CATALOG, OP_NAMES } from "./ops.js";
 import { checkSides, checkTitle, evaluateCheck, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
@@ -1687,22 +1688,9 @@ export function stepDependencies(step: RecipeStep): string[] {
  * Operations that change their first input in place: a cut, a fillet, a union. For these a delta
  * against that input (what the step added and removed) is meaningful. Not for steps that make a
  * body from nothing, move or copy one (`translate`, `mirror`, `align`, patterns) or only restyle it.
+ * The ops whose catalog entry (`OP_CATALOG`) has `delta`.
  */
-export const MODIFYING_OPS: ReadonlySet<RecipeStep["op"]> = new Set<RecipeStep["op"]>([
-  "union",
-  "subtract",
-  "intersect",
-  "fillet",
-  "chamfer",
-  "hole",
-  "boss",
-  "pocket",
-  "shell",
-  "split",
-  "offsetFaces",
-  "offsetSolid",
-  "draft",
-]);
+export const MODIFYING_OPS: ReadonlySet<RecipeStep["op"]> = new Set(OP_NAMES.filter((op) => OP_CATALOG[op].delta));
 
 /**
  * Finds the step `stepId` and, for a modifying op, the id of the body its delta is taken against
@@ -3243,6 +3231,8 @@ function* evaluateRecipe(
    * What the build does with a step: its own `when` (then `repeat`) first, then what it reads. A
    * skipped step with a `target` passes it through; one without, or one that needs an absent
    * step, is absent. Lists (`union` bodies, `group` members, `subtract` tools) drop the absent.
+   * Having a `target` is the same split as the catalog's `OpEffect` ("makes" has none; a test
+   * holds them together); the step's fields decide here because they are what passes through.
    */
   const planStep = (step: RecipeStep): Plan => {
     const target = "target" in step && typeof step.target === "string" ? step.target : undefined;

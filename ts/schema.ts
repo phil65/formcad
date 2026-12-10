@@ -6,6 +6,7 @@
 import { ValidationError } from "./errors.js";
 import { didYouMean, suggestName } from "./suggest.js";
 import { expressionNames, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
+import { opsWithEffect } from "./ops.js";
 import type { CadRecipe } from "./recipe.js";
 
 /** Current `CadRecipe` schema version. */
@@ -2749,26 +2750,6 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
 }
 
 /**
- * Ops whose `repeat` makes copies of a body (the others with `repeat` change their `target`).
- * @internal
- */
-export const COPY_OPS: ReadonlySet<string> = new Set([
-  "box",
-  "cylinder",
-  "cone",
-  "sphere",
-  "torus",
-  "extrude",
-  "revolve",
-  "sweep",
-  "loft",
-  "screwSweep",
-  "part",
-  "text",
-  "use",
-]);
-
-/**
  * Ops that take no `repeat`, with the reason: their fields can't differ from copy to copy, or
  * a repeat would only redo the same move.
  */
@@ -2789,6 +2770,13 @@ const NO_REPEAT: Readonly<Record<string, string>> = {
   patternLinear: "a pattern already repeats: give it the count, or repeat the step it patterns",
   patternCircular: "a pattern already repeats: give it the count, or repeat the step it patterns",
 };
+
+/**
+ * Ops whose `repeat` makes copies of a body (the others with `repeat` change their `target`):
+ * the ops that make a body (`OpEffect` "makes") and take a `repeat`.
+ * @internal
+ */
+export const COPY_OPS: ReadonlySet<string> = new Set(opsWithEffect("makes").filter((op) => !Object.hasOwn(NO_REPEAT, op)));
 
 /** Why an op takes no `repeat`, or undefined when it takes one. @internal */
 export function repeatRefusal(op: string): string | undefined {
@@ -2889,17 +2877,11 @@ function paramNameRules(params: unknown, base: string): RecipeValidationIssue[] 
   return out;
 }
 
-/** Steps that move or repeat a group when their `target` is one (their result is then a group). */
-const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set([
-  "translate",
-  "rotate",
-  "mirror",
-  "align",
-  "stack",
-  "attach",
-  "patternLinear",
-  "patternCircular",
-]);
+/**
+ * Steps that move or repeat a group when their `target` is one (their result is then a group): the
+ * ops that move or copy their target (`OpEffect` "moves" and "copies").
+ */
+const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set(opsWithEffect("moves", "copies"));
 
 /** What validation knows of a component: its params, its anchors, and whether its part is one body. */
 interface ComponentInfo {
@@ -3138,7 +3120,8 @@ function attachRules(
   const patterns = new Set<string>();
   /** Ids defined so far: an unknown one is reported with the other references. */
   const defined = new Set<string>();
-  const MOVES = new Set(["translate", "rotate", "mirror", "align", "stack", "attach"]);
+  // A part moved (`OpEffect` "moves") is still that part, with its anchors
+  const MOVES = new Set<string>(opsWithEffect("moves"));
   const ANCHOR = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$/;
   const check = (path: string, stepId: string, part: string, ref: string, what: string) => {
     if (!defined.has(part)) return;

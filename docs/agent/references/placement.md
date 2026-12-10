@@ -192,6 +192,19 @@ What to know:
 - The build summary starts with the output tree and names each body by its path (`Lid assembly/pins/Pin[2]/Dowel pin`: the second copy of the pin group). The trace marks group steps (`group of 5 bodies`).
 - Exports: STEP writes a product tree (each group an assembly, each instance written once and placed); 3MF makes each top-level group one object of its bodies (a slicer keeps them together); GLB gets a node per group. STL needs a single body.
 
+### Exploded views
+
+An exploded view pulls the parts apart so each one can be seen. It is a view, not part of the recipe: nothing is added to the model. `explodeOffsets(outputs, tree)` gives every output body a move (`offset`, mm); a viewer moves each body by `offset × factor`, from 0 (as built) to 1 (fully apart). The MCP tool `render_preview_png` takes `explode: 0..1`, `renderPreviewPng` takes `explode: { factor, offsets }`, and the playground has an Explode slider.
+
+How the parts move, at each level of the output tree (a group moves as one part, and its members then spread within it):
+
+- The biggest part stays. So does a part that is already well clear of the others.
+- A part inside another one comes out: along the axis it passes through (an axle out of its bores, a hub out of its tyre), else up (a board out of a case).
+- A part next to the biggest one along one axis moves along that axis (a lid up, pins down). Others move away from the biggest part's centre, turned onto the nearest X/Y/Z axis when they are within 30° of it (`snap`).
+- Each part moves just far enough to clear the parts already placed, plus a gap of a quarter of the level's largest side (`spacing: 0.25`).
+
+Grouping the parts that belong together (the lid with its pins) gives the clearest exploded view: the lid assembly comes off the base as one, and the pins come out of the lid.
+
 ## Outputs, several bodies and style
 
 - A recipe's result is `outputs` (default: the last step). List several ids for separate parts: a case and its lid, a bracket and the motor dummy it holds, the parts of an assembly. They are not joined. A group in `outputs` gives all its bodies (see [Groups](#groups-products-of-several-parts)).

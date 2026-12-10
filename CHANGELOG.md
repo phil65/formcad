@@ -6,6 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 - A `near` selector without `maxDistance` warns when the edge or face it picked is far from the point (more than 5 % of the body's size, at least 1 mm): `` `near` [20, 60, 10] picked E2 (line), 45 mm away: is the point right? ``. Distances are to the edge itself (exact for lines and circles) and to the face's surface.
+- Exploded views: `explodeOffsets(outputs, tree)` says how far each output body moves to pull an assembly apart (one offset per body; a viewer scales it by 0..1). A group moves as one and its members spread within it; parts move along X/Y/Z where they can, a part inside another comes out along its axis or up, and each part clears the ones already placed. `renderPreviewPng` takes `explode: { factor, offsets }`, MCP `render_preview_png` takes `explode: 0..1`, the worker's build result has `explode`, and the playground has an Explode slider. No change to recipes.
 
 ### Changed
 - An `expect` that doesn't hold is told apart from the other warnings: `RecipeWarning` has a `kind` (`"expect"`, `"step"`, `"params"`), the summary lists the misses first under `Expectations not met (the recipe's own numbers)`, and MCP `build_recipe` puts them above everything else. `formatWarnings()` formats a list of warnings that way.

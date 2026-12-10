@@ -60,6 +60,7 @@ export {
   ValidationError,
   WasmTrapError,
 } from "./errors.js";
+export { type ExplodeOffset, type ExplodeOptions, explodeOffsets } from "./explode.js";
 export { export3mf, exportGlb, type GlbNodeSpec, toFlatTriangles } from "./exporters.js";
 export {
   type CounterboreSpec,

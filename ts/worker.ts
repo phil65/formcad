@@ -15,6 +15,7 @@ import {
 import { export3mfTree, exportGlbTree, exportStepTree, type OutputNode } from "./assembly.js";
 import { type DiffMetrics, diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
+import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import {
   BuildCancelledError,
   BuildTimeoutError,
@@ -176,6 +177,11 @@ export type WorkerResponse =
       tree?: OutputNode[];
       /** Set when the request previewed a step (`previewStepId`). */
       preview?: WorkerPreviewInfo;
+      /**
+       * Where each body goes in an exploded view (`explodeOffsets`, factor 1), in `bodies` order:
+       * `runRecipe` with more than one output, not for a step preview.
+       */
+      explode?: ExplodeOffset[];
     }
   | {
       id: number;
@@ -372,6 +378,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             exported,
             ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
             ...(previewed ? { preview: previewed.preview, ...(previewed.diff ? { diff: previewed.diff } : {}) } : {}),
+            ...(!previewed && res.outputs.length > 1 ? { explode: explodeOffsets(res.outputs, res.tree) } : {}),
           };
           scope.postMessage(reply, transfer);
         } finally {

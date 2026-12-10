@@ -13,6 +13,7 @@ import {
   type SolidDiffResult,
 } from "./diff.js";
 import { zlibDeflateSync } from "./deflate.js";
+import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
@@ -76,10 +77,18 @@ export interface RenderPreviewOptions {
   sectionPlane?: SectionPlaneSpec;
   /** Optional tessellation chord tolerance in mm. */
   chordTolerance?: number;
+  /**
+   * Draw the parts pulled apart (an exploded view; the solids are not moved). `factor` scales
+   * the offsets from 0 (as built) to 1 (fully exploded, the default); `offsets` come from
+   * `explodeOffsets(outputs, tree)`, which keeps a recipe's groups together. Without them every
+   * solid is a part of its own.
+   */
+  explode?: { factor?: number; offsets?: readonly ExplodeOffset[] };
 }
 
 /** Options for `renderDiffPng` and `renderSolidDiffPng`. */
-export interface RenderDiffOptions extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces"> {
+export interface RenderDiffOptions
+  extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces" | "explode"> {
   /** Opacity of the ghosted unchanged geometry in `(0, 1]` (default `0.28`). */
   ghostOpacity?: number;
   /** Draw a color-coded legend & volume summary bar along the bottom edge (default `true`). */
@@ -998,7 +1007,36 @@ export function renderPreviewPng(
   solids: Solid | readonly Solid[],
   options: RenderPreviewOptions = {},
 ): Uint8Array {
-  const list = Array.isArray(solids) ? solids : [solids];
+  const given = Array.isArray(solids) ? solids : [solids];
+  const moved = options.explode ? explodedCopies(given, options.explode) : [];
+  try {
+    return renderPreview(moved.length > 0 ? moved : given, options);
+  } finally {
+    for (const s of moved) s.dispose();
+  }
+}
+
+/** Translated copies of `solids` for an exploded render (the caller disposes them). */
+function explodedCopies(
+  solids: readonly Solid[],
+  explode: NonNullable<RenderPreviewOptions["explode"]>,
+): Solid[] {
+  const factor = explode.factor ?? 1;
+  const offsets = explode.offsets ?? explodeOffsets(solids);
+  const copies: Solid[] = [];
+  try {
+    solids.forEach((s, i) => {
+      const v = offsets[i]?.offset ?? [0, 0, 0];
+      copies.push(s.translate(v[0] * factor, v[1] * factor, v[2] * factor));
+    });
+  } catch (err) {
+    for (const s of copies) s.dispose();
+    throw err;
+  }
+  return copies;
+}
+
+function renderPreview(list: readonly Solid[], options: RenderPreviewOptions): Uint8Array {
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
   const height =

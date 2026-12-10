@@ -11,6 +11,7 @@ import { analyzeAssembly, inspectReference, MATERIALS, type MaterialName } from 
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
+import { explodeOffsets } from "./explode.js";
 import type { OutputNode } from "./assembly.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
 import {
@@ -465,6 +466,13 @@ const MCP_TOOLS = [
             normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
             keep: { type: "string", enum: ["negative", "positive"] },
           },
+        },
+        explode: {
+          type: "number",
+          minimum: 0,
+          maximum: 1,
+          description:
+            "Exploded view: pulls the parts apart, groups as one unit (0 = as built, 1 = fully apart). PNG only.",
         },
         turntable: {
           type: "boolean",
@@ -1090,6 +1098,10 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
               labelFaces: typeof args.labelFaces === "boolean" ? args.labelFaces : undefined,
               sectionPlane: args.sectionPlane as RenderPreviewOptions["sectionPlane"],
+              explode:
+                typeof args.explode === "number" && args.explode > 0
+                  ? { factor: args.explode, offsets: explodeOffsets(res.outputs, res.tree) }
+                  : undefined,
             };
             const png = renderPreviewPng(res.outputs, pOpts);
             let savedNote = "";

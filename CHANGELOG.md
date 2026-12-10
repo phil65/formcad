@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore 3381b19 -> a7346bd (36 commits): faster fillets on shelled bodies and faster shells, a tray whose corner rounds are slightly larger than the wall shells, a coaxial recut of a bore at its own radius cuts, chamfers past a sliver of wall and unequal chamfers on cylinders far from the origin, a profile with two nearly identical arcs extrudes, a bead swept along a helix on a cylinder joins at more sizes, large spheres resting on the origin, modelled threads about 30 % faster.
+
 ## [0.23.0] - 2026-12-10
 
 ### Changed

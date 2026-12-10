@@ -113,22 +113,46 @@ Decided while building (2026-12-10), beyond the list above:
 
 ### 3. Anchors: named points to attach by
 
-A component declares anchors, points with a direction, as expressions over its own params:
+Decided (owner, 2026-12-10). A component declares anchors: named points with a direction, as
+expressions over its own params, so they follow a size change. An `attach` step places a part
+by one of its anchors onto another part's anchor.
 
 ```json
-"anchors": {
-  "hub": { "at": [0, 0, 0], "dir": [1, 0, 0] },
-  "axle": { "at": ["L / 2", 0, 0], "dir": [1, 0, 0] }
-}
+"components": {
+  "frame": {
+    "params": { "base": 90, "track": 70 },
+    "steps": [ ... ],
+    "anchors": {
+      "axle": { "at": [["-base/2", "-track/2", 10], ["base/2", "-track/2", 10]], "dir": [0, -1, 0] }
+    }
+  },
+  "wheel": {
+    "params": { "d": 40, "w": 10 },
+    "steps": [ ... ],
+    "anchors": { "hub": { "at": [0, "w/2", 0], "dir": [0, 1, 0] } }
+  }
+},
+"steps": [
+  { "op": "use", "id": "chassis", "component": "frame" },
+  { "op": "use", "id": "wheelL", "component": "wheel" },
+  { "op": "attach", "id": "wheelFL", "target": "wheelL", "anchor": "hub", "to": "chassis.axle[1]" }
+]
 ```
 
-The outer recipe attaches by name: `"attach": { "hub": "frame.axle" }` (the component's `hub`
-onto `axle` of the body or component `frame`, directions opposed). An anchor follows its
-params, so the assembly stays right when they change.
-
-Open questions: patterns of anchors (`bolt[1..4]`); a rotation about the anchor's direction
-(`"spin": 90`); anchors of plain steps (a face's centre) or only of components; how far the
-existing `align`/`stack` merge into this.
+- **An anchor** is `at` (a point) and `dir` (pointing out of the part there, like a face
+  normal), optionally `x` (a direction across `dir`) that fixes the turn about `dir`. A list of
+  points under `at` makes several anchors of one name: `axle[1]`, `axle[2]`, ... (from 1, like
+  instances).
+- **`attach`** is its own placement op, like `align` and `stack`: it moves `target` (a part)
+  so that its `anchor` sits on `to` (`<part>.<anchor>` or `<part>.<anchor>[i]`), the two
+  directions facing each other. Without `x` on both, the part turns as little as possible;
+  with `x` on both, the two `x` line up. `spin` (degrees) turns it further about the anchor's
+  direction; `offset` (mm, along the target's direction) leaves a gap (or, negative, overlap).
+- **Anchors live on components only**: a part with connection points is a component. They
+  move with their part (`attach`, `translate`, `rotate`, `mirror`, `align`, `stack`, patterns).
+- **`align` and `stack` stay** for quick placement by bounding boxes.
+- Later: attaching to an anchor of one instance of a pattern (`wheels[3].hub`); anchors on plain
+  steps; showing anchors in the outline and the viewer; exploding along anchor directions.
 
 ### 4. Checks between components
 

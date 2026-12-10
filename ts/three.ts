@@ -4,7 +4,8 @@
  *
  * @module formcad/three
  */
-import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
+import { edgeDistance } from "./edge-distance.js";
+import type { EdgeInfo, FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
 /** Minimal body payload compatible with `WorkerBodyOutput` and `{ name, color, mesh }`. */
 export interface ThreeBodyInput {
@@ -301,6 +302,11 @@ export interface AgentPick {
   point: Vec3;
   /** The B-Rep face under it: `topology.faces[mesh.faceIds[triangleIndex]]`. */
   face?: FaceInfo;
+  /**
+   * The B-Rep edge picked, when the click was on (or next to) an edge line: `pickEdge(topology,
+   * point)`. With an edge the description is about the edge, not the face.
+   */
+  edge?: EdgeInfo;
   /** Surface normal at the point (the mesh normal); planar faces use their own normal. */
   normal?: Vec3;
   /** Name of the picked body. */
@@ -337,6 +343,7 @@ export function formatPickForAgent(pick: AgentPick): string {
     pick.bodyPath && pick.bodyPath !== pick.bodyName ? ` (${pick.bodyPath} in the output tree)` : "",
     pick.stepId ? ` (step "${pick.stepId}")` : "",
   ].join("");
+  if (pick.edge) return formatEdgePick(pick.edge, pick.point, where);
   const parts = [`Point ${fmtPoint(pick.point)}${where}`];
   const face = pick.face;
   const rawNormal = face?.kind === "plane" && face.normal ? face.normal : pick.normal;
@@ -369,6 +376,50 @@ export function formatPickForAgent(pick: AgentPick): string {
   }
   if (face) hints.push(`Face index F${face.index} in the current build (changes with every edit)`);
   return [first, ...hints].join(". ") + ".";
+}
+
+/**
+ * An edge pick for an agent: what the edge is, then a selector that finds it again. `near` on
+ * edges compares their midpoints, so the selector uses the edge's own midpoint (the clicked
+ * point could be nearer another edge's middle); a circle adds its radius.
+ */
+function formatEdgePick(e: EdgeInfo, point: Vec3, where: string): string {
+  const shape =
+    e.kind === "circle" && e.radius !== undefined
+      ? `circle r=${fmt(e.radius)}${e.center ? ` around ${fmtPoint(e.center)}` : ""}${e.axis ? `, axis ${fmtPoint(norm3(e.axis))}` : ""}`
+      : `${e.kind}, ${fmt(e.length)} mm from ${fmtPoint(e.start)} to ${fmtPoint(e.end)}`;
+  const nearSel = `{ "near": ${fmtPoint(e.midpoint)} }`;
+  const selector =
+    e.kind === "circle" && e.radius !== undefined ? `{ "and": [{ "radius": ${fmt(e.radius)} }, ${nearSel}] }` : nearSel;
+  return [
+    `Edge at ${fmtPoint(point)}${where}: ${shape}`,
+    `Edge selector (fillet, chamfer): ${selector}`,
+    `Edge index E${e.index} in the current build (changes with every edit)`,
+  ].join(". ") + ".";
+}
+
+/**
+ * The B-Rep edge a viewer click hit: the edge of `topology` nearest `point`, if it is within
+ * `maxDistance` mm (default 1; a viewer passes about a few pixels in mm at the current zoom).
+ * Distances are to the edge itself (exact for lines and circles), so a click anywhere along a
+ * long edge finds it.
+ */
+export function pickEdge(
+  topology: { readonly edges: readonly EdgeInfo[] },
+  point: Vec3,
+  maxDistance = 1,
+): EdgeInfo | undefined {
+  let best: EdgeInfo | undefined;
+  let bestD = maxDistance;
+  for (const e of topology.edges) {
+    const d = edgeDistance(e, point);
+    // a tie (a click where a seam meets a rim) keeps the first edge found
+    if (best ? d < bestD : d <= bestD) {
+      best = e;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /**

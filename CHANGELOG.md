@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-10
 
 ### Added
 - A `near` selector without `maxDistance` warns when the edge or face it picked is far from the point (more than 5 % of the body's size, at least 1 mm): `` `near` [20, 60, 10] picked E2 (line), 45 mm away: is the point right? ``. Distances are to the edge itself (exact for lines and circles) and to the face's surface.

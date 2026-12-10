@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.14.0] - 2026-12-10
 
 ### Added
 - Parameter ranges: `paramMeta: { <param>: { min, max, step, integer, label, group } }` next to `params`, for params given as plain numbers. Validated (an unknown or expression param, `min` above `max`, a value outside its range, a fractional value of an integer param are errors, with "did you mean"); an override outside the range builds with a warning from `params`. `outlineRecipe` shows them (`w = 30 [10 .. 80]`).

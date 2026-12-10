@@ -317,7 +317,7 @@ const MCP_TOOLS = [
             { type: "object", additionalProperties: { type: "number" } },
           ],
           description:
-            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
+            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
         },
         maxFaces: {
           type: "integer",
@@ -1014,10 +1014,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               base: res,
             });
 
-            // The recipe's own numbers that don't hold come first, above everything (the plan
-            // is off: the most telling); then the summaries once, and only what they don't say
-            const misses = res.warnings.filter((w) => w.kind === "expect");
-            const others = res.warnings.filter((w) => w.kind !== "expect");
+            // The recipe's own numbers and checks that don't hold come first, above everything
+            // (the plan is off: the most telling); then the summaries once, and only what they don't say
+            const own = (w: { kind: string }) => w.kind === "expect" || w.kind === "check";
+            const misses = res.warnings.filter(own);
+            const others = res.warnings.filter((w) => !own(w));
             const lines = [
               ...(misses.length > 0 ? [formatWarnings(misses), ""] : []),
               summary,

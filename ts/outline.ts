@@ -3,7 +3,8 @@
  * and what reads it. For finding your way in a large recipe, and for what a change reaches
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
-import type { CadRecipe, ParamMeta, RecipeStep } from "./recipe.js";
+import { checkSides } from "./checks.js";
+import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep } from "./recipe.js";
 import { stepReferences } from "./schema.js";
 
 export interface OutlineParam {
@@ -77,6 +78,8 @@ export interface RecipeOutline {
   outputsGiven: boolean;
   /** The recipe's components, when it has any. */
   components?: OutlineComponent[];
+  /** The recipe's `checks`, one line each as written: `clearance "lid"/"case" 0.2 .. "gap + 0.3"`. */
+  checks?: string[];
   focus?: OutlineFocus;
 }
 
@@ -126,6 +129,22 @@ function stepLines(source: string, ids: readonly string[]): Map<string, number> 
     if (m) lines.set(id, lineAt(m.index));
   }
   return lines;
+}
+
+/** A check as one line, its range as written (expressions stay expressions). */
+function checkLine(check: RecipeCheck): string {
+  const { kind, sides } = checkSides(check);
+  const { min, max } = check as { min?: NumExpr; max?: NumExpr };
+  const v = (x: NumExpr) => (typeof x === "string" ? JSON.stringify(x) : String(x));
+  const range =
+    min !== undefined && max !== undefined
+      ? ` ${v(min)} .. ${v(max)}`
+      : min !== undefined
+        ? ` >= ${v(min)}`
+        : max !== undefined
+          ? ` <= ${v(max)}`
+          : "";
+  return `${kind} "${sides[0]}"/"${sides[1]}"${range}${check.label ? ` (${check.label})` : ""}`;
 }
 
 /** The outline of a recipe (see the module comment). Needs no build and no engine. */
@@ -213,6 +232,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
     outputs,
     outputsGiven,
     ...(components.length ? { components } : {}),
+    ...(recipe.checks?.length ? { checks: recipe.checks.map(checkLine) } : {}),
   };
   if (options.focus !== undefined) outline.focus = focusOf(outline, options.focus);
   return outline;
@@ -295,7 +315,7 @@ function paramText(p: { name: string; value: number | string; meta?: ParamMeta }
   return `${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}${range}`;
 }
 
-/** The outline as text, one line per param, component and step. */
+/** The outline as text, one line per param, component, step and check. */
 export function formatRecipeOutline(outline: RecipeOutline): string {
   const out: string[] = [];
   const counts = `${outline.params.length} param${outline.params.length === 1 ? "" : "s"}, ${outline.steps.length} step${outline.steps.length === 1 ? "" : "s"}`;
@@ -346,6 +366,10 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
       s.readBy.length ? `read by: ${s.readBy.join(", ")}` : "",
     ].filter(Boolean);
     out.push(`  ${parts.join("  ")}${rel.length ? `  ${rel.join("  ")}` : ""}`);
+  }
+  if (outline.checks?.length) {
+    out.push("checks:");
+    for (const c of outline.checks) out.push(`  ${c}`);
   }
   return out.join("\n");
 }

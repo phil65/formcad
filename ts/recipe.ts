@@ -55,6 +55,7 @@ import {
 } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, parseAnchorRef } from "./schema.js";
+import { checkSides, checkTitle, evaluateCheck, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import { edgeDistance } from "./edge-distance.js";
 import { planeFromOriginNormal } from "./workplane.js";
@@ -1436,7 +1437,22 @@ export interface CadRecipe {
   steps: RecipeStep[];
   /** Body and group ids to output (defaults to the last step's `id`); a group outputs its tree. */
   outputs?: string[];
+  /** Relations between parts, checked after every build: a miss is a warning (`kind: "check"`). */
+  checks?: RecipeCheck[];
 }
+
+/**
+ * A relation between two parts, checked after every build (`checks`). Each side is a step id: a
+ * body, or a group or part (all its bodies together). `label` names the check in its message.
+ * - `clearance`: the smallest gap between the two lies within `min` .. `max` (at least one;
+ *   numbers or expressions over the params); an overlap always misses.
+ * - `touching`: they meet (a gap under 0.02 mm) without overlapping.
+ * - `apart`: they share no volume (touching is fine).
+ */
+export type RecipeCheck =
+  | { clearance: [string, string]; min?: NumExpr; max?: NumExpr; label?: string }
+  | { touching: [string, string]; label?: string }
+  | { apart: [string, string]; label?: string };
 
 /**
  * A part defined inside a recipe and built by `use` steps: a recipe of its own, without
@@ -1557,9 +1573,11 @@ export interface RecipeWarning {
    * `expect`: the step's own `expect` doesn't hold (the plan's numbers, so the most telling);
    * `step`: the build's own check (a cut that removed nothing, bodies that don't touch);
    * `params`: a param outside its range (`stepId` and `op` are `"params"`; for a component's
-   * param they name the `use` step).
+   * param they name the `use` step);
+   * `check`: a relation between parts (`checks`) doesn't hold or can't be measured (`stepId` is
+   * the check's place, `checks[0]`; `op` is `"check"`).
    */
-  kind: "expect" | "step" | "params";
+  kind: "expect" | "check" | "step" | "params";
 }
 
 /** What one step made (`runRecipe(recipe, { trace: true })`): one entry per step, in step order. */
@@ -2415,19 +2433,54 @@ export function yieldToEventLoop(): Promise<void> {
  */
 /**
  * A build's warnings for its summary: the recipe's own `expect` misses first, in a section of
- * their own (the plan's numbers don't hold: the most telling), then the other warnings.
+ * their own (the plan's numbers don't hold: the most telling), then the `checks` between parts
+ * that don't hold, then the other warnings.
  */
 export function formatWarnings(warnings: readonly RecipeWarning[]): string {
   const line = (w: RecipeWarning) =>
-    w.kind === "params" ? `  - params: ${w.message}` : `  - step "${w.stepId}" (${w.op}): ${w.message}`;
+    w.kind === "params"
+      ? `  - params: ${w.message}`
+      : w.kind === "check"
+        ? `  - check ${w.message}`
+        : `  - step "${w.stepId}" (${w.op}): ${w.message}`;
   const misses = warnings.filter((w) => w.kind === "expect");
-  const others = warnings.filter((w) => w.kind !== "expect");
+  const checks = warnings.filter((w) => w.kind === "check");
+  const others = warnings.filter((w) => w.kind !== "expect" && w.kind !== "check");
   return [
     misses.length ? `Expectations not met (the recipe's own numbers):\n${misses.map(line).join("\n")}` : "",
+    checks.length ? `Checks not met (between parts):\n${checks.map(line).join("\n")}` : "",
     others.length ? `Warnings (built, but most likely not what the recipe means):\n${others.map(line).join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * The recipe's `checks` against the built bodies: a warning for each that doesn't hold, or that
+ * the kernel can't measure (never a build failure). Not cached: changing a check rebuilds nothing.
+ */
+function runChecks(
+  checks: readonly RecipeCheck[] | undefined,
+  params: Record<string, number>,
+  bodiesOf: (id: string) => Solid[],
+): RecipeWarning[] {
+  const out: RecipeWarning[] = [];
+  (checks ?? []).forEach((check, i) => {
+    const { kind, sides } = checkSides(check);
+    const range = check as { min?: NumExpr; max?: NumExpr };
+    const min = kind === "clearance" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
+    const max = kind === "clearance" && range.max !== undefined ? evalNumber(range.max, params) : undefined;
+    let found: string | undefined;
+    try {
+      found = evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max);
+    } catch (err) {
+      // A trap leaves the engine unusable: that one stays an error
+      if (!(err instanceof GeometryError)) throw err;
+      found = `could not be measured: ${measureError(err)}`;
+    }
+    if (found) out.push({ stepId: `checks[${i}]`, op: "check", kind: "check", message: `${checkTitle(check)}: ${found}` });
+  });
+  return out;
 }
 
 /**
@@ -3501,6 +3554,7 @@ function* evaluateRecipe(
       const [node] = publishAsm([g], bodies);
       groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
     }
+    warnings.push(...runChecks(recipe.checks, params, (id) => (isGroup(id) ? asmSolids(groups[id]) : [solids[id]])));
     const scene = summarizeScene(outputs, { tree });
     const summary = [scene, formatWarnings(warnings)].filter(Boolean).join("\n\n");
 

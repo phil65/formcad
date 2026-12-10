@@ -148,6 +148,7 @@ export {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeAnchor,
+  type RecipeCheck,
   type RecipeComponent,
   type RecipeLoopSpec,
   type RecipePatch,

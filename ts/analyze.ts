@@ -549,7 +549,12 @@ function minPointsToMeshDistSq(points: Float32Array, mesh: MeshData, initBestSq:
   return bestSq;
 }
 
-function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number {
+/**
+ * The smallest distance between two meshes' surfaces, mm (0 when they touch): from each mesh's
+ * sample points to the other's triangles, so within the tessellation's chord tolerance.
+ * @internal
+ */
+export function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number {
   const ptsA = collectSamplePoints(meshA);
   const ptsB = collectSamplePoints(meshB);
   let bestSq = minPointsToMeshDistSq(ptsA, meshB, Infinity);

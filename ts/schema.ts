@@ -130,8 +130,49 @@ export const CAD_RECIPE_SCHEMA = {
       description:
         "Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups).",
     },
+    checks: {
+      type: "array",
+      items: { $ref: "#/definitions/check" },
+      description:
+        "Relations between parts, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
+    },
   },
   definitions: {
+    check: {
+      type: "object",
+      additionalProperties: false,
+      description:
+        "One relation between two parts: exactly one of `clearance`, `touching`, `apart`, each naming two step ids (a body, or a group or part: all its bodies together, measured pair by pair across the two sides).",
+      examples: [
+        { clearance: ["lid", "case"], min: 0.2, max: 0.5, label: "lid fit" },
+        { touching: ["wheelFL", "chassis"] },
+        { apart: ["pin", "frame"] },
+      ],
+      properties: {
+        clearance: {
+          $ref: "#/definitions/checkPair",
+          description: "The smallest gap between the two lies within `min` .. `max` (give at least one). An overlap always misses.",
+        },
+        touching: {
+          $ref: "#/definitions/checkPair",
+          description: "The two meet (a gap under 0.02 mm) and don't overlap.",
+        },
+        apart: {
+          $ref: "#/definitions/checkPair",
+          description: "The two share no volume; touching is fine.",
+        },
+        min: { $ref: "#/definitions/numExpr", description: "For `clearance`: the smallest gap allowed, mm." },
+        max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm." },
+        label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },
+      },
+    },
+    checkPair: {
+      type: "array",
+      minItems: 2,
+      maxItems: 2,
+      items: { type: "string", minLength: 1 },
+      description: "The two parts of a check: ids of steps (bodies, groups or parts), two different ones.",
+    },
     component: {
       type: "object",
       required: ["steps"],
@@ -2993,10 +3034,75 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         message: "Anchors live on components only: put `anchors` beside a component's `steps`, `use` it and `attach` the part",
       });
     }
+    for (const [name, raw] of Object.entries(defs as Record<string, unknown>)) {
+      if (raw && typeof raw === "object" && (raw as Record<string, unknown>).checks !== undefined) {
+        errors.push({
+          path: `$.components.${name}.checks`,
+          message: "Checks belong on the recipe: put them in the recipe's `checks`, naming the parts the `use` steps make",
+        });
+      }
+    }
     if (Array.isArray(rec.steps)) errors.push(...stepsRules(rec, "$", components).issues);
+    if (Array.isArray(rec.checks) && Array.isArray(rec.steps)) errors.push(...checkRules(rec.checks, rec.steps));
   }
 
   return errors.length === 0 ? { valid: true, errors: [] } : { valid: false, errors };
+}
+
+/**
+ * The recipe's `checks`: one kind each, two different step ids that exist, and for `clearance`
+ * a range (`min` and/or `max`, min <= max where both are plain numbers).
+ */
+function checkRules(checks: readonly unknown[], steps: readonly unknown[]): RecipeValidationIssue[] {
+  const ids = steps.flatMap((s) => {
+    const id = s && typeof s === "object" ? (s as { id?: unknown }).id : undefined;
+    return typeof id === "string" ? [id] : [];
+  });
+  const known = new Set(ids);
+  const out: RecipeValidationIssue[] = [];
+  checks.forEach((raw, i) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const c = raw as Record<string, unknown>;
+    const path = `$.checks[${i}]`;
+    const kinds = ["clearance", "touching", "apart"].filter((k) => c[k] !== undefined);
+    if (kinds.length !== 1) {
+      out.push({
+        path,
+        message:
+          kinds.length === 0
+            ? "A check needs one of `clearance`, `touching`, `apart`, naming two parts"
+            : `A check has one kind, not ${kinds.join(" and ")}: write one check for each`,
+      });
+      return;
+    }
+    const [kind] = kinds;
+    const sides = c[kind];
+    if (Array.isArray(sides) && sides.length === 2) {
+      sides.forEach((id, j) => {
+        if (typeof id === "string" && id.length > 0 && !known.has(id)) {
+          out.push({
+            path: `${path}.${kind}[${j}]`,
+            message: `Check names unknown step "${id}"${didYouMean(id, ids)}`,
+          });
+        }
+      });
+      if (sides[0] === sides[1] && typeof sides[0] === "string") {
+        out.push({ path: `${path}.${kind}`, message: `Check names "${sides[0]}" twice: name two different parts` });
+      }
+    }
+    if (kind === "clearance") {
+      if (c.min === undefined && c.max === undefined) {
+        out.push({ path, message: "A clearance check needs `min`, `max` or both (mm)" });
+      } else if (typeof c.min === "number" && typeof c.max === "number" && c.min > c.max) {
+        out.push({ path, message: `Clearance min ${c.min} is above max ${c.max}` });
+      }
+    } else {
+      for (const key of ["min", "max"]) {
+        if (c[key] !== undefined) out.push({ path: `${path}.${key}`, message: `\`${key}\` belongs to clearance checks, not ${kind}` });
+      }
+    }
+  });
+  return out;
 }
 
 /**

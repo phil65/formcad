@@ -1,9 +1,10 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 /**
  * The parameter check: builds a recipe once more at changed parameter values and says what went
- * wrong there (the variant fails, `expect` no longer holds, outputs now overlap, an output stayed
- * put while the rest moved). A model can look right at its given values and still have a plain
- * number where an expression belongs; this is how an agent finds out without rebuilding by hand.
+ * wrong there (the variant fails, `expect` or a check between parts no longer holds, outputs now
+ * overlap, an output stayed put while the rest moved). A model can look right at its given values
+ * and still have a plain number where an expression belongs; this is how an agent finds out
+ * without rebuilding by hand.
  */
 import { FormCadError, GeometryError, ValidationError } from "./errors.js";
 import {
@@ -46,12 +47,13 @@ export interface ParamCheckOptions {
 export interface ParamCheckIssue {
   /**
    * `error`: the variant fails to build; `outputs`: it has another number of outputs;
+   * `check`: a check between parts (`checks`) that holds at the given values, not here;
    * `warning`: a build warning (or an `expect` mismatch) only at the variant's values;
    * `overlap`: two outputs that were apart now intersect; `relation`: two outputs whose
    * bounds lined up (or one on an origin plane) no longer do; `unchanged`: an output stayed
    * exactly as it was while the others changed.
    */
-  kind: "error" | "outputs" | "warning" | "overlap" | "relation" | "unchanged";
+  kind: "error" | "outputs" | "check" | "warning" | "overlap" | "relation" | "unchanged";
   message: string;
   /** The variant it was found in (`ParamCheckVariant.name`). */
   variant: string;
@@ -415,7 +417,7 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
 /**
  * Builds `recipe` again at changed parameter values and compares each result with the base
  * build: the variant fails, has warnings (an `expect` that uses parameters, evaluated with the
- * new values) the base build didn't, outputs that were apart now overlap, outputs that lined up
+ * new values; a check between parts, `checks`, with all of its) the base build didn't, outputs that were apart now overlap, outputs that lined up
  * no longer do, or an output stayed exactly as it was while the others changed. That last pair
  * is what a plain number where an expression belongs looks like.
  *
@@ -494,13 +496,16 @@ function checkVariant(
   try {
     const issues: Omit<ParamCheckIssue, "variant">[] = [];
     const known = new Set(base.warnings.map(warningKey));
-    for (const w of res.warnings) {
-      if (!known.has(warningKey(w))) {
-        issues.push({
-          kind: "warning",
-          message: w.op === "params" ? `params: ${w.message}` : `step "${w.stepId}" (${w.op}): ${w.message}`,
-        });
-      }
+    const fresh = res.warnings.filter((w) => !known.has(warningKey(w)));
+    // A check between parts first: the recipe's own claim, broken where a slider can go
+    for (const w of fresh.filter((x) => x.kind === "check")) {
+      issues.push({ kind: "check", message: `check ${w.message}` });
+    }
+    for (const w of fresh.filter((x) => x.kind !== "check")) {
+      issues.push({
+        kind: "warning",
+        message: w.op === "params" ? `params: ${w.message}` : `step "${w.stepId}" (${w.op}): ${w.message}`,
+      });
     }
     if (res.outputs.length !== base.outputs.length) {
       issues.push({ kind: "outputs", message: `${res.outputs.length} outputs instead of ${base.outputs.length}` });

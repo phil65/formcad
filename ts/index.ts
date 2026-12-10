@@ -90,6 +90,7 @@ export {
 } from "./manual.js";
 export {
   formatRecipeOutline,
+  type OutlineComponent,
   type OutlineFocus,
   type OutlineOptions,
   type OutlineParam,
@@ -146,6 +147,7 @@ export {
   type NumExpr,
   RecipeCache,
   type RecipeCacheStats,
+  type RecipeComponent,
   type RecipeLoopSpec,
   type RecipePatch,
   type RecipePathPointSpec,

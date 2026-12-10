@@ -49,6 +49,17 @@ export const CAD_SCHEMA_EXAMPLE_PRELUDE = [
 ] as const;
 
 /**
+ * The component the `use` example builds (see `docs/agent/references/operations.md`).
+ * @internal
+ */
+export const CAD_SCHEMA_EXAMPLE_COMPONENTS = {
+  wheel: {
+    params: { d: 40, w: 12 },
+    steps: [{ op: "cylinder", id: "tyre", radius: "d / 2", height: "w" }],
+  },
+} as const;
+
+/**
  * Complete JSON Schema (draft-07) describing a declarative `CadRecipe` document,
  * including per-operation property schemas for all modeling ops.
  * Every operation and field carries a `description` (and `default`, `examples` and
@@ -86,6 +97,12 @@ export const CAD_RECIPE_SCHEMA = {
         "Ranges and labels of params given as plain numbers, by param name: what the design allows. Hosts make sliders of them, and the param check builds the recipe at every `min` and at every `max`. A value outside the range still builds, with a warning. Params without an entry are checked at +20 %.",
       additionalProperties: { $ref: "#/definitions/paramMeta" },
     },
+    components: {
+      type: "object",
+      description:
+        "Parts defined once and built by `use` steps, by name (a wheel used four times, a cutter used in two places). Each is a recipe of its own: its params, steps and outputs; its steps see only its own params and steps.",
+      additionalProperties: { $ref: "#/definitions/component" },
+    },
     steps: {
       type: "array",
       minItems: 1,
@@ -101,6 +118,48 @@ export const CAD_RECIPE_SCHEMA = {
     },
   },
   definitions: {
+    component: {
+      type: "object",
+      required: ["steps"],
+      additionalProperties: false,
+      description:
+        "A part of its own inside the recipe, built by `use` steps: like a recipe, without `components` (a component can't use another one), `name` and `schemaVersion`. Its steps see only its own params and steps, never the recipe's.",
+      examples: [
+        {
+          params: { d: 40, w: 12 },
+          paramMeta: { d: { min: 20, max: 80 } },
+          steps: [
+            { op: "cylinder", id: "tyre", radius: "d / 2", height: "w" },
+            { op: "cylinder", id: "hub", radius: "d / 4", height: "w + 2", origin: [0, 0, -1] },
+          ],
+          outputs: ["tyre", "hub"],
+        },
+      ],
+      properties: {
+        params: {
+          type: "object",
+          description:
+            "Its params with their defaults, as the recipe's `params`. A `use` sets those given as plain numbers; the others are expressions over them.",
+          additionalProperties: { $ref: "#/definitions/numExpr" },
+        },
+        paramMeta: {
+          type: "object",
+          description: "Ranges and labels of its params, as the recipe's `paramMeta`. A `use` with a value outside a range builds, with a warning.",
+          additionalProperties: { $ref: "#/definitions/paramMeta" },
+        },
+        steps: {
+          type: "array",
+          minItems: 1,
+          description: "The steps that build it, run in order; step ids only need to be unique within the component.",
+          items: { $ref: "#/definitions/step" },
+        },
+        outputs: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          description: "The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes.",
+        },
+      },
+    },
     paramMeta: {
       type: "object",
       additionalProperties: false,
@@ -843,7 +902,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     step: {
       description:
-        "One operation; `op` names it. Every step creates exactly one body named `id`, except a `group` step and a placement or pattern of a group: they create a group.",
+        "One operation; `op` names it. Every step creates exactly one body named `id`, except `group` and `use` steps, a placement or pattern of a group and a pattern with `separate: true`: they create a group.",
       oneOf: [
         {
           type: "object",
@@ -1620,7 +1679,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "count", "step"],
           additionalProperties: false,
           description:
-            "Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter. Of a group: the copies stay separate parts (instances; STEP writes the group once, the BOM counts it), and the result is a group of them.",
+            "Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter. Of a group: the copies stay separate parts (instances; STEP writes the group once, the BOM counts it), and the result is a group of them. `separate` turns either way round.",
           examples: [{ op: "patternLinear", id: "row", target: "tool", count: 3, step: [-12, 0, 0] }],
           properties: {
             op: { const: "patternLinear", description: "Linear pattern." },
@@ -1639,6 +1698,11 @@ export const CAD_RECIPE_SCHEMA = {
               default: [0, 0, 0],
               description: "Second grid direction offset, mm.",
             },
+            separate: {
+              type: "boolean",
+              description:
+                "`true`: the copies stay separate parts, a group of instances (also of a body: STEP writes it once, the BOM counts it). `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate.",
+            },
           },
         },
         {
@@ -1646,7 +1710,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "target", "count"],
           additionalProperties: false,
           description:
-            "Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two. Of a group: separate instances, as with `patternLinear`.",
+            "Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two. Of a group: separate instances, as with `patternLinear`; `separate` turns either way round.",
           examples: [
             { op: "patternCircular", id: "ringOfHoles", target: "tool", count: 4 },
             { op: "patternCircular", id: "fan", target: "tool", count: 3, endAngleDeg: 180 },
@@ -1667,6 +1731,11 @@ export const CAD_RECIPE_SCHEMA = {
             endAngleDeg: {
               $ref: "#/definitions/numExpr",
               description: "Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`.",
+            },
+            separate: {
+              type: "boolean",
+              description:
+                "`true`: the copies stay separate parts, a group of instances. `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate.",
             },
           },
         },
@@ -1899,6 +1968,34 @@ export const CAD_RECIPE_SCHEMA = {
               type: "string",
               minLength: 1,
               description: "Name of the group (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: its id.",
+            },
+          },
+        },
+        {
+          type: "object",
+          required: ["op", "id", "component"],
+          additionalProperties: false,
+          description:
+            "Builds a component (see `components`) with the given params: a part. The result is always a group named after the component, of its outputs, also with one output; so it moves, patterns into instances (STEP writes it once, the BOM counts it) and exports as a part. A part of one body also works wherever a body is needed (`subtract` tool, `fillet` target, ...). Identical uses build once.",
+          examples: [{ op: "use", id: "wheelFL", component: "wheel", params: { d: 30 } }],
+          properties: {
+            op: { const: "use", description: "Build a component." },
+            id: STEP_ID,
+            expect: {
+              $ref: "#/definitions/stepExpect",
+              description: "What the part measures: bounding box over all its bodies, volume and solids summed.",
+            },
+            component: { type: "string", minLength: 1, description: "Name of the component in `components`." },
+            params: {
+              type: "object",
+              description:
+                "Values for the component's params, by name: numbers or expressions over the recipe's params (`{ \"d\": \"wheelD\" }`). Only params the component gives as a plain number; the others keep their defaults.",
+              additionalProperties: { $ref: "#/definitions/numExpr" },
+            },
+            name: {
+              type: "string",
+              minLength: 1,
+              description: "Name of the part (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: the component's name.",
             },
           },
         },
@@ -2403,22 +2500,54 @@ const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set([
   "patternCircular",
 ]);
 
+/** What validation knows of a component: its params, and whether its part is one body. */
+interface ComponentInfo {
+  params: Record<string, unknown>;
+  /** One output of one body: the part counts as a body where one is needed. */
+  singleBody: boolean;
+}
+
+/** The groups a list of steps makes: their bodies (by step id), and which hold more than one. */
+interface GroupInfo {
+  bodies: Map<string, Set<string>>;
+  /** Groups with several bodies, or a number of copies only the build knows. */
+  several: Set<string>;
+}
+
+/** Whether a count field is a literal 1 (a pattern that makes one copy). */
+const isOne = (v: unknown) => v === undefined || v === 1;
+
 /**
  * Which steps make groups and which bodies each contains, and the rules on them: a body
- * operation does not take a group, a group holds a body once, and no body is output twice.
- * Members and references must be earlier steps (checked with the other references), so a group
- * can't contain itself.
+ * operation takes a group only of one body, a group holds a body once, and no body is output
+ * twice. Members and references must be earlier steps (checked with the other references), so a
+ * group can't contain itself.
  */
-function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidationIssue[] {
+function groupRules(
+  steps: readonly unknown[],
+  outputs: unknown,
+  base: string,
+  components: ReadonlyMap<string, ComponentInfo>,
+): { issues: RecipeValidationIssue[]; groups: GroupInfo } {
   const issues: RecipeValidationIssue[] = [];
-  /** The bodies (by step id) of each group-valued step. */
   const groupBodies = new Map<string, Set<string>>();
+  const several = new Set<string>();
   const bodiesOf = (id: string): Set<string> => groupBodies.get(id) ?? new Set([id]);
+  const singleBody = (id: string) => !several.has(id) && (groupBodies.get(id)?.size ?? 1) === 1;
   steps.forEach((raw, i) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
     const step = raw as Record<string, unknown>;
     const id = typeof step.id === "string" ? step.id : undefined;
-    const path = `$.steps[${i}]`;
+    const path = `${base}.steps[${i}]`;
+    if (step.op === "use") {
+      // A part: a group of the component's outputs (its bodies are its own, new ones)
+      const info = typeof step.component === "string" ? components.get(step.component) : undefined;
+      if (id !== undefined) {
+        groupBodies.set(id, new Set([id]));
+        if (!info?.singleBody) several.add(id);
+      }
+      return;
+    }
     if (step.op === "group") {
       const members = Array.isArray(step.members) ? step.members.filter((m): m is string => typeof m === "string") : [];
       const seen = new Map<string, string>();
@@ -2436,25 +2565,43 @@ function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidati
           }
         }
       }
-      if (id !== undefined) groupBodies.set(id, new Set(seen.keys()));
+      if (id !== undefined) {
+        groupBodies.set(id, new Set(seen.keys()));
+        if (seen.size > 1 || members.some((m) => several.has(m))) several.add(id);
+      }
       return;
     }
     const target = typeof step.target === "string" ? step.target : undefined;
-    if (GROUP_PLACEMENT_OPS.has(String(step.op)) && target !== undefined && groupBodies.has(target)) {
-      if (id !== undefined) groupBodies.set(id, groupBodies.get(target) as Set<string>);
+    const pattern = step.op === "patternLinear" || step.op === "patternCircular";
+    const copies = pattern && !(isOne(step.count) && isOne(step.count2));
+    if (target !== undefined && pattern && step.separate === true && !groupBodies.has(target)) {
+      // A body's copies as instances: a group
+      if (id !== undefined) {
+        groupBodies.set(id, new Set([target]));
+        if (copies) several.add(id);
+      }
       return;
     }
-    // A body step: every body it reads must be a body (align `to` and stack `on` may be groups)
+    const merged = pattern && step.separate === false;
+    if (GROUP_PLACEMENT_OPS.has(String(step.op)) && !merged && target !== undefined && groupBodies.has(target)) {
+      if (id !== undefined) {
+        groupBodies.set(id, groupBodies.get(target) as Set<string>);
+        if (several.has(target) || copies || (step.op === "mirror" && step.keepOriginal === true)) several.add(id);
+      }
+      return;
+    }
+    // A body step: every body it reads must be a body or a group of one (align `to` and stack
+    // `on` may be any group, a merged pattern joins a group's bodies)
     const references = new Set(
       stepReferences(step).filter(
         (r) => !((step.op === "align" && r === step.to) || (step.op === "stack" && r === step.on)) || r === target,
       ),
     );
     for (const r of references) {
-      if (groupBodies.has(r)) {
+      if (groupBodies.has(r) && !singleBody(r) && !(merged && r === target)) {
         issues.push({
           path,
-          message: `Step "${id ?? i}" (${String(step.op)}) needs a body, but "${r}" is a group. A group can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular), used as align \`to\` / stack \`on\`, grouped and output; body operations take its members (change a member before the \`group\` step)`,
+          message: `Step "${id ?? i}" (${String(step.op)}) needs a body, but "${r}" is a group of several bodies. A group of one body counts as that body; a group of several can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular; \`separate: false\` joins its bodies into one), used as align \`to\` / stack \`on\`, grouped and output; body operations take its members (change a member before the \`group\` step)`,
         });
       }
     }
@@ -2470,7 +2617,7 @@ function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidati
         if (first !== undefined && !(first === body && out === body)) {
           const where = (x: string) => (x === body ? `as "${x}"` : `in group "${x}"`);
           issues.push({
-            path: `$.outputs[${i}]`,
+            path: `${base}.outputs[${i}]`,
             message: `Body "${body}" would be output twice (${where(first)} and ${where(out)}); output it once, alone or in one group`,
           });
         } else if (first === undefined) {
@@ -2479,60 +2626,135 @@ function groupRules(steps: readonly unknown[], outputs: unknown): RecipeValidati
       }
     });
   }
+  return { issues, groups: { bodies: groupBodies, several } };
+}
+
+/**
+ * A `use` step's own rules: the component exists, it sets only params the component gives as
+ * plain numbers, and it is not inside a component (no nesting yet).
+ */
+function useRules(
+  step: Record<string, unknown>,
+  path: string,
+  components: ReadonlyMap<string, ComponentInfo> | undefined,
+): RecipeValidationIssue[] {
+  if (step.op !== "use") return [];
+  const id = String(step.id ?? "?");
+  if (!components) {
+    return [
+      {
+        path,
+        message: `Step "${id}" (use): a component can't use another component (no nesting yet). Use both from the recipe's steps, or copy the steps in`,
+      },
+    ];
+  }
+  if (typeof step.component !== "string") return [];
+  const info = components.get(step.component);
+  if (!info) {
+    const names = [...components.keys()];
+    const hint =
+      didYouMean(step.component, names) ||
+      (names.length ? `; the components are: ${names.join(", ")}` : "; the recipe defines no `components`");
+    return [{ path: `${path}.component`, message: `Unknown component "${step.component}"${hint}` }];
+  }
+  const issues: RecipeValidationIssue[] = [];
+  const set = step.params && typeof step.params === "object" && !Array.isArray(step.params) ? step.params : {};
+  for (const name of Object.keys(set)) {
+    if (!Object.hasOwn(info.params, name)) {
+      issues.push({
+        path: `${path}.params.${name}`,
+        message: `Component "${step.component}" has no param "${name}"${didYouMean(name, Object.keys(info.params)) || `; its params: ${Object.keys(info.params).join(", ") || "none"}`}`,
+      });
+    } else if (typeof info.params[name] !== "number") {
+      issues.push({
+        path: `${path}.params.${name}`,
+        message: `"${name}" of component "${step.component}" is an expression (it follows its other params): only params given as a plain number can be set`,
+      });
+    }
+  }
   return issues;
 }
 
 /**
+ * The rules a schema can't express, for the steps of a recipe or of a component (`base` is the
+ * path of either): unique ids, references to earlier steps, field rules, groups, outputs,
+ * paramMeta. `components` is undefined inside a component (a `use` there is an error).
+ */
+function stepsRules(
+  owner: Record<string, unknown>,
+  base: string,
+  components: ReadonlyMap<string, ComponentInfo> | undefined,
+): { issues: RecipeValidationIssue[]; groups: GroupInfo } {
+  const errors: RecipeValidationIssue[] = [];
+  const steps = owner.steps as unknown[];
+  const defined = new Set<string>();
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (!s || typeof s !== "object" || Array.isArray(s)) continue;
+    const stepObj = s as Record<string, unknown>;
+    const path = `${base}.steps[${i}]`;
+    for (const ref of stepReferences(stepObj)) {
+      if (!defined.has(ref)) {
+        errors.push({ path, message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"` });
+      }
+    }
+    errors.push(...fieldRules(stepObj, path));
+    errors.push(...useRules(stepObj, path, components));
+    if (typeof stepObj.id === "string" && stepObj.id.length > 0) {
+      if (defined.has(stepObj.id)) {
+        errors.push({ path: `${path}.id`, message: `Duplicate step id "${stepObj.id}"` });
+      }
+      defined.add(stepObj.id);
+    }
+  }
+  const groups = groupRules(steps, owner.outputs, base, components ?? new Map());
+  errors.push(...groups.issues);
+  errors.push(...paramMetaRules(owner.params, owner.paramMeta, base));
+  if (Array.isArray(owner.outputs)) {
+    for (let i = 0; i < owner.outputs.length; i++) {
+      const outId = owner.outputs[i];
+      if (typeof outId === "string" && !defined.has(outId)) {
+        errors.push({
+          path: `${base}.outputs[${i}]`,
+          message: `Output references unknown body or group "${outId}"${didYouMean(outId, defined)}`,
+        });
+      }
+    }
+  }
+  return { issues: errors, groups: groups.groups };
+}
+
+/**
  * Checks a recipe against `CAD_RECIPE_SCHEMA` and the rules a schema can't express (step ids
- * unique, references to earlier bodies, outputs), without building it. `runRecipe` does the same
- * first unless told not to.
+ * unique, references to earlier bodies, outputs, components and their uses), without building
+ * it. `runRecipe` does the same first unless told not to.
  */
 export function validateRecipe(input: unknown): RecipeValidationResult {
   const errors: RecipeValidationIssue[] = [];
   validateNode(CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, input, "$", errors);
 
-  // Semantic checks: duplicate step IDs and forward/unknown body references
   if (input && typeof input === "object" && !Array.isArray(input)) {
     const rec = input as Record<string, unknown>;
-    if (Array.isArray(rec.steps)) {
-      const defined = new Set<string>();
-      for (let i = 0; i < rec.steps.length; i++) {
-        const s = rec.steps[i];
-        if (!s || typeof s !== "object" || Array.isArray(s)) continue;
-        const stepObj = s as Record<string, unknown>;
-        for (const ref of stepReferences(stepObj)) {
-          if (!defined.has(ref)) {
-            errors.push({
-              path: `$.steps[${i}]`,
-              message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"`,
-            });
-          }
-        }
-        errors.push(...fieldRules(stepObj, `$.steps[${i}]`));
-        if (typeof stepObj.id === "string" && stepObj.id.length > 0) {
-          if (defined.has(stepObj.id)) {
-            errors.push({
-              path: `$.steps[${i}].id`,
-              message: `Duplicate step id "${stepObj.id}"`,
-            });
-          }
-          defined.add(stepObj.id);
-        }
+    // Each component as a recipe of its own, then what the recipe's `use` steps need of it
+    const components = new Map<string, ComponentInfo>();
+    const defs = rec.components && typeof rec.components === "object" && !Array.isArray(rec.components) ? rec.components : {};
+    for (const [name, raw] of Object.entries(defs as Record<string, unknown>)) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const comp = raw as Record<string, unknown>;
+      const params = comp.params && typeof comp.params === "object" && !Array.isArray(comp.params) ? (comp.params as Record<string, unknown>) : {};
+      let singleBody = false;
+      if (Array.isArray(comp.steps)) {
+        const { issues, groups } = stepsRules(comp, `$.components.${name}`, undefined);
+        errors.push(...issues);
+        const last = comp.steps[comp.steps.length - 1] as { id?: unknown } | undefined;
+        const outs = Array.isArray(comp.outputs) && comp.outputs.length > 0 ? comp.outputs : [last?.id];
+        const out = outs[0];
+        singleBody =
+          outs.length === 1 && typeof out === "string" && !groups.several.has(out) && (groups.bodies.get(out)?.size ?? 1) === 1;
       }
-      errors.push(...groupRules(rec.steps, rec.outputs));
-      errors.push(...paramMetaRules(rec.params, rec.paramMeta));
-      if (Array.isArray(rec.outputs)) {
-        for (let i = 0; i < rec.outputs.length; i++) {
-          const outId = rec.outputs[i];
-          if (typeof outId === "string" && !defined.has(outId)) {
-            errors.push({
-              path: `$.outputs[${i}]`,
-              message: `Output references unknown body or group "${outId}"`,
-            });
-          }
-        }
-      }
+      components.set(name, { params, singleBody });
     }
+    if (Array.isArray(rec.steps)) errors.push(...stepsRules(rec, "$", components).issues);
   }
 
   return errors.length === 0 ? { valid: true, errors: [] } : { valid: false, errors };
@@ -2543,13 +2765,13 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
  * that is one (min <= max), the param's value inside it, a positive step, a whole default for an
  * integer param.
  */
-function paramMetaRules(params: unknown, meta: unknown): RecipeValidationIssue[] {
+function paramMetaRules(params: unknown, meta: unknown, base: string): RecipeValidationIssue[] {
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) return [];
   const values = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
   const out: RecipeValidationIssue[] = [];
   for (const [name, entry] of Object.entries(meta as Record<string, unknown>)) {
     if (!entry || typeof entry !== "object") continue;
-    const path = `$.paramMeta.${name}`;
+    const path = `${base}.paramMeta.${name}`;
     const m = entry as { min?: unknown; max?: unknown; step?: unknown; integer?: unknown };
     if (!Object.hasOwn(values, name)) {
       out.push({ path, message: `paramMeta names "${name}", which is not a param${didYouMean(name, Object.keys(values))}` });

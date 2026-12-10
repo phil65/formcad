@@ -86,11 +86,12 @@ describe("group validation", () => {
     expect(issues({ steps, outputs: ["g1", "g1moved"] }).length).toBe(2);
   });
 
-  test("body operations don't take a group; placement, patterns and references do", () => {
+  test("body operations don't take a group of several bodies; placement, patterns and references do", () => {
     const steps = [
       { op: "box", id: "a", size: [10, 10, 10] },
       { op: "box", id: "b", size: [2, 2, 2] },
-      { op: "group", id: "g", members: ["a"] },
+      { op: "box", id: "c", size: [2, 2, 2], origin: [20, 0, 0] },
+      { op: "group", id: "g", members: ["a", "c"] },
     ];
     for (const bad of [
       { op: "fillet", id: "x", target: "g", edges: "all", radius: 1 },
@@ -101,7 +102,16 @@ describe("group validation", () => {
     ]) {
       const found = issues({ steps: [...steps, bad] });
       expect(found.length).toBe(1);
-      expect(found[0]).toContain(`needs a body, but "g" is a group`);
+      expect(found[0]).toContain(`needs a body, but "g" is a group of several bodies`);
+    }
+    // A group of one body counts as that body
+    const single = [...steps.slice(0, 2), { op: "group", id: "g", members: ["a"] }];
+    for (const ok of [
+      { op: "fillet", id: "x", target: "g", edges: "all", radius: 1 },
+      { op: "subtract", id: "x", target: "b", tool: "g" },
+      { op: "style", id: "x", target: "g", name: "G" },
+    ]) {
+      expect(issues({ steps: [...single, ok] })).toEqual([]);
     }
     for (const ok of [
       { op: "translate", id: "x", target: "g", by: [1, 0, 0] },
@@ -117,11 +127,12 @@ describe("group validation", () => {
     }
   });
 
-  test("a build without validation still refuses a group as a body", () => {
+  test("a build without validation still refuses a group of several bodies as a body", () => {
     const recipe: CadRecipe = {
       steps: [
         { op: "box", id: "a", size: [10, 10, 10] },
-        { op: "group", id: "g", members: ["a"] },
+        { op: "box", id: "b", size: [1, 1, 1], origin: [20, 0, 0] },
+        { op: "group", id: "g", members: ["a", "b"] },
         { op: "fillet", id: "x", target: "g", edges: "all", radius: 1 },
       ],
     };
@@ -379,7 +390,8 @@ describe("no leaked solids", () => {
       runRecipe({
         steps: [
           { op: "box", id: "a", size: [1, 1, 1] },
-          { op: "group", id: "g", members: ["a"] },
+          { op: "box", id: "b", size: [1, 1, 1], origin: [5, 0, 0] },
+          { op: "group", id: "g", members: ["a", "b"] },
           { op: "translate", id: "m", target: "g", by: [1, 0, 0] },
           { op: "fillet", id: "x", target: "m", edges: "all", radius: 0.1 },
         ],

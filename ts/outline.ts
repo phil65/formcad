@@ -33,6 +33,21 @@ export interface OutlineStep {
   params: string[];
   /** The steps that read it. */
   readBy: string[];
+  /** For a `use` step: the component it builds. */
+  component?: string;
+  /** For a `use` step: the component's params it sets. */
+  sets?: string[];
+}
+
+/** A component of the recipe (`components`), briefly. */
+export interface OutlineComponent {
+  name: string;
+  /** Its params as written, with their ranges. */
+  params: { name: string; value: number | string; meta?: ParamMeta }[];
+  /** How many steps build it. */
+  steps: number;
+  /** Its `outputs` as given, or its last step's id. */
+  outputs: string[];
 }
 
 export interface OutlineFocus {
@@ -58,6 +73,8 @@ export interface RecipeOutline {
   outputs: string[];
   /** Whether `outputs` was given (otherwise the last step is the output). */
   outputsGiven: boolean;
+  /** The recipe's components, when it has any. */
+  components?: OutlineComponent[];
   focus?: OutlineFocus;
 }
 
@@ -69,7 +86,7 @@ export interface OutlineOptions {
 }
 
 /** Keys whose strings are names or text, not expressions. */
-const NON_EXPRESSION_KEYS = new Set(["op", "id", "name", "text", "asset", "color", "bodyName", "kind", "font"]);
+const NON_EXPRESSION_KEYS = new Set(["op", "id", "name", "text", "asset", "color", "bodyName", "kind", "font", "component"]);
 
 /** The fields of a step that name other steps (`target: "plate"`), not expressions. */
 const REFERENCE_KEYS = new Set(["target", "bodies", "tool", "a", "b", "to", "on", "members"]);
@@ -128,7 +145,10 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
 
   const outlineSteps: OutlineStep[] = steps.map((step, index) => {
     const used = new Set<string>();
-    for (const [k, v] of Object.entries(step)) if (!REFERENCE_KEYS.has(k)) paramsUsed(v, paramNames, used, k);
+    // A `use` reads the recipe's params only in the values it sets (its keys are the component's)
+    const sets = step.op === "use" ? Object.keys(step.params ?? {}) : undefined;
+    if (step.op === "use") for (const v of Object.values(step.params ?? {})) paramsUsed(v, paramNames, used);
+    else for (const [k, v] of Object.entries(step)) if (!REFERENCE_KEYS.has(k)) paramsUsed(v, paramNames, used, k);
     const name = (step as { name?: unknown }).name;
     const line = lines?.get(ids[index]);
     return {
@@ -140,6 +160,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
       reads: [...new Set(stepReferences(step as unknown as Record<string, unknown>))].filter((d) => known.has(d)),
       params: [...used].sort(),
       readBy: [],
+      ...(step.op === "use" ? { component: String(step.component), sets } : {}),
     };
   });
   const byId = new Map(outlineSteps.map((s) => [s.id, s]));
@@ -161,12 +182,28 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
       ? [ids[ids.length - 1]]
       : [];
 
+  const components = Object.entries(recipe.components ?? {}).map(([name, c]): OutlineComponent => {
+    const cMeta = c.paramMeta ?? {};
+    const cSteps = c.steps ?? [];
+    return {
+      name,
+      params: Object.entries(c.params ?? {}).map(([p, value]) => ({
+        name: p,
+        value,
+        ...(Object.hasOwn(cMeta, p) ? { meta: cMeta[p] } : {}),
+      })),
+      steps: cSteps.length,
+      outputs: c.outputs?.length ? [...c.outputs] : cSteps.length ? [String(cSteps[cSteps.length - 1].id)] : [],
+    };
+  });
+
   const outline: RecipeOutline = {
     ...(recipe.name ? { name: recipe.name } : {}),
     params,
     steps: outlineSteps,
     outputs,
     outputsGiven,
+    ...(components.length ? { components } : {}),
   };
   if (options.focus !== undefined) outline.focus = focusOf(outline, options.focus);
   return outline;
@@ -237,7 +274,19 @@ function focusOf(outline: RecipeOutline, name: string): OutlineFocus {
 
 const list = (xs: readonly string[]) => (xs.length ? xs.join(", ") : "none");
 
-/** The outline as text, one line per param and per step. */
+/** A param as written, with its range: `d = 40 [20 .. 80]`. */
+function paramText(p: { name: string; value: number | string; meta?: ParamMeta }): string {
+  const m = p.meta;
+  const range =
+    m && (m.min !== undefined || m.max !== undefined)
+      ? ` [${m.min ?? ""} .. ${m.max ?? ""}${m.integer ? ", whole" : ""}]`
+      : m?.integer
+        ? " [whole]"
+        : "";
+  return `${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}${range}`;
+}
+
+/** The outline as text, one line per param, component and step. */
 export function formatRecipeOutline(outline: RecipeOutline): string {
   const out: string[] = [];
   const counts = `${outline.params.length} param${outline.params.length === 1 ? "" : "s"}, ${outline.steps.length} step${outline.steps.length === 1 ? "" : "s"}`;
@@ -262,14 +311,15 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
     out.push("params:");
     for (const p of outline.params) {
       const users = [...p.usedByParams, ...p.usedBySteps];
-      const m = p.meta;
-      const range =
-        m && (m.min !== undefined || m.max !== undefined)
-          ? ` [${m.min ?? ""} .. ${m.max ?? ""}${m.integer ? ", whole" : ""}]`
-          : m?.integer
-            ? " [whole]"
-            : "";
-      out.push(`  ${p.name} = ${typeof p.value === "string" ? JSON.stringify(p.value) : p.value}${range}  used by: ${users.length ? users.join(", ") : "nothing"}`);
+      out.push(`  ${paramText(p)}  used by: ${users.length ? users.join(", ") : "nothing"}`);
+    }
+  }
+  if (outline.components?.length) {
+    out.push("components:");
+    for (const c of outline.components) {
+      out.push(
+        `  ${c.name}  params: ${c.params.length ? c.params.map(paramText).join(", ") : "none"}  ${c.steps} step${c.steps === 1 ? "" : "s"}; outputs: ${list(c.outputs)}`,
+      );
     }
   }
   out.push("steps:");
@@ -277,10 +327,11 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
     const parts = [
       s.line !== undefined ? `L${s.line}` : `#${s.index}`,
       s.id,
-      s.op,
+      s.component !== undefined ? `${s.op} ${s.component}` : s.op,
       ...(s.name ? [JSON.stringify(s.name)] : []),
     ];
     const rel = [
+      s.sets?.length ? `sets: ${s.sets.join(", ")}` : "",
       s.reads.length ? `reads: ${s.reads.join(", ")}` : "",
       s.params.length ? `uses: ${s.params.join(", ")}` : "",
       s.readBy.length ? `read by: ${s.readBy.join(", ")}` : "",

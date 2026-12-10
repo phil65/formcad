@@ -23,7 +23,7 @@ import {
   validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
-import { CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
+import { CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
 
 beforeAll(async () => {
   await init();
@@ -58,7 +58,7 @@ describe("Recipe schema documentation", () => {
   const ops = operationSchemas();
 
   test("every operation has a description, documented fields and a valid example", () => {
-    expect(ops.size).toBe(36);
+    expect(ops.size).toBe(37);
     for (const [op, node] of ops) {
       expect({ op, description: !!node.description?.trim() }).toEqual({ op, description: true });
       expect({ op, undocumented: undocumented(node, op) }).toEqual({ op, undocumented: [] });
@@ -66,7 +66,7 @@ describe("Recipe schema documentation", () => {
       expect({ op, examples: examples.length > 0 }).toEqual({ op, examples: true });
       for (const ex of examples) {
         expect(ex.op).toBe(op as never);
-        const recipe = { steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ex], outputs: [ex.id] };
+        const recipe = { components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ex], outputs: [ex.id] };
         expect({ op, result: validateRecipe(recipe) }).toEqual({ op, result: { valid: true, errors: [] } });
       }
     }
@@ -353,7 +353,7 @@ describe("Agent manual examples", () => {
   test("the manual has a substantial number of checked examples, all tagged", () => {
     const kinds = jsonFences.map((f) => parseInfo(f.info).kind);
     expect(kinds.filter((k) => k === "recipe").length).toBeGreaterThanOrEqual(25);
-    expect(kinds.filter((k) => k === "step").length).toBeGreaterThanOrEqual(37);
+    expect(kinds.filter((k) => k === "step").length).toBeGreaterThanOrEqual(38);
     expect(kinds.filter((k) => k === "recipe-error").length).toBeGreaterThanOrEqual(3);
     expect(kinds.filter((k) => k === "recipe-warning").length).toBeGreaterThanOrEqual(4);
     expect(kinds.filter((k) => k === "build_recipe").length).toBeGreaterThanOrEqual(2);
@@ -440,9 +440,10 @@ describe("Agent manual examples", () => {
       } else if (kind === "step") {
         const step = value as CadRecipe["steps"][number];
         const recipe = {
+          components: CAD_SCHEMA_EXAMPLE_COMPONENTS,
           steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, step],
           outputs: [step.id],
-        } as CadRecipe;
+        } as unknown as CadRecipe;
         expect({ where, result: validateRecipe(recipe) }).toEqual({
           where,
           result: { valid: true, errors: [] },

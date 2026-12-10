@@ -15,7 +15,19 @@ The examples are single steps. They refer to two bodies, `base` and `tool`, whic
 ]
 ```
 
-`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it.
+`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it. The `use` example builds the component `wheel` of this recipe:
+
+```json recipe
+{
+  "components": {
+    "wheel": {
+      "params": { "d": 40, "w": 12 },
+      "steps": [{ "op": "cylinder", "id": "tyre", "radius": "d / 2", "height": "w" }]
+    }
+  },
+  "steps": [{ "op": "use", "id": "wheel1", "component": "wheel" }]
+}
+```
 
 ## The recipe document
 
@@ -27,6 +39,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | `name` | string |  |  | Optional design name; tools use it as the export file name and drawing title. |
 | `params` | object |  |  | Named numeric parameters in millimetres, degrees or counts. A value is a number or an expression over the other parameters, in any order (they are evaluated by dependency; a cycle is an error). Names are case-sensitive identifiers (`[A-Za-z_][A-Za-z0-9_]*`). |
 | `paramMeta` | object |  |  | Ranges and labels of params given as plain numbers, by param name: what the design allows. Hosts make sliders of them, and the param check builds the recipe at every `min` and at every `max`. A value outside the range still builds, with a warning. Params without an entry are checked at +20 %. |
+| `components` | object |  |  | Parts defined once and built by `use` steps, by name (a wheel used four times, a cutter used in two places). Each is a recipe of its own: its params, steps and outputs; its steps see only its own params and steps. |
 | `steps` | [step](#operations)[] | yes |  | The operations, run in order. A step can only refer to bodies of steps before it. |
 | `outputs` | string[] |  |  | Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups). |
 
@@ -41,7 +54,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | Transforms | [`translate`](#translate), [`rotate`](#rotate), [`scale`](#scale), [`mirror`](#mirror) |
 | Placement | [`align`](#align), [`stack`](#stack) |
 | Patterns | [`patternLinear`](#patternlinear), [`patternCircular`](#patterncircular) |
-| Groups | [`group`](#group) |
+| Groups and components | [`group`](#group), [`use`](#use) |
 | Standard parts and text | [`part`](#part), [`text`](#text) |
 | External geometry | [`importStep`](#importstep) |
 | Presentation | [`style`](#style) |
@@ -702,7 +715,7 @@ Example:
 
 ### `patternLinear`
 
-Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter. Of a group: the copies stay separate parts (instances; STEP writes the group once, the BOM counts it), and the result is a group of them.
+Repeats a body in a row or grid and unions the copies (the original is copy 0). Copies that don't touch stay separate solids in the body; that's fine for a cutter. Of a group: the copies stay separate parts (instances; STEP writes the group once, the BOM counts it), and the result is a group of them. `separate` turns either way round.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -711,6 +724,7 @@ Repeats a body in a row or grid and unions the copies (the original is copy 0). 
 | `step` | [[x, y, z]](#vec3expr) | yes |  | Offset between neighbouring copies, mm. |
 | `count2` | [number \| expr](#numexpr) |  | `1` | Copies along `step2` for a grid, >= 1 (rounded). |
 | `step2` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | Second grid direction offset, mm. |
+| `separate` | boolean |  |  | `true`: the copies stay separate parts, a group of instances (also of a body: STEP writes it once, the BOM counts it). `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate. |
 
 Example:
 
@@ -720,7 +734,7 @@ Example:
 
 ### `patternCircular`
 
-Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two. Of a group: separate instances, as with `patternLinear`.
+Repeats a body around an axis and unions the copies. With `angleDeg` (default 360) copy i is rotated by `angleDeg * i / count`: evenly around a full circle, but a partial angle leaves its end empty. With `endAngleDeg` the copies run from 0 to that angle, both ends included (copy i at `endAngleDeg * i / (count - 1)`). Give one of the two. Of a group: separate instances, as with `patternLinear`; `separate` turns either way round.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -730,6 +744,7 @@ Repeats a body around an axis and unions the copies. With `angleDeg` (default 36
 | `origin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the axis. |
 | `angleDeg` | [number \| expr](#numexpr) |  | `360` | Angle the copies are spread over, degrees (the last copy sits one step before it). |
 | `endAngleDeg` | [number \| expr](#numexpr) |  |  | Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`. |
+| `separate` | boolean |  |  | `true`: the copies stay separate parts, a group of instances. `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate. |
 
 Examples:
 
@@ -741,7 +756,7 @@ Examples:
 { "op": "patternCircular", "id": "fan", "target": "tool", "count": 3, "endAngleDeg": 180 }
 ```
 
-## Groups
+## Groups and components
 
 ### `group`
 
@@ -756,6 +771,22 @@ Example:
 
 ```json step
 { "op": "group", "id": "parts", "members": ["base", "tool"], "name": "Base with pin" }
+```
+
+### `use`
+
+Builds a component (see `components`) with the given params: a part. The result is always a group named after the component, of its outputs, also with one output; so it moves, patterns into instances (STEP writes it once, the BOM counts it) and exports as a part. A part of one body also works wherever a body is needed (`subtract` tool, `fillet` target, ...). Identical uses build once.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `component` | string | yes |  | Name of the component in `components`. |
+| `params` | object |  |  | Values for the component's params, by name: numbers or expressions over the recipe's params (`{ "d": "wheelD" }`). Only params the component gives as a plain number; the others keep their defaults. |
+| `name` | string |  |  | Name of the part (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: the component's name. |
+
+Example:
+
+```json step
+{ "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": 30 } }
 ```
 
 ## Standard parts and text
@@ -895,6 +926,17 @@ Example:
 ## Definitions
 
 The value types the operations share.
+
+### component
+
+A part of its own inside the recipe, built by `use` steps: like a recipe, without `components` (a component can't use another one), `name` and `schemaVersion`. Its steps see only its own params and steps, never the recipe's.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `params` | object |  |  | Its params with their defaults, as the recipe's `params`. A `use` sets those given as plain numbers; the others are expressions over them. |
+| `paramMeta` | object |  |  | Ranges and labels of its params, as the recipe's `paramMeta`. A `use` with a value outside a range builds, with a warning. |
+| `steps` | [step](#operations)[] | yes |  | The steps that build it, run in order; step ids only need to be unique within the component. |
+| `outputs` | string[] |  |  | The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes. |
 
 ### paramMeta
 

@@ -162,6 +162,8 @@ export interface OutputBodyNode {
    * already where they sit; viewers ignore this, STEP uses it to place instances.
    */
   placement: number[];
+  /** The copy number (1-based) of a body patterned with `separate: true`. */
+  instance?: number;
 }
 
 /** A group in the output tree. */
@@ -227,7 +229,7 @@ export function formatOutputTree(tree: readonly OutputNode[]): string {
     for (const n of nodes) {
       const pad = "  ".repeat(depth + 1);
       if (n.kind === "body") {
-        lines.push(`${pad}${n.name} [${n.index}]`);
+        lines.push(`${pad}${segment(n)} [${n.index}]`);
       } else {
         lines.push(`${pad}${segment(n)}/ (group "${n.id}", ${count(treeBodies([n]).length)})`);
         walk(n.children, depth + 1);
@@ -249,6 +251,7 @@ export interface AsmBody {
   name: string;
   definition: string;
   placement: Rigid;
+  instance?: number;
   solid: Solid;
 }
 
@@ -284,6 +287,11 @@ function mapAsm(node: AsmNode, fn: (s: Solid) => Solid, own: (s: Solid) => void)
     return { ...node, solid };
   }
   return { ...node, children: node.children.map((c) => mapAsm(c, fn, own)) };
+}
+
+/** A copy of the node with every body cloned (handed to `own`). @internal */
+export function cloneAsm(node: AsmNode, own: (s: Solid) => void): AsmNode {
+  return mapAsm(node, (s) => s.clone(), own);
 }
 
 /** The node moved by `m` (its bodies by `fn`, which makes the same move). @internal */
@@ -347,7 +355,7 @@ export function measureAsm(node: AsmNode): { volume: number; bounds: BoundsInfo;
  */
 export function publishAsm(nodes: readonly AsmNode[], sink: Solid[], parentPath = ""): OutputNode[] {
   return nodes.map((n): OutputNode => {
-    const path = parentPath ? `${parentPath}/${segment(n.kind === "group" ? n : { name: n.name })}` : segment(n.kind === "group" ? n : { name: n.name });
+    const path = parentPath ? `${parentPath}/${segment(n)}` : segment(n);
     if (n.kind === "body") {
       sink.push(n.solid);
       return {
@@ -358,6 +366,7 @@ export function publishAsm(nodes: readonly AsmNode[], sink: Solid[], parentPath 
         index: sink.length - 1,
         definition: n.definition,
         placement: rigidToMatrix(n.placement),
+        ...(n.instance !== undefined ? { instance: n.instance } : {}),
       };
     }
     return {
@@ -426,7 +435,7 @@ export function exportStepTree(
         children: node.children.map((c) => ({
           product: productOf(c, composeRigid(world, rigidFromMatrix(c.placement))),
           placement: c.placement,
-          name: segment(c.kind === "group" ? c : { name: c.name }),
+          name: segment(c),
         })),
       };
     }
@@ -438,7 +447,7 @@ export function exportStepTree(
     const children = tree.map((n) => ({
       product: productOf(n, rigidFromMatrix(n.placement)),
       placement: n.placement,
-      name: segment(n.kind === "group" ? n : { name: n.name }),
+      name: segment(n),
     }));
     const base = fileName.replace(/\.(step|stp)$/i, "");
     products.push({ name: rootName ?? (base || "Assembly"), bodies: [], children });

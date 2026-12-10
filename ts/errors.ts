@@ -257,10 +257,13 @@ export function wrapWasmCall<T>(op: string, fn: () => T): T {
   }
 }
 
-/** Enriches a thrown error with declarative recipe `stepId` and `op` metadata. */
-export function attachStepContext(err: unknown, stepId: string, op: string): FormCadError {
+/**
+ * Enriches a thrown error with declarative recipe `stepId` and `op` metadata. The message starts
+ * with `Step "<stepId>" (<label>): `; `label` defaults to `op` (a `use` step says `use wheel`).
+ */
+export function attachStepContext(err: unknown, stepId: string, op: string, label: string = op): FormCadError {
   const base = err instanceof FormCadError ? err : classifyWasmError(op, err);
-  const prefix = `Step "${stepId}" (${op}): `;
+  const prefix = `Step "${stepId}" (${label}): `;
   const msg = base.message.startsWith(prefix) ? base.message : `${prefix}${base.message}`;
   const opts = { op: base.op ?? op, stepId, hint: base.hint, cause: base };
   if (base instanceof NotInitializedError) return new NotInitializedError(opts.op);

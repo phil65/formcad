@@ -23,9 +23,11 @@ import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
 import {
+  type AsmBody,
   type AsmGroup,
   type AsmNode,
   asmSolids,
+  cloneAsm,
   measureAsm,
   mirrorAsm,
   moveAsm,
@@ -34,6 +36,7 @@ import {
   publishAsm,
   RIGID_IDENTITY,
   type Rigid,
+  rigidFromMatrix,
   rotationRigid,
   translationRigid,
 } from "./assembly.js";
@@ -1262,6 +1265,11 @@ export type RecipeStep = WithStepCommon<
       step: Vec3Expr;
       count2?: NumExpr;
       step2?: Vec3Expr;
+      /**
+       * `true`: the copies stay separate parts (a group of instances); `false`: they merge into
+       * one body. Default: a body's copies merge, a group's stay separate.
+       */
+      separate?: boolean;
     }
   | {
       op: "patternCircular";
@@ -1272,6 +1280,8 @@ export type RecipeStep = WithStepCommon<
       origin?: Vec3Expr;
       angleDeg?: NumExpr;
       endAngleDeg?: NumExpr;
+      /** As for `patternLinear`: `true` keeps the copies as separate parts, `false` merges them. */
+      separate?: boolean;
     }
   | {
       op: "part";
@@ -1332,6 +1342,16 @@ export type RecipeStep = WithStepCommon<
       name?: string;
     }
   | {
+      op: "use";
+      id: string;
+      /** Name of a component in the recipe's `components`. */
+      component: string;
+      /** Values for the component's params (numbers or expressions over the recipe's params). */
+      params?: Record<string, NumExpr>;
+      /** The part's name in exports and the output tree (default the component's name). */
+      name?: string;
+    }
+  | {
       op: "importStep";
       id: string;
       /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
@@ -1350,7 +1370,8 @@ export type RecipeStep = WithStepCommon<
 /** Returns the distinct external STEP asset names referenced by `{ op: "importStep", asset }` steps. */
 export function collectRecipeAssets(recipe: CadRecipe): string[] {
   const seen = new Set<string>();
-  for (const step of recipe.steps) {
+  const components = Object.values(recipe.components ?? {});
+  for (const step of [...recipe.steps, ...components.flatMap((c) => c.steps)]) {
     if (step.op === "importStep" && typeof step.asset === "string" && step.asset.length > 0 && !step.stepText) {
       seen.add(step.asset);
     }
@@ -1391,9 +1412,26 @@ export interface CadRecipe {
   params?: Record<string, NumExpr>;
   /** Ranges and labels of params given as plain numbers, by name (sliders, the param check). */
   paramMeta?: Record<string, ParamMeta>;
+  /** Parts defined once and built by `use` steps, by name. */
+  components?: Record<string, RecipeComponent>;
   /** Ordered sequence of parametric B-Rep modeling operations. */
   steps: RecipeStep[];
   /** Body and group ids to output (defaults to the last step's `id`); a group outputs its tree. */
+  outputs?: string[];
+}
+
+/**
+ * A part defined inside a recipe and built by `use` steps: a recipe of its own, without
+ * `components`, `name` and `schemaVersion`. Its steps see only its own params and steps.
+ */
+export interface RecipeComponent {
+  /** Its params and their defaults; a `use` sets those given as plain numbers. */
+  params?: Record<string, NumExpr>;
+  /** Ranges and labels of its params (a `use` outside a range builds with a warning). */
+  paramMeta?: Record<string, ParamMeta>;
+  /** The steps that build it. */
+  steps: RecipeStep[];
+  /** The bodies and groups it gives (default its last step). */
   outputs?: string[];
 }
 
@@ -1486,7 +1524,8 @@ export interface RecipeWarning {
   /**
    * `expect`: the step's own `expect` doesn't hold (the plan's numbers, so the most telling);
    * `step`: the build's own check (a cut that removed nothing, bodies that don't touch);
-   * `params`: a param outside its range (`stepId` and `op` are `"params"`).
+   * `params`: a param outside its range (`stepId` and `op` are `"params"`; for a component's
+   * param they name the `use` step).
    */
   kind: "expect" | "step" | "params";
 }
@@ -1591,6 +1630,7 @@ export class RecipeCache {
    */
   constructor(maxEntries = 64) {
     this.#maxEntries = Math.max(4, maxEntries);
+    PART_CACHES.set(this, new PartCache(this.#maxEntries));
   }
 
   /** Number of cached step bodies. */
@@ -1652,6 +1692,7 @@ export class RecipeCache {
     for (const s of this.#entries.values()) {
       if (!s.isDisposed) s.dispose();
     }
+    PART_CACHES.get(this)?.clear();
     this.#entries.clear();
     this.#warnings.clear();
     this.#holes.clear();
@@ -1667,6 +1708,63 @@ export class RecipeCache {
     this.clear();
   }
 }
+
+/** A built `use` step: the component's output nodes (its bodies where they sit) and its warnings. */
+interface BuiltPart {
+  children: AsmNode[];
+  warnings: RecipeWarning[];
+}
+
+/**
+ * The components a `RecipeCache` holds, by `use` key: apart from the step bodies, since a part
+ * is a tree of bodies, not one solid. Same size limit, least recently used evicted first.
+ */
+class PartCache {
+  readonly #entries = new Map<string, BuiltPart>();
+  readonly #max: number;
+
+  constructor(max: number) {
+    this.#max = max;
+  }
+
+  get(key: string): BuiltPart | undefined {
+    const part = this.#entries.get(key);
+    if (!part) return undefined;
+    this.#entries.delete(key);
+    if (part.children.some((c) => asmSolids(c).some((s) => s.isDisposed))) {
+      PartCache.#dispose(part);
+      return undefined;
+    }
+    this.#entries.set(key, part);
+    return part;
+  }
+
+  /** Stores a part (the cache takes ownership of its bodies). */
+  set(key: string, part: BuiltPart): void {
+    for (const c of part.children) for (const s of asmSolids(c)) releaseFromScopes(s);
+    const existing = this.#entries.get(key);
+    if (existing) PartCache.#dispose(existing);
+    this.#entries.delete(key);
+    this.#entries.set(key, part);
+    while (this.#entries.size > this.#max) {
+      const oldest = this.#entries.keys().next().value;
+      if (oldest === undefined) break;
+      PartCache.#dispose(this.#entries.get(oldest) as BuiltPart);
+      this.#entries.delete(oldest);
+    }
+  }
+
+  clear(): void {
+    for (const part of this.#entries.values()) PartCache.#dispose(part);
+    this.#entries.clear();
+  }
+
+  static #dispose(part: BuiltPart): void {
+    for (const c of part.children) for (const s of asmSolids(c)) if (!s.isDisposed) s.dispose();
+  }
+}
+
+const PART_CACHES = new WeakMap<RecipeCache, PartCache>();
 
 /**
  * The ids of the bodies (and groups) a step reads, in reference order: `target` first, then tools, the
@@ -1924,7 +2022,113 @@ function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): Pro
 
 /** What a group can be used for: said when a body operation is given one. */
 const GROUP_USE_HINT =
-  "A group can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular: separate copies), used as the reference of align `to` / stack `on`, put into another group and output. Body operations (union, subtract, fillet, hole, style, ...) take its member bodies: change a member before the `group` step.";
+  "A group of one body counts as that body. A group of several can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular: separate copies, or one body with `separate: false`), used as the reference of align `to` / stack `on`, put into another group and output. Body operations (union, subtract, fillet, hole, style, ...) take its member bodies: change a member before the `group` step.";
+
+type UseStep = Extract<RecipeStep, { op: "use" }>;
+
+/** The component a `use` step builds; an unknown name is a `ValidationError` with "did you mean". */
+function componentOf(recipe: CadRecipe, step: UseStep): RecipeComponent {
+  const all = recipe.components ?? {};
+  if (Object.hasOwn(all, step.component)) return all[step.component];
+  const names = Object.keys(all);
+  const hint =
+    didYouMean(step.component, names) ||
+    (names.length ? `; the components are: ${names.join(", ")}` : "; the recipe defines no `components`");
+  throw new ValidationError(`unknown component "${step.component}"${hint}`, { op: "use" });
+}
+
+/**
+ * The params a `use` step sets, evaluated over the recipe's params. Only params the component
+ * gives as a plain number can be set: an expression follows its other params.
+ */
+function useParams(step: UseStep, component: RecipeComponent, params: Record<string, number>): Record<string, number> {
+  const own = component.params ?? {};
+  const out: Record<string, number> = {};
+  for (const [name, expr] of Object.entries(step.params ?? {})) {
+    if (!Object.hasOwn(own, name)) {
+      throw new ValidationError(`component "${step.component}" has no param "${name}"${didYouMean(name, Object.keys(own))}`, { op: "use" });
+    }
+    if (typeof own[name] !== "number") {
+      throw new ValidationError(
+        `"${name}" of component "${step.component}" is an expression (it follows its other params): only params given as a plain number can be set`,
+        { op: "use" },
+      );
+    }
+    out[name] = evalNumber(expr, params);
+  }
+  return out;
+}
+
+/**
+ * The cache key of a `use` step: the component's definition and all its resolved params (the
+ * set ones and the defaults), not the step's id, so identical uses share one build.
+ */
+function useKey(
+  component: RecipeComponent,
+  resolved: Record<string, number>,
+  assets: Readonly<Record<string, string>> | undefined,
+): string {
+  const assetDigests = component.steps
+    .filter((s): s is Extract<RecipeStep, { op: "importStep" }> => s.op === "importStep")
+    .map((s) => digestKey(typeof s.stepText === "string" ? s.stepText : s.asset && assets && Object.hasOwn(assets, s.asset) ? assets[s.asset] : ""));
+  return digestKey(JSON.stringify({ use: component, params: resolved, assetDigests }));
+}
+
+/**
+ * A component's built output tree as nodes of the outer build: the bodies cloned (handed to
+ * `own`), the definitions prefixed so they don't meet the outer recipe's (`body:hub` there and here).
+ */
+function asmFromTree(
+  nodes: readonly OutputNode[],
+  bodies: readonly Solid[],
+  prefix: string,
+  own: (s: Solid) => void,
+): AsmNode[] {
+  return nodes.map((n): AsmNode => {
+    const common = {
+      id: n.id,
+      name: n.name,
+      definition: `${prefix}${n.definition}`,
+      placement: rigidFromMatrix(n.placement),
+      ...(n.instance !== undefined ? { instance: n.instance } : {}),
+    };
+    if (n.kind === "group") return { kind: "group", ...common, children: asmFromTree(n.children, bodies, prefix, own) };
+    const solid = bodies[n.index].clone();
+    own(solid);
+    return { kind: "body", ...common, solid };
+  });
+}
+
+/** A warning from inside a component, as the `use` step's: the inner step named in the message. */
+function useWarning(step: UseStep, w: RecipeWarning): RecipeWarning {
+  return w.kind === "params"
+    ? { stepId: step.id, op: "use", kind: "params", message: `component "${step.component}" (step "${step.id}"): ${w.message}` }
+    : { stepId: step.id, op: "use", kind: w.kind, message: `Step "${w.stepId}" (${w.op}): ${w.message}` };
+}
+
+type PatternStep = Extract<RecipeStep, { op: "patternLinear" | "patternCircular" }>;
+
+/** The copies of a pattern as rigid moves (copy 0 stays where it is). */
+function patternCopies(step: PatternStep, p: Record<string, number>): { m: Rigid; fn: (s: Solid) => Solid }[] {
+  const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
+  if (step.op === "patternLinear") {
+    const { n1, n2, step1, step2 } = linearPattern(step, p);
+    for (let i = 0; i < n1; i++) {
+      for (let j = 0; j < n2; j++) {
+        const d: Vec3 = [i * step1[0] + j * step2[0], i * step1[1] + j * step2[1], i * step1[2] + j * step2[2]];
+        copies.push({ m: translationRigid(d), fn: (s) => s.translate(d[0], d[1], d[2]) });
+      }
+    }
+  } else {
+    const { count, axis, origin, angleDeg } = circularPattern(step, p);
+    const span = angleDeg ?? 360;
+    for (let i = 0; i < count; i++) {
+      const deg = (span * i) / count;
+      copies.push({ m: rotationRigid(axis, deg, origin), fn: (s) => s.rotate(axis, deg, origin) });
+    }
+  }
+  return copies;
+}
 
 function alignOptions(step: Extract<RecipeStep, { op: "align" }>, p: Record<string, number>): AlignOptions {
   return { x: step.x, y: step.y, z: step.z, offset: step.offset ? evalVec3(step.offset, p) : undefined };
@@ -2195,6 +2399,8 @@ function* evaluateRecipe(
   /** The groups built so far, by step id (`group` steps, moved or patterned groups). */
   const groups: Record<string, AsmGroup> = {};
   const isGroup = (id: string) => Object.hasOwn(groups, id);
+  /** The components built in this run, by `use` key: an identical `use` copies them. */
+  const builtParts = new Map<string, BuiltPart>();
   const own = (s: Solid) => {
     owned.push(s);
   };
@@ -2207,8 +2413,10 @@ function* evaluateRecipe(
     fromCache: boolean,
     started: number,
     bodies?: number,
+    inner: readonly RecipeWarning[] = [],
   ) => {
     selectorNotes = undefined; // the step's selectors are resolved
+    warnings.push(...inner);
     // Checked on every build, not cached: changing `expect` does not rebuild the body
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });
@@ -2233,7 +2441,7 @@ function* evaluateRecipe(
         ...(first ? { volumeDelta: m.volume - first.volume } : {}),
         bounds: m.bounds,
         solidCount: m.solidCount,
-        warnings: [...stepWarnings],
+        warnings: [...inner.map((w) => w.message), ...stepWarnings],
         ...(stepHoles ? { holes: stepHoles } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
       });
@@ -2242,7 +2450,10 @@ function* evaluateRecipe(
 
   const getSolid = (id: string, stepId: string): Solid => {
     if (isGroup(id)) {
-      throw new ValidationError(`Step "${stepId}" needs a body, but "${id}" is a group`, {
+      // A group of one body (a component with one output) counts as that body
+      const bodies = asmSolids(groups[id]);
+      if (bodies.length === 1) return bodies[0];
+      throw new ValidationError(`needs a body, but "${id}" is a group of ${bodies.length} bodies`, {
         op: "runRecipe",
         stepId,
         hint: GROUP_USE_HINT,
@@ -2259,6 +2470,12 @@ function* evaluateRecipe(
   };
   const boundsOf = (id: string, stepId: string): BoundsInfo =>
     isGroup(id) ? measureAsm(groups[id]).bounds : getSolid(id, stepId).measure().bounds;
+  /** What a pattern repeats as one body: a body, or a group's bodies joined (`separate: false`). */
+  const patternBase = (id: string, stepId: string): { solid: Solid; temporary: boolean } => {
+    if (!isGroup(id)) return { solid: getSolid(id, stepId), temporary: false };
+    const bodies = asmSolids(groups[id]);
+    return bodies.length === 1 ? { solid: bodies[0], temporary: false } : { solid: Solid.unionAll(bodies), temporary: true };
+  };
 
   /**
    * A body as it is output: called by its id unless it was named on purpose (else a union of
@@ -2297,6 +2514,23 @@ function* evaluateRecipe(
         placement: RIGID_IDENTITY,
         children: step.members.map((m): AsmNode => (isGroup(m) ? groups[m] : bodyLeaf(m, step.id))),
       };
+    }
+    if (step.op === "patternLinear" || step.op === "patternCircular") {
+      // `separate` overrides the default: a body's copies as instances, a group's merged
+      if (step.separate === false) return undefined;
+      if (step.separate === true && !isGroup(step.target)) {
+        const leaf = bodyLeaf(step.target, step.id) as AsmBody;
+        return {
+          kind: "group",
+          id: step.id,
+          name: step.id,
+          definition: `group:${step.id}`,
+          placement: RIGID_IDENTITY,
+          children: patternCopies(step, params).map(
+            (c, i): AsmBody => ({ ...(i === 0 ? leaf : (moveAsm(leaf, c.m, c.fn, own) as AsmBody)), instance: i + 1 }),
+          ),
+        };
+      }
     }
     if (!("target" in step) || typeof step.target !== "string" || !isGroup(step.target)) return undefined;
     const g = groups[step.target];
@@ -2348,33 +2582,11 @@ function* evaluateRecipe(
           children: [g, { ...image, name: `${g.name} (mirror)` }],
         };
       }
-      case "patternLinear": {
-        const { n1, n2, step1, step2 } = linearPattern(step, params);
-        const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
-        for (let i = 0; i < n1; i++) {
-          for (let j = 0; j < n2; j++) {
-            const d: Vec3 = [i * step1[0] + j * step2[0], i * step1[1] + j * step2[1], i * step1[2] + j * step2[2]];
-            copies.push({ m: translationRigid(d), fn: (s) => s.translate(d[0], d[1], d[2]) });
-          }
-        }
-        return pattern(copies);
-      }
-      case "patternCircular": {
-        const { count, axis, origin, angleDeg } = circularPattern(step, params);
-        const span = angleDeg ?? 360;
-        const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
-        for (let i = 0; i < count; i++) {
-          const deg = (span * i) / count;
-          copies.push({ m: rotationRigid(axis, deg, origin), fn: (s) => s.rotate(axis, deg, origin) });
-        }
-        return pattern(copies);
-      }
+      case "patternLinear":
+      case "patternCircular":
+        return pattern(patternCopies(step, params));
       default:
-        throw new ValidationError(`Step "${step.id}" (${step.op}) needs a body, but "${step.target}" is a group`, {
-          op: step.op,
-          stepId: step.id,
-          hint: GROUP_USE_HINT,
-        });
+        return undefined; // a body operation: `getSolid` takes a group of one body, refuses others
     }
   };
 
@@ -2387,6 +2599,64 @@ function* evaluateRecipe(
       noteName(step);
       const started = trace ? now() : 0;
       try {
+        if (step.op === "use") {
+          const component = componentOf(recipe, step);
+          const set = useParams(step, component, params);
+          const key = useKey(component, resolveParams(component.params ?? {}, set), opts.assets);
+          if (cache) stepKeys[step.id] = key;
+          const definition = `use:${step.component}#${key.slice(0, 12)}`;
+          const cached = cache ? PART_CACHES.get(cache)?.get(key) : undefined;
+          const known = cached ?? builtParts.get(key);
+          let part: BuiltPart;
+          if (known) {
+            if (cached) cacheStats.hits++;
+            part = { children: known.children.map((c) => cloneAsm(c, own)), warnings: known.warnings };
+          } else {
+            if (cache) cacheStats.misses++;
+            // The component builds as a recipe of its own: only its params and steps, no cache
+            // (its key is this step's), the outer build's assets
+            const run = evaluateRecipe(
+              { params: component.params, paramMeta: component.paramMeta, steps: component.steps, outputs: component.outputs },
+              { paramOverrides: set, validate: false, assets: opts.assets },
+            );
+            let next = run.next();
+            try {
+              while (!next.done) {
+                yield step.id; // a long component can be cancelled between its steps
+                next = run.next();
+              }
+            } catch (err) {
+              // Cancelled at a yield: the inner build disposes what it made
+              try {
+                run.throw(err);
+              } catch {
+                // the same error, rethrown below
+              }
+              throw err;
+            }
+            const inner = next.value;
+            try {
+              part = { children: asmFromTree(inner.tree, inner.outputs, `${definition}/`, own), warnings: inner.warnings };
+            } finally {
+              inner.dispose();
+            }
+            builtParts.set(key, part);
+            if (cache) {
+              PART_CACHES.get(cache)?.set(key, { children: part.children.map((c) => cloneAsm(c, () => {})), warnings: part.warnings });
+            }
+          }
+          const group: AsmGroup = {
+            kind: "group",
+            id: step.id,
+            name: step.name ?? step.component,
+            definition,
+            placement: RIGID_IDENTITY,
+            children: part.children,
+          };
+          groups[step.id] = group;
+          finishStep(step, () => measureAsm(group), cached !== undefined, started, asmSolids(group).length, part.warnings.map((w) => useWarning(step, w)));
+          continue;
+        }
         const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys, opts.assets) : "";
         if (cache) stepKeys[step.id] = cacheKey;
         const group = buildGroupStep(step);
@@ -2857,17 +3127,25 @@ function* evaluateRecipe(
             break;
           }
           case "patternLinear": {
-            const base = getSolid(step.target, step.id);
-            result = base.patternLinear(evalNumber(step.count, params), evalVec3(step.step, params), {
-              count2: step.count2 !== undefined ? evalNumber(step.count2, params) : undefined,
-              step2: step.step2 ? evalVec3(step.step2, params) : undefined,
-            });
+            const base = patternBase(step.target, step.id);
+            try {
+              result = base.solid.patternLinear(evalNumber(step.count, params), evalVec3(step.step, params), {
+                count2: step.count2 !== undefined ? evalNumber(step.count2, params) : undefined,
+                step2: step.step2 ? evalVec3(step.step2, params) : undefined,
+              });
+            } finally {
+              if (base.temporary) base.solid.dispose();
+            }
             break;
           }
           case "patternCircular": {
-            const base = getSolid(step.target, step.id);
-            const { count, axis, origin, angleDeg } = circularPattern(step, params);
-            result = base.patternCircular(count, { axis, origin, angleDeg });
+            const base = patternBase(step.target, step.id);
+            try {
+              const { count, axis, origin, angleDeg } = circularPattern(step, params);
+              result = base.solid.patternCircular(count, { axis, origin, angleDeg });
+            } finally {
+              if (base.temporary) base.solid.dispose();
+            }
             break;
           }
           case "group":
@@ -3037,8 +3315,10 @@ function* evaluateRecipe(
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim
         let e = err;
+        if (err instanceof BuildCancelledError) throw err; // cancelled inside a component
         if (err instanceof TopologySelectorError && "target" in step && typeof step.target === "string") {
-          const target = Object.hasOwn(solids, step.target) ? solids[step.target] : undefined;
+          const single = isGroup(step.target) ? asmSolids(groups[step.target]) : [];
+          const target = Object.hasOwn(solids, step.target) ? solids[step.target] : single.length === 1 ? single[0] : undefined;
           if (target && !target.isDisposed) {
             const what = describeTopology(target.topology(), err.entity);
             const fields = step as Partial<Record<"edges" | "face" | "faces" | "openFaces" | "alongFaces", unknown>>;
@@ -3054,7 +3334,7 @@ function* evaluateRecipe(
             });
           }
         }
-        throw attachStepContext(e, step.id, step.op);
+        throw attachStepContext(e, step.id, step.op, step.op === "use" ? `use ${step.component}` : step.op);
       }
     }
 

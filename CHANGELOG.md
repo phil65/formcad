@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-10
 
 ### Added
 - Edge picks for viewers (`formcad/three`): `pickEdge(topology, point, maxDistance)` finds the B-Rep edge a click lands on (distance to the edge itself, so anywhere along it), and `formatPickForAgent({ point, edge })` describes it with a selector that finds the same edge again (`{ "near": <its midpoint> }`, with its radius for a circle). Before, a pick could only hold a face.

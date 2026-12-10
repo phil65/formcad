@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-10
+
 ### Added
 
 - Exported for hosts: `checkGeometry` (and `GeometryReport`), `treeBodyLabels`, `didYouMean` / `suggestName`; `formatStepTraceDiff` now lives in the engine-free `formcad/timeline` too (a host formats a trace diff without loading the engine).

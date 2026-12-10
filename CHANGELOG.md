@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-10
+
 ### Fixed
 
 - MCP `build_recipe`: the default param check has a time budget (10 s for its variant builds). A variant that would run past it is listed as skipped instead of built, so a slow model always comes back with its build instead of losing it to the host's timeout. `checkParams` takes `budgetMs` and `estimateMs` and returns the `skipped` variants.

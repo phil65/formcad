@@ -688,6 +688,49 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
 /**
  * Runs printability/DFM analysis on every body and pairwise B-Rep collision checks across a multi-body assembly.
  */
+/** What `checkGeometry` found: problems every manufacturing process has, nothing about printing. */
+export interface GeometryReport {
+  /** One line each: not watertight, a failed B-Rep check, several solids in one body, outputs that intersect. */
+  warnings: string[];
+  /** `Geometry: ok (...)`, or the warnings under a heading. */
+  summary: string;
+}
+
+/**
+ * The checks a build always needs, for any process (printing, milling, an assembly): each body is
+ * watertight, passes the B-Rep check and is one solid, and no two outputs intersect. Printing
+ * questions (overhangs, the bed, walls, mass) are `analyzeAssembly`'s, asked for on purpose.
+ */
+export function checkGeometry(solids: readonly Solid[], options: { tree?: readonly OutputNode[] } = {}): GeometryReport {
+  const labels = options.tree ? treeBodyLabels(options.tree, solids.length) : [];
+  const nameOf = (i: number) => labels[i] || solids[i].name || `output ${i}`;
+  const warnings: string[] = [];
+  solids.forEach((s, i) => {
+    const m = s.measure();
+    if (!m.isManifold) warnings.push(`"${nameOf(i)}" is not watertight (manifold check failed)`);
+    const health = s.check("geometry");
+    if (!health.valid) warnings.push(`"${nameOf(i)}": the B-Rep check reported ${health.failures} failure(s)`);
+    if (m.solidCount > 1) warnings.push(`"${nameOf(i)}" is ${m.solidCount} separate solids in one body`);
+  });
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      const a = solids[i].measure().bounds;
+      const b = solids[j].measure().bounds;
+      // Only boxes that share volume can hold bodies that do: the rest costs nothing
+      if (![0, 1, 2].every((k) => a.min[k] < b.max[k] && b.min[k] < a.max[k])) continue;
+      const r = checkInterference(solids[i], solids[j]);
+      if (r.intersects) {
+        warnings.push(`"${nameOf(i)}" and "${nameOf(j)}" intersect by ${r.interferenceVolumeMm3.toFixed(2)} mm³`);
+      }
+    }
+  }
+  const summary =
+    warnings.length === 0
+      ? `Geometry: ok (${solids.length === 1 ? "watertight, valid, one solid" : "each body watertight, valid and one solid; no outputs intersect"})`
+      : ["Geometry:", ...warnings.map((w) => `  ! ${w}`)].join("\n");
+  return { warnings, summary };
+}
+
 export function analyzeAssembly(
   solids: readonly Solid[],
   options: PrintabilityOptions = {},

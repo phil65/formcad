@@ -190,7 +190,7 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
       });
       const content1 = (r1?.result as { content: { type: string; text?: string; data?: string; mimeType?: string }[] })
         .content;
-      expect(content1.some((c) => c.type === "text" && c.text?.includes("PRINTABLE"))).toBe(true);
+      expect(content1.some((c) => c.type === "text" && c.text?.includes("Geometry: ok"))).toBe(true);
       expect(content1.some((c) => c.type === "text" && c.text?.includes("<svg"))).toBe(true);
       const imgBlock = content1.find((c) => c.type === "image");
       expect(imgBlock?.mimeType).toBe("image/png");

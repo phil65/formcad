@@ -151,8 +151,8 @@ describe("MCP build_recipe paramCheck", () => {
     expect(isError).toBe(false);
     expect(text).toContain("Param check (all params +20%: L=48, W=9.6, D=24): 1 issue");
     expect(text).toContain('"Axle" x max and "Wheel" x max were equal (20)');
-    // after the assembly analysis, before the modelId note
-    expect(text.indexOf("Param check")).toBeGreaterThan(text.indexOf("Assembly analysis"));
+    // after the geometry check, before the modelId note
+    expect(text.indexOf("Param check")).toBeGreaterThan(text.indexOf("Geometry:"));
     expect(text.indexOf("Param check")).toBeLessThan(text.indexOf("Stored as modelId"));
   });
 

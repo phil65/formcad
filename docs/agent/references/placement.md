@@ -380,7 +380,7 @@ The same tray with a 0.8 mm floor:
 ], "checks": [{ "minWall": "tray", "min": 1.2 }] }
 ```
 
-`inspect_model` with `thickness` measures a wall at a point (see [selectors.md](selectors.md#finding-the-right-edge-or-face)); the printability analysis of every `build_recipe` names the thinnest wall of each output and warns below `minWallMm` (default 1.2 mm).
+`inspect_model` with `thickness` measures a wall at a point (see [selectors.md](selectors.md#finding-the-right-edge-or-face)); builds don't judge walls on their own: a `minWall` check states the limit the part needs, and `inspect_model` `printability` (asked for when the part is meant to be printed) names the thinnest wall of each output and warns below `minWallMm` (default 1.2 mm).
 
 Checks belong on the recipe, not on components (yet), and name whole steps: one instance of a pattern (`wheels[3]`) can't be named yet.
 

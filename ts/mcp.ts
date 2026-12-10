@@ -7,7 +7,7 @@
  */
 import { AGENT_REFERENCE_DOCS, type AgentDoc, FORMCAD_SKILL } from "./agent-docs.js";
 import { CAD_AGENT_GUIDE } from "./agent-guide.js";
-import { analyzeAssembly, inspectReference, MATERIALS, type MaterialName } from "./analyze.js";
+import { analyzeAssembly, checkGeometry, inspectReference, MATERIALS, type MaterialName } from "./analyze.js";
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
@@ -321,21 +321,6 @@ const MCP_TOOLS = [
           description:
             "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params, with a time budget of 10 s for the variant builds: a variant that would run past it is listed as skipped, the build always comes back; `false` turns it off; `{ \"<param>\": value }` checks those values instead (no budget).",
         },
-        maxOverhangDeg: {
-          type: "number",
-          description: "Maximum self-supporting overhang angle in degrees (default 45).",
-        },
-        minWallMm: {
-          type: "number",
-          description:
-            "The thinnest wall allowed in the printability analysis, mm (default 1.2, FDM-typical); a thinner one is a warning naming where.",
-        },
-        material: {
-          type: "string",
-          enum: Object.keys(MATERIALS),
-          description:
-            "Engineering material for BOM & mass calculation (e.g. PLA, PETG, Aluminum6061, Steel; default PLA).",
-        },
         preview: {
           ...PREVIEW_OPTIONS_SCHEMA,
           description:
@@ -479,6 +464,18 @@ const MCP_TOOLS = [
           additionalProperties: false,
           description:
             "Wall thickness instead of the face and edge lists (ask `faces` or `edges` too for both): with `at`, the wall there (its thickness, the faces on both sides, where the ray came out); `{}`: the thinnest wall of each body. Measured on the tessellation.",
+        },
+        printability: {
+          type: "object",
+          properties: {
+            maxOverhangDeg: { type: "number", description: "Steepest overhang that prints without support, degrees from vertical (default 45)." },
+            minWallMm: { type: "number", description: "Thinnest wall that prints, mm (default 1.2, FDM-typical)." },
+            bedSizeMm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Build volume [x, y, z], mm (default [250, 250, 250])." },
+            material: { type: "string", enum: Object.keys(MATERIALS), description: "Material for the mass (default PLA)." },
+          },
+          additionalProperties: false,
+          description:
+            "A 3D-printing check instead of the face and edge lists, for when the part is meant to be printed: bed contact and fit, overhangs (steepest angle, faces), the thinnest wall, mass, a PRINTABLE / NEEDS ATTENTION verdict per body, and how the outputs clear each other. `{}` for FDM defaults. Builds never print this on their own.",
         },
       },
       additionalProperties: false,
@@ -1020,16 +1017,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                     : recipe,
               }),
             );
-            const analysis = analyzeAssembly(res.outputs, {
-              tree: res.tree,
-              maxOverhangDeg:
-                typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
-              minWallMm: typeof args.minWallMm === "number" ? args.minWallMm : undefined,
-              material:
-                typeof args.material === "string" && args.material in MATERIALS
-                  ? (args.material as MaterialName)
-                  : undefined,
-            });
+            // Process-free checks only: printing is asked for (`inspect_model` `printability`)
+            const geometry = checkGeometry(res.outputs, { tree: res.tree });
             const summary = summarizeScene(res.outputs, { tree: res.tree, topology: false });
             // The face and edge lists moved to inspect_model: asked for, filtered, with selectors
             const topologyNote = `Faces and edges: \`inspect_model { modelId: "${modelId}" }\` lists them, with filters (near, kind, facing, atZ, radius), each with a selector to copy.`;
@@ -1144,7 +1133,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ...(others.length > 0 ? ["", formatWarnings(others)] : []),
               ...traceLines.flatMap((t) => ["", t]),
               "",
-              analysis.summary,
+              geometry.summary,
               ...(paramCheckText ? ["", paramCheckText] : []),
               "",
               resent
@@ -1245,7 +1234,26 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               }
               sections.push(inspectThickness(bodies, thickness as ThicknessQuery));
             }
-            if (thickness === undefined || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
+            const printability = args.printability;
+            if (printability !== undefined) {
+              if (!printability || typeof printability !== "object" || Array.isArray(printability)) {
+                return textResult("`printability` is an object: `{}` for FDM defaults, or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`.", true);
+              }
+              const o = printability as Record<string, unknown>;
+              const analysis = analyzeAssembly(
+                bodies.map((b) => b.solid),
+                {
+                  ...(body ? {} : { tree: res.tree }),
+                  maxOverhangDeg: typeof o.maxOverhangDeg === "number" ? o.maxOverhangDeg : undefined,
+                  minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
+                  bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
+                  material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+                },
+              );
+              sections.push(analysis.summary);
+            }
+            const asked = thickness !== undefined || printability !== undefined;
+            if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
             return textResult(`Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${sections.join("\n")}`);
           } finally {
             res.dispose();
@@ -1548,9 +1556,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
-            const analysis = analyzeAssembly(res.outputs, { tree: res.tree });
+            const geometry = checkGeometry(res.outputs, { tree: res.tree });
             return textResult(
-              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})\n\n${analysis.summary}`,
+              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})\n\n${geometry.summary}`,
             );
           } finally {
             res.dispose();

@@ -290,7 +290,8 @@ describe("Built-in FormCAD MCP Server", () => {
       params: { name: "build_recipe", arguments: { recipe } },
     });
     const buildText1 = (build1?.result as { content: { text: string }[] }).content[0].text;
-    expect(buildText1).toContain("PRINTABLE");
+    expect(buildText1).toContain("Geometry: ok");
+    expect(buildText1).not.toContain("PRINTABLE");
 
     const build2 = await mcp.handleRequest({
       jsonrpc: "2.0",

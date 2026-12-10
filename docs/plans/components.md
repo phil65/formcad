@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) released in 0.18.0; step 4 (checks between parts) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) released in 0.18.0; step 4 (checks between parts) released in 0.19.0; step 5 (`when` and `repeat`) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -181,7 +181,7 @@ Decided while building (2026-12-10), beyond the list above:
 - Cache: `attach` is a group step like `translate` of a group: not cached itself, keyed by its
   fields and the keys of its two parts for the steps after it.
 
-### 4. Checks between components (built, unreleased)
+### 4. Checks between components (released in 0.19.0)
 
 `expect` for relations, checked on every build and by the param check:
 `{ "clearance": ["lid", "case"], "min": 0.2 }`, `{ "touching": ["wheel", "axle"] }`. contexter's
@@ -228,13 +228,121 @@ Decided while building (2026-12-10), beyond the list above:
 - Not done: `checks` in MCP patches (send the whole recipe to add or change one), the outline's
   `focus` and a param's "used by" don't see the params a check uses.
 
-### 5. Bounded control in JSON: `when` and `repeat`
+### 5. Bounded control in JSON: `when` and `repeat` (built, unreleased)
 
-From the backlog, before code: `when: "<expr>"` on a step skips it when the expression is <= 0
-(an optional lid, mounting ears), with clear rules for steps that refer to a skipped one;
-`repeat` with a computed, capped count binds `$i` (and `$t` from 0 to 1) for ribs and vents
-that follow a size. Both keep a recipe data, not a program. Open: what a reference to a skipped
-step means (an error, or the step falls out of a `union`), and `repeat`'s cap.
+From the backlog, before code: `when: "<expr>"` on a step skips it (an optional lid, mounting
+ears), with clear rules for steps that refer to a skipped one; `repeat` with a computed, capped
+count binds `$i` (and `$t` from 0 to 1) for ribs and vents that follow a size. Both keep a recipe
+data, not a program.
+
+Decided (owner, 2026-12-10):
+- **Expressions get comparisons** wherever a `NumExpr` is evaluated (params, step fields,
+  `expect`, checks): `< <= > >= == !=` (1 or 0), `and`, `or`, `not` (0 is false, anything else
+  true; 1 or 0) and `if(cond, a, b)`; precedence arithmetic > comparison > not > and > or.
+  `and`, `or`, `not`, `if` are reserved: a param named so is a validation error.
+- **`when: "<expr>"`** is a common field of every step (like `expect`), also inside components
+  (over the component's params) and on `use`, `attach`, `group` and patterns. True: built; false:
+  skipped. A skipped step that changes a body (has a `target`) passes the target through
+  unchanged under its own id (a body stays a body, a group a group, a part a part with its
+  anchors); one that makes a body is absent and drops out of lists (`union` / `group` members,
+  `outputs`, `subtract` tools, `checks`: a check with an absent side is skipped silently). A
+  step whose target is absent is absent too. A `subtract` whose tools are all absent passes its
+  target through; a `union` of absent members only is absent.
+- An error only when nothing is left (every output absent), naming the `when` that removed it.
+  An `expect` on a skipped step is not checked. Validation stays static: it can't know `when`
+  values, and its structural checks don't change because of `when`.
+- **Toggle params** are params with `paramMeta` `{ min: 0, max: 1, integer: true }`: only
+  documentation (hosts may show a checkbox), no new field.
+- **`repeat: "<expr>"`** runs a step n times with `$i` (copy, from 0), `$n` (the count) and `$t`
+  (`$i / ($n - 1)`, 0 when n = 1) bound in its expressions; `$` names anywhere else are a
+  validation error. A step that makes a body (incl. `use`) makes n copies, joined into one body;
+  `separate: true` keeps them as a group of copies, numbered like pattern instances; a repeated
+  `use` is a group of parts, each with its anchors. A step that changes a body is applied n times
+  in a row, each time to the result before. The count is rounded down; below 1 the step behaves
+  as a false `when`; above **128** is an error naming the cap and the value. With both, `when`
+  decides first. Not on steps where it makes no sense (a validation error).
+- Outline and trace show a skipped step (`skipped (when: withLid = 0)`) and a repeated one with
+  its count. Cache keys include the resolved `when` and count. The param check needs nothing
+  special, but a feature switched off at a param's end must not make it report noise.
+- Not now: block repeat (a component + `use` + `repeat` covers several steps per copy), `when`
+  on outputs and checks themselves.
+
+The skip rules, op by op ("absent": the step has no body and drops out of lists):
+
+| Step | Reads | Its own `when` false (or `repeat` < 1) | A step it reads is absent |
+| --- | --- | --- | --- |
+| primitives, profiles (`extrude` ... `screwSweep`), `part`, `text`, `importStep`, `use` | nothing | absent | - |
+| `union` | `bodies` | absent | absent bodies drop out; all absent: absent |
+| `group` | `members` | absent | absent members drop out; all absent: absent |
+| `intersect` | `a`, `b` | absent | either absent: absent |
+| `subtract` | `target`, `tool` | passes `target` through | `target` absent: absent; absent tools drop out; all tools absent: passes `target` through |
+| features (`fillet`, `chamfer`, `hole`, `boss`, `pocket`, `shell`, `split`, `offsetFaces`, `offsetSolid`, `draft`), `style` | `target` (selectors name no steps) | passes `target` through | absent |
+| `translate`, `rotate`, `scale`, `mirror`, `patternLinear`, `patternCircular` | `target` | passes `target` through (a group stays a group, a part keeps its anchors) | absent |
+| `align`, `stack` | `target`, `to` / `on` | passes `target` through | `target` or `to` / `on` absent: absent |
+| `attach` | `target`, the part in `to` | passes `target` through | either absent: absent |
+| `outputs` | | | absent outputs drop out; all absent: an error naming the `when` |
+| `checks` | the two sides | | either absent: the check doesn't apply (no warning) |
+
+Decided while building (2026-12-10), beyond the list above:
+- **A reference in another role** (`intersect` `a`/`b`, `align` `to`, `stack` `on`, `attach` `to`)
+  to an absent step makes the step absent, not an error: one rule for every single reference
+  (only lists shrink), and a recipe with a switched-off part still builds. A skipped step that
+  needs an absent one is absent (it has nothing to pass through).
+- `when` is true when not 0, as for `not` (the backlog's "<= 0" is gone): `when: "-1"` builds.
+  A plain number works too (`when: 0` switches a step off while trying something).
+- `==` compares within 1e-9 of the larger value (at least 1): `0.1 * 3 == 0.3` holds. The other
+  comparisons use the same equality (`<` is "less and not equal"), so they agree with `==`.
+  Comparisons don't chain: `a < b < c` is an error that says to write `a < b and b < c`.
+- `if` evaluates only its branch, `and` / `or` stop early (`if(n > 0, w / n, 0)` works at
+  `n = 0`); unknown names are checked in both branches before evaluating, so a typo shows on the
+  first build. Expressions are parsed once per text into a tree (cached, at most 4096 texts).
+  The evaluator moved to `ts/expr.ts` (no engine), so the outline uses it too.
+- A count is rounded down after adding 1e-9, so `0.3 * 10` makes 3 copies.
+- **Where `repeat` is refused** (validation, with the reason; the build says the same with
+  `validate: false`): `group`, `union`, `intersect`, `subtract` (repeat its tool), `style`,
+  `importStep`, the placements (`translate`, `rotate`, `scale`, `mirror`, `align`, `stack`,
+  `attach`) and the patterns. Allowed: the steps that make a body (primitives, profiles, `part`,
+  `text`, `use`) and the features that change one in place (`fillet`, `chamfer`, `hole`, `boss`,
+  `pocket`, `shell`, `split`, `offsetFaces`, `offsetSolid`, `draft`).
+- `separate` is a field of the copy ops only (the schema has it there, the patterns keep their
+  own), and only with `repeat`. A repeated `use` keeps its parts apart by default (as a pattern of
+  a group does); `separate: false` joins their bodies into one body. A repeated `use` is a pattern
+  of parts for `attach` (its instances' anchors can't be addressed yet).
+- `$i`, `$n`, `$t` are refused in a repeated step's `when`, `repeat` and `expect` (decided once
+  for the step; `expect` checks the result), in params and in checks; an unknown `$` name is an
+  error naming the three; a param name starting with `$` is refused.
+- Copies kept apart are numbered like pattern instances (`rib[1]`); each has its own definition
+  (`body:rib[2]`: copies differ, so STEP writes each), and each is cached on its own (step key +
+  copy number). Joined copies and a repeated change are cached as one body.
+- Warnings of one copy or pass name it: `copy 2 of 5: ...`, `pass 3 of 5: ...`.
+- Cache: a built step's `when` is left out of its key (it was true, whatever it reads); `repeat`
+  enters as the count it gave. A passed-through step takes its target's key, so the steps after
+  it rebuild only when it switches.
+- A `subtract` with all tools absent counts as skipped: its `expect` is not checked and it
+  doesn't warn "removed nothing". A union of the members left is still built (and checked).
+- A passed-through body is the target's own body under the new id (`res.solids` holds it twice);
+  a passed-through group is the target's group under the new id (same definition: STEP writes
+  it once).
+- `RecipeResult.skipped` (new) lists the left-out steps: `{ id, reason, absent }`. Trace entries
+  get `skipped`, `absent` (volume, bounds and solids 0) and `repeat` (the count); the trace text
+  reads `#1 lid (box): skipped (when: withLid = 0), no body`, `#3 drilled (hole): skipped (...),
+  passes "plate" through: ...`, `#2 rib (box, repeat 5): ...`. A propagated reason names the step
+  that started it: `"lid" is absent (step "lidRaw", when: withLid = 0)`.
+- The outline evaluates each step's own `when` and `repeat` at the recipe's values
+  (`skipped (when: withLid = 0)`, `when: withLid = 1`, `repeat: "n * 2" = 4 (n = 2)`); a step
+  absent only through another shows in the trace. Its "used by" and the cache keys no longer read
+  `$i` as a use of a param `i`.
+- Param check: a param used in a `when` with the value 0 or 1 (a switch) keeps its value in the
+  +20 % variant, as integer `repeat` counts do (like pattern counts). A variant whose absent steps
+  differ from the base build's compares the outputs both have, by name, and doesn't report "no
+  output changed" (the switch is the change). `checkParams`' `base` takes `skipped` for that
+  (`RecipeResult` has it).
+- A step preview (worker) or storyboard of an absent step is an error with its reason; a
+  storyboard without `stepIds` leaves absent steps out.
+- A component whose outputs are all absent fails its `use` with the inner error (the outer recipe
+  can put `when` on the `use` instead).
+- Not done: the outline doesn't follow absence from step to step; MCP patches have no field for
+  `when` / `repeat` beyond replacing the step (`upsertStep`).
 
 ### 6. Generators: code that writes steps
 

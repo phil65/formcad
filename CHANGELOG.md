@@ -4,6 +4,14 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Comparisons and logic in expressions: `< <= > >= == !=` (1 or 0; equal within 1e-9 of the larger value), `and`, `or`, `not` (0 is false, anything else true) and `if(cond, a, b)`, everywhere a number may be an expression (params, step fields, `expect`, checks). `if` evaluates only its branch and `and`/`or` stop early; an unknown name is an error in either branch. `and`, `or`, `not` and `if` are reserved: a param named so is a validation error. The evaluator moved to its own module and parses each expression once.
+- `when` on every step: built only when the expression is true (`"when": "withLid"`). A skipped step with a `target` passes it through unchanged under its own id (a group stays a group, a part keeps its anchors); one that makes a body is absent and drops out of `union` bodies, `group` members, `subtract` tools, `outputs` and `checks`; a step that needs an absent one (as `target`, `a`/`b`, `to`, `on`) is absent too. Only when every output is absent is that an error, naming the `when`. A skipped step's `expect` is not checked. A toggle param is a param with `paramMeta` `{ "min": 0, "max": 1, "integer": true }`.
+- `repeat` on every step that makes a body or changes one in place: the step runs n times (rounded down, at most 128; below 1 it is skipped like a false `when`) with `$i`, `$n` and `$t` (0 to 1) in its expressions. A step that makes a body makes n copies, joined into one body, or with `separate: true` a group of instances (`rib[1]`, ...); a repeated `use` is a group of parts, each with its anchors. A step with a `target` is applied n times in a row (five holes at `$i`-dependent spots). Validation refuses `repeat` where it makes no sense (group, union, subtract, placements, patterns, ...) and `$i` outside a repeated step.
+- `RecipeResult.skipped` lists the steps a build left out, with the reason; the step trace marks them (`skipped (when: withLid = 0)`) and names a repeated step's count (`repeat 5`), as does the outline at the given values. Cache keys follow the switch and the count.
+- The param check keeps a switch (a param used in `when`, 0 or 1) and `repeat` counts in its +20 % variant, and compares the outputs of a variant that switches steps off by name, without reporting the switch as noise.
+- The manual: comparisons in the expression table, a section on `when` and `repeat` in [recipes.md](docs/agent/references/recipes.md#optional-and-repeated-steps-when-and-repeat) (an optional lid with a toggle param, ribs that follow a length), a SKILL.md bullet.
+
 ## [0.19.0] - 2026-12-10
 
 ### Added

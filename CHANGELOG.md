@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-10
+
 ### Added
 - Comparisons and logic in expressions: `< <= > >= == !=` (1 or 0; equal within 1e-9 of the larger value), `and`, `or`, `not` (0 is false, anything else true) and `if(cond, a, b)`, everywhere a number may be an expression (params, step fields, `expect`, checks). `if` evaluates only its branch and `and`/`or` stop early; an unknown name is an error in either branch. `and`, `or`, `not` and `if` are reserved: a param named so is a validation error. The evaluator moved to its own module and parses each expression once.
 - `when` on every step: built only when the expression is true (`"when": "withLid"`). A skipped step with a `target` passes it through unchanged under its own id (a group stays a group, a part keeps its anchors); one that makes a body is absent and drops out of `union` bodies, `group` members, `subtract` tools, `outputs` and `checks`; a step that needs an absent one (as `target`, `a`/`b`, `to`, `on`) is absent too. Only when every output is absent is that an error, naming the `when`. A skipped step's `expect` is not checked. A toggle param is a param with `paramMeta` `{ "min": 0, "max": 1, "integer": true }`.

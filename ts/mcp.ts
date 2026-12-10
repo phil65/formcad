@@ -317,7 +317,7 @@ const MCP_TOOLS = [
             { type: "object", additionalProperties: { type: "number" } },
           ],
           description:
-            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params; `false` turns it off; `{ \"<param>\": value }` checks those values instead.",
+            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params, with a time budget of 10 s for the variant builds: a variant that would run past it is listed as skipped, the build always comes back; `false` turns it off; `{ \"<param>\": value }` checks those values instead (no budget).",
         },
         maxFaces: {
           type: "integer",
@@ -687,6 +687,9 @@ function textResult(text: string, isError = false) {
   return contentResult([{ type: "text", text }], isError);
 }
 
+/** How long `build_recipe`'s default param check may build variants, ms. */
+const PARAM_CHECK_BUDGET_MS = 10_000;
+
 /** Tool arguments that carry a whole recipe (a JSON object). */
 const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
 
@@ -706,7 +709,9 @@ function runParamCheck(
       : undefined;
   if (!values && !hasNumericParams(recipe)) return undefined;
   try {
-    return checkParams(recipe, { ...opts, values })?.summary;
+    // The default check has a time budget (the build must come back before a host's timeout);
+    // values the agent asks for are checked whatever they take
+    return checkParams(recipe, { ...opts, values, ...(values ? {} : { budgetMs: PARAM_CHECK_BUDGET_MS }) })?.summary;
   } catch (err) {
     return `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`;
   }
@@ -754,6 +759,8 @@ const DISK_ONLY_TOOLS = new Set(["export_model", "inspect_step"]);
 export function createMcpHandler(options: McpHandlerOptions = {}) {
   const cache = new RecipeCache(64);
   const models = new Map<string, CadRecipe>();
+  /** A model's last build without cache hits, ms: what one param check variant will take. */
+  const freshBuildMs = new Map<string, number>();
   const previousModels = new Map<string, CadRecipe>();
   const assets = new Map<string, string>();
   const exposedTools = options.browserMode
@@ -907,6 +914,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
           const stepAssets = await resolveRecipeAssets(recipe);
+          const buildStarted = performance.now();
           const res = runRecipe(recipe, {
             paramOverrides,
             assets: stepAssets,
@@ -914,6 +922,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             validate: false,
             trace: args.trace !== false,
           });
+          const buildMs = performance.now() - buildStarted;
+          if (res.cacheStats.hits === 0) freshBuildMs.set(modelId, buildMs);
           try {
             // Told only once the whole call succeeded (measurements, exports, previews too)
             ctx.onSuccess.push(() =>
@@ -1012,6 +1022,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               paramOverrides,
               assets: stepAssets,
               base: res,
+              // A cached build says little about a fresh one (the variants use no cache): the
+              // model's last fresh build does
+              estimateMs: res.cacheStats.hits > 0 ? freshBuildMs.get(modelId) : buildMs,
             });
 
             // The recipe's own numbers and checks that don't hold come first, above everything

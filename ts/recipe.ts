@@ -442,6 +442,46 @@ function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): voi
   }
 }
 
+/** The start of `union`'s warning for bodies that stay apart. */
+const NOT_ALL_TOUCH = "the bodies do not all touch";
+
+/** Ops that carry a cutter on unchanged in kind: what reads one of them is what the cutter is for. */
+const CUTTER_CARRIERS: ReadonlySet<string> = new Set([
+  "union",
+  "translate",
+  "rotate",
+  "mirror",
+  "scale",
+  "patternLinear",
+  "patternCircular",
+]);
+
+/**
+ * The steps whose body is only ever a cutter: every step that reads it subtracts it (`subtract`
+ * `tool`) or carries it on to such a step (a move, a pattern, a union of cutters), and it is no
+ * output. Separate solids are fine there, so `union` doesn't warn about them.
+ */
+function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[]): Set<string> {
+  const readers = new Map<string, RecipeStep[]>();
+  for (const step of steps) {
+    for (const dep of stepDependencies(step)) readers.set(dep, [...(readers.get(dep) ?? []), step]);
+  }
+  const out = new Set(outputs);
+  const cutters = new Set<string>();
+  // Readers come later in the list: walking backwards, a reader's own answer is known
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const id = steps[i].id;
+    const read = readers.get(id) ?? [];
+    if (out.has(id) || read.length === 0) continue;
+    const asCutter = (r: RecipeStep) =>
+      r.op === "subtract"
+        ? r.target !== id && (Array.isArray(r.tool) ? r.tool : [r.tool]).includes(id)
+        : CUTTER_CARRIERS.has(r.op) && cutters.has(r.id);
+    if (read.every(asCutter)) cutters.add(id);
+  }
+  return cutters;
+}
+
 /** A volume change below this fraction counts as none (a cut that removed nothing). */
 const VOLUME_EPS = 1e-6;
 
@@ -481,7 +521,7 @@ function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => S
       const count = result.measure().solidCount;
       if (count > most) {
         return [
-          `the bodies do not all touch: the result is ${count} separate solids. Let each added body overlap by about 0.5 mm (a line or point contact does not join)`,
+          `${NOT_ALL_TOUCH}: the result is ${count} separate solids. Let each added body overlap by about 0.5 mm (a line or point contact does not join)`,
         ];
       }
       return [];
@@ -2347,6 +2387,10 @@ function* evaluateRecipe(
   const cache = opts.cache;
 
   const params = resolveParams(recipe.params ?? {}, paramOverrides);
+  const cutterOnly = cutterOnlySteps(
+    recipe.steps,
+    recipe.outputs && recipe.outputs.length > 0 ? recipe.outputs : [recipe.steps[recipe.steps.length - 1].id],
+  );
 
   const solids: Record<string, Solid> = {};
   const stepKeys: Record<string, string> = {};
@@ -2391,6 +2435,8 @@ function* evaluateRecipe(
   ) => {
     selectorNotes = undefined; // the step's selectors are resolved
     warnings.push(...inner);
+    // Not cached this way: the same union may be a part in another recipe
+    if (cutterOnly.has(step.id)) stepWarnings = stepWarnings.filter((m) => !m.startsWith(NOT_ALL_TOUCH));
     // Checked on every build, not cached: changing `expect` does not rebuild the body
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });

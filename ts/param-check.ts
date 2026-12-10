@@ -48,6 +48,14 @@ export interface ParamCheckOptions {
     /** The steps the base build left out (`RecipeResult.skipped`): a variant that switches others is compared by output name. */
     readonly skipped?: readonly SkippedStep[];
   };
+  /**
+   * Time the variant builds may take in all, ms. A variant is not started when the time so far
+   * plus one build (the longest so far, or `estimateMs` before the first) would pass it: it is
+   * listed in `skipped`, so a host's timeout never costs the main build. Default: no limit.
+   */
+  budgetMs?: number;
+  /** How long one build takes, ms (the caller's base build): the estimate before any variant ran. */
+  estimateMs?: number;
 }
 
 /** One problem `checkParams` found in the variant. */
@@ -86,6 +94,8 @@ export interface ParamCheckResult {
   kept: string[];
   /** Every variant's issues, in variant order. */
   issues: ParamCheckIssue[];
+  /** The variants not built because the time budget (`budgetMs`) would have run out, in order. */
+  skipped: { name: string; values: Record<string, number> }[];
   /** A few lines for an agent: one line when nothing is wrong. */
   summary: string;
 }
@@ -391,11 +401,18 @@ const shapeOf = (s: Solid): OutputShape => {
   return { name: s.name, bounds: m.bounds, volume: m.volume };
 };
 
-function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
+function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: number): string {
   const keptNote = result.kept.length > 0 ? `; kept ${result.kept.join(", ")}` : "";
   const names = result.variants.map((v) => v.name).join(", ");
+  const skippedLine =
+    result.skipped.length > 0
+      ? `  skipped (over the param check's time budget of ${fmt((budgetMs ?? 0) / 1000)} s): ${result.skipped.map((v) => v.name).join(", ")}; \`paramCheck: { "<param>": value }\` checks one variant`
+      : undefined;
+  if (result.variants.length === 0) {
+    return [`Param check: not run, one build takes longer than its time budget`, ...(skippedLine ? [skippedLine] : [])].join("\n");
+  }
   if (result.issues.length === 0) {
-    return `Param check (${names}${keptNote}): ok`;
+    return [`Param check (${names}${keptNote}): ok`, ...(skippedLine ? [skippedLine] : [])].join("\n");
   }
   const n = result.issues.length;
   const valuesOf = (v: ParamCheckVariant) =>
@@ -410,6 +427,7 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
     ];
     if (n > MAX_LINES) lines.push(`  - ... ${n - MAX_LINES} more`);
     lines.push("  (paramOverrides with these values builds the variant to look at it)");
+    if (skippedLine) lines.push(skippedLine);
     return lines.join("\n");
   }
   const lines = [`Param check (${names}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`];
@@ -423,6 +441,7 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">): string {
     if (variant.issues.length > MAX_LINES) lines.push(`    - ... ${variant.issues.length - MAX_LINES} more`);
   }
   lines.push("  (paramOverrides with a variant's values builds it to look at it)");
+  if (skippedLine) lines.push(skippedLine);
   return lines.join("\n");
 }
 
@@ -477,16 +496,26 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
   try {
     const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
     const checked = withParametricExpects(recipe);
-    const variants = planned.map(({ name, values }) => ({
-      name,
-      values,
-      issues: checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets).map((issue) => ({
+    const started = performance.now();
+    let longest = options.estimateMs ?? 0;
+    const variants: ParamCheckVariant[] = [];
+    const skipped: ParamCheckResult["skipped"] = [];
+    for (const { name, values } of planned) {
+      // Never start a build that would run past the budget: the caller's result comes first
+      if (options.budgetMs !== undefined && (skipped.length > 0 || performance.now() - started + longest > options.budgetMs)) {
+        skipped.push({ name, values });
+        continue;
+      }
+      const t0 = performance.now();
+      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets).map((issue) => ({
         ...issue,
         variant: name,
-      })),
-    }));
-    const result = { variants, kept, issues: variants.flatMap((v) => v.issues) };
-    return { ...result, summary: formatSummary(result) };
+      }));
+      longest = Math.max(longest, performance.now() - t0);
+      variants.push({ name, values, issues });
+    }
+    const result = { variants, kept, issues: variants.flatMap((v) => v.issues), skipped };
+    return { ...result, summary: formatSummary(result, options.budgetMs) };
   } finally {
     ownBase?.dispose();
   }

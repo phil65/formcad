@@ -161,6 +161,22 @@ What a skipped step leaves behind:
 - Not on `group`, `union`, `intersect`, `subtract` (repeat its tool), `style`, `importStep`, placements and patterns: a validation error says why. `when` and `repeat` themselves and `expect` can't use `$i` (they are decided once per step); outside a repeated step, `$i` is an error.
 - `when` decides first: a skipped step's `repeat` is never evaluated.
 - Uniform copies (a row of equal holes, a bolt circle) stay a pattern; `repeat` is for copies that differ. Several steps per copy: make them a component and repeat the `use`.
+- Staggered rows and copies around a cylinder are one repeated cutter each, no chain of patterns, moves and unions: every other row shifted by half a pitch is `$i - 2 * floor($i / 2)` (0, 1, 0, 1, ...), a position around an axis is `cosd(...)` and `sind(...)` of the angle. A honeycomb-like grid of 4 rows x 5 holes, every other row shifted, cut in one `subtract`:
+
+```json recipe size=60x40x3 solids=1
+{
+  "params": { "cols": 5, "rows": 4, "pitch": 10, "d": 5 },
+  "steps": [
+    { "op": "box", "id": "plate", "size": [60, 40, 3] },
+    { "op": "cylinder", "id": "cells", "repeat": "cols * rows", "radius": "d / 2", "height": 5,
+      "origin": ["8 + pitch * ($i - cols * floor($i / cols)) + (pitch / 2) * (floor($i / cols) - 2 * floor(floor($i / cols) / 2))",
+                 "6 + pitch * floor($i / cols)", -1] },
+    { "op": "subtract", "id": "lattice", "target": "plate", "tool": "cells" }
+  ]
+}
+```
+
+  Around a cylinder of radius `r` standing on z = 0, `n` radial holes at heights that climb, as one repeated `hole` (each pass drills into the result before): `{ "op": "hole", "id": "ring", "target": "tube", "repeat": "n", "at": ["r * cosd(360 * $i / $n)", "r * sind(360 * $i / $n)", "5 + 2 * $i"], "direction": ["-cosd(360 * $i / $n)", "-sind(360 * $i / $n)", 0], "diameter": 3, "depth": 4 }`.
 - The trace names the count (`#1 rib (box, repeat 5): ...`), the outline the expression and its value (`repeat: ribs = 5`). Integer params used as a `repeat` count keep their value in the param check's +20 % variant, as pattern counts do.
 
 ## Steps, ids and bodies
@@ -284,4 +300,5 @@ Param check (all params +20%: axleLength=96, axleDia=7.2, wheelDia=48, wheelWidt
 - It reports: the variant fails to build (the error, one line); [checks between parts](placement.md#checks-between-parts) that miss only there (first, `check clearance ...`); warnings only the variant has, `expect` included (its values evaluated with the new params; an `expect` value without any param is left out there); outputs that were apart and now overlap; outputs whose bounds lined up (a face flush with another output's, a common centre, an origin plane) and no longer do; outputs that did not change at all while others did.
 - When nothing is wrong it is one line: `Param check (at min, at max): ok`.
 - `paramCheck: { "axleLength": 120 }` checks those values instead; `paramCheck: false` turns it off. It never fails the build and is not stored: the model, the cache and the result stay those of the given values.
-- In code: `checkParams(recipe, { base, paramOverrides, values })` returns the same as data (`variants` with their `values` and `issues`, all `issues`, `summary`).
+- It has a **time budget of 10 s** for its variant builds: a variant that would run past it is not started and is listed as `skipped (over the param check's time budget of 10 s): at max, ...`, so a slow model (a boolean of many cutters) still comes back with its build. Check a skipped variant on its own with `paramCheck: { "<param>": value }` (no budget there).
+- In code: `checkParams(recipe, { base, paramOverrides, values, budgetMs, estimateMs })` returns the same as data (`variants` with their `values` and `issues`, all `issues`, the `skipped` variants, `summary`).

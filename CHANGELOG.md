@@ -4,6 +4,16 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP `build_recipe`: the default param check has a time budget (10 s for its variant builds). A variant that would run past it is listed as skipped instead of built, so a slow model always comes back with its build instead of losing it to the host's timeout. `checkParams` takes `budgetMs` and `estimateMs` and returns the `skipped` variants.
+- `union` no longer warns that its bodies don't all touch when the union is only ever a cutter (subtracted, or moved and patterned on to a `subtract`), and not an output.
+- `analyzePrintability`: a face leaning exactly at the overhang limit (a 45° roof) counts as supported (half a degree of slack), and the overhang warning names the steepest angle (`steepest 52.3° from vertical`; also `steepestOverhangDeg`).
+
+### Added
+
+- Manual: staggered rows and copies around a cylinder as one repeated step (`repeat` with `$i`), with a worked lattice.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added

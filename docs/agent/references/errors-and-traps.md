@@ -155,7 +155,7 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `removed nothing: the profile lies outside the face` (`pocket`) | The loop is placed beside the face, or the face is not the one meant (after a boss, `top` is the boss's top) | Check the loop's `center` and the face selector (`{ near: [x, y, z] }`) |
 | `the boss does not touch the body` | The loop is placed beside the face | Check the loop's `center` |
 | `` `near` [20, 60, 10] picked E2 (line), 45 mm away `` | A `near` without `maxDistance` picked the nearest edge or face, but it is farther than 5 % of the body's size (at least 1 mm): a point off by a sign or a size | Check the point against the face and edge list; `maxDistance` makes a far pick an error |
-| `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point | Embed by 0.5 mm (`stack` `offset: -0.5`) |
+| `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point (not said for a union that is only ever a cutter: subtracted, or moved and patterned on to a `subtract`) | Embed by 0.5 mm (`stack` `offset: -0.5`) |
 | `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | The mirror plane is off the body's face | Put the plane on the face the halves share |
 
 

@@ -65,7 +65,7 @@ export interface BomReport {
 
 /** Options for `analyzePrintability`, `analyzeAssembly` and `generateBom`. */
 export interface PrintabilityOptions {
-  /** Maximum self-supporting overhang angle from vertical in degrees (default `45`). */
+  /** Maximum self-supporting overhang angle from vertical in degrees (default `45`; a face up to half a degree past it still counts as supported). */
   maxOverhangDeg?: number;
   /** Printer build volume `[x, y, z]` in mm (default `[250, 250, 250]`). */
   bedSizeMm?: readonly [number, number, number];
@@ -106,6 +106,8 @@ export interface PrintabilityReport {
   overhangPercent: number;
   /** B-Rep face indices (`topology().faces`) with significant unsupported overhangs. */
   overhangFaceIds: number[];
+  /** The steepest unsupported overhang found, degrees from vertical (0 when there is none past the limit). */
+  steepestOverhangDeg: number;
   warnings: string[];
 }
 
@@ -284,7 +286,10 @@ export function analyzePrintability(
   const mesh = solid.tessellate(options.chordTolerance);
   const zMin = m.bounds.min[2];
   const bedTol = 0.15;
-  const overhangThresholdNz = -Math.sin((maxOverhangDeg * Math.PI) / 180);
+  // Half a degree of slack: a face drawn at exactly the limit (a 45° roof) is printable, and
+  // its tessellated normal lands a rounding error either side of it
+  const overhangThresholdNz = -Math.sin(((maxOverhangDeg + OVERHANG_TOLERANCE_DEG) * Math.PI) / 180);
+  let steepestNz = 0;
 
   let bedContactAreaMm2 = 0;
   let overhangAreaMm2 = 0;
@@ -330,6 +335,7 @@ export function analyzePrintability(
       bedContactAreaMm2 += area;
     } else if (triZ > zMin + bedTol && unitNz < overhangThresholdNz) {
       overhangAreaMm2 += area;
+      steepestNz = Math.min(steepestNz, unitNz);
       const fid = faceIds[t];
       overhangAreaByFace.set(fid, (overhangAreaByFace.get(fid) ?? 0) + area);
     }
@@ -352,6 +358,7 @@ export function analyzePrintability(
   const volumeCm3 = m.volume / 1000;
   const solidMassGrams = volumeCm3 * density;
   const overhangPercent = m.area > 1e-9 ? (overhangAreaMm2 / m.area) * 100 : 0;
+  const steepestOverhangDeg = (Math.asin(Math.min(1, -steepestNz)) * 180) / Math.PI;
 
   const warnings: string[] = [];
   if (!m.isManifold) {
@@ -382,7 +389,7 @@ export function analyzePrintability(
         ? ` (faces ${overhangFaceIds.slice(0, 8).map((f) => `F${f}`).join(", ")}${overhangFaceIds.length > 8 ? ", …" : ""})`
         : "";
     warnings.push(
-      `${overhangAreaMm2.toFixed(1)} mm² (${overhangPercent.toFixed(1)}%) of surface area exceeds ${maxOverhangDeg}° overhang${faceList}; consider chamfers, supports, or reorienting.`,
+      `${overhangAreaMm2.toFixed(1)} mm² (${overhangPercent.toFixed(1)}%) of surface area exceeds ${maxOverhangDeg}° overhang (steepest ${steepestOverhangDeg.toFixed(1)}° from vertical)${faceList}; consider chamfers, supports, or reorienting.`,
     );
   }
 
@@ -400,6 +407,7 @@ export function analyzePrintability(
     overhangAreaMm2,
     overhangPercent,
     overhangFaceIds,
+    steepestOverhangDeg,
     warnings,
   };
 }
@@ -563,6 +571,9 @@ export function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number
   }
   return Number.isFinite(bestSq) ? Math.sqrt(Math.max(0, bestSq)) : 0;
 }
+
+/** How far past `maxOverhangDeg` a face may lean before it counts: a face at the limit prints. */
+const OVERHANG_TOLERANCE_DEG = 0.5;
 
 /**
  * Checks exact B-Rep interference (collision) and surface-to-surface clearance between two solids.

@@ -683,8 +683,9 @@ const invent: EvalTask = {
     const p = inventProfile(recipe);
     // The build at the given values: it, its geometry and the recipe's own numbers
     let res: ReturnType<typeof runRecipe> | undefined;
-    // Body name -> the top-level outputs it belongs to (to read the param check's `unchanged`)
-    const outputsOfName = new Map<string, Set<string>>();
+    // Body name -> per body of that name, the steps that make or move it: its own step and the
+    // groups around it that are moves (a `group` step only collects); to read `unchanged`
+    const stepsOfName = new Map<string, string[][]>();
     try {
       res = runRecipe(recipe);
       checks.push({ name: "builds", pass: true });
@@ -693,12 +694,16 @@ const invent: EvalTask = {
     }
     if (res) {
       try {
-        for (const node of res.tree) {
-          for (const i of bodyIndices(node)) {
-            const name = res.outputs[i].name;
-            outputsOfName.set(name, (outputsOfName.get(name) ?? new Set()).add(node.id));
+        const opOf = new Map(recipe.steps.map((st) => [st.id, st.op]));
+        const walk = (nodes: readonly OutputNode[], around: string[]) => {
+          for (const node of nodes) {
+            if (node.kind === "body") {
+              const name = res.outputs[node.index].name;
+              stepsOfName.set(name, [...(stepsOfName.get(name) ?? []), [node.id, ...around]]);
+            } else walk(node.children, opOf.get(node.id) === "group" ? around : [...around, node.id]);
           }
-        }
+        };
+        walk(res.tree, []);
         const geo = checkGeometry(res.outputs, { tree: res.tree });
         checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
         checks.push({
@@ -731,14 +736,16 @@ const invent: EvalTask = {
       if (pc) {
         // formcad 0.27 reports an output as `unchanged` ("a plain number that should be an
         // expression") whenever it stays put while others move, also when none of the params the
-        // variant changed reaches it (a pin that follows only ranged params, in the "other params
-        // +20%" variant). Such an issue is left out here when the outline proves it: no changed
-        // param reaches the output.
+        // variant changed reaches it: a pin that follows only ranged params, in the "other params
+        // +20%" variant; a standard part that follows no param. Such an issue is left out here
+        // when the outline proves it: no changed param reaches the step that makes the body or a
+        // group step that moves it. (A part placed with a plain number while its size follows a
+        // param is still caught: by `relation`, and by `unchanged` when its size param changes.)
         const reach = new Map<string, Set<string>>();
         const reaches = (param: string) => {
           let r = reach.get(param);
           if (!r) {
-            r = new Set(outlineRecipe(recipe, { focus: param }).focus?.affectsOutputs ?? []);
+            r = new Set(outlineRecipe(recipe, { focus: param }).focus?.affects ?? []);
             reach.set(param, r);
           }
           return r;
@@ -748,8 +755,8 @@ const invent: EvalTask = {
           const spurious = (i: { kind: string; message: string }) => {
             if (i.kind !== "unchanged") return false;
             const name = /^"([^"]*)"/.exec(i.message)?.[1];
-            const outs = name === undefined ? undefined : outputsOfName.get(name);
-            return Boolean(outs) && [...(outs as Set<string>)].every((o) => changed.every((p) => !reaches(p).has(o)));
+            const bodies = name === undefined ? undefined : stepsOfName.get(name);
+            return Boolean(bodies) && (bodies as string[][]).every((ids) => changed.every((p) => ids.every((id) => !reaches(p).has(id))));
           };
           const real = v.issues.filter((i) => !spurious(i));
           const left = v.issues.length - real.length;
@@ -758,7 +765,7 @@ const invent: EvalTask = {
             pass: real.length === 0,
             detail: [
               real.length ? real.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ") : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
-              left ? `(${left} "unchanged" left out: no changed param reaches that output)` : "",
+              left ? `(${left} "unchanged" left out: no changed param reaches that body)` : "",
             ].filter(Boolean).join(" "),
           });
         }

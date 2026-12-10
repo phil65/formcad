@@ -9,7 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { CAD_RECIPE_SCHEMA, CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
+import { CAD_RECIPE_SCHEMA, CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PARTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const AGENT_DIR = "docs/agent";
@@ -39,7 +39,7 @@ export const OPERATION_GROUPS: readonly { title: string; ops: readonly string[] 
     ops: ["fillet", "chamfer", "hole", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"],
   },
   { title: "Transforms", ops: ["translate", "rotate", "scale", "mirror"] },
-  { title: "Placement", ops: ["align", "stack"] },
+  { title: "Placement", ops: ["align", "stack", "attach"] },
   { title: "Patterns", ops: ["patternLinear", "patternCircular"] },
   { title: "Groups and components", ops: ["group", "use"] },
   { title: "Standard parts and text", ops: ["part", "text"] },
@@ -367,9 +367,9 @@ export function renderOperationsReference(): string {
     "",
     fence(CAD_SCHEMA_EXAMPLE_PRELUDE, "json steps"),
     "",
-    "`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it. The `use` example builds the component `wheel` of this recipe:",
+    "`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it. The `use` example builds the component `wheel` of this recipe, and the `attach` example puts its part `wheel2` onto `wheel1`:",
     "",
-    fence({ components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: [{ op: "use", id: "wheel1", component: "wheel" }] }, "json recipe"),
+    fence({ components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: CAD_SCHEMA_EXAMPLE_PARTS, outputs: ["wheel1", "wheel2"] }, "json recipe"),
     "",
     "## The recipe document",
     "",

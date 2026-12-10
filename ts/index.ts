@@ -147,6 +147,7 @@ export {
   type NumExpr,
   RecipeCache,
   type RecipeCacheStats,
+  type RecipeAnchor,
   type RecipeComponent,
   type RecipeLoopSpec,
   type RecipePatch,

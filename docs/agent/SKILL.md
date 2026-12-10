@@ -5,7 +5,7 @@ description: Use when designing a 3D part (bracket, enclosure, knob, mount, adap
 
 # FormCAD
 
-FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, `importStep`, ... 36 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
+FormCAD models solid parts from **recipes**: JSON documents of named parameters and ordered operations (`box`, `extrude`, `fillet`, `hole`, `shell`, `union`, `importStep`, ... 38 in all). Building a recipe gives exact B-Rep solids that export to STEP, 3MF, STL, GLB, SVG drawings and PNG previews. This skill is the workflow; the language itself is in the `references/` files next to it.
 
 ## Before the first recipe
 
@@ -20,6 +20,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - the parameters (overall size, wall, hole size, clearances), each with the range the design allows (`paramMeta`, see [recipes.md](references/recipes.md#parameter-ranges)): where a hole would leave the plate or a wall get thinner than the nozzle, that is the end of the range;
 - placement: the part on z = 0, centred in X and Y; for a product of several parts, the sub-assemblies (parts that move together, built where they sit, then grouped and placed as one: [placement.md](references/placement.md#groups-products-of-several-parts));
 - a sub-part that repeats (a wheel, a bracket, a vent slot) is a component, defined once and built by `use` ([placement.md](references/placement.md#components-one-part-used-several-times));
+- parts that connect (a wheel on an axle, a lid on a case) get anchors on their components and are placed by `attach`, not by coordinates: the placement then follows every size change ([placement.md](references/placement.md#anchors-parts-that-connect));
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
 - the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
 - the world point of every hole and every edge or face you will select.

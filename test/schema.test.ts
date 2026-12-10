@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 describe("Recipe JSON Schema & runtime contract", () => {
-  test("CAD_RECIPE_SCHEMA covers all 37 modeling operations with strict per-op schemas", () => {
+  test("CAD_RECIPE_SCHEMA covers all 38 modeling operations with strict per-op schemas", () => {
     expect(CAD_RECIPE_SCHEMA_VERSION).toBe(1);
     const ops = CAD_RECIPE_SCHEMA.definitions.step.oneOf.map((v) => v.properties.op.const);
     expect(ops).toEqual([
@@ -57,9 +57,10 @@ describe("Recipe JSON Schema & runtime contract", () => {
       "style",
       "group",
       "use",
+      "attach",
       "importStep",
     ]);
-    expect(ops).toHaveLength(37);
+    expect(ops).toHaveLength(38);
   });
 
   test("validates minimal examples for all ops, path loops, and edge/face selectors", () => {

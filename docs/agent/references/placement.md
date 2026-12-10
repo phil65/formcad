@@ -1,6 +1,6 @@
 # Placement, transforms, patterns, groups, components and outputs
 
-How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
+How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), parts used several times and connected by their anchors (`use`, `attach`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
 
 All of these create a new body and leave the original as it was. None of them joins bodies: follow with `union` (to add) or `subtract` (to cut).
 
@@ -264,6 +264,52 @@ A vent slot as a component, patterned into one cutter and subtracted once:
     { "op": "patternLinear", "id": "vents", "target": "firstSlot", "count": 7, "step": [10, 0, 0], "separate": false },
     { "op": "subtract", "id": "vented", "target": "plate", "tool": "vents" }
   ]
+}
+```
+
+## Anchors: parts that connect
+
+A component can name the points where other parts connect to it: `anchors: { "<name>": { "at", "dir", "x"? } }` beside its `steps`, as numbers or expressions over its own params, so they follow its sizes.
+
+- `at` is the point; a list of points makes several anchors of one name, `axle[1]`, `axle[2]`, ... (from 1).
+- `dir` points out of the part there, like a face normal.
+- `x` (optional) is a direction across `dir` that fixes the turn about it.
+
+`{ "op": "attach", "id", "target", "anchor", "to" }` moves the part `target` so that its `anchor` sits on the anchor `to` (`"<part>.<anchor>"` or `"<part>.<anchor>[i]"`) and the two `dir`s face each other: a wheel's hub against the frame's axle. When both anchors have `x`, the two `x` line up too; without, the part turns as little as possible. `spin` (degrees) turns it further about the `to` anchor's `dir` (right-hand rule), `offset` (mm) moves it along that `dir`: positive leaves a gap, negative overlaps. The result is the moved part, with its name and anchors.
+
+- Anchors live on components only, and travel with the part: through `translate`, `rotate`, `mirror`, `align`, `stack` and `attach` (attach a part to an attached part). A pattern's instances keep theirs, but they can't be addressed yet: attach first, pattern after.
+- `align` and `stack` stay the quick way for bounding boxes; anchors are for parts that connect at a point.
+
+The frame and wheels of the components example, now by anchors: change `base` or `track` and the wheels stay on their axles.
+
+```json recipe size=110x70x12,40x10x40,40x10x40,40x10x40,40x10x40
+{
+  "params": { "wheelD": 40, "base": 90, "track": 70 },
+  "components": {
+    "frame": {
+      "params": { "base": 90, "track": 70 },
+      "steps": [{ "op": "box", "id": "plate", "size": ["base + 20", "track", 12], "center": true }],
+      "anchors": {
+        "left": { "at": [["-base / 2", "-track / 2", 0], ["base / 2", "-track / 2", 0]], "dir": [0, -1, 0] },
+        "right": { "at": [["-base / 2", "track / 2", 0], ["base / 2", "track / 2", 0]], "dir": [0, 1, 0] }
+      }
+    },
+    "wheel": {
+      "params": { "d": 40, "w": 10 },
+      "steps": [{ "op": "cylinder", "id": "tyre", "radius": "d / 2", "height": "w" }],
+      "anchors": { "hub": { "at": [0, 0, 0], "dir": [0, 0, -1] } }
+    }
+  },
+  "steps": [
+    { "op": "use", "id": "chassis", "component": "frame", "params": { "base": "base", "track": "track" } },
+    { "op": "use", "id": "wheel", "component": "wheel", "params": { "d": "wheelD" } },
+    { "op": "attach", "id": "wheelRL", "target": "wheel", "anchor": "hub", "to": "chassis.left[1]" },
+    { "op": "attach", "id": "wheelFL", "target": "wheel", "anchor": "hub", "to": "chassis.left[2]" },
+    { "op": "attach", "id": "wheelRR", "target": "wheel", "anchor": "hub", "to": "chassis.right[1]" },
+    { "op": "attach", "id": "wheelFR", "target": "wheel", "anchor": "hub", "to": "chassis.right[2]",
+      "expect": { "size": ["wheelD", 10, "wheelD"], "min": ["base / 2 - wheelD / 2", "track / 2", "-wheelD / 2"] } }
+  ],
+  "outputs": ["chassis", "wheelRL", "wheelFL", "wheelRR", "wheelFR"]
 }
 ```
 

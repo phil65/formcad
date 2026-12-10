@@ -15,17 +15,25 @@ The examples are single steps. They refer to two bodies, `base` and `tool`, whic
 ]
 ```
 
-`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it. The `use` example builds the component `wheel` of this recipe:
+`base` is a 40 x 30 x 10 mm block centred in X and Y on z = 0..10; `tool` is a 20 mm tall pin of radius 4 at x = 12 that pokes through it. The `use` example builds the component `wheel` of this recipe, and the `attach` example puts its part `wheel2` onto `wheel1`:
 
 ```json recipe
 {
   "components": {
     "wheel": {
       "params": { "d": 40, "w": 12 },
-      "steps": [{ "op": "cylinder", "id": "tyre", "radius": "d / 2", "height": "w" }]
+      "steps": [{ "op": "cylinder", "id": "tyre", "radius": "d / 2", "height": "w" }],
+      "anchors": {
+        "hub": { "at": [0, 0, 0], "dir": [0, 0, -1] },
+        "rim": { "at": [0, 0, "w"], "dir": [0, 0, 1] }
+      }
     }
   },
-  "steps": [{ "op": "use", "id": "wheel1", "component": "wheel" }]
+  "steps": [
+    { "op": "use", "id": "wheel1", "component": "wheel" },
+    { "op": "use", "id": "wheel2", "component": "wheel" }
+  ],
+  "outputs": ["wheel1", "wheel2"]
 }
 ```
 
@@ -52,7 +60,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | Booleans | [`union`](#union), [`subtract`](#subtract), [`intersect`](#intersect) |
 | Features on a body | [`fillet`](#fillet), [`chamfer`](#chamfer), [`hole`](#hole), [`boss`](#boss), [`pocket`](#pocket), [`shell`](#shell), [`split`](#split), [`offsetFaces`](#offsetfaces), [`offsetSolid`](#offsetsolid), [`draft`](#draft) |
 | Transforms | [`translate`](#translate), [`rotate`](#rotate), [`scale`](#scale), [`mirror`](#mirror) |
-| Placement | [`align`](#align), [`stack`](#stack) |
+| Placement | [`align`](#align), [`stack`](#stack), [`attach`](#attach) |
 | Patterns | [`patternLinear`](#patternlinear), [`patternCircular`](#patterncircular) |
 | Groups and components | [`group`](#group), [`use`](#use) |
 | Standard parts and text | [`part`](#part), [`text`](#text) |
@@ -711,6 +719,24 @@ Example:
 }
 ```
 
+### `attach`
+
+Moves a part (a `use` step, or a part moved from one) so its `anchor` sits on another part's anchor, the two directions facing each other. Both are a component's `anchors`, so the placement follows the components' params. The result is the moved part under this step's id, with its name and anchors.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `target` | string | yes |  | Id of the part to move (it stays unchanged and usable; the moved copy is this step's id). |
+| `anchor` | string | yes |  | The target's anchor: its name, or `name[i]` for one point of a list (from 1). |
+| `to` | string | yes |  | The anchor to put it on: `"<part>.<anchor>"` or `"<part>.<anchor>[i]"`, of a part built before (not moved). The anchors of a pattern's instances can't be addressed yet. |
+| `spin` | [number \| expr](#numexpr) |  | `0` | Degrees to turn the part further about the `to` anchor's direction (right-hand rule: thumb along that direction). |
+| `offset` | [number \| expr](#numexpr) |  | `0` | Mm along the `to` anchor's direction: positive leaves a gap, negative overlaps (-0.5 before a union). |
+
+Example:
+
+```json step
+{ "op": "attach", "id": "stacked", "target": "wheel2", "anchor": "hub", "to": "wheel1.rim" }
+```
+
 ## Patterns
 
 ### `patternLinear`
@@ -937,6 +963,17 @@ A part of its own inside the recipe, built by `use` steps: like a recipe, withou
 | `paramMeta` | object |  |  | Ranges and labels of its params, as the recipe's `paramMeta`. A `use` with a value outside a range builds, with a warning. |
 | `steps` | [step](#operations)[] | yes |  | The steps that build it, run in order; step ids only need to be unique within the component. |
 | `outputs` | string[] |  |  | The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes. |
+| `anchors` | object |  |  | Named connection points of the part, by name (an identifier), for `attach`: `{ "hub": { "at": [0, "w/2", 0], "dir": [0, 1, 0] } }`. Expressions over its params, so they follow a size change; they move with every placement of the part. |
+
+### anchor
+
+A component's connection point: a point, the direction out of the part there, and optionally `x` to fix the turn about that direction.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `at` | [[x, y, z]](#vec3expr) \| ([[x, y, z]](#vec3expr))[] | yes |  | The point `[x, y, z]` in the component's frame, mm; or a list of points: several anchors of one name, `name[1]`, `name[2]`, ... (from 1). |
+| `dir` | [[x, y, z]](#vec3expr) | yes |  | Direction out of the part at that point, like a face normal (any length, not zero). `attach` turns a part so the two directions face each other. |
+| `x` | [[x, y, z]](#vec3expr) |  |  | A direction across `dir` (not parallel to it) that fixes the turn about `dir`: when both anchors of an `attach` have one, the two line up. Without, the part turns as little as possible. |
 
 ### paramMeta
 

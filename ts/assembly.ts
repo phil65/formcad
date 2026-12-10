@@ -255,6 +255,16 @@ export interface AsmBody {
   solid: Solid;
 }
 
+/**
+ * An anchor where it sits in the world: a point, the unit direction out of the part there, and
+ * optionally a unit `x` across `dir` (fixes the turn about it). @internal
+ */
+export interface AsmAnchor {
+  at: Vec3;
+  dir: Vec3;
+  x?: Vec3;
+}
+
 /** A group node: placed in its parent's frame, its children in its own. @internal */
 export interface AsmGroup {
   kind: "group";
@@ -263,6 +273,11 @@ export interface AsmGroup {
   definition: string;
   placement: Rigid;
   instance?: number;
+  /**
+   * A part's anchors by name (several points of one name in order), in world coordinates like
+   * the bodies: every move of the group moves them too.
+   */
+  anchors?: Record<string, AsmAnchor[]>;
   children: AsmNode[];
 }
 
@@ -294,9 +309,37 @@ export function cloneAsm(node: AsmNode, own: (s: Solid) => void): AsmNode {
   return mapAsm(node, (s) => s.clone(), own);
 }
 
+/** The node with every group's anchors (its own and its descendants') replaced by `fn(anchor)`. */
+function mapAnchors(node: AsmNode, fn: (a: AsmAnchor) => AsmAnchor): AsmNode {
+  if (node.kind === "body") return node;
+  const anchors = node.anchors
+    ? Object.fromEntries(Object.entries(node.anchors).map(([name, list]) => [name, list.map(fn)]))
+    : undefined;
+  return { ...node, ...(anchors ? { anchors } : {}), children: node.children.map((c) => mapAnchors(c, fn)) };
+}
+
+function rotateVec(r: readonly number[], v: Vec3): Vec3 {
+  return [
+    r[0] * v[0] + r[1] * v[1] + r[2] * v[2],
+    r[3] * v[0] + r[4] * v[1] + r[5] * v[2],
+    r[6] * v[0] + r[7] * v[1] + r[8] * v[2],
+  ];
+}
+
+/** A point moved by `m`. */
+export function rigidPoint(m: Rigid, p: Vec3): Vec3 {
+  const q = rotateVec(m.r, p);
+  return [q[0] + m.t[0], q[1] + m.t[1], q[2] + m.t[2]];
+}
+
 /** The node moved by `m` (its bodies by `fn`, which makes the same move). @internal */
 export function moveAsm(node: AsmNode, m: Rigid, fn: (s: Solid) => Solid, own: (s: Solid) => void): AsmNode {
-  return { ...mapAsm(node, fn, own), placement: composeRigid(m, node.placement) };
+  const moved = mapAnchors(mapAsm(node, fn, own), (a) => ({
+    at: rigidPoint(m, a.at),
+    dir: rotateVec(m.r, a.dir),
+    ...(a.x ? { x: rotateVec(m.r, a.x) } : {}),
+  }));
+  return { ...moved, placement: composeRigid(m, node.placement) };
 }
 
 /**
@@ -308,7 +351,22 @@ export function mirrorAsm(
   fn: (s: Solid) => Solid,
   own: (s: Solid) => void,
   newDefinition: () => string,
+  plane?: { normal: Vec3; origin?: Vec3 },
 ): AsmNode {
+  if (plane) {
+    // Points and directions flip through the plane (`x` too): the anchors stay on the image
+    const len = Math.hypot(...plane.normal);
+    const n: Vec3 = [plane.normal[0] / len, plane.normal[1] / len, plane.normal[2] / len];
+    const o = plane.origin ?? [0, 0, 0];
+    const flip = (v: Vec3, d: number): Vec3 => [v[0] - 2 * d * n[0], v[1] - 2 * d * n[1], v[2] - 2 * d * n[2]];
+    const dot = (v: Vec3) => v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+    const image = mirrorAsm(node, fn, own, newDefinition);
+    return mapAnchors(image, (a) => ({
+      at: flip(a.at, dot([a.at[0] - o[0], a.at[1] - o[1], a.at[2] - o[2]])),
+      dir: flip(a.dir, dot(a.dir)),
+      ...(a.x ? { x: flip(a.x, dot(a.x)) } : {}),
+    }));
+  }
   if (node.kind === "body") {
     const solid = fn(node.solid);
     own(solid);
@@ -320,6 +378,101 @@ export function mirrorAsm(
     placement: RIGID_IDENTITY,
     children: node.children.map((c) => mirrorAsm(c, fn, own, newDefinition)),
   };
+}
+
+// -----------------------------------------------------------------------------
+// Attaching by anchors
+// -----------------------------------------------------------------------------
+
+const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit3 = (v: Vec3): Vec3 => {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / len, v[1] / len, v[2] / len];
+};
+
+/** The smallest rotation that turns the unit vector `u` into the unit vector `w`. */
+function rotationBetween(u: Vec3, w: Vec3): number[] {
+  const c = dot3(u, w);
+  if (c > 1 - 1e-12) return [...RIGID_IDENTITY.r];
+  if (c < -1 + 1e-9) {
+    // Opposite: half a turn about an axis across `u`, the one nearest the world axis least along `u`
+    const abs = u.map(Math.abs);
+    const e: Vec3 = abs[0] <= abs[1] && abs[0] <= abs[2] ? [1, 0, 0] : abs[1] <= abs[2] ? [0, 1, 0] : [0, 0, 1];
+    const a = unit3(cross3(u, e));
+    return [
+      2 * a[0] * a[0] - 1, 2 * a[0] * a[1], 2 * a[0] * a[2],
+      2 * a[1] * a[0], 2 * a[1] * a[1] - 1, 2 * a[1] * a[2],
+      2 * a[2] * a[0], 2 * a[2] * a[1], 2 * a[2] * a[2] - 1,
+    ];
+  }
+  // Rodrigues: R = I + [v]x + [v]x^2 / (1 + c), v = u x w
+  const v = cross3(u, w);
+  const k = 1 / (1 + c);
+  const [x, y, z] = v;
+  return [
+    1 - k * (y * y + z * z), -z + k * x * y, y + k * x * z,
+    z + k * x * y, 1 - k * (x * x + z * z), -x + k * y * z,
+    -y + k * x * z, x + k * y * z, 1 - k * (x * x + y * y),
+  ];
+}
+
+/** The rotation whose columns are `a`, `b`, `c`. */
+const columns = (a: Vec3, b: Vec3, c: Vec3): number[] => [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
+
+function multiply3(a: readonly number[], b: readonly number[]): number[] {
+  return composeRigid({ r: a, t: [0, 0, 0] }, { r: b, t: [0, 0, 0] }).r as number[];
+}
+
+/**
+ * The move that puts `anchor` (of the part being attached) on `onto`: the points meet, the
+ * part's `dir` turns to face `onto.dir` (opposite), and with `x` on both the two `x` line up;
+ * without, the part turns as little as possible. Then `spinDeg` turns it about `onto.dir`
+ * (right-hand rule) and `offset` moves it along `onto.dir`. @internal
+ */
+export function attachRigid(anchor: AsmAnchor, onto: AsmAnchor, spinDeg = 0, offset = 0): Rigid {
+  const facing: Vec3 = [-anchor.dir[0], -anchor.dir[1], -anchor.dir[2]];
+  let r: number[];
+  if (anchor.x && onto.x) {
+    const from = columns(facing, anchor.x, cross3(facing, anchor.x));
+    const to = columns(onto.dir, onto.x, cross3(onto.dir, onto.x));
+    // R = To * From^T: an orthonormal frame's inverse is its transpose
+    const fromT = [from[0], from[3], from[6], from[1], from[4], from[7], from[2], from[5], from[8]];
+    r = multiply3(to, fromT);
+  } else {
+    r = rotationBetween(facing, onto.dir);
+  }
+  if (spinDeg !== 0) r = multiply3(rotationRigid(onto.dir, spinDeg).r, r);
+  const a = rotateVec(r, anchor.at);
+  return {
+    r,
+    t: [
+      onto.at[0] + offset * onto.dir[0] - a[0],
+      onto.at[1] + offset * onto.dir[1] - a[1],
+      onto.at[2] + offset * onto.dir[2] - a[2],
+    ],
+  };
+}
+
+/**
+ * An anchor from its resolved numbers: `dir` made a unit vector, `x` made square to it. A zero
+ * `dir`, or an `x` along `dir`, is an error (`what` names the anchor). @internal
+ */
+export function makeAnchor(at: Vec3, dir: Vec3, x: Vec3 | undefined, what: string): AsmAnchor {
+  const len = Math.hypot(dir[0], dir[1], dir[2]);
+  if (!(len > 1e-12)) throw new ValidationError(`${what}: dir must not be zero`, { op: "anchor" });
+  const d: Vec3 = [dir[0] / len, dir[1] / len, dir[2] / len];
+  if (!x) return { at, dir: d };
+  const along = dot3(x, d);
+  const across: Vec3 = [x[0] - along * d[0], x[1] - along * d[1], x[2] - along * d[2]];
+  const xLen = Math.hypot(x[0], x[1], x[2]);
+  if (!(Math.hypot(...across) > 1e-9 * Math.max(1, xLen))) {
+    throw new ValidationError(
+      `${what}: x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir`,
+      { op: "anchor" },
+    );
+  }
+  return { at, dir: d, x: unit3(across) };
 }
 
 /** The measurement of a group: bounds over its bodies, volume and solids summed. @internal */

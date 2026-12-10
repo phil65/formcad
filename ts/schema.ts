@@ -56,8 +56,22 @@ export const CAD_SCHEMA_EXAMPLE_COMPONENTS = {
   wheel: {
     params: { d: 40, w: 12 },
     steps: [{ op: "cylinder", id: "tyre", radius: "d / 2", height: "w" }],
+    anchors: {
+      hub: { at: [0, 0, 0], dir: [0, 0, -1] },
+      rim: { at: [0, 0, "w"], dir: [0, 0, 1] },
+    },
   },
 } as const;
+
+/**
+ * Two parts of the example component, after the prelude, for the `attach` example (see
+ * `docs/agent/references/operations.md`).
+ * @internal
+ */
+export const CAD_SCHEMA_EXAMPLE_PARTS = [
+  { op: "use", id: "wheel1", component: "wheel" },
+  { op: "use", id: "wheel2", component: "wheel" },
+] as const;
 
 /**
  * Complete JSON Schema (draft-07) describing a declarative `CadRecipe` document,
@@ -157,6 +171,39 @@ export const CAD_RECIPE_SCHEMA = {
           type: "array",
           items: { type: "string", minLength: 1 },
           description: "The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes.",
+        },
+        anchors: {
+          type: "object",
+          description:
+            "Named connection points of the part, by name (an identifier), for `attach`: `{ \"hub\": { \"at\": [0, \"w/2\", 0], \"dir\": [0, 1, 0] } }`. Expressions over its params, so they follow a size change; they move with every placement of the part.",
+          additionalProperties: { $ref: "#/definitions/anchor" },
+        },
+      },
+    },
+    anchor: {
+      type: "object",
+      required: ["at", "dir"],
+      additionalProperties: false,
+      description:
+        "A component's connection point: a point, the direction out of the part there, and optionally `x` to fix the turn about that direction.",
+      examples: [
+        { at: [0, "w/2", 0], dir: [0, 1, 0] },
+        { at: [["-base/2", "-track/2", 10], ["base/2", "-track/2", 10]], dir: [0, -1, 0], x: [1, 0, 0] },
+      ],
+      properties: {
+        at: {
+          oneOf: [{ $ref: "#/definitions/vec3Expr" }, { type: "array", minItems: 1, items: { $ref: "#/definitions/vec3Expr" } }],
+          description:
+            "The point `[x, y, z]` in the component's frame, mm; or a list of points: several anchors of one name, `name[1]`, `name[2]`, ... (from 1).",
+        },
+        dir: {
+          $ref: "#/definitions/vec3Expr",
+          description: "Direction out of the part at that point, like a face normal (any length, not zero). `attach` turns a part so the two directions face each other.",
+        },
+        x: {
+          $ref: "#/definitions/vec3Expr",
+          description:
+            "A direction across `dir` (not parallel to it) that fixes the turn about `dir`: when both anchors of an `attach` have one, the two line up. Without, the part turns as little as possible.",
         },
       },
     },
@@ -2001,6 +2048,49 @@ export const CAD_RECIPE_SCHEMA = {
         },
         {
           type: "object",
+          required: ["op", "id", "target", "anchor", "to"],
+          additionalProperties: false,
+          description:
+            "Moves a part (a `use` step, or a part moved from one) so its `anchor` sits on another part's anchor, the two directions facing each other. Both are a component's `anchors`, so the placement follows the components' params. The result is the moved part under this step's id, with its name and anchors.",
+          examples: [{ op: "attach", id: "stacked", target: "wheel2", anchor: "hub", to: "wheel1.rim" }],
+          properties: {
+            op: { const: "attach", description: "Attach a part by an anchor." },
+            id: STEP_ID,
+            expect: {
+              $ref: "#/definitions/stepExpect",
+              description: "What the moved part measures: bounding box over all its bodies, volume and solids summed.",
+            },
+            target: {
+              type: "string",
+              minLength: 1,
+              description: "Id of the part to move (it stays unchanged and usable; the moved copy is this step's id).",
+            },
+            anchor: {
+              type: "string",
+              minLength: 1,
+              description: "The target's anchor: its name, or `name[i]` for one point of a list (from 1).",
+            },
+            to: {
+              type: "string",
+              minLength: 1,
+              description:
+                "The anchor to put it on: `\"<part>.<anchor>\"` or `\"<part>.<anchor>[i]\"`, of a part built before (not moved). The anchors of a pattern's instances can't be addressed yet.",
+            },
+            spin: {
+              $ref: "#/definitions/numExpr",
+              default: 0,
+              description:
+                "Degrees to turn the part further about the `to` anchor's direction (right-hand rule: thumb along that direction).",
+            },
+            offset: {
+              $ref: "#/definitions/numExpr",
+              default: 0,
+              description: "Mm along the `to` anchor's direction: positive leaves a gap, negative overlaps (-0.5 before a union).",
+            },
+          },
+        },
+        {
+          type: "object",
           required: ["op", "id"],
           additionalProperties: false,
           description:
@@ -2347,7 +2437,20 @@ function validateNode(
   }
 }
 
-/** The ids of the steps a step reads (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`); tolerates malformed steps. */
+/**
+ * An `attach` step's `to`, `"<part>.<anchor>"` or `"<part>.<anchor>[i]"`: the part's step id
+ * and the anchor (with its index, as written). `instance` is set for a pattern instance's part
+ * (`"wheels[3].hub"`, not addressable yet; `part` is then the pattern). `undefined` when it has
+ * no `.<anchor>`.
+ */
+export function parseAnchorRef(to: string): { part: string; anchor: string; instance?: number } | undefined {
+  const m = /^(.+)\.([A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])?)$/.exec(to);
+  if (!m) return undefined;
+  const inst = /^(.+)\[(\d+)\]$/.exec(m[1]);
+  return inst ? { part: inst[1], anchor: m[2], instance: Number(inst[2]) } : { part: m[1], anchor: m[2] };
+}
+
+/** The ids of the steps a step reads (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`; an `attach` reads the part in `to`); tolerates malformed steps. */
 export function stepReferences(step: Record<string, unknown>): string[] {
   const op = step.op;
   if (op === "union" && Array.isArray(step.bodies)) {
@@ -2381,6 +2484,13 @@ export function stepReferences(step: Record<string, unknown>): string[] {
     const refs: string[] = [];
     if (typeof step.target === "string") refs.push(step.target);
     if (typeof step.on === "string") refs.push(step.on);
+    return refs;
+  }
+  if (op === "attach") {
+    const refs: string[] = [];
+    if (typeof step.target === "string") refs.push(step.target);
+    const to = typeof step.to === "string" ? parseAnchorRef(step.to) : undefined;
+    if (to) refs.push(to.part);
     return refs;
   }
   if (typeof step.target === "string") return [step.target];
@@ -2496,13 +2606,16 @@ const GROUP_PLACEMENT_OPS: ReadonlySet<string> = new Set([
   "mirror",
   "align",
   "stack",
+  "attach",
   "patternLinear",
   "patternCircular",
 ]);
 
-/** What validation knows of a component: its params, and whether its part is one body. */
+/** What validation knows of a component: its params, its anchors, and whether its part is one body. */
 interface ComponentInfo {
   params: Record<string, unknown>;
+  /** Its anchors by name: how many points each has. */
+  anchors: Map<string, number>;
   /** One output of one body: the part counts as a body where one is needed. */
   singleBody: boolean;
 }
@@ -2585,11 +2698,13 @@ function groupRules(
     const merged = pattern && step.separate === false;
     if (GROUP_PLACEMENT_OPS.has(String(step.op)) && !merged && target !== undefined && groupBodies.has(target)) {
       if (id !== undefined) {
-        groupBodies.set(id, groupBodies.get(target) as Set<string>);
+        // An attached part is a placed copy, as a `use` is: several of one part go out side by side
+        groupBodies.set(id, step.op === "attach" ? new Set([id]) : (groupBodies.get(target) as Set<string>));
         if (several.has(target) || copies || (step.op === "mirror" && step.keepOriginal === true)) several.add(id);
       }
       return;
     }
+    if (step.op === "attach") return; // its target must be a part: `attachRules`
     // A body step: every body it reads must be a body or a group of one (align `to` and stack
     // `on` may be any group, a merged pattern joins a group's bodies)
     const references = new Set(
@@ -2676,6 +2791,118 @@ function useRules(
 }
 
 /**
+ * A component's anchors: identifier names, and where `dir` and `x` are plain numbers, a `dir`
+ * that is not zero and an `x` across it (expressions are checked when the part is built).
+ */
+function anchorRules(raw: unknown, base: string): { issues: RecipeValidationIssue[]; anchors: Map<string, number> } {
+  const issues: RecipeValidationIssue[] = [];
+  const anchors = new Map<string, number>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { issues, anchors };
+  const numeric = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number");
+  for (const [name, a] of Object.entries(raw as Record<string, unknown>)) {
+    const path = `${base}.anchors.${name}`;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      issues.push({ path, message: `Anchor name "${name}" must be an identifier (letters, digits, _), as \`attach\` writes it in "<part>.<anchor>"` });
+    }
+    if (!a || typeof a !== "object" || Array.isArray(a)) continue;
+    const { at, dir, x } = a as Record<string, unknown>;
+    anchors.set(name, Array.isArray(at) && Array.isArray(at[0]) ? at.length : 1);
+    if (numeric(dir) && Math.hypot(...dir) === 0) issues.push({ path: `${path}.dir`, message: `Anchor "${name}": dir must not be zero` });
+    if (numeric(dir) && numeric(x)) {
+      const c = [dir[1] * x[2] - dir[2] * x[1], dir[2] * x[0] - dir[0] * x[2], dir[0] * x[1] - dir[1] * x[0]];
+      if (Math.hypot(...c) <= 1e-9 * Math.max(1, Math.hypot(...dir) * Math.hypot(...x))) {
+        issues.push({ path: `${path}.x`, message: `Anchor "${name}": x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir` });
+      }
+    }
+  }
+  return { issues, anchors };
+}
+
+/**
+ * `attach` steps against what is known without building: the target and the part in `to` are
+ * parts (a `use`, or a part moved from one), not a pattern of them, and name anchors their
+ * component has, with an index in range.
+ */
+function attachRules(
+  steps: readonly unknown[],
+  base: string,
+  components: ReadonlyMap<string, ComponentInfo>,
+): RecipeValidationIssue[] {
+  const issues: RecipeValidationIssue[] = [];
+  /** Parts by step id: the component they are. */
+  const parts = new Map<string, string>();
+  const patterns = new Set<string>();
+  /** Ids defined so far: an unknown one is reported with the other references. */
+  const defined = new Set<string>();
+  const MOVES = new Set(["translate", "rotate", "mirror", "align", "stack", "attach"]);
+  const ANCHOR = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$/;
+  const check = (path: string, stepId: string, part: string, ref: string, what: string) => {
+    if (!defined.has(part)) return;
+    if (patterns.has(part)) {
+      issues.push({ path, message: `Step "${stepId}" (attach): ${what} "${part}" is a pattern of parts; the anchors of its instances can't be addressed yet (attach the part first, then pattern it)` });
+      return;
+    }
+    const component = parts.get(part);
+    if (component === undefined) {
+      issues.push({ path, message: `Step "${stepId}" (attach): ${what} "${part}" is not a part (anchors live on components: a \`use\` step, or a part moved from one)` });
+      return;
+    }
+    const info = components.get(component);
+    if (!info) return; // an unknown component is reported at its `use`
+    const m = ANCHOR.exec(ref);
+    if (!m) {
+      issues.push({ path, message: `Step "${stepId}" (attach): anchor "${ref}" must be a name or name[i]` });
+      return;
+    }
+    const count = info.anchors.get(m[1]);
+    if (count === undefined) {
+      const names = [...info.anchors.keys()];
+      issues.push({
+        path,
+        message: `Step "${stepId}" (attach): component "${component}" (part "${part}") has no anchor "${m[1]}"${didYouMean(m[1], names) || `; its anchors: ${names.join(", ") || "none"}`}`,
+      });
+    } else if (m[2] !== undefined && (Number(m[2]) < 1 || Number(m[2]) > count)) {
+      issues.push({ path, message: `Step "${stepId}" (attach): anchor ${m[1]}[${m[2]}] is out of range: "${m[1]}" of component "${component}" has ${count} point${count === 1 ? "" : "s"}` });
+    } else if (m[2] === undefined && count > 1) {
+      issues.push({ path, message: `Step "${stepId}" (attach): anchor "${m[1]}" of component "${component}" has ${count} points: name one, ${m[1]}[1] to ${m[1]}[${count}]` });
+    }
+  };
+  steps.forEach((raw, i) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const step = raw as Record<string, unknown>;
+    const id = typeof step.id === "string" ? step.id : undefined;
+    const target = typeof step.target === "string" ? step.target : undefined;
+    const path = `${base}.steps[${i}]`;
+    if (step.op === "attach" && id !== undefined) {
+      if (target !== undefined && typeof step.anchor === "string") check(`${path}.anchor`, id, target, step.anchor, "target");
+      if (typeof step.to === "string") {
+        const to = parseAnchorRef(step.to);
+        if (!to) {
+          issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"` });
+        } else if (to.instance !== undefined) {
+          issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): \`to\` "${step.to}" names an instance of a pattern; the anchors of a pattern's instances can't be addressed yet (attach to the part before patterning it)` });
+        } else if (to.part === target) {
+          issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): can't attach part "${target}" to itself` });
+        } else {
+          check(`${path}.to`, id, to.part, to.anchor, "`to` part");
+        }
+      }
+    }
+    if (id === undefined) return;
+    defined.add(id);
+    parts.delete(id);
+    patterns.delete(id);
+    if (step.op === "use" && typeof step.component === "string") parts.set(id, step.component);
+    else if (target !== undefined && parts.has(target) && MOVES.has(String(step.op)) && !(step.op === "mirror" && step.keepOriginal === true)) {
+      parts.set(id, parts.get(target) as string);
+    } else if (target !== undefined && parts.has(target) && (step.op === "patternLinear" || step.op === "patternCircular") && step.separate !== false) {
+      patterns.add(id);
+    }
+  });
+  return issues;
+}
+
+/**
  * The rules a schema can't express, for the steps of a recipe or of a component (`base` is the
  * path of either): unique ids, references to earlier steps, field rules, groups, outputs,
  * paramMeta. `components` is undefined inside a component (a `use` there is an error).
@@ -2695,7 +2922,7 @@ function stepsRules(
     const path = `${base}.steps[${i}]`;
     for (const ref of stepReferences(stepObj)) {
       if (!defined.has(ref)) {
-        errors.push({ path, message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"` });
+        errors.push({ path, message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"${stepObj.op === "attach" ? didYouMean(ref, defined) : ""}` });
       }
     }
     errors.push(...fieldRules(stepObj, path));
@@ -2708,6 +2935,7 @@ function stepsRules(
     }
   }
   const groups = groupRules(steps, owner.outputs, base, components ?? new Map());
+  errors.push(...attachRules(steps, base, components ?? new Map()));
   errors.push(...groups.issues);
   errors.push(...paramMetaRules(owner.params, owner.paramMeta, base));
   if (Array.isArray(owner.outputs)) {
@@ -2743,6 +2971,8 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
       const comp = raw as Record<string, unknown>;
       const params = comp.params && typeof comp.params === "object" && !Array.isArray(comp.params) ? (comp.params as Record<string, unknown>) : {};
       let singleBody = false;
+      const anchors = anchorRules(comp.anchors, `$.components.${name}`);
+      errors.push(...anchors.issues);
       if (Array.isArray(comp.steps)) {
         const { issues, groups } = stepsRules(comp, `$.components.${name}`, undefined);
         errors.push(...issues);
@@ -2752,7 +2982,13 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         singleBody =
           outs.length === 1 && typeof out === "string" && !groups.several.has(out) && (groups.bodies.get(out)?.size ?? 1) === 1;
       }
-      components.set(name, { params, singleBody });
+      components.set(name, { params, singleBody, anchors: anchors.anchors });
+    }
+    if (rec.anchors !== undefined) {
+      errors.push({
+        path: "$.anchors",
+        message: "Anchors live on components only: put `anchors` beside a component's `steps`, `use` it and `attach` the part",
+      });
     }
     if (Array.isArray(rec.steps)) errors.push(...stepsRules(rec, "$", components).issues);
   }

@@ -23,6 +23,10 @@ import { buildFilletedPolygonSegments } from "./path2d.js";
 import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
 import {
+  type AsmAnchor,
+  attachRigid,
+  applyRigid,
+  makeAnchor,
   type AsmBody,
   type AsmGroup,
   type AsmNode,
@@ -50,7 +54,7 @@ import {
   stackAlignOptions,
 } from "./solid.js";
 import { summarizeScene } from "./summary.js";
-import { assertValidRecipe } from "./schema.js";
+import { assertValidRecipe, parseAnchorRef } from "./schema.js";
 import { didYouMean } from "./suggest.js";
 import { edgeDistance } from "./edge-distance.js";
 import { planeFromOriginNormal } from "./workplane.js";
@@ -1352,6 +1356,20 @@ export type RecipeStep = WithStepCommon<
       name?: string;
     }
   | {
+      op: "attach";
+      id: string;
+      /** The part to move (a `use`, or a part made from one by moving it). */
+      target: string;
+      /** Its anchor: `name`, or `name[i]` for one point of a list (from 1). */
+      anchor: string;
+      /** The anchor to put it on: `"<part>.<anchor>"` or `"<part>.<anchor>[i]"`. */
+      to: string;
+      /** Degrees, turned further about the `to` anchor's direction (right-hand rule). */
+      spin?: NumExpr;
+      /** Mm along the `to` anchor's direction: positive leaves a gap, negative overlaps. */
+      offset?: NumExpr;
+    }
+  | {
       op: "importStep";
       id: string;
       /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
@@ -1433,6 +1451,20 @@ export interface RecipeComponent {
   steps: RecipeStep[];
   /** The bodies and groups it gives (default its last step). */
   outputs?: string[];
+  /** Named points to attach it by (`attach`), as expressions over its params. */
+  anchors?: Record<string, RecipeAnchor>;
+}
+
+/**
+ * A component's connection point: where (`at`), facing which way (`dir`, out of the part there,
+ * like a face normal) and, optionally, turned how (`x`, a direction across `dir`). Numbers or
+ * expressions over the component's params. A list of points under `at` makes several anchors of
+ * one name: `name[1]`, `name[2]`, ...
+ */
+export interface RecipeAnchor {
+  at: Vec3Expr | Vec3Expr[];
+  dir: Vec3Expr;
+  x?: Vec3Expr;
 }
 
 /**
@@ -1785,6 +1817,10 @@ export function stepDependencies(step: RecipeStep): string[] {
       return [step.target, step.to];
     case "stack":
       return [step.target, step.on];
+    case "attach": {
+      const to = parseAnchorRef(step.to);
+      return to ? [step.target, to.part] : [step.target];
+    }
     case "fillet":
     case "chamfer":
     case "split":
@@ -2104,6 +2140,76 @@ function useWarning(step: UseStep, w: RecipeWarning): RecipeWarning {
   return w.kind === "params"
     ? { stepId: step.id, op: "use", kind: "params", message: `component "${step.component}" (step "${step.id}"): ${w.message}` }
     : { stepId: step.id, op: "use", kind: w.kind, message: `Step "${w.stepId}" (${w.op}): ${w.message}` };
+}
+
+/** A component's anchors at its resolved params, in its own frame (where its bodies sit after `use`). */
+function componentAnchors(
+  name: string,
+  anchors: Record<string, RecipeAnchor>,
+  p: Record<string, number>,
+): Record<string, AsmAnchor[]> {
+  const out: Record<string, AsmAnchor[]> = {};
+  for (const [anchorName, a] of Object.entries(anchors)) {
+    const points = Array.isArray(a.at[0]) ? (a.at as Vec3Expr[]) : [a.at as Vec3Expr];
+    const dir = evalVec3(a.dir, p);
+    const x = a.x ? evalVec3(a.x, p) : undefined;
+    out[anchorName] = points.map((pt) => makeAnchor(evalVec3(pt, p), dir, x, `anchor "${anchorName}" of component "${name}"`));
+  }
+  return out;
+}
+
+/** What an `attach` reads of a part: names in the messages, and the parts' anchors. */
+const ANCHOR_HINT =
+  "Anchors live on components (`anchors` beside `steps`): a part is a `use` step, or one moved from it (translate, rotate, mirror, align, stack, attach).";
+
+/**
+ * The anchor `name` (or `name[i]`) of the part `id`, for `attach`: a clear error for a body, a
+ * group without anchors, a pattern (its instances' anchors can't be addressed yet), an unknown
+ * name (did you mean) or an index out of range.
+ */
+function partAnchor(
+  groups: Readonly<Record<string, AsmGroup>>,
+  id: string,
+  ref: string,
+  stepId: string,
+  role: string,
+  isBody: (id: string) => boolean,
+): AsmAnchor {
+  const fail = (message: string, hint?: string): never => {
+    throw new ValidationError(message, { op: "attach", stepId, ...(hint ? { hint } : {}) });
+  };
+  const g = Object.hasOwn(groups, id) ? groups[id] : undefined;
+  if (!g && !isBody(id)) fail(`Step "${stepId}" references unknown part "${id}"${didYouMean(id, Object.keys(groups))}`);
+  if (!g) fail(`${role} "${id}" is a body, not a part: it has no anchors`, ANCHOR_HINT);
+  const group = g as AsmGroup;
+  if (!group.anchors) {
+    const pattern = group.children.some((c) => c.kind === "group" && c.instance !== undefined && c.anchors);
+    if (pattern) {
+      fail(
+        `${role} "${id}" is a pattern of parts: the anchors of its instances can't be addressed yet`,
+        "Attach the part first, then pattern the attached part; or attach a separate `use` of the component.",
+      );
+    }
+    fail(`${role} "${id}" is a group without anchors (not a part)`, ANCHOR_HINT);
+  }
+  const anchors = group.anchors as Record<string, AsmAnchor[]>;
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$/.exec(ref);
+  if (!m) fail(`${role} anchor "${ref}" must be a name or name[i]`);
+  const [, name, index] = m as RegExpExecArray;
+  const names = Object.keys(anchors);
+  if (!Object.hasOwn(anchors, name)) {
+    fail(`part "${id}" has no anchor "${name}"${didYouMean(name, names) || `; its anchors: ${names.join(", ") || "none"}`}`);
+  }
+  const list = anchors[name];
+  if (index === undefined) {
+    if (list.length > 1) fail(`anchor "${name}" of part "${id}" has ${list.length} points: name one, ${name}[1] to ${name}[${list.length}]`);
+    return list[0];
+  }
+  const i = Number(index);
+  if (i < 1 || i > list.length) {
+    fail(`anchor ${name}[${i}] of part "${id}" is out of range: it has ${list.length} point${list.length === 1 ? "" : "s"} (${name}[1]${list.length > 1 ? ` to ${name}[${list.length}]` : ""})`);
+  }
+  return list[i - 1];
 }
 
 type PatternStep = Extract<RecipeStep, { op: "patternLinear" | "patternCircular" }>;
@@ -2532,6 +2638,36 @@ function* evaluateRecipe(
         };
       }
     }
+    if (step.op === "attach") {
+      const isBody = (id: string) => Object.hasOwn(solids, id);
+      const to = parseAnchorRef(step.to);
+      if (!to) {
+        throw new ValidationError(`attach \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"`, { op: "attach", stepId: step.id });
+      }
+      if (to.instance) {
+        throw new ValidationError(
+          `attach \`to\` "${step.to}": the anchors of a pattern's instances can't be addressed yet`,
+          { op: "attach", stepId: step.id, hint: "Attach to the part before it is patterned, or to a separate `use` of it." },
+        );
+      }
+      if (to.part === step.target) {
+        throw new ValidationError(`attach: can't attach part "${step.target}" to itself`, { op: "attach", stepId: step.id });
+      }
+      const onto = partAnchor(groups, to.part, to.anchor, step.id, "`to` part", isBody);
+      const anchor = partAnchor(groups, step.target, step.anchor, step.id, "target", isBody);
+      const m = attachRigid(
+        anchor,
+        onto,
+        step.spin !== undefined ? evalNumber(step.spin, params) : 0,
+        step.offset !== undefined ? evalNumber(step.offset, params) : 0,
+      );
+      if ((anchor.x === undefined) !== (onto.x === undefined)) {
+        stepWarnings.push(
+          `only one of the two anchors has \`x\`, so the part turns as little as possible about the anchor direction; give \`x\` on both to fix the turn, or turn it with \`spin\``,
+        );
+      }
+      return { ...(moveAsm(groups[step.target], m, (s) => applyRigid(s, m), own) as AsmGroup), id: step.id };
+    }
     if (!("target" in step) || typeof step.target !== "string" || !isGroup(step.target)) return undefined;
     const g = groups[step.target];
     const moved = (m: Rigid, fn: (s: Solid) => Solid): AsmGroup => ({ ...(moveAsm(g, m, fn, own) as AsmGroup), id: step.id });
@@ -2571,7 +2707,10 @@ function* evaluateRecipe(
         const normal = evalVec3(step.normal, params);
         const origin = step.origin ? evalVec3(step.origin, params) : undefined;
         // A reflection is no placement: the mirrored bodies are new definitions
-        const image = mirrorAsm(g, (s) => s.mirror(normal, origin), own, () => `mirror:${step.id}:${mirrorDefinitions++}`) as AsmGroup;
+        const image = mirrorAsm(g, (s) => s.mirror(normal, origin), own, () => `mirror:${step.id}:${mirrorDefinitions++}`, {
+          normal,
+          origin,
+        }) as AsmGroup;
         if (!step.keepOriginal) return { ...image, id: step.id };
         return {
           kind: "group",
@@ -2602,7 +2741,8 @@ function* evaluateRecipe(
         if (step.op === "use") {
           const component = componentOf(recipe, step);
           const set = useParams(step, component, params);
-          const key = useKey(component, resolveParams(component.params ?? {}, set), opts.assets);
+          const resolved = resolveParams(component.params ?? {}, set);
+          const key = useKey(component, resolved, opts.assets);
           if (cache) stepKeys[step.id] = key;
           const definition = `use:${step.component}#${key.slice(0, 12)}`;
           const cached = cache ? PART_CACHES.get(cache)?.get(key) : undefined;
@@ -2651,6 +2791,7 @@ function* evaluateRecipe(
             name: step.name ?? step.component,
             definition,
             placement: RIGID_IDENTITY,
+            ...(component.anchors ? { anchors: componentAnchors(step.component, component.anchors, resolved) } : {}),
             children: part.children,
           };
           groups[step.id] = group;
@@ -3149,6 +3290,7 @@ function* evaluateRecipe(
             break;
           }
           case "group":
+          case "attach":
             throw new Error("unreachable: group steps are built by buildGroupStep");
           case "part": {
             switch (step.kind) {

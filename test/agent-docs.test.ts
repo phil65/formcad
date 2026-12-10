@@ -23,7 +23,7 @@ import {
   validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
-import { CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
+import { CAD_SCHEMA_EXAMPLE_COMPONENTS, CAD_SCHEMA_EXAMPLE_PARTS, CAD_SCHEMA_EXAMPLE_PRELUDE } from "../ts/schema.js";
 
 beforeAll(async () => {
   await init();
@@ -58,7 +58,7 @@ describe("Recipe schema documentation", () => {
   const ops = operationSchemas();
 
   test("every operation has a description, documented fields and a valid example", () => {
-    expect(ops.size).toBe(37);
+    expect(ops.size).toBe(38);
     for (const [op, node] of ops) {
       expect({ op, description: !!node.description?.trim() }).toEqual({ op, description: true });
       expect({ op, undocumented: undocumented(node, op) }).toEqual({ op, undocumented: [] });
@@ -66,7 +66,7 @@ describe("Recipe schema documentation", () => {
       expect({ op, examples: examples.length > 0 }).toEqual({ op, examples: true });
       for (const ex of examples) {
         expect(ex.op).toBe(op as never);
-        const recipe = { components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ex], outputs: [ex.id] };
+        const recipe = { components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ...CAD_SCHEMA_EXAMPLE_PARTS, ex], outputs: [ex.id] };
         expect({ op, result: validateRecipe(recipe) }).toEqual({ op, result: { valid: true, errors: [] } });
       }
     }
@@ -441,7 +441,7 @@ describe("Agent manual examples", () => {
         const step = value as CadRecipe["steps"][number];
         const recipe = {
           components: CAD_SCHEMA_EXAMPLE_COMPONENTS,
-          steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, step],
+          steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ...CAD_SCHEMA_EXAMPLE_PARTS, step],
           outputs: [step.id],
         } as unknown as CadRecipe;
         expect({ where, result: validateRecipe(recipe) }).toEqual({

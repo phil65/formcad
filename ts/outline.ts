@@ -48,6 +48,8 @@ export interface OutlineComponent {
   steps: number;
   /** Its `outputs` as given, or its last step's id. */
   outputs: string[];
+  /** Its anchors as `attach` names them: `hub`, or `axle[1..4]` for a list of points. */
+  anchors?: string[];
 }
 
 export interface OutlineFocus {
@@ -86,7 +88,7 @@ export interface OutlineOptions {
 }
 
 /** Keys whose strings are names or text, not expressions. */
-const NON_EXPRESSION_KEYS = new Set(["op", "id", "name", "text", "asset", "color", "bodyName", "kind", "font", "component"]);
+const NON_EXPRESSION_KEYS = new Set(["op", "id", "name", "text", "asset", "color", "bodyName", "kind", "font", "component", "anchor"]);
 
 /** The fields of a step that name other steps (`target: "plate"`), not expressions. */
 const REFERENCE_KEYS = new Set(["target", "bodies", "tool", "a", "b", "to", "on", "members"]);
@@ -194,6 +196,13 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
       })),
       steps: cSteps.length,
       outputs: c.outputs?.length ? [...c.outputs] : cSteps.length ? [String(cSteps[cSteps.length - 1].id)] : [],
+      ...(c.anchors && Object.keys(c.anchors).length
+        ? {
+            anchors: Object.entries(c.anchors).map(([a, spec]) =>
+              Array.isArray(spec?.at) && Array.isArray(spec.at[0]) ? `${a}[1..${spec.at.length}]` : a,
+            ),
+          }
+        : {}),
     };
   });
 
@@ -318,7 +327,7 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
     out.push("components:");
     for (const c of outline.components) {
       out.push(
-        `  ${c.name}  params: ${c.params.length ? c.params.map(paramText).join(", ") : "none"}  ${c.steps} step${c.steps === 1 ? "" : "s"}; outputs: ${list(c.outputs)}`,
+        `  ${c.name}  params: ${c.params.length ? c.params.map(paramText).join(", ") : "none"}  ${c.steps} step${c.steps === 1 ? "" : "s"}; outputs: ${list(c.outputs)}${c.anchors ? `; anchors: ${c.anchors.join(", ")}` : ""}`,
       );
     }
   }

@@ -11,6 +11,11 @@ All notable changes to **FormCAD** are documented in this file.
 - `RecipeResult.skipped` lists the steps a build left out, with the reason; the step trace marks them (`skipped (when: withLid = 0)`) and names a repeated step's count (`repeat 5`), as does the outline at the given values. Cache keys follow the switch and the count.
 - The param check keeps a switch (a param used in `when`, 0 or 1) and `repeat` counts in its +20 % variant, and compares the outputs of a variant that switches steps off by name, without reporting the switch as noise.
 - The manual: comparisons in the expression table, a section on `when` and `repeat` in [recipes.md](docs/agent/references/recipes.md#optional-and-repeated-steps-when-and-repeat) (an optional lid with a toggle param, ribs that follow a length), a SKILL.md bullet.
+- `formcad/ops`: the op catalog, `OP_CATALOG` (with `OP_FAMILIES`, `opInfo`, `opsOfFamily`, `opsWithEffect`): each operation's family (the operation reference's sections), its effect (`makes`, `changes`, `moves`, `copies`, `describes`), a short label and whether a delta preview exists. The reference's op groups, `MODIFYING_OPS` and the validation's op sets derive from it; a test holds it to the schema. No engine.
+- `formcad/timeline`: `recipeTimeline(recipe, { stepTrace, source, paramOverrides })`, a recipe's steps as rows for a timeline widget or step list: the outline's step with its op's family, effect and label, `off` when its own `when` or `repeat` switches it off, and with a build's step trace its numbers (`build`: time, cache hit, volume and its change, bounds, bodies, warnings, skipped / absent, repeat count, holes); params carry the steps they reach (`affects`). A plain JSON value, built without a build or an engine; a `RecipeResult` or the worker's reply passes as the options. The playground's step list is drawn from it (a colour per family, repeat counts, switched-off steps dimmed, hovering a step marks what it reads and what reads it).
+
+### Fixed
+- `formcad/outline` loads no engine again: since checks (0.19.0) it pulled in the engine through the check code. A test walks the run-time imports of the engine-free subpaths.
 
 ## [0.19.0] - 2026-12-10
 

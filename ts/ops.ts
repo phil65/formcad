@@ -72,8 +72,8 @@ export interface OpInfo {
   /**
    * Whether the step changes its first input in place, so a delta against that input (what it
    * added and removed) means something: a worker preview with `previewMode: "delta"`, a
-   * storyboard's deltas (`MODIFYING_OPS`). Also true for `union` and `intersect`, which `makes`
-   * a new body but whose first input is the body being changed.
+   * storyboard's deltas (`MODIFYING_OPS`). Also true for `union` and `intersect`: they make
+   * a new body (`makes`), but their first input is the body a user sees changing.
    */
   delta: boolean;
 }

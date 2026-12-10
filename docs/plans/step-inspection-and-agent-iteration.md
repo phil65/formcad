@@ -132,6 +132,30 @@ note). A face pick gives the AI drawer the `formatPickForAgent` line instead of 
 Checked in headless Chrome: the list fills on load, a subtract step shows its delta
 (`-2603.5 mm³`), a pattern step shows the note, Final restores the outputs, no console errors.
 
+### Timeline (2026-12-10)
+
+Groundwork for a timeline widget in hosts; formcad describes the steps as data, the host draws
+them.
+
+- `formcad/ops`: `OP_CATALOG` gives every op its family (the sections of the operation
+  reference), its effect (`makes`, `changes`, `moves`, `copies`, `describes`; it also says what a
+  switched-off step leaves: `makes` is absent, the others pass their target through), a label
+  and whether a delta preview exists. The docs' op groups, `MODIFYING_OPS` and the validation's
+  op sets derive from it.
+- `formcad/timeline`: `recipeTimeline(recipe, { stepTrace, source, paramOverrides })`, one row
+  per step: the outline's step (reads, readBy, params, `when`, `repeat`, line) with its catalog
+  entry, `off` when its own `when` switches it off, and `build` (time, cache hit, volume change,
+  bounds, bodies, warnings, skipped/absent, repeat count, holes) once a trace is there. Params
+  carry `affects`. Plain JSON, no engine: a host computes it next to its editor and fills the
+  numbers when the worker's reply lands. The worker doesn't return it: the host has the recipe
+  and the trace, and the call is cheap.
+- The playground's step list is drawn from it (family dot, label, repeat count, volume change,
+  skipped rows dimmed, hover marks reads and readBy).
+
+What contexter would build on it: an icon per op from its own icon set, a colour per family,
+click to preview a step (`previewStepId`), hover to highlight what a step reads and what reads it,
+and on a param slider the steps it affects; switched-off steps greyed out before the build lands.
+
 ## Not built, and why
 
 - `partialOnError`: no runtime errors measured (above).
@@ -146,7 +170,8 @@ Checked in headless Chrome: the list fills on load, a subtract step shows its de
 contexter is not changed by this work. What a host would wire up:
 
 1. `.cad.json` viewer: pass `includeStepTrace: true` to `cad.runRecipe`; draw the step list from
-   `res.stepTrace` (op, id, volume change, warning mark). On a click send the same request with
+   `recipeTimeline(recipe, { stepTrace: res.stepTrace })` (family, label, id, volume change,
+   warning mark; see Timeline above). On a click send the same request with
    `previewStepId` and `previewMode` (`"delta"` behind a toggle; show `res.preview.note` when the
    step has none). Optionally jump to the step in the JSON editor.
 2. Agent context: on a face click call `formatPickForAgent` with the hit point, the face

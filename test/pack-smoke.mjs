@@ -65,6 +65,8 @@ import {
   CAD_RECIPE_SCHEMA_VERSION,
 } from "formcad";
 import { CAD_RECIPE_SCHEMA } from "formcad/schema";
+import { OP_CATALOG } from "formcad/ops";
+import { recipeTimeline } from "formcad/timeline";
 import { createCadWorkerClient } from "formcad/worker";
 import { createMcpHandler } from "formcad/mcp";
 import { AGENT_REFERENCE_DOCS, FORMCAD_SKILL } from "formcad/agent-docs";
@@ -88,6 +90,8 @@ export async function runCheck(): Promise<number> {
     !valid.valid ||
     !asm.bodies[0]?.printable ||
     !CAD_RECIPE_SCHEMA.$id ||
+    OP_CATALOG.box.family !== "primitive" ||
+    recipeTimeline({ steps: [{ op: "box", id: "b", size: [1, 1, 1] }] }).steps[0]?.label !== "Box" ||
     typeof createCadWorkerClient !== "function" ||
     typeof createMcpHandler !== "function" ||
     typeof buildThreeBody !== "function" ||

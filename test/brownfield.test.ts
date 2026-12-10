@@ -235,13 +235,16 @@ describe("MCP & CLI brownfield STEP workflows", () => {
                 { op: "box", id: "base", size: [70, 50, 4], origin: [0, 0, -4.5], center: [true, true, false] },
               ],
               outputs: ["base", "sensor"],
+              // The gap under the board is the design's intent: a check states it, every build checks it
+              checks: [{ clearance: ["base", "sensor"], min: 0.4, max: 0.6 }],
             },
           },
         },
       });
       const buildRes = buildResp?.result as { content: { text: string }[]; isError?: boolean };
       expect(buildRes.isError).not.toBe(true);
-      expect(buildRes.content[0].text).toContain("min clearance 0.50 mm");
+      expect(buildRes.content[0].text).toContain("Geometry: ok");
+      expect(buildRes.content[0].text).not.toContain("Checks not met");
 
       // 3. CLI inspect on STEP + CLI build on recipe referencing relative STEP asset
       const recipePath = path.join(tmpDir, "mount.json");

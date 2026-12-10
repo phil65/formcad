@@ -221,7 +221,7 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
   let endedAt: number | undefined;
 
   /** Counts a finished tools/call: tool, manual reads, builds and their errors, the stored model. */
-  function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number) {
+  function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number, ms?: number) {
     toolCallCount++;
     let paramCheck: string | undefined;
     let warnings: string | undefined;
@@ -269,18 +269,22 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       ...(warnings ? { warnings } : {}),
       ...(geometry ? { geometry } : {}),
       images,
+      // how long the server took: an agent's own tool timeout shows against it
+      ...(ms !== undefined ? { ms: Math.round(ms) } : {}),
     });
   }
 
   /** Runs a tool on the server and observes it. */
   async function call(name: string, args: Record<string, unknown>, turn?: number) {
+    const t0 = performance.now();
     const rpc = await handler.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const ms = performance.now() - t0;
     const out = (rpc?.result ?? {}) as { content?: McpBlock[]; isError?: boolean };
     const isError = Boolean(out.isError) || Boolean(rpc?.error);
     const blocks = out.content ?? [];
     const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
     const images = blocks.filter((b) => b.type === "image" && b.data);
-    observe(name, args, text, isError, images.length, turn);
+    observe(name, args, text, isError, images.length, turn, ms);
     return { text, isError, images };
   }
 
@@ -300,11 +304,13 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       if (toolCallCount - turnBase >= maxToolCalls(task)) {
         return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true } };
       }
+      const t0 = performance.now();
       const rpc = await handler.handleRequest({ jsonrpc: "2.0", id: req.id ?? 1, method: "tools/call", params: { name, arguments: params.arguments ?? {} } });
+      const ms = performance.now() - t0;
       const out = (rpc?.result ?? {}) as { content?: McpBlock[]; isError?: boolean };
       const blocks = out.content ?? [];
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
-      observe(name, params.arguments ?? {}, text, Boolean(out.isError) || Boolean(rpc?.error), blocks.filter((b) => b.type === "image").length);
+      observe(name, params.arguments ?? {}, text, Boolean(out.isError) || Boolean(rpc?.error), blocks.filter((b) => b.type === "image").length, undefined, ms);
       return rpc as never;
     },
   };

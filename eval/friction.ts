@@ -54,10 +54,10 @@ for (const task of tasks) {
     const geometryBad = e.geometry && !/^Geometry: ok/.test(e.geometry);
     const paramIssues = e.paramCheck && !/: ok$/.test(e.paramCheck.split("\n")[0]);
     if (!e.warnings && !geometryBad && !paramIssues) {
-      console.log(`  #${n} build ok, clean (${asked(e.name, e.args)})`);
+      console.log(`  #${n} build ok, clean (${asked(e.name, e.args)})${e.ms ? `, ${(e.ms / 1000).toFixed(1)} s` : ""}`);
       continue;
     }
-    console.log(`  #${n} build ok, with notes (${asked(e.name, e.args)})`);
+    console.log(`  #${n} build ok, with notes (${asked(e.name, e.args)})${e.ms ? `, ${(e.ms / 1000).toFixed(1)} s` : ""}`);
     if (e.warnings) console.log(indent(e.warnings));
     if (geometryBad) console.log(indent(e.geometry));
     if (paramIssues) console.log(indent(e.paramCheck));

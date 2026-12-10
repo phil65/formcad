@@ -9,6 +9,7 @@ with changed parameters). The grading uses no LLM, so a recipe always gets the s
 ```bash
 bun eval/check-reference.ts [task,...]  # the graders pass on the reference recipes (no API calls)
 bun eval/regrade.ts <label>          # grade a recorded run's final recipes with the current graders
+bun eval/friction.ts <label> [task,...]  # a run's failed tool calls and builds with warnings, in order
 OPENROUTER_API_KEY=... bun eval/run.ts --label <name> [--model google/gemini-3.8-flash] [--tasks case-edit,trolley]
 bun eval/run.ts --agent acp --model haiku --label <name>   # Claude Code on your Claude login
 bun eval/run.ts --agent acp --agent-cmd "<acp agent>" --label <name>
@@ -30,6 +31,7 @@ param check already runs for the agent. Suite 2 replaces it:
 | `pin-lid-edit` | edit, 3 turns | The manual's base with a lid on four dowel pins (a group, pins as instances). (1) Six pins: the pin pattern and the base's holes must change together; (2) a thicker lid with a grip pocket; (3) a new size |
 | `trolley` | from scratch | Eleven parts: a deck with two axle carriers (bored, 1 mm play to the wheels), two axles, four wheels (a recess on the outer face: the two sides are mirror images) with four tyres. The prompt describes the product, not how to model it; groups would pay off (one wheel set, four copies) but are not required |
 | `sliding-lid` | from scratch | Suite 1's sliding lid, hardened: the prompt gives intent (clearance on every side) instead of the derived groove height, plus a half-round finger notch |
+| `invent` | open, since 0.27 | The agent designs something complex of its own choosing (three or more parts that fit, at least four params with ranges it must hold over) and checks it in the recipe. No reference geometry: graded on what holds without an LLM, plus a breadth profile; the point is the friction log. See below |
 
 Dropped: `plate`, `enclosure` and `box-lid` (one or two simple parts, passed in every run since
 0.8; their features live on in case-edit); `axle-wheels` (three parts, its placement drift is
@@ -49,6 +51,50 @@ How they are graded:
   correct trolley without groups passes. When the agent does use groups, the trolley grader
   checks that no group splits a wheel from its tyre; the report records whether the final recipe
   has a `group` step (`Groups`).
+
+### `invent`: a design of the agent's own
+
+The prompt asks for "a part or a small assembly that is genuinely complex and shows what formcad
+can do. Push it: pick something you are not sure formcad can do": at least three parts that fit
+together in their assembled position, with clearances where something moves; the main sizes as
+params, at least four of them with ranges in `paramMeta`, and the design must hold over the whole
+range; "the formcad features that fit the design, as many kinds as make sense"; and to check it
+properly: what it expects of the main parts and how the parts fit (gaps, touching, walls) written
+into the recipe "so that every build checks it", and whatever the build, its warnings or the param
+check report fixed. It names `paramMeta` (a grader requirement) but not `expect`, `checks`, `use`,
+`attach`, `when` or `repeat`: whether the agent finds them is part of the measurement. Its final
+answer is to say what got in its way. The task gets 80 tool calls and 1800 s (the others 40 and
+900 s).
+
+The grader (no LLM, `inventProfile` and `invent.grade` in `tasks.ts`) checks the final recipe:
+
+| Check | Kind |
+| --- | --- |
+| builds; `Geometry: ok` (each body watertight, valid, one solid; no outputs intersect) | gate |
+| at least 3 output bodies | gate |
+| `expect` on at least 2 steps (components included); no `expect` miss | gate |
+| at least 2 `checks`; none missed | gate |
+| no other build warning (`step`, `params`) | gate |
+| at least 4 params with a range at least 20 % of the value wide (a 0/1 toggle counts) | gate |
+| the param check (`checkParams`, every variant: at min, at max, other params +20 %) has no issue in each variant | gate |
+| at least 20 steps, 10 distinct ops, 5 op families (`formcad/ops`) | breadth |
+| at least 2 of components (`use`), `attach`, `group`, `when`, `repeat` | breadth |
+
+**Pass = every check** (about 16, one per param check variant). The thresholds are what a design
+with three parts that fit and a few features of each kind reaches without trying hard; the
+reference (`reference/invent.json`, a spool holder: base and upright components, the uprights
+attached by anchors, an axle, a revolved spool with chamfered flanges, `repeat` lightening holes,
+optional feet by `when`, eight checks) passes with room (28 steps, 13 ops, 9 families, 4 of 5
+structure features). `check-reference.ts` also grades the sliding-lid and trolley references with
+it, which must fail (no ranges, no checks). The grader's param check has **no time budget**: it
+builds every variant, also those `build_recipe`'s 10 s budget skipped for the agent (a slow design
+gets checked fully; the grade stays the same for the same recipe).
+
+The report adds the profile of the final recipe (steps, ops and families, components, anchors,
+checks and their kinds, expects, ranged params, which structure features), and the runner counts
+failed tool calls per tool (`Tool errors`) for every task. Each build's log entry keeps the
+warning sections and the geometry line whole (`warnings`, `geometry`; the text is cut at 6000
+characters), so `friction.ts` lists every warning a run met.
 
 Every task has a reference in `reference/` (edit tasks: `<id>.start.json`, the model the task
 starts from, and `<id>.json`, the expected end). `check-reference.ts` checks that every reference
@@ -87,13 +133,26 @@ the same session, over OpenRouter appended user messages. A user turn ends when 
 without a tool call, after `--max-turns` (16) LLM calls (OpenRouter), `--max-tool-calls` (40) or
 `--timeout` (900 s) (ACP); these limits hold per user turn, `--max-cost` ($0.40) per task. A turn
 that stops early ends the task. The log has a `turn-end` entry with the stored recipe after each
-user turn.
+user turn. A task can set its own limits (`limits`; `invent`: 80 tool calls and 1800 s).
+
+**The debrief** (since 2026-12-10, `--no-debrief` turns it off): after the task's last user turn
+the runner sends one more prompt in the same session, which the agent learns of only then (it is
+in neither the system prompt nor the task): the task is over and nothing changes the grade; what
+got in its way most, ranked, each with the tool call or message; what it worked around and how;
+what it looked for in the manual and did not find; which tool, option or feature would have saved
+the most steps; what it would do differently; "no praise, only friction". Its tool calls are
+refused (logged as `debrief-tool`); over OpenRouter it is one call without tools. The answer is a
+`debrief` entry in the log and a section of `report.md`; its time and tokens are not in the
+task's. **Not graded**, and not evidence on its own: a self-report is a lead, to be checked
+against the log (did that error happen, did it read that section?). The friction log from the
+tool calls stays the primary evidence.
 
 `eval/results/<label>/` keeps `report.md`, `summary.json` and one `<task>.jsonl` per task: the
 task (with its suite, follow-ups and start model), every assistant message with its tool calls
 and token use, every tool result (text cut at 6000 characters, manual reads and images only
-counted), the follow-up messages, the recipe after each user turn, and the final recipe with its
-checks.
+counted, a failed manual read kept), the warning sections and geometry line of each build whole,
+the follow-up messages, the recipe after each user turn, the final recipe with its checks, and
+the debrief.
 
 | File | |
 | --- | --- |
@@ -102,6 +161,7 @@ checks.
 | `tasks-v1.ts` | Suite 1, for `regrade.ts` |
 | `reference/` | A correct recipe per task (edit tasks: start and end); `reference/v1/` for suite 1 |
 | `run.ts` | The runner |
+| `friction.ts` | A run's friction log: failed tool calls and builds with warnings, in order |
 | `results/` | Recorded runs |
 
 With one run per task the numbers are noisy: compare effort (builds, failed builds, tokens,

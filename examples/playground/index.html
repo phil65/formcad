@@ -288,6 +288,18 @@
         gap: 12px;
       }
       .hud-bottom .hud-group { pointer-events: auto; }
+      .explode-ctl {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        background: rgba(17, 22, 32, 0.88);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font-size: 12px;
+      }
+      .explode-ctl.visible { display: flex; }
+      .explode-ctl input { width: 90px; accent-color: var(--accent); }
       .pick-card {
         display: none;
         pointer-events: auto;
@@ -786,6 +798,7 @@
             <button id="toggleEdgesBtn" class="active">Edges</button>
             <button id="toggleWireBtn">Wire</button>
             <button id="fitBtn">Fit</button>
+            <label id="explodeCtl" class="explode-ctl" title="Pull the parts apart (a group moves as one)">Explode <input id="explodeRange" type="range" min="0" max="1" step="0.01" value="0" /></label>
             <button id="shareBtn" title="Copy a shareable link containing this recipe">Share URL</button>
             <button id="aiToggleBtn" title="Open AI CAD Assistant (powered by acp-web)">✨ AI Agent</button>
           </div>
@@ -1031,10 +1044,34 @@
         controls.update();
       }
 
+      /** One three.js group per output body, in `bodies` order: the explode slider moves them. */
+      let bodyGroups = [];
+      /** The build's explode offsets (`res.explode`), or null when the view has nothing to pull apart. */
+      let explodeOffsets = null;
+      const explodeCtl = document.getElementById("explodeCtl");
+      const explodeRange = document.getElementById("explodeRange");
+
+      /** Moves the body meshes by offset × slider value; no rebuild. */
+      function applyExplode() {
+        explodeCtl.classList.toggle("visible", Boolean(explodeOffsets));
+        const f = explodeOffsets ? Number(explodeRange.value) : 0;
+        bodyGroups.forEach((group, i) => {
+          const o = explodeOffsets?.[i]?.offset ?? [0, 0, 0];
+          group.position.set(o[0] * f, o[1] * f, o[2] * f);
+        });
+      }
+
+      explodeRange.addEventListener("input", () => {
+        // A picked face is drawn where the body was built: drop it rather than show it off the part
+        clearSelection();
+        applyExplode();
+      });
+
       function renderBodies(bodies, { isDiff = false } = {}) {
         clearSelection();
         disposeThreeObject(modelGroup);
         pickableMeshes = [];
+        bodyGroups = [];
         for (const body of bodies) {
           const isGhost = isDiff && body.name === "Unchanged";
           const { group, mesh } = buildThreeBody(THREE, body, {
@@ -1044,8 +1081,10 @@
             edgeOpacity: isGhost ? 0.28 : 0.72,
           });
           modelGroup.add(group);
+          bodyGroups.push(group);
           if (!isGhost) pickableMeshes.push(mesh);
         }
+        applyExplode();
         if (!hasFittedOnce) {
           fitCamera();
           hasFittedOnce = true;
@@ -1272,6 +1311,7 @@
 
       function applyWorkerResult(res, dt) {
         notePaths(res);
+        explodeOffsets = res.explode ?? null;
         lastBodies = res.bodies;
         lastWasDiff = Boolean(res.diff);
         renderBodies(res.bodies, { isDiff: lastWasDiff });

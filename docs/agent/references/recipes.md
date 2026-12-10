@@ -206,6 +206,7 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 - Compare every change with the plan. One 8 mm hole through a 2 mm wall removes about π · 4² · 2 ≈ 100 mm³; `-201` means it went through the far wall too. `(±0)` on a cut means it missed (the build also warns), `(+...)` on a cut means the wrong body was cut.
 - A `union` adds less than the added body when they overlap (the 0.5 mm embedding). It never adds more.
 - `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
+- A `hole` step lists where its holes went in, in world coordinates (`holes Ø3.4 at [-15, -10, 10], ...`): the volume says a hole was drilled, not where. Check a hole on a face against your plan here: `[u, v]` on a side face is easy to turn the wrong way (`at: [0, 5]` on `front` is x 0, height 5).
 - `[1 warning]` marks steps with a warning; the warnings themselves are listed above the trace.
 
 ## The param check

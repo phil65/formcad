@@ -123,6 +123,13 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
     }
     if (t.bodies !== undefined) parts.push(`group of ${t.bodies} ${t.bodies === 1 ? "body" : "bodies"}`);
     else if (t.solidCount !== 1) parts.push(`${t.solidCount} solids`);
+    if (t.holes && t.holes.length > 0) {
+      // where the holes went in: the volume says they were drilled, not where
+      const diameters = [...new Set(t.holes.map((h) => fmt(h.diameter, 2)))].map((d) => `Ø${d}`).join("/");
+      const at = t.holes.slice(0, 4).map((h) => fmtVec(h.at, 2)).join(", ");
+      const more = t.holes.length > 4 ? ` +${t.holes.length - 4} more` : "";
+      parts.push(`holes ${diameters} at ${at}${more}`);
+    }
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}`;
   });

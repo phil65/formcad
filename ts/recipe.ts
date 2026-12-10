@@ -1521,6 +1521,16 @@ export interface RecipeWarning {
 }
 
 /** What one step made (`runRecipe(recipe, { trace: true })`): one entry per step, in step order. */
+/** One hole of a `hole` step, as the step trace reports it. */
+export interface TraceHole {
+  /** Where the drill went in (the hole's `at` in world coordinates), mm. */
+  at: Vec3;
+  /** The drilling direction (unit). */
+  direction: Vec3;
+  /** The hole's diameter, mm (a metric `size` by its `fit`). */
+  diameter: number;
+}
+
 export interface StepTraceEntry {
   id: string;
   op: RecipeStep["op"];
@@ -1538,6 +1548,12 @@ export interface StepTraceEntry {
   solidCount: number;
   /** The step's warnings (also in `RecipeResult.warnings`). */
   warnings: string[];
+  /**
+   * For a `hole` step: where each hole went in, in world coordinates, and its diameter. The
+   * volume says a hole was drilled, not where: this shows a hole on the wrong side of a face or
+   * at a `[u, v]` turned the other way.
+   */
+  holes?: TraceHole[];
   /** For a step whose result is a group: its number of bodies (volume, bounds and solids are over all of them). */
   bodies?: number;
 }
@@ -1595,6 +1611,7 @@ export interface RecipeResult {
 export class RecipeCache {
   readonly #entries = new Map<string, Solid>();
   readonly #warnings = new Map<string, string[]>();
+  readonly #holes = new Map<string, TraceHole[]>();
   readonly #maxEntries: number;
 
   /**
@@ -1629,10 +1646,17 @@ export class RecipeCache {
     return this.#warnings.get(key) ?? [];
   }
 
-  /** Stores a step body (the cache takes ownership) with the warnings it had. */
-  set(key: string, solid: Solid, warnings: readonly string[] = []): void {
+  /** The holes the step drilled when it was built (for the step trace of a cache hit). */
+  holesFor(key: string): TraceHole[] | undefined {
+    return this.#holes.get(key);
+  }
+
+  /** Stores a step body (the cache takes ownership) with the warnings it had and the holes it drilled. */
+  set(key: string, solid: Solid, warnings: readonly string[] = [], holes?: readonly TraceHole[]): void {
     if (warnings.length > 0) this.#warnings.set(key, [...warnings]);
     else this.#warnings.delete(key);
+    if (holes && holes.length > 0) this.#holes.set(key, [...holes]);
+    else this.#holes.delete(key);
     // The cache owns its entries: an enclosing `withScope()` must not dispose them on exit.
     releaseFromScopes(solid);
     const existing = this.#entries.get(key);
@@ -1647,6 +1671,7 @@ export class RecipeCache {
       const oldest = this.#entries.get(oldestKey);
       this.#entries.delete(oldestKey);
       this.#warnings.delete(oldestKey);
+      this.#holes.delete(oldestKey);
       oldest?.dispose();
     }
   }
@@ -1658,6 +1683,7 @@ export class RecipeCache {
     }
     this.#entries.clear();
     this.#warnings.clear();
+    this.#holes.clear();
   }
 
   /** Same as `clear()`. */
@@ -2192,6 +2218,8 @@ function* evaluateRecipe(
   };
   /** The current step's warnings (cached with its body). */
   let stepWarnings: string[] = [];
+  /** The holes the current step drilled (a `hole` step), for the trace. */
+  let stepHoles: TraceHole[] | undefined;
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
   /** The groups built so far, by step id (`group` steps, moved or patterned groups). */
   const groups: Record<string, AsmGroup> = {};
@@ -2235,6 +2263,7 @@ function* evaluateRecipe(
         bounds: m.bounds,
         solidCount: m.solidCount,
         warnings: [...stepWarnings],
+        ...(stepHoles ? { holes: stepHoles } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
       });
     }
@@ -2382,6 +2411,7 @@ function* evaluateRecipe(
     for (const step of recipe.steps) {
       yield step.id;
       stepWarnings = [];
+      stepHoles = undefined;
       selectorNotes = stepWarnings;
       noteName(step);
       const started = trace ? now() : 0;
@@ -2404,6 +2434,7 @@ function* evaluateRecipe(
             solids[step.id] = copy;
             owned.push(copy);
             stepWarnings.push(...cache.warningsFor(cacheKey));
+            stepHoles = cache.holesFor(cacheKey);
             finishStep(step, () => copy.measure(), true, started);
             continue;
           }
@@ -2652,6 +2683,8 @@ function* evaluateRecipe(
               // A through hole (no depth) cuts everything along its axis: tessellate once to find
               // the walls it passes, so drilling one wall of a hollow part through both is seen
               const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
+              const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
+              stepHoles = points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) }));
               for (const pt of points) {
                 const next = acc.hole({
                   at: pt,
@@ -3025,7 +3058,7 @@ function* evaluateRecipe(
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
         if (cache) {
-          cache.set(cacheKey, result.clone(), stepWarnings);
+          cache.set(cacheKey, result.clone(), stepWarnings, stepHoles);
         }
         solids[step.id] = result;
         const built = result;

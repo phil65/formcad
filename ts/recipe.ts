@@ -838,6 +838,74 @@ export type FaceSelectorSpec =
   | { or: FaceSelectorSpec[] }
   | { not: FaceSelectorSpec };
 
+/**
+ * Notes from selector resolution for the step being built: set to the step's warnings while it
+ * runs (`evaluateRecipe`), undefined otherwise. A build is synchronous within a step, so builds
+ * that interleave (async callers) never see each other's.
+ */
+let selectorNotes: string[] | undefined;
+
+const fmtPoint = (p: readonly number[]) => `[${p.map((v) => Math.round(v * 100) / 100).join(", ")}]`;
+
+const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm3 = (v: readonly number[]): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+/** How far `p` is from segment `a`..`b`. */
+function segmentDistance(p: Vec3, a: readonly number[], b: readonly number[]): number {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const len2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / len2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * ab[0], p[1] - a[1] - t * ab[1], p[2] - a[2] - t * ab[2]);
+}
+
+/**
+ * How far `p` is from an edge: exact for a line and a full circle, for an arc to its circle (so
+ * never more than the truth), else to the polyline through its start, middle and end.
+ */
+function edgeDistance(e: EdgeInfo, p: Vec3): number {
+  if (e.kind === "line") return segmentDistance(p, e.start, e.end);
+  if (e.kind === "circle" && e.center && e.axis && e.radius !== undefined) {
+    const n = norm3(e.axis);
+    const v: Vec3 = [p[0] - e.center[0], p[1] - e.center[1], p[2] - e.center[2]];
+    const h = dot3(v, n);
+    const inPlane = Math.hypot(v[0] - h * n[0], v[1] - h * n[1], v[2] - h * n[2]);
+    return Math.hypot(h, inPlane - e.radius);
+  }
+  return Math.min(segmentDistance(p, e.start, e.midpoint), segmentDistance(p, e.midpoint, e.end));
+}
+
+/** A body's largest extent, from its edges' points (no measuring). */
+function topoExtent(topo: TopologyInfo): number {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const e of topo.edges) {
+    for (const q of [e.start, e.midpoint, e.end]) {
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i], q[i]);
+        hi[i] = Math.max(hi[i], q[i]);
+      }
+    }
+  }
+  return Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+}
+
+/**
+ * A `near` without `maxDistance` takes the nearest edge or face however far it is: a point off by
+ * a sign or a wrong size still selects something. Noted when the pick is farther from the point
+ * than 5 % of the body's size (at least 1 mm).
+ */
+function noteFarPick(kind: "edge" | "face", p: Vec3, picked: number, d: number, topo: TopologyInfo, what: string): void {
+  if (!selectorNotes) return;
+  const limit = Math.max(1, 0.05 * topoExtent(topo));
+  if (!(d > limit)) return;
+  selectorNotes.push(
+    `\`near\` ${fmtPoint(p)} picked ${kind === "edge" ? "E" : "F"}${picked} (${what}), ${Math.round(d * 100) / 100} mm away: is the point right? (\`maxDistance\` makes a far pick an error)`,
+  );
+}
+
 function resolveEdgeSpec(
   topo: TopologyInfo,
   spec: EdgeSelectorSpec,
@@ -897,10 +965,13 @@ function resolveEdgeSpec(
   }
   if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
   if ("near" in spec) {
-    return all.near(
-      evalVec3(spec.near, params),
-      spec.maxDistance !== undefined ? evalNumber(spec.maxDistance, params) : undefined,
-    );
+    const p = evalVec3(spec.near, params);
+    if (spec.maxDistance !== undefined) return all.near(p, evalNumber(spec.maxDistance, params));
+    const picked = all.near(p);
+    const [i] = picked.resolve();
+    const e = i !== undefined ? topo.edges[i] : undefined;
+    if (e) noteFarPick("edge", p, i, edgeDistance(e, p), topo, e.kind);
+    return picked;
   }
   if ("within" in spec) {
     return all.within(evalVec3(spec.within[0], params), evalVec3(spec.within[1], params));
@@ -969,10 +1040,13 @@ function resolveFaceSpec(
   if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
   if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
   if ("near" in spec) {
-    return all.near(
-      evalVec3(spec.near, params),
-      spec.maxDistance !== undefined ? evalNumber(spec.maxDistance, params) : undefined,
-    );
+    const p = evalVec3(spec.near, params);
+    if (spec.maxDistance !== undefined) return all.near(p, evalNumber(spec.maxDistance, params));
+    const picked = all.near(p);
+    const [i] = picked.resolve();
+    const f = i !== undefined ? topo.faces[i] : undefined;
+    if (f) noteFarPick("face", p, i, all.distanceTo(f, p), topo, f.kind);
+    return picked;
   }
   if ("and" in spec) {
     return spec.and.reduce<FaceQuery>(
@@ -2135,6 +2209,7 @@ function* evaluateRecipe(
     started: number,
     bodies?: number,
   ) => {
+    selectorNotes = undefined; // the step's selectors are resolved
     // Checked on every build, not cached: changing `expect` does not rebuild the body
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });
@@ -2307,6 +2382,7 @@ function* evaluateRecipe(
     for (const step of recipe.steps) {
       yield step.id;
       stepWarnings = [];
+      selectorNotes = stepWarnings;
       noteName(step);
       const started = trace ? now() : 0;
       try {

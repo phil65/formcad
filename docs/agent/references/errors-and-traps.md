@@ -151,6 +151,7 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `the pocket without depth (probed at [u, v] on the face) goes through 2 walls` | The same for a `pocket` without `depth`, probed at a point inside the cut | The same |
 | `removed nothing: the profile lies outside the face` (`pocket`) | The loop is placed beside the face, or the face is not the one meant (after a boss, `top` is the boss's top) | Check the loop's `center` and the face selector (`{ near: [x, y, z] }`) |
 | `the boss does not touch the body` | The loop is placed beside the face | Check the loop's `center` |
+| `` `near` [20, 60, 10] picked E2 (line), 45 mm away `` | A `near` without `maxDistance` picked the nearest edge or face, but it is farther than 5 % of the body's size (at least 1 mm): a point off by a sign or a size | Check the point against the face and edge list; `maxDistance` makes a far pick an error |
 | `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point | Embed by 0.5 mm (`stack` `offset: -0.5`) |
 | `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | The mirror plane is off the body's face | Put the plane on the face the halves share |
 
@@ -178,7 +179,7 @@ Only the numbers (or the preview) show these:
 | `sin(30)` meant as degrees | Odd sizes | `sind(30)` |
 | A hole loop outside the outer loop | Ignored | Check profile coordinates |
 | `patternCircular` with a partial `angleDeg` | Copies at `angleDeg * i / count`, the end angle is left empty | `endAngleDeg` (both ends included) |
-| `{ near: point }` without `maxDistance` / with a large one | Picks the nearest edge or face however far / every one within the distance | A `maxDistance` smaller than the gap to the next edge |
+| `{ near: point }` with a large `maxDistance` | Picks every edge or face within the distance | A `maxDistance` smaller than the gap to the next edge |
 | `text` `stroke` below 0.4 | Strokes are 0.4 mm wide | Use larger letters |
 | Unsupported text characters | Gaps in the text | Use A-Z, 0-9, `- _ . : / + ( )` |
 

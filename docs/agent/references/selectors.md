@@ -35,7 +35,7 @@ A selector sees the target body as it is at that step, after every earlier step.
 | `{ of: faceSelector }` | the edges bounding some faces: `{ of: "top" }` is the top face's outline and its hole rims, `{ of: { near: [x, y, z] } }` one face's edges | with `sharp` for a fillet around a face that already has rounded corners |
 | `{ longerThan: l }`, `{ shorterThan: l }` | long or short edges | strict comparison, mm |
 | `{ radius: r }` | hole rims, cylinder ends | combine with a height to get one rim |
-| `{ near: [x, y, z] }` | one specific straight edge, by a point on its middle | nearest midpoint wins, however far. `maxDistance` changes the meaning: then **every** edge whose midpoint is within that distance is selected (none: an error), so keep it smaller than the distance to the next edge |
+| `{ near: [x, y, z] }` | one specific straight edge, by a point on its middle | nearest midpoint wins, however far (a pick farther than 5 % of the body's size warns). `maxDistance` changes the meaning: then **every** edge whose midpoint is within that distance is selected (none: an error), so keep it smaller than the distance to the next edge |
 | `{ within: [[x0, y0, z0], [x1, y1, z1]] }` | the edges in a region (one corner, one half) | midpoint inside the box |
 | `[3, 7]` | anything, by index | indices change when the model changes; last resort |
 | `{ and: [...] }`, `{ or: [...] }`, `{ not: ... }` | combinations | `not` inverts against all edges of the body |

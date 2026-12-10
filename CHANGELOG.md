@@ -4,6 +4,9 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- A `near` selector without `maxDistance` warns when the edge or face it picked is far from the point (more than 5 % of the body's size, at least 1 mm): `` `near` [20, 60, 10] picked E2 (line), 45 mm away: is the point right? ``. Distances are to the edge itself (exact for lines and circles) and to the face's surface.
+
 ### Changed
 - An `expect` that doesn't hold is told apart from the other warnings: `RecipeWarning` has a `kind` (`"expect"`, `"step"`, `"params"`), the summary lists the misses first under `Expectations not met (the recipe's own numbers)`, and MCP `build_recipe` puts them above everything else. `formatWarnings()` formats a list of warnings that way.
 

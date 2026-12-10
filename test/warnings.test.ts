@@ -40,3 +40,37 @@ describe("warnings by kind", () => {
     expect(text).toContain('Warnings (built, but most likely not what the recipe means):\n  - step "cut" (subtract)');
   });
 });
+
+describe("a near pick far from everything", () => {
+  const box = { op: "box", id: "b", size: [40, 30, 20], center: [true, true, false] };
+  const fillet = (near: number[]) =>
+    runRecipe({ steps: [box, { op: "fillet", id: "f", target: "b", edges: { near }, radius: 2 }] } as CadRecipe);
+
+  test("on the edge: no warning", () => {
+    using res = fillet([20, 15, 10]);
+    expect(res.warnings).toEqual([]);
+  });
+
+  test("45 mm off: a step warning naming the pick and the distance", () => {
+    using res = fillet([20, 60, 10]);
+    expect(res.warnings).toEqual([
+      {
+        stepId: "f",
+        op: "fillet",
+        kind: "step",
+        message: "`near` [20, 60, 10] picked E2 (line), 45 mm away: is the point right? (`maxDistance` makes a far pick an error)",
+      },
+    ]);
+  });
+
+  test("a face too, and maxDistance keeps it quiet (it is an error there instead)", () => {
+    const hole = (face: unknown) =>
+      runRecipe({ steps: [box, { op: "hole", id: "h", target: "b", face, at: [0, 0], diameter: 4, depth: 5 }] } as CadRecipe);
+    using far = hole({ near: [0, 0, 60] });
+    expect(far.warnings[0].message).toStartWith("`near` [0, 0, 60] picked F");
+    expect(far.warnings[0].message).toContain("40 mm away");
+    using onTop = hole({ near: [0, 0, 20] });
+    expect(onTop.warnings).toEqual([]);
+    expect(() => hole({ near: [0, 0, 60], maxDistance: 1 })).toThrow();
+  });
+});

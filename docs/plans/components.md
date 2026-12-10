@@ -350,9 +350,22 @@ For what JSON can't express even with `repeat`: an involute gear, threads per st
 recipe steps (or a component): `{ "op": "generate", "id": "g", "kind": "gear", "params": { "module": 1, "teeth": 24 } }`.
 The steps it produces are visible (outline, trace) and cached by the generator's params.
 
-Open questions: built-in generators only at first, or registered by the host; whether agents
-write new ones (then they need a sandbox in contexter); the schema machinery (docs, validation,
-the drift guard) for their params.
+Decided (owner, 2026-12-10):
+- **Built-in generators first** (gear, thread, spring, ... shipped in formcad); the API leaves
+  room for hosts to register their own later.
+- **Agents call generators, they don't write them** (not now). When that comes, contexter has the
+  sandbox already: animation documents run agent-written code in an iframe on the MCP Apps
+  sandbox origin under a strict CSP (no eval, no network), and render in containers
+  (`@contexter/exec`); a generator is simpler still (no DOM: params as JSON in, steps as JSON
+  out), so a sandboxed worker on that origin would do.
+- **Params as zod, exported as JSON Schema** (`ideas-and-backlog.md` §5): one source for
+  validation, docs, did-you-mean and form UIs; the drift guard covers it.
+- **A generator returns a component** (a part with params, anchors and a group), not loose steps:
+  a gear has anchors (`bore`, a pitch point) and fits the assembly work.
+- **Expand**: freezing a generator's output as plain steps to edit by hand, as an MCP / CLI action
+  (`expand`), not a recipe feature.
+- Idea, not now: versioned generators (`"kind": "gear@1"`) so a saved recipe builds the same
+  after a generator changes.
 
 ## Measuring
 

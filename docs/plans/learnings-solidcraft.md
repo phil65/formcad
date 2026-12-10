@@ -1,6 +1,6 @@
 # Learnings from SolidCraft's agent tooling
 
-Status: proposal, 2026-12-09. Built (unreleased): item 3 (did you mean) and the outline and dependents of item 7 (`outlineRecipe`, `formcad outline`).
+Status: proposal, 2026-12-09. Built: item 3 (did you mean, 0.12.0), the outline and dependents of item 7 (`outlineRecipe`, `formcad outline`, MCP `validate_recipe` `outline`/`focus`, 0.12.0/0.12.1), kernel remedies as error hints (0.13.0), item 1 (parameter ranges, unreleased). Next: `components.md`.
 
 [SolidCraft](https://github.com/tangency-labs/solidcraft) is the parametric CAD app by tangency-labs,
 whose kernel `solidcore` formcad builds on. It is driven by agents through an MCP server and ships

@@ -2,7 +2,7 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
-## [Unreleased]
+## [0.17.0] - 2026-12-10
 
 ### Added
 - Components: a recipe can define parts once in `components: { <name>: { params, paramMeta, steps, outputs } }` and build them with `{ "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": "wheelD" } }`. A component is a recipe of its own (its steps see only its own params and steps); `use` sets its plain-number params with numbers or expressions over the recipe's params, the others keep their defaults. A `use` is always a part: a group named after the component (or its `name`), so a pattern of it makes instances (STEP writes it once, the BOM counts it). Identical uses build once and share one definition; `RecipeCache` keeps a built component whole, keyed by its definition and resolved params. Errors and warnings name both steps (`Step "wheelFL" (use wheel): Step "tyre" (cylinder): ...`); a value outside the component's range warns (`kind: "params"`, on the `use` step). Validation checks a component's steps like a recipe's, with paths into it (`$.components.wheel.steps[1].radius`), and refuses an unknown component or param (with "did you mean") and a `use` inside a component (no nesting yet). `outlineRecipe` shows a `use` as one line (`use wheel  sets: d  uses: wheelD`) and lists the components.

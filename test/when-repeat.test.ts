@@ -426,7 +426,8 @@ describe("repeat: copies that differ, or a change applied again", () => {
       steps: [
         { op: "box", id: "plate", size: [100, 20, 5] },
         { op: "hole", id: "drilled", target: "plate", at: ["10 + $i * 20", 10, 5], diameter: 4, repeat: "holes" },
-        { op: "chamfer", id: "edge", target: "drilled", edges: "top", distance: 0.5, when: "chamfered" },
+        // A cheap switched step: a chamfer of the hole edges takes the kernel seconds per build
+        { op: "hole", id: "edge", target: "drilled", at: [50, 5, 5], diameter: 3, when: "chamfered" },
       ],
     };
     const volumes: number[] = [];
@@ -437,7 +438,7 @@ describe("repeat: copies that differ, or a change applied again", () => {
       expect(vol(res)).toBeCloseTo(vol(fresh), 6);
       volumes.push(Math.round(vol(res)));
     }
-    expect(new Set(volumes).size).toBe(3); // 3 holes chamfered, 5 holes chamfered, 3 holes plain
+    expect(new Set(volumes).size).toBe(3); // 3 holes + the switched one, 5 + it, 3 alone
     using again = runRecipe(recipe, { cache });
     expect(again.cacheStats).toEqual({ hits: 3, misses: 0 });
     // copies kept apart are cached one by one: a new count builds only the new ones

@@ -167,6 +167,7 @@ export {
   stepDependencies,
   type StepExpect,
   type StepTraceEntry,
+  type TraceHole,
   type Vec2Expr,
   type WithStepCommon,
   type Vec3Expr,

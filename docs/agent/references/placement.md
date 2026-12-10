@@ -1,6 +1,6 @@
-# Placement, transforms, patterns, groups, components and outputs
+# Placement, transforms, patterns, groups, components, checks and outputs
 
-How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), parts used several times and connected by their anchors (`use`, `attach`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
+How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), parts used several times and connected by their anchors (`use`, `attach`), checks of how parts sit together (`checks`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
 
 All of these create a new body and leave the original as it was. None of them joins bodies: follow with `union` (to add) or `subtract` (to cut).
 
@@ -312,6 +312,49 @@ The frame and wheels of the components example, now by anchors: change `base` or
   "outputs": ["chassis", "wheelRL", "wheelFL", "wheelRR", "wheelFR"]
 }
 ```
+
+## Checks between parts
+
+`expect` checks one body; `checks` (beside `steps`) checks how parts sit together, after every build. Each check names two step ids, a body or a group or part (all its bodies together):
+
+- `{ "clearance": ["lip", "case"], "min": 0.2, "max": 0.4 }`: the smallest gap between them lies in the range (give `min`, `max` or both). An overlap always misses.
+- `{ "touching": ["lid", "case"] }`: they meet (a gap under 0.02 mm) and don't overlap.
+- `{ "apart": ["pin", "frame"] }`: they share no volume; touching is fine.
+- `"label"` names a check in its message; `min` and `max` may be expressions over the params.
+
+A check that doesn't hold is a warning (`kind: "check"`), listed right after the `expect` misses under `Checks not met (between parts)`: `check clearance "lip"/"case": 0.08 mm, wanted 0.2 .. 0.4`. The [param check](recipes.md#the-param-check) runs the checks in every variant, so a fit that closes at a range's end shows there (`at max (lidW=40): - check clearance ...`). Gaps are measured on the tessellation (within about 0.01 mm on curved faces); parts whose bounding boxes settle a check cost nothing more.
+
+A case and its lid: the lid rests on the rim, its lip sits in the opening with `fit` all round.
+
+```json recipe size=44x44x20,44x44x5
+{
+  "params": { "w": 40, "wall": 2, "h": 20, "fit": 0.3 },
+  "steps": [
+    { "op": "box", "id": "outer", "size": ["w + 2 * wall", "w + 2 * wall", "h"], "center": [true, true, false] },
+    { "op": "box", "id": "cavity", "size": ["w", "w", "h"], "center": [true, true, false], "origin": [0, 0, "wall"] },
+    { "op": "subtract", "id": "case", "target": "outer", "tool": "cavity" },
+    { "op": "box", "id": "plate", "size": ["w + 2 * wall", "w + 2 * wall", 2], "center": [true, true, false], "origin": [0, 0, "h"] },
+    { "op": "box", "id": "lip", "size": ["w - 2 * fit", "w - 2 * fit", 3.5], "center": [true, true, false], "origin": [0, 0, "h - 3"] },
+    { "op": "union", "id": "lid", "bodies": ["plate", "lip"] }
+  ],
+  "outputs": ["case", "lid"],
+  "checks": [
+    { "touching": ["lid", "case"], "label": "lid on the rim" },
+    { "clearance": ["lip", "case"], "min": "fit - 0.05", "max": "fit + 0.05" }
+  ]
+}
+```
+
+A post meant to stand on its base, but placed 1 mm above it:
+
+```json recipe-warning=wanted-touching
+{ "steps": [
+  { "op": "box", "id": "base", "size": [40, 30, 5] },
+  { "op": "cylinder", "id": "post", "radius": 4, "height": 10, "origin": [20, 15, 6] }
+], "outputs": ["base", "post"], "checks": [{ "touching": ["post", "base"] }] }
+```
+
+Checks belong on the recipe, not on components (yet), and name whole steps: one instance of a pattern (`wheels[3]`) can't be named yet.
 
 ## Outputs, several bodies and style
 

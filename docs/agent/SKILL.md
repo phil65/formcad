@@ -23,6 +23,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - parts that connect (a wheel on an axle, a lid on a case) get anchors on their components and are placed by `attach`, not by coordinates: the placement then follows every size change ([placement.md](references/placement.md#anchors-parts-that-connect));
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
 - the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
+- the fits between parts (a lid's clearance in its case, wheels touching the frame): write them as `checks`, so every build and the param check test them ([placement.md](references/placement.md#checks-between-parts));
 - the world point of every hole and every edge or face you will select.
 
 **Build** in stages, a few steps at a time for anything non-trivial: base and additions, then fillets and shell, then holes and patterns. A failing step names itself (`Step "x" (op): ...`): fix that step, don't rewrite the recipe.

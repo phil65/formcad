@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) released in 0.18.0; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) released in 0.18.0; step 4 (checks between parts) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -181,11 +181,52 @@ Decided while building (2026-12-10), beyond the list above:
 - Cache: `attach` is a group step like `translate` of a group: not cached itself, keyed by its
   fields and the keys of its two parts for the steps after it.
 
-### 4. Checks between components
+### 4. Checks between components (built, unreleased)
 
 `expect` for relations, checked on every build and by the param check:
 `{ "clearance": ["lid", "case"], "min": 0.2 }`, `{ "touching": ["wheel", "axle"] }`. contexter's
 `cad clearance` and formcad's `checkInterference` already measure it.
+
+Decided (owner, 2026-12-10):
+- A top-level recipe field **`checks`**, a list of relations checked after every build:
+  `{ "clearance": [a, b], "min"?, "max"? }` (the smallest gap in the range, at least one of the
+  two), `{ "touching": [a, b] }` (they meet and don't overlap), `{ "apart": [a, b] }` (no shared
+  volume, touching is fine); optional `label`; numbers may be expressions over the params.
+- A side is any step id: a body, a group or a part. **A group is measured as its bodies**: every
+  pair across the two sides; the gap is the smallest, the overlap the sum. Unknown ids are a
+  validation error with did-you-mean; the same id twice in one check too. Pattern instances
+  (`wheels[3]`) are out of scope.
+- A miss is a **warning** of the new `kind: "check"`, listed with the expect misses first; a check
+  the kernel can't measure is a warning saying so, never a build failure.
+- **No checks in components** yet (a validation error saying they belong on the recipe).
+- **The param check runs the checks** in every variant.
+- Bounding boxes settle what they can, as long as that is correct (a box gap is a lower bound on
+  the real gap).
+
+Decided while building (2026-12-10), beyond the list above:
+- Checks get their own heading right after the expect misses: `Checks not met (between parts):`,
+  one line each, `check clearance "lid"/"case" (label): 0.08 mm, wanted 0.2 .. 0.5`. A warning's
+  `stepId` is the check's place (`checks[0]`), its `op` is `"check"`. MCP `build_recipe` puts
+  them above the summary together with the expect misses.
+- **An overlap always misses a clearance**, also one with only `max` (a clearance is a gap).
+- Touching is a gap under 0.02 mm (as `checkInterference`); shared volume under 0.001 mm³ is
+  kernel noise at faces in contact, not an overlap. "intersect produced an empty solid" counts as
+  no overlap; any other `GeometryError` makes the check "could not be measured"; a WASM trap
+  stays an error (the engine is gone).
+- Gaps are measured on the tessellation, like `checkInterference` (a 0.2 mm gap around a pin
+  measures 0.199): `min` / `max` compare within 0.01 mm.
+- Cost: pairs are taken in order of their bounding-box gap and one whose box gap already exceeds
+  the best real gap is skipped; booleans run only for pairs whose boxes share volume. A clearance
+  with only `min` whose boxes are all at least `min` apart is settled without any measurement. A
+  failing check measures the real gap for its message (failures are rare, the number helps).
+- Param check: a check miss only a variant has is a `ParamCheckIssue` of the new `kind: "check"`,
+  listed before the other issues of its variant. As with warnings, a miss the base build has too
+  is not repeated per variant.
+- Checks are not cached and change no cache key: editing them rebuilds nothing. The step trace
+  is unchanged.
+- The outline lists the checks as written (`clearance "lid"/"case" 0.2 .. "gap + 0.3" (fit)`).
+- Not done: `checks` in MCP patches (send the whole recipe to add or change one), the outline's
+  `focus` and a param's "used by" don't see the params a check uses.
 
 ### 5. Bounded control in JSON: `when` and `repeat`
 

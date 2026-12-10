@@ -171,6 +171,7 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 - Values may be expressions over `params`. Then they follow a parameter change, and the check still holds after one; plain numbers check that one size only. With expressions the [param check](#the-param-check) tests them at other values too: a `min` written as an expression (`["axleLength / 2 - wheelWidth", ...]`) catches a part placed with a plain number.
 - Put it on the steps that matter: after a union (one solid, the size), after the cuts (the volume), and on every output body.
 - Changing `expect` rebuilds nothing: it is not part of the step's cache key.
+- For how parts sit together (a clearance, two parts touching) write `checks` on the recipe instead: [placement.md](placement.md#checks-between-parts).
 
 ## Checking a build
 
@@ -222,7 +223,7 @@ Param check (all params +20%: axleLength=96, axleDia=7.2, wheelDia=48, wheelWidt
 
 - The variants: every param with a range (`paramMeta`) at its `min` in one build and at its `max` in another (`at min`, `at max`); the params without a range scaled by +20 % in a third (`other params +20%`, or `all params +20%` when there are no ranges). Params written as expressions follow the others; without a range, angles (used in a `...Deg` field) and integer params used as pattern `count`s stay as they are.
 - With several variants the section groups the issues by variant: `Param check (at min, at max, other params +20%): 1 issue`, then `  at min (w=20):` and its lines, `  at max: ok`. An issue at a range's end is real: a slider gets there. Fix the design or narrow the range.
-- It reports: the variant fails to build (the error, one line); warnings only the variant has, `expect` included (its values evaluated with the new params; an `expect` value without any param is left out there); outputs that were apart and now overlap; outputs whose bounds lined up (a face flush with another output's, a common centre, an origin plane) and no longer do; outputs that did not change at all while others did.
+- It reports: the variant fails to build (the error, one line); [checks between parts](placement.md#checks-between-parts) that miss only there (first, `check clearance ...`); warnings only the variant has, `expect` included (its values evaluated with the new params; an `expect` value without any param is left out there); outputs that were apart and now overlap; outputs whose bounds lined up (a face flush with another output's, a common centre, an origin plane) and no longer do; outputs that did not change at all while others did.
 - When nothing is wrong it is one line: `Param check (at min, at max): ok`.
 - `paramCheck: { "axleLength": 120 }` checks those values instead; `paramCheck: false` turns it off. It never fails the build and is not stored: the model, the cache and the result stay those of the given values.
 - In code: `checkParams(recipe, { base, paramOverrides, values })` returns the same as data (`variants` with their `values` and `issues`, all `issues`, `summary`).

@@ -4,6 +4,9 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Checks between parts: a recipe's `checks` lists relations checked after every build: `{ "clearance": ["lid", "case"], "min": 0.2, "max": 0.5 }` (the smallest gap in a range; an overlap misses), `{ "touching": ["wheelFL", "chassis"] }` (they meet without overlapping), `{ "apart": ["pin", "frame"] }` (no shared volume), each with an optional `label`; `min` and `max` may be expressions over the params. A side is any step id: a body, or a group or part measured body by body (the gap is the smallest, the overlap the sum). A miss is a warning with the new `kind: "check"`, listed right after the `expect` misses under `Checks not met (between parts)` (`check clearance "lid"/"case": 0.08 mm, wanted 0.2 .. 0.5`); a check the kernel can't measure warns too, never fails the build. Bounding boxes settle what they can before any mesh distance or boolean. The param check runs the checks in every variant (`ParamCheckIssue.kind: "check"`, listed first); MCP `build_recipe` puts check misses above the summary; `outlineRecipe` lists the checks. Validation refuses unknown ids (with "did you mean"), the same id twice, a clearance without `min`/`max`, and `checks` in a component. The manual's [placement.md](docs/agent/references/placement.md#checks-between-parts) has a case-and-lid example.
+
 ### Changed
 
 - A moved group (`translate`, `rotate`, `mirror` without `keepOriginal`, `align`, `stack`) is a new copy, as an attached part is: a group and its moved copies can all be outputs.

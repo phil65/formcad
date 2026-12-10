@@ -88,9 +88,10 @@ export const CAD_MCP_WORKFLOW_GUIDE = [
   "- For brownfield designs around an existing STEP file, call `inspect_step` first: it reports detected mounting holes (with ISO metric hints), bosses, and major planar faces, and registers the file as a named asset for `{ op: 'importStep', asset }` in `build_recipe`.",
   "- Use `preview: { labelFaces: true, highlightOverhangs: true, sectionPlane: ... }` when inspecting face IDs, overhangs, or internal cavities.",
   "- `upsertStep` replaces the step with its id or inserts it after `afterStepId`; it does not rewire other steps, so point the next step's `target` at an inserted one. A call that fails stores nothing: the model stays as it was.",
-  "- `build_recipe` lists every step in one line (the trace): its size, min corner, volume and the volume it added or removed. Compare each change with the plan (a hole through one 2 mm wall removes far less than one through two walls). `trace: false` leaves it out.",
+  "- `build_recipe` lists every step in one line (the trace) on a model's first build: its size, min corner, volume and the volume it added or removed. Compare each change with the plan (a hole through one 2 mm wall removes far less than one through two walls). After a patch it lists only the steps whose numbers changed, with what they were (`trace: true`: every step too, `false`: neither).",
+  "- To pick a face or edge for a selector, ask `inspect_model` with `near` (a point you know) or a filter (`kind`, `facing`, `atZ`, `radius`) and `body` (the step the selector works on): each row has a `{ near: [...] }` selector to copy.",
   "- `build_recipe` also builds the model with every numeric param +20 % (the param check) and says what breaks there: the build fails, an `expect` no longer holds, outputs overlap, no longer line up or stay put while the rest moves (a plain number where an expression belongs: fix it). `expect` with param expressions (`min` for positions) makes it catch a part that drifts. `paramCheck: { name: value }` checks other values, `false` turns it off.",
-  "- `measurements: [{ faceA, faceB }]` (face indices from the summary) returns exact distances between parallel faces and cylinder axes; use it to check wall thicknesses and hole spacings.",
+  "- `measurements: [{ faceA, faceB }]` (face indices from `inspect_model`) returns exact distances between parallel faces and cylinder axes; use it to check wall thicknesses and hole spacings.",
 ].join("\n");
 
 /**

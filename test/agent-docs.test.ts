@@ -286,6 +286,7 @@ const FENCE_ATTRS: Record<string, readonly string[]> = {
   step: ["solids"],
   steps: [],
   build_recipe: [],
+  inspect_model: [],
 };
 
 let exampleAssetsCache: Record<string, string> | null = null;
@@ -368,11 +369,12 @@ describe("Agent manual examples", () => {
     }
   });
 
-  // `json build_recipe` fences are MCP tool arguments, run in order through one server per file
-  const isMcp = (f: Fence) => parseInfo(f.info).lang === "json" && parseInfo(f.info).kind === "build_recipe";
+  // `json build_recipe` and `json inspect_model` fences are MCP tool arguments, run in order through one server per file
+  const MCP_FENCES = ["build_recipe", "inspect_model"];
+  const isMcp = (f: Fence) => parseInfo(f.info).lang === "json" && MCP_FENCES.includes(parseInfo(f.info).kind ?? "");
   const mcpFiles = [...new Set(fences.filter(isMcp).map((f) => f.file))];
   for (const file of mcpFiles) {
-    test(`${file}: build_recipe calls run through the MCP server`, async () => {
+    test(`${file}: MCP calls run through the MCP server`, async () => {
       const handler = createMcpHandler();
       let id = 0;
       for (const f of fences.filter((x) => x.file === file && isMcp(x))) {
@@ -380,7 +382,7 @@ describe("Agent manual examples", () => {
           jsonrpc: "2.0",
           id: ++id,
           method: "tools/call",
-          params: { name: "build_recipe", arguments: JSON.parse(f.body) },
+          params: { name: parseInfo(f.info).kind, arguments: JSON.parse(f.body) },
         });
         const result = resp?.result as { isError?: boolean; content: { type: string; text?: string }[] };
         const text = result.content.find((c) => c.type === "text")?.text ?? "";
@@ -388,14 +390,14 @@ describe("Agent manual examples", () => {
           at: `${f.file}:${f.line}`,
           error: undefined,
         });
-        expect(text).toContain("solids: 1");
+        if (parseInfo(f.info).kind === "build_recipe") expect(text).toContain("solids: 1");
       }
     }, 120_000);
   }
 
   for (const f of jsonFences) {
     const { kind, attrs } = parseInfo(f.info);
-    if (!kind || kind === "build_recipe") continue;
+    if (!kind || MCP_FENCES.includes(kind)) continue;
     const where = `${f.file}:${f.line}`;
     test(`${where} (${kind})`, () => {
       const before = liveSolidCount();

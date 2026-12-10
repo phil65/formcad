@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { settleGc } from "./fixtures/settle-gc.js";
 import {
   type CadRecipe,
+  diffStepTraces,
   formatPickForAgent,
   formatStepTrace,
+  formatStepTraceDiff,
   init,
   liveSolidCount,
   RecipeCache,
@@ -11,6 +13,7 @@ import {
   runRecipe,
   runRecipeAsync,
   stepDependencies,
+  type StepTraceEntry,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 import { type CadWorkerLike, createCadWorkerClient } from "../ts/worker.js";
@@ -125,16 +128,89 @@ describe("step trace", () => {
 });
 
 describe("MCP build_recipe trace", () => {
-  test("adds the step lines by default; trace: false leaves them out", async () => {
-    using mcp = createMcpHandler();
+  const handler = () => {
+    const mcp = createMcpHandler();
     const call = async (args: Record<string, unknown>) => {
-      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
+      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: { paramCheck: false, ...args } } });
       return (r?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
     };
+    return { mcp, call };
+  };
+  const movePin = { kind: "upsertStep", step: { op: "translate", id: "pinMoved", target: "pin", offset: [5, 0, 0] } };
+
+  test("the full trace on a model's first build, then only the steps a patch changed", async () => {
+    const { mcp, call } = handler();
+    using _ = mcp;
     expect(await call({ recipe: plate, trace: false })).not.toContain("Steps (");
-    const text = await call({ modelId: "p2", recipe: plate, includeTopology: false });
-    expect(text).toContain("Steps (size, min corner, volume");
-    expect(text).toContain("#4 drilled (subtract)");
+    const first = await call({ modelId: "p2", recipe: plate });
+    expect(first).toContain("Steps (size, min corner, volume");
+    expect(first).toContain("#4 drilled (subtract)");
+    expect(first).not.toContain("Changed by");
+    // the build no longer lists faces and edges: inspect_model does
+    expect(first).not.toContain("F0 plane");
+    expect(first).toContain("inspect_model");
+
+    const patched = await call({ modelId: "p2", patches: [movePin] });
+    expect(patched).not.toContain("Steps (");
+    expect(patched).toContain("Changed by this patch (1 of 5 steps; volumes in mm³):");
+    expect(patched).toContain("  #3 pinMoved (translate): min corner [1, -4, -5] (was [6, -4, -5])");
+    // the hole moved inside the plate: same volume, so drilled does not change
+    expect(patched).not.toContain("#4 drilled");
+
+    const same = await call({ modelId: "p2", patches: [movePin] });
+    expect(same).toContain("Changed by this patch: no step's numbers changed (5 steps).");
+
+    const full = await call({ modelId: "p2", paramOverrides: { t: 12 }, trace: true });
+    expect(full).toContain("Changed since the last build (3 of 5 steps; volumes in mm³):");
+    expect(full).toContain("  #1 rounded (fillet): removes 92.7 mm³ (was 77.3), size 40 x 30 x 12 (was 40 x 30 x 10)");
+    expect(full).toContain("Steps (size, min corner, volume");
+
+    const none = await call({ modelId: "p2", paramOverrides: { t: 14 }, trace: false });
+    expect(none).not.toContain("Changed");
+    expect(none).not.toContain("Steps (");
+    // built without a trace: the next build has nothing to compare with and lists every step
+    expect(await call({ modelId: "p2" })).toContain("Steps (size, min corner, volume");
+  });
+});
+
+describe("diffStepTraces", () => {
+  const entry = (id: string, over: Partial<StepTraceEntry> = {}): StepTraceEntry => ({
+    id,
+    op: "box",
+    deps: [],
+    durationMs: 10,
+    cached: false,
+    volume: 1000,
+    bounds: { min: [0, 0, 0], max: [10, 10, 10], size: [10, 10, 10] },
+    solidCount: 1,
+    warnings: [],
+    ...over,
+  });
+
+  test("names what changed, new and removed steps; time only when much slower", () => {
+    const before = [entry("a"), entry("b", { op: "subtract", volumeDelta: -100 }), entry("gone"), entry("slow", { durationMs: 400 })];
+    const after = [
+      entry("a", { durationMs: 900 }),
+      entry("b", { op: "subtract", volumeDelta: -150, volume: 850 }),
+      entry("slow", { durationMs: 1500 }),
+      entry("extra", { volume: 50, bounds: { min: [0, 0, 0], max: [5, 5, 2], size: [5, 5, 2] } }),
+    ];
+    const diff = diffStepTraces(before, after);
+    expect(diff.changes.map((c) => [c.id, c.status, c.index, c.fields])).toEqual([
+      ["b", "changed", 1, ["volume", "volumeDelta"]],
+      ["slow", "changed", 2, ["slower"]],
+      ["extra", "new", 3, []],
+      ["gone", "removed", 2, []],
+    ]);
+    expect(formatStepTraceDiff(diff).split("\n")).toEqual([
+      "Changed by this patch (3 of 4 steps, 1 removed; volumes in mm³):",
+      "  #1 b (subtract): removes 150 mm³ (was 100)",
+      "  #2 slow (box): took 1.5 s (was 400 ms)",
+      "  #3 extra (box): new, volume 50 mm³",
+      "  gone (box): removed (was #2)",
+    ]);
+    // a cache hit says nothing about the step's cost
+    expect(diffStepTraces([entry("s", { durationMs: 1, cached: true })], [entry("s", { durationMs: 5000 })]).changes).toEqual([]);
   });
 });
 

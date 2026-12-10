@@ -33,7 +33,7 @@ describe("warnings by kind", () => {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "build_recipe", arguments: { recipe, includeTopology: false, trace: false, paramCheck: false } },
+      params: { name: "build_recipe", arguments: { recipe, trace: false, paramCheck: false } },
     });
     const text = (r?.result as { content: { text: string }[] }).content[0].text;
     expect(text).toStartWith("Expectations not met (the recipe's own numbers):\n  - step \"base\" (box)");

@@ -33,7 +33,7 @@ async function buildText(mcp: ReturnType<typeof createMcpHandler>, args: Record<
     jsonrpc: "2.0",
     id: 1,
     method: "tools/call",
-    params: { name: "build_recipe", arguments: { includeTopology: false, trace: false, ...args } },
+    params: { name: "build_recipe", arguments: { trace: false, ...args } },
   });
   const result = r?.result as { content: { type: string; text?: string }[]; isError?: boolean };
   return { text: result.content[0].text ?? "", isError: result.isError === true };

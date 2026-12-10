@@ -249,20 +249,20 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 
 ## Checking a build
 
-The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, plus a face and edge listing (`F0 plane ... n=[0, 0, 1]`, `E3 line ... mid=[...]`). Compare it with your plan:
+The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, and its numbers of faces and edges. Compare it with your plan:
 
 - **Size and bounds** as planned. A wrong axis or sign shows here first.
 - **Warnings** at the end of the summary: a cut that removed nothing, a hole drilled away from the body, bodies that do not touch. They built, but are most likely not what you meant: fix them like errors.
 - **Volume** dropped by every cut.
 - **`solids: 1`** for a part meant to be one piece. `solids: 2` means something does not touch: a boss floating above the floor, a rib beside the wall.
 - **`manifold: yes`.** `no` usually comes with bodies touching along a line or point.
-- **Selectors:** read the face and edge listing to see what `top`, `{ max: "x" }` or `{ near: ... }` will find. See [selectors.md](selectors.md).
+- **Selectors:** ask `inspect_model` for the faces and edges (filtered, with a selector for each) to see what `top`, `{ max: "x" }` or `{ near: ... }` will find. See [selectors.md](selectors.md#finding-the-right-edge-or-face).
 
 When a build fails, the error names the step (`Step "rounded" (fillet): ...`); [errors-and-traps.md](errors-and-traps.md) lists the messages and their fixes.
 
 ## The step trace
 
-The summary describes the outputs only. What each step did is in the trace: MCP `build_recipe` adds it to every result (`trace: false` leaves it out), and `runRecipe(recipe, { trace: true })` gives it as `stepTrace`. One line per step:
+The summary describes the outputs only. What each step did is in the trace: MCP `build_recipe` adds it to a model's first build (`trace: true` to every build, `false` leaves it out), and `runRecipe(recipe, { trace: true })` gives it as `stepTrace`. One line per step:
 
 ```text
 Steps (size, min corner, volume; in brackets the change against the step's first input):
@@ -283,6 +283,16 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 - `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
 - A `hole` step lists where its holes went in, in world coordinates (`holes Ø3.4 at [-15, -10, 10], ...`): the volume says a hole was drilled, not where. Check a hole on a face against your plan here: `[u, v]` on a side face is easy to turn the wrong way (`at: [0, 5]` on `front` is x 0, height 5).
 - `[1 warning]` marks steps with a warning; the warnings themselves are listed above the trace.
+
+After a patch (or a rebuild of a stored model at other params), `build_recipe` lists only the steps whose numbers changed, each with what it was:
+
+```text
+Changed by this patch (2 of 14 steps; volumes in mm³):
+  #11 cells (subtract): removes 41200 mm³ (was 38600)
+  #13 out (style): volume 118400 mm³ (was 121000)
+```
+
+It compares volume, the volume change, size, min corner, solids, group bodies, the number of warnings, holes, the repeat count and whether a step was skipped; new and removed steps say so. Time only shows when a step got over twice as slow and took over 1 s (`took 3.2 s (was 0.9 s)`). `Changed by this patch: no step's numbers changed` means the patch missed: check the step it was meant for. `diffStepTraces(before, after)` (engine-free, `formcad/timeline`) gives the same as data.
 
 ## The param check
 

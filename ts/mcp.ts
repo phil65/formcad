@@ -21,7 +21,9 @@ import {
   formatWarnings,
   RecipeCache,
   type RecipePatch,
+  type RecipeResult,
   runRecipe,
+  type StepTraceEntry,
 } from "./recipe.js";
 import {
   type RenderDiffOptions,
@@ -46,7 +48,11 @@ import {
 import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
 import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { formatRecipeOutline, outlineRecipe } from "./outline.js";
-import { formatStepTrace, summarizeScene } from "./summary.js";
+import { formatStepTrace, formatStepTraceDiff, summarizeScene } from "./summary.js";
+import { type InspectBody, inspectTopology, type TopologyQuery } from "./inspect.js";
+import { diffStepTraces } from "./timeline.js";
+import { treeBodyLabels } from "./assembly.js";
+import { didYouMean } from "./suggest.js";
 import { measureBetweenFaces } from "./three.js";
 
 /** A JSON-RPC 2.0 request (or notification, without `id`) to the MCP handler. */
@@ -302,14 +308,10 @@ const MCP_TOOLS = [
           description: "Optional numeric parameter overrides for this build.",
           additionalProperties: { type: "number" },
         },
-        includeTopology: {
-          type: "boolean",
-          description: "Include face/edge listings in the summary (default true).",
-        },
         trace: {
-          type: "boolean",
+          oneOf: [{ type: "boolean" }, { type: "string", enum: ["auto"] }],
           description:
-            "List every step in one line: its body's size, min corner, volume, and the volume it added or removed against its first input (default true; false leaves it out). Shows which step did not do what the plan says.",
+            "The step trace: every step in one line (its body's size, min corner, volume, and the volume it added or removed against its first input; shows which step did not do what the plan says), and on a stored model's next build only the steps whose numbers changed (`Changed by this patch (2 of 14 steps)`, each number with what it was; time only when a step got over twice as slow and took over 1 s). `\"auto\"` (default): the full trace on a model's first build, the changes after that; `true`: the full trace always, plus the changes; `false`: neither.",
         },
         paramCheck: {
           oneOf: [
@@ -318,16 +320,6 @@ const MCP_TOOLS = [
           ],
           description:
             "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params, with a time budget of 10 s for the variant builds: a variant that would run past it is listed as skipped, the build always comes back; `false` turns it off; `{ \"<param>\": value }` checks those values instead (no budget).",
-        },
-        maxFaces: {
-          type: "integer",
-          minimum: 0,
-          description: "How many faces the summary lists per body (default 24); raise it to see higher face indices.",
-        },
-        maxEdges: {
-          type: "integer",
-          minimum: 0,
-          description: "How many edges the summary lists per body (default 24); raise it to see higher edge indices.",
         },
         maxOverhangDeg: {
           type: "number",
@@ -395,7 +387,7 @@ const MCP_TOOLS = [
         },
         measurements: {
           type: "array",
-          description: "Exact caliper measurements between pairs of B-Rep face indices.",
+          description: "Exact caliper measurements between pairs of B-Rep face indices (`inspect_model` lists the faces).",
           items: {
             type: "object",
             required: ["faceA", "faceB"],
@@ -418,6 +410,55 @@ const MCP_TOOLS = [
               path: { type: "string" },
             },
           },
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "inspect_model",
+    description:
+      "Questions about a model `build_recipe` stored (`modelId`), built at the params of its last build (cheap: from the cache). Lists its faces and/or edges, filtered (`kind`, `facing`, `atZ`, `radius`) and with `near` sorted by distance from a point, each with its numbers (kind, normal or axis, centre, radius, area; an edge's ends or centre and radius) and a selector to copy into a step (`{ \"near\": [...] }`, checked to pick that face or edge alone). Ask it when a step needs a face or edge: with a point you know (`near`) or a filter, not by reading indices. `body`: one output by name, or the body of a step by its id (what a later step's selector sees).",
+    inputSchema: {
+      type: "object",
+      required: ["modelId"],
+      properties: {
+        modelId: { type: "string", description: "A model stored by `build_recipe`." },
+        body: {
+          type: "string",
+          description:
+            "An output's name, or a step id (that step's body, e.g. the target of the fillet you are writing); default all outputs.",
+        },
+        faces: { type: "boolean", description: "List faces (default: faces and edges, unless a filter applies to only one of them)." },
+        edges: { type: "boolean", description: "List edges (see `faces`)." },
+        near: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 3,
+          maxItems: 3,
+          description: "A point [x, y, z]: nearest faces and edges first, with their distance (to the face or edge itself).",
+        },
+        kind: {
+          type: "string",
+          description:
+            "Face kind (plane/planar, cylinder, cone, sphere, torus, blend, sweep, revolution, nurbs) or edge kind (line, circle/arc, ellipse, polyline, nurbs, intersection).",
+        },
+        facing: {
+          oneOf: [
+            { type: "string", enum: ["+x", "-x", "+y", "-y", "+z", "-z", "top", "bottom", "front", "back", "left", "right"] },
+            { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+          ],
+          description: "Planar faces whose normal points this way (an axis side or a vector; small tolerance). Faces only.",
+        },
+        atZ: {
+          type: "number",
+          description: "Faces whose centre is at this height; edges that lie entirely at it (within 0.01 mm).",
+        },
+        radius: { type: "number", description: "Faces and edges with this radius (within 0.01 mm)." },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          description: "At most this many faces and this many edges (default 20); a note says how many more matched.",
         },
       },
       additionalProperties: false,
@@ -762,6 +803,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   /** A model's last build without cache hits, ms: what one param check variant will take. */
   const freshBuildMs = new Map<string, number>();
   const previousModels = new Map<string, CadRecipe>();
+  /** A model's last `build_recipe`: its param overrides (what `inspect_model` rebuilds) and step trace. */
+  const lastBuilds = new Map<string, { paramOverrides?: Record<string, number>; trace?: StepTraceEntry[] }>();
   const assets = new Map<string, string>();
   const exposedTools = options.browserMode
     ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
@@ -834,6 +877,27 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   function defaultModelId(recipe: CadRecipe): string {
     const slug = (recipe.name ?? "").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
     return slug || "model";
+  }
+
+  /**
+   * The bodies `inspect_model` looks at: every output, or the one `body` names (an output's
+   * name or tree path, a step id, or a group's id with its bodies).
+   */
+  function inspectBodies(res: RecipeResult, body: string | undefined): InspectBody[] {
+    const labels = treeBodyLabels(res.tree, res.outputs.length);
+    const outputs = res.outputs.map((solid, i) => ({ label: `"${labels[i] || solid.name || `output ${i}`}"`, solid, names: [labels[i], solid.name] }));
+    if (body === undefined) return outputs;
+    const out = outputs.filter((o) => o.names.includes(body));
+    if (out.length > 0) return out;
+    const step = Object.hasOwn(res.solids, body) ? res.solids[body] : undefined;
+    if (step) return [{ label: `step "${body}"`, solid: step }];
+    const group = Object.hasOwn(res.groups, body) ? res.groups[body] : undefined;
+    if (group) return group.bodies.map((solid, i) => ({ label: `"${body}" body ${i} (${solid.name})`, solid }));
+    const names = [...new Set([...outputs.flatMap((o) => o.names.filter(Boolean)), ...Object.keys(res.solids), ...Object.keys(res.groups)])];
+    throw new ValidationError(
+      `Unknown body "${body}"${didYouMean(body, names)}: give an output's name (${outputs.map((o) => o.label).join(", ")}) or a step id.`,
+      { op: "inspect_model" },
+    );
   }
 
   async function callTool(name: string, args: Record<string, unknown>) {
@@ -914,13 +978,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ? (args.paramOverrides as Record<string, number>)
               : undefined;
           const stepAssets = await resolveRecipeAssets(recipe);
+          const traceMode = args.trace === false ? "off" : args.trace === true ? "full" : "auto";
           const buildStarted = performance.now();
           const res = runRecipe(recipe, {
             paramOverrides,
             assets: stepAssets,
             cache,
             validate: false,
-            trace: args.trace !== false,
+            trace: traceMode !== "off",
           });
           const buildMs = performance.now() - buildStarted;
           if (res.cacheStats.hits === 0) freshBuildMs.set(modelId, buildMs);
@@ -944,12 +1009,31 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   ? (args.material as MaterialName)
                   : undefined,
             });
-            const summary = summarizeScene(res.outputs, {
-              tree: res.tree,
-              topology: args.includeTopology !== false,
-              maxFaces: typeof args.maxFaces === "number" ? args.maxFaces : undefined,
-              maxEdges: typeof args.maxEdges === "number" ? args.maxEdges : undefined,
-            });
+            const summary = summarizeScene(res.outputs, { tree: res.tree, topology: false });
+            // The face and edge lists moved to inspect_model: asked for, filtered, with selectors
+            const topologyNote = `Faces and edges: \`inspect_model { modelId: "${modelId}" }\` lists them, with filters (near, kind, facing, atZ, radius), each with a selector to copy.`;
+
+            // On a stored model's next build: the steps whose numbers changed, before the rest of the trace
+            const lastTrace = lastBuilds.get(modelId)?.trace;
+            const traceLines: string[] = [];
+            if (res.stepTrace && lastTrace) {
+              const patched = Array.isArray(args.patches) && args.patches.length > 0;
+              traceLines.push(
+                formatStepTraceDiff(
+                  diffStepTraces(lastTrace, res.stepTrace),
+                  patched ? "Changed by this patch" : "Changed since the last build",
+                ),
+              );
+            }
+            if (res.stepTrace && (traceMode === "full" || !lastTrace)) traceLines.push(formatStepTrace(res.stepTrace));
+            const stepTrace = res.stepTrace;
+            ctx.onSuccess.push(() =>
+              lastBuilds.set(modelId, {
+                ...(paramOverrides && Object.keys(paramOverrides).length > 0 ? { paramOverrides } : {}),
+                // built without a trace: no old trace to compare the next build with
+                ...(stepTrace ? { trace: stepTrace } : {}),
+              }),
+            );
 
             // Optional exact caliper measurements
             const measurementResults: {
@@ -1035,8 +1119,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const lines = [
               ...(misses.length > 0 ? [formatWarnings(misses), ""] : []),
               summary,
+              topologyNote,
               ...(others.length > 0 ? ["", formatWarnings(others)] : []),
-              ...(res.stepTrace ? ["", formatStepTrace(res.stepTrace)] : []),
+              ...traceLines.flatMap((t) => ["", t]),
               "",
               analysis.summary,
               ...(paramCheckText ? ["", paramCheckText] : []),
@@ -1094,6 +1179,44 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             }
 
             return contentResult(blocks);
+          } finally {
+            res.dispose();
+          }
+        }
+
+        case "inspect_model": {
+          const modelId = typeof args.modelId === "string" ? args.modelId.trim() : "";
+          const recipe = models.get(modelId);
+          if (!recipe) {
+            const known = [...models.keys()];
+            return textResult(
+              `Unknown modelId "${modelId}"${didYouMean(modelId, known)}. ${known.length ? `Stored models: ${known.join(", ")}.` : "Build one with `build_recipe` first."}`,
+              true,
+            );
+          }
+          await init();
+          const paramOverrides = lastBuilds.get(modelId)?.paramOverrides;
+          const res = runRecipe(recipe, {
+            paramOverrides,
+            assets: await resolveRecipeAssets(recipe),
+            cache,
+            validate: false,
+          });
+          try {
+            const body = typeof args.body === "string" && args.body.trim() ? args.body.trim() : undefined;
+            const bodies = inspectBodies(res, body);
+            const query: TopologyQuery = {
+              faces: typeof args.faces === "boolean" ? args.faces : undefined,
+              edges: typeof args.edges === "boolean" ? args.edges : undefined,
+              near: args.near as TopologyQuery["near"],
+              kind: typeof args.kind === "string" ? args.kind : undefined,
+              facing: args.facing as TopologyQuery["facing"],
+              atZ: typeof args.atZ === "number" ? args.atZ : undefined,
+              radius: typeof args.radius === "number" ? args.radius : undefined,
+              limit: typeof args.limit === "number" ? args.limit : undefined,
+            };
+            const at = paramOverrides ? ` at ${JSON.stringify(paramOverrides)}` : "";
+            return textResult(`Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${inspectTopology(bodies, query)}`);
           } finally {
             res.dispose();
           }
@@ -1538,6 +1661,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     cache.dispose();
     models.clear();
     previousModels.clear();
+    lastBuilds.clear();
     assets.clear();
   };
 

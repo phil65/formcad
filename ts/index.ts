@@ -256,14 +256,19 @@ export {
 } from "./solid.js";
 export {
   formatStepTrace,
+  formatStepTraceDiff,
   type SceneSummaryOptions,
   summarizeScene,
   summarizeSolid,
   type SummaryOptions,
 } from "./summary.js";
 export {
+  diffStepTraces,
   recipeTimeline,
   type RecipeTimeline,
+  type StepTraceChange,
+  type StepTraceDiff,
+  type StepTraceField,
   type TimelineOptions,
   type TimelineParam,
   type TimelineStep,
@@ -277,6 +282,13 @@ export {
   formatPickForAgent,
   measureBetweenFaces,
 } from "./three.js";
+export {
+  edgeNearSelector,
+  faceNearSelector,
+  type InspectBody,
+  inspectTopology,
+  type TopologyQuery,
+} from "./inspect.js";
 export { planeFromOriginNormal, Workplane, type WorkplaneHoleOptions } from "./workplane.js";
 export type {
   BoundsInfo,

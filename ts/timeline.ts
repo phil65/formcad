@@ -181,3 +181,106 @@ function stepBuild(t: StepTraceEntry): TimelineStepBuild {
     ...(t.absent ? { absent: true } : {}),
   };
 }
+
+/** A number of a step trace entry that `diffStepTraces` compares. */
+export type StepTraceField =
+  | "op"
+  | "volume"
+  | "volumeDelta"
+  | "size"
+  | "min"
+  | "solidCount"
+  | "bodies"
+  | "warnings"
+  | "holes"
+  | "repeat"
+  | "skipped"
+  | "slower";
+
+/** One step that differs between two step traces. */
+export interface StepTraceChange {
+  id: string;
+  /** The step's op (in `after`; in `before` for a removed step). */
+  op: StepTraceEntry["op"];
+  /** `changed`: in both, with other numbers; `new`: only in `after`; `removed`: only in `before`. */
+  status: "changed" | "new" | "removed";
+  /** The step's position in `after` (in `before` for a removed step). */
+  index: number;
+  /** What differs, for a `changed` step. */
+  fields: StepTraceField[];
+  before?: StepTraceEntry;
+  after?: StepTraceEntry;
+}
+
+/** What `diffStepTraces` found. */
+export interface StepTraceDiff {
+  /** The steps that differ, in `after`'s order, removed steps last. */
+  changes: StepTraceChange[];
+  /** Number of steps in `after`. */
+  steps: number;
+}
+
+/** A step counts as `slower` when it took more than this many times as long... */
+const SLOWER_FACTOR = 2;
+/** ...and more than this many ms. */
+const SLOWER_MS = 1000;
+
+function differs(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined || b === undefined) return a !== b;
+  return Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function differsVec(a: readonly number[], b: readonly number[]): boolean {
+  return a.some((v, i) => differs(v, b[i]));
+}
+
+/**
+ * The steps whose geometry differs between two step traces of one model (before and after a
+ * patch), matched by step id: volume, volume change, bounding size and min corner, solids,
+ * group bodies, number of warnings, holes (count and where), repeat count, skipped or not; a
+ * changed op. Time is no geometry and always differs: a step is `slower` only when neither build
+ * took it from the cache and it took over twice as long and over 1 s. Steps only in `after` are
+ * `new`, only in `before` `removed`. Pure and engine-free (`formcad/timeline`).
+ */
+export function diffStepTraces(before: readonly StepTraceEntry[], after: readonly StepTraceEntry[]): StepTraceDiff {
+  const old = new Map(before.map((t, i) => [t.id, { t, i }]));
+  const changes: StepTraceChange[] = [];
+  after.forEach((a, index) => {
+    const prev = old.get(a.id);
+    old.delete(a.id);
+    if (!prev) {
+      changes.push({ id: a.id, op: a.op, status: "new", index, fields: [], after: a });
+      return;
+    }
+    const b = prev.t;
+    const fields: StepTraceField[] = [];
+    if (a.op !== b.op) fields.push("op");
+    if (differs(a.volume, b.volume)) fields.push("volume");
+    if (differs(a.volumeDelta, b.volumeDelta)) fields.push("volumeDelta");
+    if (differsVec(a.bounds.size, b.bounds.size)) fields.push("size");
+    if (differsVec(a.bounds.min, b.bounds.min)) fields.push("min");
+    if (a.solidCount !== b.solidCount) fields.push("solidCount");
+    if (a.bodies !== b.bodies) fields.push("bodies");
+    if (a.warnings.length !== b.warnings.length) fields.push("warnings");
+    const ah = a.holes ?? [];
+    const bh = b.holes ?? [];
+    if (ah.length !== bh.length || ah.some((h, i) => differsVec(h.at, bh[i].at) || differs(h.diameter, bh[i].diameter))) {
+      fields.push("holes");
+    }
+    if (a.repeat !== b.repeat) fields.push("repeat");
+    if (a.skipped !== b.skipped || Boolean(a.absent) !== Boolean(b.absent)) fields.push("skipped");
+    if (
+      !a.cached &&
+      !b.cached &&
+      a.durationMs > SLOWER_FACTOR * b.durationMs &&
+      a.durationMs > SLOWER_MS
+    ) {
+      fields.push("slower");
+    }
+    if (fields.length > 0) changes.push({ id: a.id, op: a.op, status: "changed", index, fields, before: b, after: a });
+  });
+  for (const { t, i } of old.values()) {
+    changes.push({ id: t.id, op: t.op, status: "removed", index: i, fields: [], before: t });
+  }
+  return { changes, steps: after.length };
+}

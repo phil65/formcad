@@ -476,7 +476,6 @@ describe("repeat: copies that differ, or a change applied again", () => {
             outputs: ["vents", "lidHole"],
             checks: [],
           },
-          includeTopology: false,
         },
       },
     });

@@ -256,7 +256,7 @@ describe("reporting", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "build_recipe", arguments: { recipe, includeTopology: false, trace: false } },
+        params: { name: "build_recipe", arguments: { recipe, trace: false } },
       });
       const result = r?.result as { content: { type: string; text?: string }[]; isError?: boolean };
       expect(result.isError).not.toBe(true);

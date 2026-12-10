@@ -398,7 +398,7 @@ describe("outline, MCP, async", () => {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "build_recipe", arguments: { recipe: car(), includeTopology: false } },
+      params: { name: "build_recipe", arguments: { recipe: car() } },
     });
     const result = r?.result as { content: { type: string; text?: string }[]; isError?: boolean };
     const text = result.content.map((c) => c.text ?? "").join("\n");

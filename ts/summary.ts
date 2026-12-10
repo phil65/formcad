@@ -1,5 +1,6 @@
 import { formatOutputTree, type OutputNode, treeBodyLabels, treeHasGroups } from "./assembly.js";
 import type { StepTraceEntry } from "./recipe.js";
+import type { StepTraceChange, StepTraceDiff } from "./timeline.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, FaceInfo } from "./types.js";
 
@@ -140,5 +141,77 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
   return [
     "Steps (size, min corner, volume; in brackets the change against the step's first input):",
     ...lines,
+  ].join("\n");
+}
+
+function fmtSeconds(ms: number): string {
+  return ms >= 1000 ? `${fmt(ms / 1000, 1)} s` : `${Math.round(ms)} ms`;
+}
+
+/** A volume change as words: `removes 41.2 mm³`, `adds 3 mm³`, `changes nothing`. */
+function volumeEffect(d: number | undefined): string {
+  if (d === undefined) return "no input to compare";
+  if (Math.abs(d) < 1e-6) return "changes nothing";
+  return `${d > 0 ? "adds" : "removes"} ${fmtVolume(Math.abs(d))} mm³`;
+}
+
+function changeLine(c: StepTraceChange): string {
+  const head = `#${c.index} ${c.id} (${c.op})`;
+  if (c.status === "removed") return `  ${c.id} (${c.op}): removed (was #${c.index})`;
+  const a = c.after as StepTraceEntry;
+  if (c.status === "new") {
+    if (a.absent) return `  ${head}: new, skipped (${a.skipped ?? "absent"})`;
+    return `  ${head}: new, volume ${fmtVolume(a.volume)} mm³${a.volumeDelta !== undefined ? `, ${volumeEffect(a.volumeDelta)}` : ""}`;
+  }
+  const b = c.before as StepTraceEntry;
+  const has = (f: StepTraceChange["fields"][number]) => c.fields.includes(f);
+  const parts: string[] = [];
+  if (has("op")) parts.push(`op ${a.op} (was ${b.op})`);
+  if (has("skipped")) {
+    parts.push(a.skipped !== undefined ? `skipped (${a.skipped}) (was built)` : `built (was skipped: ${b.skipped ?? "absent"})`);
+  }
+  if (has("volumeDelta")) {
+    const ea = volumeEffect(a.volumeDelta);
+    const eb = volumeEffect(b.volumeDelta);
+    const sameVerb = ea.split(" ")[0] === eb.split(" ")[0] && b.volumeDelta !== undefined;
+    parts.push(`${ea} (was ${sameVerb ? fmtVolume(Math.abs(b.volumeDelta as number)) : eb})`);
+  } else if (has("volume")) {
+    parts.push(`volume ${fmtVolume(a.volume)} mm³ (was ${fmtVolume(b.volume)})`);
+  }
+  if (has("size")) {
+    const size = (t: StepTraceEntry) => t.bounds.size.map((v) => fmt(v, 2)).join(" x ");
+    parts.push(`size ${size(a)} (was ${size(b)})`);
+  }
+  if (has("min")) parts.push(`min corner ${fmtVec(a.bounds.min, 2)} (was ${fmtVec(b.bounds.min, 2)})`);
+  if (has("solidCount")) parts.push(`${a.solidCount} solids (was ${b.solidCount})`);
+  if (has("bodies")) parts.push(`group of ${a.bodies ?? 1} bodies (was ${b.bodies ?? 1})`);
+  if (has("warnings")) parts.push(`${a.warnings.length} warnings (was ${b.warnings.length})`);
+  if (has("holes")) {
+    const ah = a.holes ?? [];
+    const bh = b.holes ?? [];
+    if (ah.length !== bh.length) parts.push(`${ah.length} holes (was ${bh.length})`);
+    else {
+      const i = ah.findIndex((h, k) => fmtVec(h.at, 2) !== fmtVec(bh[k].at, 2) || h.diameter !== bh[k].diameter);
+      const k = Math.max(0, i);
+      parts.push(`hole ${k + 1} Ø${fmt(ah[k].diameter, 2)} at ${fmtVec(ah[k].at, 2)} (was Ø${fmt(bh[k].diameter, 2)} at ${fmtVec(bh[k].at, 2)})`);
+    }
+  }
+  if (has("repeat")) parts.push(`repeat ${a.repeat ?? "-"} (was ${b.repeat ?? "-"})`);
+  if (has("slower")) parts.push(`took ${fmtSeconds(a.durationMs)} (was ${fmtSeconds(b.durationMs)})`);
+  return `  ${head}: ${parts.join(", ")}`;
+}
+
+/**
+ * A `diffStepTraces` result as text: a heading with how many steps changed, then one line per
+ * changed, new or removed step with each number that changed and what it was (`#11 cells
+ * (subtract): removes 41.2 mm³ (was 38.6)`). With no change, one line that says so: a patch
+ * that changed no number missed its step.
+ */
+export function formatStepTraceDiff(diff: StepTraceDiff, heading = "Changed by this patch"): string {
+  if (diff.changes.length === 0) return `${heading}: no step's numbers changed (${diff.steps} steps).`;
+  const changed = diff.changes.filter((c) => c.status !== "removed").length;
+  return [
+    `${heading} (${changed} of ${diff.steps} steps${diff.changes.length > changed ? `, ${diff.changes.length - changed} removed` : ""}; volumes in mm³):`,
+    ...diff.changes.map(changeLine),
   ].join("\n");
 }

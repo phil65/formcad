@@ -1,0 +1,107 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { type CadRecipe, init, runRecipe } from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
+
+beforeAll(async () => {
+  await init();
+});
+
+/** A 40 x 30 x 5 plate with two Ø4 holes: cheap, and with planar, cylindrical, line and circle topology. */
+const plate: CadRecipe = {
+  name: "plate",
+  params: { w: 40 },
+  steps: [
+    { op: "box", id: "b", size: ["w", 30, 5], center: [true, true, false] },
+    { op: "hole", id: "h", target: "b", face: "top", at: [[10, 5], [-10, 5]], diameter: 4 },
+  ],
+};
+
+async function session() {
+  const mcp = createMcpHandler();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const res = r?.result as { content: { text?: string }[]; isError?: boolean };
+    return { text: res.content.map((c) => c.text ?? "").join("\n"), isError: res.isError === true };
+  };
+  await call("build_recipe", { modelId: "p", recipe: plate, paramCheck: false, trace: false });
+  return { mcp, call, inspect: async (args: Record<string, unknown>) => (await call("inspect_model", { modelId: "p", ...args })).text };
+}
+
+describe("MCP inspect_model", () => {
+  test("lists faces and edges with numbers and a selector, limited, with a note on the rest", async () => {
+    const { mcp, inspect } = await session();
+    using _ = mcp;
+    const text = await inspect({ limit: 3 });
+    expect(text).toStartWith('Model "p", all outputs:\n"h": 8 faces, 18 edges\nFaces: 8 match\n');
+    expect(text).toContain('  F0 plane n=[0, 1, 0] centre [0, 15, 2.5] area 200 mm²: { "near": [0, 15, 2.5] }');
+    expect(text).toContain("  ... 5 more (narrow with near, kind, facing, atZ, radius, or raise limit)");
+    expect(text).toContain("Edges: 18 match\n  E0 line 5 mm from");
+  });
+
+  test("filters: facing, kind, atZ, radius; a face-only filter lists only faces", async () => {
+    const { mcp, inspect } = await session();
+    using _ = mcp;
+    const top = await inspect({ facing: "+z" });
+    expect(top).toContain("Faces (facing +z): 1 match\n  F");
+    expect(top).not.toContain("Edges:");
+    const holes = await inspect({ kind: "cylinder" });
+    expect(holes).toContain("Faces (kind cylinder): 2 match");
+    expect(holes).toMatch(/cylinder r=2 axis \[0, 0, -1\] through \[10, 5, [\d.]+\] area 62\.8 mm²: \{ "and": \[\{ "radius": 2 \}, \{ "near": /);
+    const rims = await inspect({ kind: "circle", atZ: 5 });
+    expect(rims).toContain("Edges (kind circle, at z = 5): 2 match");
+    expect(rims).toContain('  E');
+    expect(rims).toContain('circle r=2 around [10, 5, 5] axis [0, 0, -1]: { "and": [{ "radius": 2 }, { "near": [8, 5, 5] }] }');
+    expect(rims).not.toContain("Faces");
+    expect(await inspect({ radius: 2, faces: true, edges: true })).toContain("Edges (radius 2): 4 match");
+    expect(await inspect({ facing: "top", edges: true })).toContain("Edges: `facing` only applies to faces");
+  });
+
+  test("near sorts by distance to the face or edge itself", async () => {
+    const { mcp, inspect } = await session();
+    using _ = mcp;
+    const text = await inspect({ near: [10, 5, 5], limit: 2 });
+    expect(text).toContain("Faces: 8 match, nearest [10, 5, 5] first\n  F");
+    // in the hole's mouth: the hole's wall and the top face are 2 mm away, its rim right there
+    expect(text).toMatch(/Edges: 18 match, nearest \[10, 5, 5\] first\n {2}E\d+ circle r=2 around \[10, 5, 5\] axis \[0, 0, -1\], 2 mm away/);
+  });
+
+  test("the selectors it prints pick that face and edge in a recipe", async () => {
+    const { mcp, inspect } = await session();
+    using _ = mcp;
+    const edgeLine = (await inspect({ kind: "line", atZ: 5, near: [0, -15, 5], limit: 1 })).split("\n").find((l) => l.startsWith("  E"))!;
+    const edgeSel = JSON.parse(edgeLine.slice(edgeLine.indexOf(": {") + 2));
+    expect(edgeSel).toEqual({ near: [0, -15, 5] });
+    using res = runRecipe({
+      ...plate,
+      steps: [...plate.steps, { op: "chamfer", id: "c", target: "b", edges: edgeSel, distance: 1 }],
+      outputs: ["c"],
+    });
+    // one 40 mm edge chamfered by 1 x 1: 20 mm³ off
+    expect(res.solids.c.measure().volume).toBeCloseTo(40 * 30 * 5 - 20, 3);
+    expect(res.warnings).toEqual([]);
+  });
+
+  test("body: an output, or a step's body by its id; the params of the last build", async () => {
+    const { mcp, call, inspect } = await session();
+    using _ = mcp;
+    const box = await inspect({ body: "b", kind: "plane" });
+    expect(box).toStartWith('Model "p", body step "b":\nstep "b": 6 faces, 12 edges');
+    await call("build_recipe", { modelId: "p", paramOverrides: { w: 50 }, paramCheck: false });
+    const wide = await inspect({ facing: "+x" });
+    expect(wide).toStartWith('Model "p" at {"w":50}, all outputs:');
+    expect(wide).toContain("centre [25, 0, 2.5]");
+  });
+
+  test("errors name what exists", async () => {
+    const { mcp, call } = await session();
+    using _ = mcp;
+    expect(await call("inspect_model", { modelId: "other" })).toEqual({ isError: true, text: 'Unknown modelId "other". Stored models: p.' });
+    const body = await call("inspect_model", { modelId: "p", body: "hh" });
+    expect(body.isError).toBe(true);
+    expect(body.text).toContain('Unknown body "hh" (did you mean "h"?)');
+    const kind = await call("inspect_model", { modelId: "p", kind: "blob" });
+    expect(kind.text).toContain('Unknown kind "blob": faces are plane, planar');
+    const facing = await call("inspect_model", { modelId: "p", facing: "up" });
+    expect(facing.text).toContain("`facing` must be");
+  });
+});

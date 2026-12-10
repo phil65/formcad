@@ -333,7 +333,6 @@ describe("attach", () => {
           recipe: recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chassis.axleL[1]" }], {
             outputs: ["chassis", "w1"],
           }),
-          includeTopology: false,
         },
       },
     });

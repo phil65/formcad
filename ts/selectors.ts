@@ -244,6 +244,42 @@ export class FaceSurfaceIndex {
     return dist3(snapToSurface(f, near.point) ?? near.point, p);
   }
 
+  /**
+   * Points on face `face` for a `near` selector, best first: the face's centre moved onto its
+   * surface when it lands on the face (a plane's centre, the middle of a fillet), then a point
+   * off the centre along the face normal, then the middles of the face's triangles nearest the
+   * centre. A centre can lie off the face (a hole in a plate, a cylinder's axis), so callers
+   * check each point. Empty for a face without triangles.
+   */
+  pointsOn(face: number, max = 8): Vec3[] {
+    const list = this.#tris[face];
+    const f = this.#faces[face];
+    if (!list || list.length === 0 || !f) return [];
+    const out: Vec3[] = [];
+    const onFace = (q: Vec3 | undefined) => q !== undefined && this.distance(face, q) <= this.#margins[face] + 1e-6;
+    const centre = snapToSurface(f, f.center);
+    if (onFace(centre)) out.push(centre as Vec3);
+    if (f.normal && f.kind !== "plane") {
+      const n = norm3(f.normal);
+      const r = f.radius ?? 0;
+      const q = snapToSurface(f, [f.center[0] + n[0] * r, f.center[1] + n[1] * r, f.center[2] + n[2] * r]);
+      if (onFace(q)) out.push(q as Vec3);
+    }
+    const pos = this.#pos;
+    const mids: { p: Vec3; d: number }[] = [];
+    for (let k = 0; k < list.length; k += 3) {
+      const [a, b, c] = [list[k], list[k + 1], list[k + 2]];
+      const m: Vec3 = [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3];
+      mids.push({ p: snapToSurface(f, m) ?? m, d: dist3(m, f.center) });
+    }
+    mids.sort((x, y) => x.d - y.d);
+    for (const { p } of mids) {
+      if (out.length >= max) break;
+      out.push(p);
+    }
+    return out;
+  }
+
   /** Whether `c` lies straight across (along the triangle's normal) from its nearest mesh point. */
   #across(hit: { point: Vec3; tri: number }, c: Vec3, face: number): boolean {
     const pos = this.#pos;

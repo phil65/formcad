@@ -346,24 +346,6 @@ describe("fixes from the manual's bug list", () => {
     });
     expect(res.outputs.map((o) => o.name)).toEqual(["case", "Bearing_608", "Lid"]);
   });
-
-  test("build_recipe lists more faces on request", async () => {
-    const h = createMcpHandler();
-    const recipe = {
-      steps: [
-        { op: "box", id: "b", size: [40, 40, 5] },
-        { op: "hole", id: "h", target: "b", face: "top", at: [[5, 5], [15, 5], [25, 5], [35, 5], [5, 15], [15, 15], [25, 15], [35, 15], [5, 25], [15, 25], [25, 25], [35, 25], [5, 35], [15, 35], [25, 35], [35, 35], [10, 30], [20, 30], [30, 30], [10, 20], [20, 20], [30, 20]], diameter: 2 },
-      ],
-    };
-    const call = async (args: Record<string, unknown>) => {
-      const res = await h.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
-      return (res?.result as { content: { text?: string }[] }).content[0].text ?? "";
-    };
-    expect(await call({ recipe })).toContain("more faces (raise maxFaces to list them)");
-    const all = await call({ recipe, maxFaces: 100 });
-    expect(all).not.toContain("more faces");
-    expect(all).toContain("F27 ");
-  }, 20_000);
 });
 
 describe("regressions from the reviews", () => {

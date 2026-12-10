@@ -5,6 +5,7 @@
  * @module formcad/three
  */
 import { edgeDistance } from "./edge-distance.js";
+import { edgeNearSelector, faceNearSelector } from "./inspect.js";
 import type { EdgeInfo, FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
 /** Minimal body payload compatible with `WorkerBodyOutput` and `{ name, color, mesh }`. */
@@ -362,14 +363,7 @@ export function formatPickForAgent(pick: AgentPick): string {
   }
   const first = parts.join(", ");
   const hints: string[] = [];
-  if (face) {
-    const nearSel = `{ "near": ${fmtPoint(pick.point)} }`;
-    hints.push(
-      face.radius !== undefined
-        ? `Face selector: { "and": [{ "radius": ${fmt(face.radius)} }, ${nearSel}] }`
-        : `Face selector: ${nearSel}`,
-    );
-  }
+  if (face) hints.push(`Face selector: ${faceNearSelector(face, pick.point)}`);
   if (n && (!face || face.kind === "plane")) {
     const into = n.map((v) => -v) as [number, number, number];
     hints.push(`Hole here: "at": ${fmtPoint(pick.point)}, "direction": ${fmtPoint(into)}`);
@@ -388,9 +382,7 @@ function formatEdgePick(e: EdgeInfo, point: Vec3, where: string): string {
     e.kind === "circle" && e.radius !== undefined
       ? `circle r=${fmt(e.radius)}${e.center ? ` around ${fmtPoint(e.center)}` : ""}${e.axis ? `, axis ${fmtPoint(norm3(e.axis))}` : ""}`
       : `${e.kind}, ${fmt(e.length)} mm from ${fmtPoint(e.start)} to ${fmtPoint(e.end)}`;
-  const nearSel = `{ "near": ${fmtPoint(e.midpoint)} }`;
-  const selector =
-    e.kind === "circle" && e.radius !== undefined ? `{ "and": [{ "radius": ${fmt(e.radius)} }, ${nearSel}] }` : nearSel;
+  const selector = edgeNearSelector(e);
   return [
     `Edge at ${fmtPoint(point)}${where}: ${shape}`,
     `Edge selector (fillet, chamfer): ${selector}`,

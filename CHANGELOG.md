@@ -7,6 +7,14 @@ All notable changes to **FormCAD** are documented in this file.
 ### Changed
 
 - **Breaking:** `translate` takes `offset` (the vector to move by) instead of `by`, like the `offset` of `align`, `stack` and `attach`. A recipe with `by` gets one validation error that names the new field.
+- **Breaking:** MCP `build_recipe` no longer lists faces and edges and drops `includeTopology`, `maxFaces` and `maxEdges`: its summary gives each body's counts and one line pointing to `inspect_model`. `inspect_step` keeps its lists.
+- MCP `build_recipe` `trace` is `"auto"` by default: the full step trace on a model's first build, after that only the steps that changed (`true`: both, `false`: neither).
+
+### Added
+
+- MCP `inspect_model`: a stored model's faces and edges at its last build's params, filtered by `kind`, `facing`, `atZ` and `radius`, sorted by distance from `near`, for all outputs or one `body` (an output or a step's body), at most `limit` (20). Each row gives the numbers that identify it and a selector to copy (`{ "near": [...] }`, with the radius on round ones), checked to pick that face or edge alone. `inspectTopology()` gives the same text in TypeScript; `faceNearSelector()` and `edgeNearSelector()` the selector texts (`formatPickForAgent` uses them too and now gives radii to four places).
+- MCP `build_recipe` after a patch (or another build of a stored model): `Changed by this patch (2 of 14 steps)` and one line per step whose numbers changed, each with what it was (volume, volume change, size, min corner, solids, bodies, warnings, holes, repeat count, skipped; time only when a step got over twice as slow and took over 1 s); new and removed steps. A patch that changed nothing says so.
+- `diffStepTraces(before, after)` (engine-free, `formcad/timeline`) compares two step traces by step id; `formatStepTraceDiff()` writes the result as those lines.
 
 ## [0.22.0] - 2026-12-10
 

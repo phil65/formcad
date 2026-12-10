@@ -111,7 +111,29 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
 
 ## Finding the right edge or face
 
-1. Build up to the step before and read the summary: it lists faces (`F4 plane area=596mm² center=[9.9, 0, 20] n=[0, 0, 1]`) and edges (`E12 circle len=37.7mm mid=[-6, 0, 10] r=6mm`). The summary lists the first 24 faces and 24 edges (MCP `build_recipe`: raise `maxFaces` / `maxEdges` for more); `formcad inspect part.json --json` gives all of them with start, end, centre and axis.
+1. To pick a face or edge, ask `inspect_model` (MCP) with `near` (a point you know from the plan) or a kind filter, and `body` set to the step the selector works on (the `target` of your fillet; default all outputs). For this plate:
+
+   ```json build_recipe
+   { "modelId": "plate", "recipe": { "params": { "t": 5 }, "steps": [
+     { "op": "box", "id": "body", "size": [40, 30, "t"], "center": [true, true, false] },
+     { "op": "hole", "id": "holes", "target": "body", "face": "top", "at": [[10, 5], [-10, 5]], "diameter": 4 } ] } }
+   ```
+
+   the hole rims on top:
+
+   ```json inspect_model
+   { "modelId": "plate", "body": "holes", "kind": "circle", "atZ": 5 }
+   ```
+
+   ```text
+   Model "plate", body "holes":
+   "holes": 8 faces, 18 edges
+   Edges (kind circle, at z = 5): 2 match
+     E14 circle r=2 around [10, 5, 5] axis [0, 0, -1]: { "and": [{ "radius": 2 }, { "near": [8, 5, 5] }] }
+     E15 circle r=2 around [-10, 5, 5] axis [0, 0, -1]: { "and": [{ "radius": 2 }, { "near": [-12, 5, 5] }] }
+   ```
+
+   Each row ends with a selector to copy: a `near` point checked to pick that face or edge alone (a face's point lies on the face), with the radius for round ones. `facing: "+z"` lists planar faces by their normal, `near` sorts by distance. Outside MCP, `formcad inspect part.json --json` gives every face and edge with start, end, centre and axis.
 2. Prefer a geometric selector that names what you want (`{ and: [{ radius: 3 }, { atZ: 10 }] }`) over the index (`[12]`): the index of an edge changes whenever an earlier step changes.
 3. With formcad's preview renderer, `labelFaces` prints `F0`, `F1` ... on the faces.
 

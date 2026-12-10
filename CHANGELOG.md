@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-10
+
 ### Added
 
 - `OutlineStep.repeatCount` (and so each timeline row): a step's `repeat` count at the given param values, so a host shows `×5` before the build lands.

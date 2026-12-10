@@ -54,10 +54,18 @@ import {
   stackAlignOptions,
 } from "./solid.js";
 import { summarizeScene } from "./summary.js";
-import { assertValidRecipe, parseAnchorRef } from "./schema.js";
+import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { checkSides, checkTitle, evaluateCheck, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
-import { evalNumber, expressionNames, resolveParams } from "./expr.js";
+import {
+  describeRepeat,
+  describeWhen,
+  evalNumber,
+  expressionNames,
+  repeatBindings,
+  repeatCount,
+  resolveParams,
+} from "./expr.js";
 import { edgeDistance } from "./edge-distance.js";
 import { planeFromOriginNormal } from "./workplane.js";
 import type {
@@ -866,6 +874,23 @@ export interface StepExpect {
 export interface RecipeStepCommon {
   /** What the step's body should measure; checked on every build. */
   expect?: StepExpect;
+  /**
+   * Build the step only when this is true (not 0). Skipped, a step with a `target` passes it
+   * through under its own id; one that makes a body is absent (it drops out of lists, and a step
+   * that needs it is absent too).
+   */
+  when?: NumExpr;
+  /**
+   * Run the step this many times (rounded down, at most 128), with `$i`, `$n` and `$t` in its
+   * expressions: copies of a body, or a change applied again to its own result.
+   */
+  repeat?: NumExpr;
+}
+
+/** The field of the steps whose `repeat` makes copies of a body. */
+export interface RepeatCopies {
+  /** With `repeat`: keep the copies as separate parts (a group of instances) instead of joining them. */
+  separate?: boolean;
 }
 
 /** Adds the common fields to each operation's step type, as one plain object type per op. */
@@ -875,22 +900,22 @@ export type WithStepCommon<S> = S extends unknown
 
 /** One operation of a recipe; `op` names it. */
 export type RecipeStep = WithStepCommon<
-  | {
+  | ({
       op: "box";
       id: string;
       size: Vec3Expr;
       origin?: Vec3Expr;
       center?: boolean | readonly [boolean, boolean, boolean];
-    }
-  | {
+    } & RepeatCopies)
+  | ({
       op: "cylinder";
       id: string;
       radius: NumExpr;
       height: NumExpr;
       origin?: Vec3Expr;
       center?: boolean;
-    }
-  | {
+    } & RepeatCopies)
+  | ({
       op: "cone";
       id: string;
       baseRadius: NumExpr;
@@ -898,34 +923,34 @@ export type RecipeStep = WithStepCommon<
       height: NumExpr;
       origin?: Vec3Expr;
       center?: boolean;
-    }
-  | { op: "sphere"; id: string; radius: NumExpr; center?: Vec3Expr }
-  | { op: "torus"; id: string; majorRadius: NumExpr; minorRadius: NumExpr; center?: Vec3Expr }
-  | {
+    } & RepeatCopies)
+  | ({ op: "sphere"; id: string; radius: NumExpr; center?: Vec3Expr } & RepeatCopies)
+  | ({ op: "torus"; id: string; majorRadius: NumExpr; minorRadius: NumExpr; center?: Vec3Expr } & RepeatCopies)
+  | ({
       op: "extrude";
       id: string;
       profile: RecipeProfileSpec;
       /** Required unless `options` gives `start` and `end`. */
       distance?: NumExpr;
       options?: { start?: NumExpr; end?: NumExpr; symmetric?: boolean; draftDeg?: NumExpr };
-    }
-  | {
+    } & RepeatCopies)
+  | ({
       op: "revolve";
       id: string;
       profile: RecipeProfileSpec;
       axis: Vec3Expr;
       angleDeg?: NumExpr;
       origin?: Vec3Expr;
-    }
-  | {
+    } & RepeatCopies)
+  | ({
       op: "sweep";
       id: string;
       profile: RecipeProfileSpec;
       path: Curve3Spec[];
       options?: SweepOptions;
-    }
-  | { op: "loft"; id: string; sections: RecipeProfileSpec[]; degree?: number }
-  | {
+    } & RepeatCopies)
+  | ({ op: "loft"; id: string; sections: RecipeProfileSpec[]; degree?: number } & RepeatCopies)
+  | ({
       op: "screwSweep";
       id: string;
       profile: RecipeProfileSpec;
@@ -934,7 +959,7 @@ export type RecipeStep = WithStepCommon<
       origin?: Vec3Expr;
       axis?: Vec3Expr;
       tolerance?: number;
-    }
+    } & RepeatCopies)
   | { op: "union"; id: string; bodies: string[] }
   | { op: "subtract"; id: string; target: string; tool: string | string[] }
   | { op: "intersect"; id: string; a: string; b: string }
@@ -1061,7 +1086,7 @@ export type RecipeStep = WithStepCommon<
       /** As for `patternLinear`: `true` keeps the copies as separate parts, `false` merges them. */
       separate?: boolean;
     }
-  | {
+  | ({
       op: "part";
       id: string;
       kind:
@@ -1098,8 +1123,8 @@ export type RecipeStep = WithStepCommon<
       centerBore?: NumExpr;
       tipFlat?: NumExpr;
       baseFlange?: { diameter: NumExpr; height: NumExpr };
-    }
-  | {
+    } & RepeatCopies)
+  | ({
       op: "text";
       id: string;
       text: string;
@@ -1109,7 +1134,7 @@ export type RecipeStep = WithStepCommon<
       spacing?: NumExpr;
       align?: "left" | "center" | "right";
       plane?: RecipePlaneSpec;
-    }
+    } & RepeatCopies)
   | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string }
   | {
       op: "group";
@@ -1119,7 +1144,7 @@ export type RecipeStep = WithStepCommon<
       /** The group's name in exports and the output tree (default its id). */
       name?: string;
     }
-  | {
+  | ({
       op: "use";
       id: string;
       /** Name of a component in the recipe's `components`. */
@@ -1128,7 +1153,7 @@ export type RecipeStep = WithStepCommon<
       params?: Record<string, NumExpr>;
       /** The part's name in exports and the output tree (default the component's name). */
       name?: string;
-    }
+    } & RepeatCopies)
   | {
       op: "attach";
       id: string;
@@ -1389,6 +1414,27 @@ export interface StepTraceEntry {
   holes?: TraceHole[];
   /** For a step whose result is a group: its number of bodies (volume, bounds and solids are over all of them). */
   bodies?: number;
+  /** For a step with `repeat`: how many copies (or passes) it made. */
+  repeat?: number;
+  /**
+   * For a step the build left out: why (`when: withLid = 0`, `"lid" is absent (step "lid", when:
+   * withLid = 0)`). Volume, bounds and solids are then those of the target it passed through.
+   */
+  skipped?: string;
+  /** A skipped step with no body (it makes one, or needs an absent one): volume, bounds and solids are 0. */
+  absent?: boolean;
+}
+
+/** A step a build left out: its `when` was false, its `repeat` below 1, or a step it needs was left out. */
+export interface SkippedStep {
+  id: string;
+  /** Why: `when: withLid = 0`, or `"lid" is absent (step "lid", when: withLid = 0)`. */
+  reason: string;
+  /**
+   * `true`: it has no body (it makes one, or needs one that is absent) and drops out of lists,
+   * outputs and checks; `false`: it passed its target through unchanged under its own id.
+   */
+  absent: boolean;
 }
 
 /** A group a step made (`RecipeResult.groups`): its bodies where they sit, and its tree. */
@@ -1427,6 +1473,8 @@ export interface RecipeResult {
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
   stepTrace?: StepTraceEntry[];
+  /** The steps this build left out (`when`, `repeat`), in step order. */
+  skipped: SkippedStep[];
   /** The scene summary, with the warnings at the end. */
   summary: string;
   cacheStats: RecipeCacheStats;
@@ -1722,9 +1770,11 @@ function computeStepCacheKey(
   params: Record<string, number>,
   stepKeys: Record<string, string>,
   assets?: Readonly<Record<string, string>>,
+  count?: number,
 ): string {
-  // `expect` only checks the body, so it is not part of the key (editing it rebuilds nothing)
-  const { expect: _expect, ...geometry } = step;
+  // `expect` only checks the body, so it is not part of the key (editing it rebuilds nothing).
+  // A built step's `when` was true, whatever it reads; its `repeat` counts as the number it gave
+  const { expect: _expect, when: _when, repeat: _repeat, ...geometry } = step;
   const usedParams: Record<string, number> = {};
   collectUsedParams(geometry, params, usedParams);
   const deps = stepDependencies(step).map((id) => [id, stepKeys[id] ?? id]);
@@ -1740,7 +1790,7 @@ function computeStepCacheKey(
   }
   // Digest, not the JSON itself: a key embeds its dependencies' keys, so raw JSON keys would
   // grow (and re-escape) with every chained step, doubling per step and exhausting memory.
-  return digestKey(JSON.stringify({ step: geometry, usedParams, deps, assetDigest }));
+  return digestKey(JSON.stringify({ step: geometry, usedParams, deps, assetDigest, count }));
 }
 
 /** cyrb53, run twice with different seeds: a 106-bit hex digest, collisions negligible. */
@@ -2235,10 +2285,13 @@ function runChecks(
   checks: readonly RecipeCheck[] | undefined,
   params: Record<string, number>,
   bodiesOf: (id: string) => Solid[],
+  isAbsent: (id: string) => boolean,
 ): RecipeWarning[] {
   const out: RecipeWarning[] = [];
   (checks ?? []).forEach((check, i) => {
     const { kind, sides } = checkSides(check);
+    // A part switched off by `when` has nothing to measure: the check doesn't apply
+    if (isAbsent(sides[0]) || isAbsent(sides[1])) return;
     const range = check as { min?: NumExpr; max?: NumExpr };
     const min = kind === "clearance" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
     const max = kind === "clearance" && range.max !== undefined ? evalNumber(range.max, params) : undefined;
@@ -2326,6 +2379,8 @@ function* evaluateRecipe(
   let stepWarnings: string[] = [];
   /** The holes the current step drilled (a `hole` step), for the trace. */
   let stepHoles: TraceHole[] | undefined;
+  /** How many copies (or passes) the current step made, when it has `repeat`. */
+  let stepCount: number | undefined;
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
   /** The groups built so far, by step id (`group` steps, moved or patterned groups). */
   const groups: Record<string, AsmGroup> = {};
@@ -2375,6 +2430,7 @@ function* evaluateRecipe(
         warnings: [...inner.map((w) => w.message), ...stepWarnings],
         ...(stepHoles ? { holes: stepHoles } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
+        ...(stepCount !== undefined ? { repeat: stepCount } : {}),
       });
     }
   };
@@ -2554,81 +2610,948 @@ function* evaluateRecipe(
     }
   };
 
+  /**
+   * Builds one body step at the param values `p` (a repeated step's copy has `$i`, `$n`, `$t`
+   * among them), reading its inputs through `input` (a repeated change reads its own result).
+   */
+  const buildBody = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): Solid => {
+    let result: Solid;
+    switch (step.op) {
+      case "box": {
+        const [dx, dy, dz] = evalVec3(step.size, p);
+        result = Solid.box(dx, dy, dz, {
+          center: step.center,
+          origin: step.origin ? evalVec3(step.origin, p) : undefined,
+        });
+        break;
+      }
+      case "cylinder": {
+        result = Solid.cylinder(
+          evalNumber(step.radius, p),
+          evalNumber(step.height, p),
+          {
+            center: step.center,
+            origin: step.origin ? evalVec3(step.origin, p) : undefined,
+          },
+        );
+        break;
+      }
+      case "cone": {
+        result = Solid.cone(
+          evalNumber(step.baseRadius, p),
+          evalNumber(step.topRadius, p),
+          evalNumber(step.height, p),
+          {
+            center: step.center,
+            origin: step.origin ? evalVec3(step.origin, p) : undefined,
+          },
+        );
+        break;
+      }
+      case "sphere": {
+        result = Solid.sphere(
+          evalNumber(step.radius, p),
+          step.center ? evalVec3(step.center, p) : undefined,
+        );
+        break;
+      }
+      case "torus": {
+        result = Solid.torus(
+          evalNumber(step.majorRadius, p),
+          evalNumber(step.minorRadius, p),
+          step.center ? evalVec3(step.center, p) : undefined,
+        );
+        break;
+      }
+      case "extrude": {
+        const o = step.options ?? {};
+        const start = o.start !== undefined ? evalNumber(o.start, p) : undefined;
+        const end = o.end !== undefined ? evalNumber(o.end, p) : undefined;
+        if (step.distance === undefined && (start === undefined || end === undefined)) {
+          throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
+        }
+        result = Solid.extrude(
+          resolveProfile(step.profile, p),
+          step.distance !== undefined ? evalNumber(step.distance, p) : (end as number) - (start as number),
+          {
+            start,
+            end,
+            symmetric: o.symmetric,
+            draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, p) : undefined,
+          },
+        );
+        break;
+      }
+      case "revolve": {
+        result = Solid.revolve(
+          resolveProfile(step.profile, p),
+          evalVec3(step.axis, p),
+          step.angleDeg !== undefined ? evalNumber(step.angleDeg, p) : 360,
+          step.origin ? evalVec3(step.origin, p) : undefined,
+        );
+        break;
+      }
+      case "sweep": {
+        const profile = resolveProfile(step.profile, p);
+        if (step.options?.frame === "translate") checkTranslateSweep(profile.plane ?? "XY", step.path);
+        try {
+          result = Solid.sweep(profile, step.path, step.options);
+        } catch (err) {
+          // The kernel says what failed; say what to change
+          const frame = step.options?.frame ?? "follow";
+          const hint =
+            frame === "upright"
+              ? "frame \"upright\" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame \"follow\"."
+              : frame === "translate"
+                ? "frame \"translate\" keeps the profile's orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame \"follow\"."
+                : "With frame \"follow\": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile's plane must cross the path, not contain its direction.";
+          if (err instanceof GeometryError) {
+            throw new GeometryError(err.message, { op: "sweep", hint: err.hint ?? hint });
+          }
+          throw err;
+        }
+        break;
+      }
+      case "loft": {
+        result = Solid.loft(
+          step.sections.map((s) => resolveProfile(s, p)),
+          step.degree,
+        );
+        break;
+      }
+      case "screwSweep": {
+        result = Solid.screwSweep(
+          resolveProfile(step.profile, p),
+          evalNumber(step.pitch, p),
+          evalNumber(step.turns, p),
+          {
+            origin: step.origin ? evalVec3(step.origin, p) : undefined,
+            axis: step.axis ? evalVec3(step.axis, p) : undefined,
+            tolerance: step.tolerance,
+          },
+        );
+        break;
+      }
+      case "union": {
+        result = Solid.unionAll(step.bodies.map((id) => input(id)));
+        break;
+      }
+      case "subtract": {
+        const target = input(step.target);
+        const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
+        let acc = target.clone();
+        try {
+          for (const tid of tools) {
+            const next = acc.subtract(input(tid));
+            acc.dispose();
+            acc = next;
+          }
+          result = acc;
+        } catch (err) {
+          acc.dispose();
+          throw err;
+        }
+        break;
+      }
+      case "intersect": {
+        result = input(step.a).intersect(input(step.b));
+        break;
+      }
+      case "fillet": {
+        const target = input(step.target);
+        const edges = resolveEdgeSpec(target.topology(), step.edges, p, target).resolve();
+        result = target.fillet(edges, evalNumber(step.radius, p), {
+          followTangent: step.followTangent,
+        });
+        break;
+      }
+      case "chamfer": {
+        const target = input(step.target);
+        const topo = target.topology();
+        const edges = resolveEdgeSpec(topo, step.edges, p, target).resolve();
+        const d1 = evalNumber(step.distance, p);
+        if (step.distance2 !== undefined || step.angleDeg !== undefined) {
+          const alongFaces =
+            step.alongFaces !== undefined
+              ? resolveFaceSpec(topo, step.alongFaces, p, target).resolve()
+              : undefined;
+          result = target.chamferAsymmetric(
+            edges,
+            d1,
+            step.angleDeg !== undefined
+              ? evalNumber(step.angleDeg, p)
+              : evalNumber(step.distance2!, p),
+            {
+              mode: step.angleDeg !== undefined ? "angle" : "distance",
+              alongFaces,
+            },
+          );
+        } else {
+          result = target.chamfer(edges, d1, { followTangent: step.followTangent });
+        }
+        break;
+      }
+      case "split": {
+        const target = input(step.target);
+        result = target.splitKeep(
+          evalVec3(step.origin, p),
+          evalVec3(step.normal, p),
+          step.keep,
+        );
+        break;
+      }
+      case "hole": {
+        const target = input(step.target);
+        const rawAt = step.at;
+        const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
+        let points: Vec3[];
+        let dir: Vec3 | undefined;
+        if (step.face !== undefined) {
+          // On a face: `at` is 2D on it, the drill goes into the material
+          if (step.direction !== undefined) {
+            throw new ValidationError("hole: with `face` the direction is into the face; leave out `direction`", { op: "hole" });
+          }
+          const frame = faceFrame(target, step.face, p, "hole");
+          points = rawPoints.map((pt) => {
+            if (pt.length !== 2) {
+              throw new ValidationError("hole: with `face`, `at` takes 2D points [u, v] on the face", { op: "hole" });
+            }
+            return onFrame(frame, evalVec2(pt as Vec2Expr, p));
+          });
+          dir = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
+        } else {
+          points = rawPoints.map((pt) => {
+            if (pt.length !== 3) {
+              throw new ValidationError("hole: `at` takes 3D world points [x, y, z] (2D points need `face`)", { op: "hole" });
+            }
+            return evalVec3(pt as Vec3Expr, p);
+          });
+          dir = step.direction ? evalVec3(step.direction, p) : undefined;
+        }
+        const diameter =
+          step.diameter !== undefined ? evalNumber(step.diameter, p) : undefined;
+        const depth = step.depth !== undefined ? evalNumber(step.depth, p) : undefined;
+        const counterbore =
+          typeof step.counterbore === "object"
+            ? {
+                diameter: evalNumber(step.counterbore.diameter, p),
+                depth: evalNumber(step.counterbore.depth, p),
+              }
+            : step.counterbore;
+        const countersink =
+          typeof step.countersink === "object"
+            ? {
+                diameter: evalNumber(step.countersink.diameter, p),
+                angleDeg:
+                  step.countersink.angleDeg !== undefined
+                    ? evalNumber(step.countersink.angleDeg, p)
+                    : undefined,
+              }
+            : step.countersink;
+        let acc = target.clone();
+        try {
+          const d = unit(dir ?? [0, 0, -1]);
+          // The hole's radius, to tell a hole started in the air from one enlarging a bore
+          const holeRadius =
+            (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
+          // A through hole (no depth) cuts everything along its axis: tessellate once to find
+          // the walls it passes, so drilling one wall of a hollow part through both is seen
+          const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
+          const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
+          stepHoles = [...(stepHoles ?? []), ...points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) }))];
+          for (const pt of points) {
+            const next = acc.hole({
+              at: pt,
+              direction: dir,
+              diameter,
+              size: step.size,
+              fit: step.fit,
+              depth,
+              counterbore,
+              countersink,
+            });
+            acc.dispose();
+            acc = next;
+            const where = `[${pt.map(round2).join(", ")}]`;
+            const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
+            const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
+            const drillsAway = ahead === "outside" && behind === "inside";
+            if (drillsAway) {
+              // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
+              stepWarnings.push(
+                `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
+              );
+            } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
+              stepWarnings.push(
+                `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
+              );
+            }
+            if (mesh && !drillsAway) {
+              const walls = wallsAlong(target, mesh, pt, d);
+              if (walls.length > 1) stepWarnings.push(throughWallsWarning(`the through hole at ${where}`, walls));
+            }
+          }
+          // One volume check for the whole step (per hole it would cost a measure each)
+          const before = target.measure().volume;
+          if (Math.abs(before - acc.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
+            stepWarnings.push(
+              "the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)",
+            );
+          }
+          result = acc;
+        } catch (err) {
+          acc.dispose();
+          throw err;
+        }
+        break;
+      }
+      case "boss": {
+        // A profile on a face, extruded outward and joined (starting just inside the face)
+        const target = input(step.target);
+        const frame = faceFrame(target, step.face, p, "boss");
+        const height = evalNumber(step.height, p);
+        if (height <= 0) throw new ValidationError(`boss: height must be > 0 (got ${height})`, { op: "boss" });
+        const feature = Solid.extrude(
+          {
+            plane: { origin: frame.origin, x: frame.x, y: frame.y },
+            outer: resolveLoop(step.outer, p),
+            holes: step.holes?.map((h) => resolveLoop(h, p)),
+          },
+          height,
+          { start: -0.05, end: height },
+        );
+        try {
+          result = target.union(feature);
+        } finally {
+          feature.dispose();
+        }
+        break;
+      }
+      case "pocket": {
+        // A profile on a face, cut into the material (from just outside the face)
+        const target = input(step.target);
+        const frame = faceFrame(target, step.face, p, "pocket");
+        let depth: number;
+        if (step.depth !== undefined) {
+          depth = evalNumber(step.depth, p);
+          if (depth <= 0) throw new ValidationError(`pocket: depth must be > 0 (got ${depth})`, { op: "pocket" });
+        } else {
+          const size = target.measure().bounds.size;
+          depth = Math.hypot(size[0], size[1], size[2]) + 10;
+        }
+        const tool = Solid.extrude(
+          {
+            plane: { origin: frame.origin, x: frame.x, y: frame.y },
+            outer: resolveLoop(step.outer, p),
+            holes: step.holes?.map((h) => resolveLoop(h, p)),
+          },
+          -(depth + 0.5),
+          { start: -depth, end: 0.5 },
+        );
+        try {
+          if (step.depth === undefined) {
+            // Through everything behind the face: in a hollow part also the far wall
+            const probe = pocketProbePoint(tool, frame);
+            if (probe) {
+              const into: Vec3 = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
+              const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, probe), into);
+              if (walls.length > 1) {
+                stepWarnings.push(
+                  throughWallsWarning(`the pocket without depth (probed at [${round2(probe[0])}, ${round2(probe[1])}] on the face)`, walls),
+                );
+              }
+            }
+          }
+          result = target.subtract(tool);
+        } finally {
+          tool.dispose();
+        }
+        break;
+      }
+      case "shell": {
+        const target = input(step.target);
+        const faces = resolveFaceSpec(target.topology(), step.openFaces, p, target).resolve();
+        // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
+        if (faces.length === 0 && !(Array.isArray(step.openFaces) && step.openFaces.length === 0)) {
+          throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
+            op: "shell",
+            hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
+          });
+        }
+        result = target.shell(faces, evalNumber(step.thickness, p));
+        break;
+      }
+      case "offsetFaces": {
+        const target = input(step.target);
+        const faces = resolveFaceSpec(target.topology(), step.faces, p, target).resolve();
+        result = target.offsetFaces(faces, evalNumber(step.distance, p));
+        break;
+      }
+      case "offsetSolid": {
+        const target = input(step.target);
+        result = target.offsetSolid(evalNumber(step.distance, p), step.round ?? true);
+        break;
+      }
+      case "draft": {
+        const target = input(step.target);
+        const faces = resolveFaceSpec(target.topology(), step.faces, p, target).resolve();
+        result = target.draft(faces, evalNumber(step.angleDeg, p), {
+          neutralOrigin: step.neutralOrigin ? evalVec3(step.neutralOrigin, p) : undefined,
+          neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, p) : undefined,
+          pull: step.pull ? evalVec3(step.pull, p) : undefined,
+        });
+        break;
+      }
+      case "translate": {
+        const [dx, dy, dz] = evalVec3(step.by, p);
+        result = input(step.target).translate(dx, dy, dz);
+        break;
+      }
+      case "rotate": {
+        result = input(step.target).rotate(
+          evalVec3(step.axis, p),
+          evalNumber(step.angleDeg, p),
+          step.origin ? evalVec3(step.origin, p) : undefined,
+        );
+        break;
+      }
+      case "scale": {
+        result = input(step.target).scale(
+          evalNumber(step.factor, p),
+          step.center ? evalVec3(step.center, p) : undefined,
+        );
+        break;
+      }
+      case "mirror": {
+        const original = input(step.target);
+        const image = original.mirror(
+          evalVec3(step.normal, p),
+          step.origin ? evalVec3(step.origin, p) : undefined,
+        );
+        if (step.keepOriginal) {
+          try {
+            result = original.union(image);
+          } finally {
+            image.dispose();
+          }
+        } else {
+          result = image;
+        }
+        break;
+      }
+      case "align": {
+        // Against a body or a group's bounds (a body against a body: `Solid.alignTo`)
+        const target = input(step.target);
+        const d = alignOffset(target.measure().bounds, boundsOf(step.to, step.id), alignOptions(step, p));
+        result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
+        break;
+      }
+      case "stack": {
+        const target = input(step.target);
+        const d = alignOffset(
+          target.measure().bounds,
+          boundsOf(step.on, step.id),
+          stackAlignOptions(step.side, {
+            offset: step.offset !== undefined ? evalNumber(step.offset, p) : undefined,
+            align: step.align,
+          }),
+        );
+        result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
+        break;
+      }
+      case "patternLinear": {
+        const base = patternBase(step.target, step.id);
+        try {
+          result = base.solid.patternLinear(evalNumber(step.count, p), evalVec3(step.step, p), {
+            count2: step.count2 !== undefined ? evalNumber(step.count2, p) : undefined,
+            step2: step.step2 ? evalVec3(step.step2, p) : undefined,
+          });
+        } finally {
+          if (base.temporary) base.solid.dispose();
+        }
+        break;
+      }
+      case "patternCircular": {
+        const base = patternBase(step.target, step.id);
+        try {
+          const { count, axis, origin, angleDeg } = circularPattern(step, p);
+          result = base.solid.patternCircular(count, { axis, origin, angleDeg });
+        } finally {
+          if (base.temporary) base.solid.dispose();
+        }
+        break;
+      }
+      case "group":
+      case "attach":
+      case "use":
+        throw new Error("unreachable: group steps are built by buildGroupStep, `use` on its own");
+      case "part": {
+        switch (step.kind) {
+          case "heatSetBoss":
+            result = heatSetBoss({
+              size: (step.size ?? "M3") as HeatSetSize,
+              height: step.height !== undefined ? evalNumber(step.height, p) : 8,
+              outerDiameter:
+                step.outerDiameter !== undefined ? evalNumber(step.outerDiameter, p) : undefined,
+              holeDepth: step.holeDepth !== undefined ? evalNumber(step.holeDepth, p) : undefined,
+              baseFlange: step.baseFlange
+                ? {
+                    diameter: evalNumber(step.baseFlange.diameter, p),
+                    height: evalNumber(step.baseFlange.height, p),
+                  }
+                : undefined,
+            });
+            break;
+          case "hexNutTrap":
+            result = hexNutTrap({
+              size: (step.size ?? "M3") as MetricSize,
+              depth: step.depth !== undefined ? evalNumber(step.depth, p) : undefined,
+              clearance: step.clearance !== undefined ? evalNumber(step.clearance, p) : undefined,
+              slotLength: step.slotLength !== undefined ? evalNumber(step.slotLength, p) : undefined,
+              slotDirection: step.slotDirection,
+              throughHoleDepth:
+                step.throughHoleDepth !== undefined
+                  ? evalNumber(step.throughHoleDepth, p)
+                  : undefined,
+            });
+            break;
+          case "bearing":
+            result = bearing({
+              designation: (step.designation ?? "608") as BearingDesignation,
+              mode: step.mode === "pocket" ? "pocket" : "solid",
+              clearance: step.clearance !== undefined ? evalNumber(step.clearance, p) : undefined,
+              shoulder: step.shoulder !== undefined ? evalNumber(step.shoulder, p) : undefined,
+              throughBoreDepth:
+                step.throughBoreDepth !== undefined
+                  ? evalNumber(step.throughBoreDepth, p)
+                  : undefined,
+            });
+            break;
+          case "stepperMount":
+            result = stepperMountPlate({
+              size: (step.size ?? "NEMA17") as NemaSize,
+              thickness: step.thickness !== undefined ? evalNumber(step.thickness, p) : undefined,
+              plateSize: step.plateSize !== undefined ? evalNumber(step.plateSize, p) : undefined,
+              cornerRadius:
+                step.cornerRadius !== undefined ? evalNumber(step.cornerRadius, p) : undefined,
+              mode: step.mode === "cutout" ? "cutout" : "plate",
+            });
+            break;
+          case "extrusion2020":
+            result = extrusion2020({
+              length: step.length !== undefined ? evalNumber(step.length, p) : 100,
+              profile: step.profile,
+              slotWidth: step.slotWidth !== undefined ? evalNumber(step.slotWidth, p) : undefined,
+              centerBore: step.centerBore !== undefined ? evalNumber(step.centerBore, p) : undefined,
+            });
+            break;
+          case "gussetRib":
+            result = gussetRib({
+              width: step.width !== undefined ? evalNumber(step.width, p) : 15,
+              height: step.height !== undefined ? evalNumber(step.height, p) : 15,
+              thickness: step.thickness !== undefined ? evalNumber(step.thickness, p) : 4,
+              tipFlat: step.tipFlat !== undefined ? evalNumber(step.tipFlat, p) : undefined,
+            });
+            break;
+        }
+        break;
+      }
+      case "text": {
+        result = engraveText({
+          text: step.text,
+          height: step.height !== undefined ? evalNumber(step.height, p) : undefined,
+          depth: step.depth !== undefined ? evalNumber(step.depth, p) : undefined,
+          stroke: step.stroke !== undefined ? evalNumber(step.stroke, p) : undefined,
+          spacing: step.spacing !== undefined ? evalNumber(step.spacing, p) : undefined,
+          align: step.align,
+          plane: step.plane ? resolvePlane(step.plane, p) : undefined,
+        });
+        break;
+      }
+      case "style": {
+        let cur = input(step.target).clone();
+        try {
+          if (step.name !== undefined) {
+            const next = cur.withName(step.name);
+            cur.dispose();
+            cur = next;
+          }
+          if (step.color !== undefined) {
+            const next = cur.withColor(step.color);
+            cur.dispose();
+            cur = next;
+          }
+          result = cur;
+        } catch (err) {
+          cur.dispose();
+          throw err;
+        }
+        break;
+      }
+      case "importStep": {
+        const stepText = resolveStepAssetText(step, opts.assets);
+        const imported = importStep(stepText);
+        try {
+          if (imported.length === 0) {
+            throw new ValidationError("importStep: STEP file contained 0 solids", {
+              op: "importStep",
+              stepId: step.id,
+            });
+          }
+          if (step.combine) {
+            result = Solid.unionAll(imported);
+          } else if (step.bodyName !== undefined) {
+            const want = step.bodyName.toLowerCase();
+            const found = imported.find((s) => s.name.toLowerCase() === want);
+            if (!found) {
+              throw new ValidationError(
+                `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
+                { op: "importStep", stepId: step.id },
+              );
+            }
+            result = found.clone();
+          } else {
+            const idx = step.bodyIndex ?? 0;
+            if (idx < 0 || idx >= imported.length) {
+              throw new ValidationError(
+                `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
+                { op: "importStep", stepId: step.id },
+              );
+            }
+            result = imported[idx].clone();
+          }
+        } finally {
+          for (const s of imported) s.dispose();
+        }
+        break;
+      }
+    }
+    return result;
+  };
+
+  /** Steps left out of this build, by id: the step whose `when` (or `repeat`) started it, and why. */
+  const absent = new Map<string, string>();
+  const skipped: SkippedStep[] = [];
+  const isAbsent = (id: string) => absent.has(id);
+
+  type Plan =
+    | { kind: "build"; step: RecipeStep; count?: number }
+    | { kind: "pass"; target: string; reason: string }
+    | { kind: "absent"; reason: string; cause: string };
+
+  /**
+   * What the build does with a step: its own `when` (then `repeat`) first, then what it reads. A
+   * skipped step with a `target` passes it through; one without, or one that needs an absent
+   * step, is absent. Lists (`union` bodies, `group` members, `subtract` tools) drop the absent.
+   */
+  const planStep = (step: RecipeStep): Plan => {
+    const target = "target" in step && typeof step.target === "string" ? step.target : undefined;
+    let ownSkip: string | undefined;
+    let count: number | undefined;
+    if (step.when !== undefined) {
+      const v = evalNumber(step.when, params);
+      if (v === 0) ownSkip = describeWhen(step.when, params, v);
+    }
+    if (ownSkip === undefined && step.repeat !== undefined) {
+      const raw = evalNumber(step.repeat, params);
+      count = repeatCount(raw);
+      if (count > REPEAT_MAX) {
+        throw new ValidationError(`repeat ${round2(raw)} is above the cap of ${REPEAT_MAX} copies`, {
+          op: step.op,
+          hint: "Uniform copies are a pattern (patternLinear, patternCircular); or check the expression.",
+        });
+      }
+      if (count < 1) ownSkip = describeRepeat(step.repeat, params, count);
+      const refusal = repeatRefusal(step.op);
+      if (refusal) throw new ValidationError(`${step.op} takes no \`repeat\`: ${refusal}`, { op: step.op });
+    }
+    if (ownSkip !== undefined) {
+      if (target !== undefined && !absent.has(target)) return { kind: "pass", target, reason: ownSkip };
+      return { kind: "absent", reason: ownSkip, cause: `step "${step.id}", ${ownSkip}` };
+    }
+    const needed = [target, ...(step.op === "intersect" ? [step.a, step.b] : [])];
+    if (step.op === "align") needed.push(step.to);
+    if (step.op === "stack") needed.push(step.on);
+    if (step.op === "attach") needed.push(parseAnchorRef(step.to)?.part);
+    for (const id of needed) {
+      const cause = id !== undefined ? absent.get(id) : undefined;
+      if (cause !== undefined) return { kind: "absent", reason: `"${id}" is absent (${cause})`, cause };
+    }
+    const present = (ids: readonly string[]) => ids.filter((id) => !absent.has(id));
+    const firstCause = (ids: readonly string[]) => absent.get(ids.find((id) => absent.has(id)) as string) as string;
+    if (step.op === "union" || step.op === "group") {
+      const list = step.op === "union" ? step.bodies : step.members;
+      const left = present(list);
+      if (left.length === 0) return { kind: "absent", reason: `all its ${step.op === "union" ? "bodies" : "members"} are absent (${firstCause(list)})`, cause: firstCause(list) };
+      if (left.length < list.length) return { kind: "build", step: step.op === "union" ? { ...step, bodies: left } : { ...step, members: left } };
+    }
+    if (step.op === "subtract") {
+      const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
+      const left = present(tools);
+      if (left.length === 0) return { kind: "pass", target: step.target, reason: `its tools are absent (${firstCause(tools)})` };
+      if (left.length < tools.length) return { kind: "build", step: { ...step, tool: left } };
+    }
+    return { kind: "build", step, count };
+  };
+
+  const zeroBounds = (): BoundsInfo => ({ min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] });
+
+  /** Records a skipped step: in `skipped` and, without its warnings or `expect`, in the trace. */
+  const finishSkipped = (step: RecipeStep, reason: string, passed: boolean, started: number) => {
+    selectorNotes = undefined;
+    skipped.push({ id: step.id, reason, absent: !passed });
+    if (!trace) return;
+    const m = passed ? measureOf(step.id) : undefined;
+    trace.push({
+      id: step.id,
+      op: step.op,
+      deps: stepDependencies(step),
+      durationMs: now() - started,
+      cached: false,
+      volume: m?.volume ?? 0,
+      bounds: m?.bounds ?? zeroBounds(),
+      solidCount: m?.solidCount ?? 0,
+      warnings: [],
+      ...(passed && isGroup(step.id) ? { bodies: asmSolids(groups[step.id]).length } : {}),
+      skipped: reason,
+      ...(passed ? {} : { absent: true }),
+    });
+  };
+
+  /** A skipped step with a target: the target under the step's id (a group stays a group, a part a part). */
+  const passThrough = (step: RecipeStep, target: string, reason: string, started: number) => {
+    if (isGroup(target)) groups[step.id] = { ...groups[target], id: step.id };
+    else solids[step.id] = getSolid(target, step.id);
+    if (cache) stepKeys[step.id] = stepKeys[target] ?? target;
+    finishSkipped(step, reason, true, started);
+  };
+
+  /** The body named after its step when it has no name of its own. */
+  const named = (s: Solid, id: string): Solid => {
+    if (s.name) return s;
+    try {
+      return s.withName(id);
+    } finally {
+      s.dispose();
+    }
+  };
+
+  /** Marks the warnings from `from` on as those of one copy or pass of a repeated step. */
+  const prefixWarnings = (from: number, label: string) => {
+    for (let k = from; k < stepWarnings.length; k++) stepWarnings[k] = `${label}: ${stepWarnings[k]}`;
+  };
+
+  /** Copy `i` of `n` of a repeated step that makes a body. */
+  const buildCopy = (step: RecipeStep, i: number, n: number): Solid => {
+    const from = stepWarnings.length;
+    const get = (id: string) => getSolid(id, step.id);
+    const solid = named(buildBody(step, repeatBindings(params, i, n), get), step.id);
+    if (n > 1) prefixWarnings(from, `copy ${i + 1} of ${n}`);
+    return solid;
+  };
+
+  /**
+   * A repeated step as one body: its copies joined, or (a step with a `target`) the change applied
+   * `n` times in a row, each pass to the result of the one before.
+   */
+  const buildRepeated = (step: RecipeStep, n: number): Solid => {
+    if (COPY_OPS.has(step.op)) {
+      const copies: Solid[] = [];
+      try {
+        for (let i = 0; i < n; i++) copies.push(buildCopy(step, i, n));
+        return Solid.unionAll(copies);
+      } finally {
+        for (const c of copies) c.dispose();
+      }
+    }
+    const target = (step as { target: string }).target;
+    let cur: Solid | undefined;
+    try {
+      for (let i = 0; i < n; i++) {
+        const prev = cur;
+        const input = (id: string) => (id === target && prev ? prev : getSolid(id, step.id));
+        const from = stepWarnings.length;
+        const next = buildBody(step, repeatBindings(params, i, n), input);
+        try {
+          stepWarnings.push(...checkStepResult(step, next, input));
+        } catch (err) {
+          next.dispose();
+          throw err;
+        }
+        if (n > 1) prefixWarnings(from, `pass ${i + 1} of ${n}`);
+        prev?.dispose();
+        cur = next;
+      }
+      return named(cur as Solid, step.id);
+    } catch (err) {
+      cur?.dispose();
+      throw err;
+    }
+  };
+
+  /**
+   * A repeated step's copies kept apart (`separate: true`): a group of instances, numbered from 1
+   * like a pattern's. Each copy is cached on its own.
+   */
+  const buildCopies = (step: RecipeStep, n: number, key: string): AsmGroup => {
+    const children: AsmBody[] = [];
+    for (let i = 0; i < n; i++) {
+      const copyKey = `${key}#${i}`;
+      const hit = cache?.get(copyKey);
+      let solid: Solid;
+      if (hit) {
+        cacheStats.hits++;
+        solid = hit.clone();
+        stepWarnings.push(...cache!.warningsFor(copyKey));
+      } else {
+        if (cache) cacheStats.misses++;
+        const from = stepWarnings.length;
+        solid = buildCopy(step, i, n);
+        cache?.set(copyKey, solid.clone(), stepWarnings.slice(from));
+      }
+      own(solid);
+      children.push({
+        kind: "body",
+        id: step.id,
+        name: solid.name,
+        // Copies differ (that is what `repeat` is for): each its own definition
+        definition: `body:${step.id}[${i + 1}]`,
+        placement: RIGID_IDENTITY,
+        solid,
+        instance: i + 1,
+      });
+    }
+    return { kind: "group", id: step.id, name: step.id, definition: `group:${step.id}`, placement: RIGID_IDENTITY, children };
+  };
+
+  /** The part a `use` builds at the param values `p`; yields between the component's steps. */
+  function* usePart(
+    step: UseStep,
+    p: Record<string, number>,
+  ): Generator<string, { group: AsmGroup; key: string; cached: boolean; warnings: RecipeWarning[] }, undefined> {
+    const component = componentOf(recipe, step);
+    const set = useParams(step, component, p);
+    const resolved = resolveParams(component.params ?? {}, set);
+    const key = useKey(component, resolved, opts.assets);
+    const definition = `use:${step.component}#${key.slice(0, 12)}`;
+    const cached = cache ? PART_CACHES.get(cache)?.get(key) : undefined;
+    const known = cached ?? builtParts.get(key);
+    let part: BuiltPart;
+    if (known) {
+      if (cached) cacheStats.hits++;
+      part = { children: known.children.map((c) => cloneAsm(c, own)), warnings: known.warnings };
+    } else {
+      if (cache) cacheStats.misses++;
+      // The component builds as a recipe of its own: only its params and steps, no cache
+      // (its key is this step's), the outer build's assets
+      const run = evaluateRecipe(
+        { params: component.params, paramMeta: component.paramMeta, steps: component.steps, outputs: component.outputs },
+        { paramOverrides: set, validate: false, assets: opts.assets },
+      );
+      let next = run.next();
+      try {
+        while (!next.done) {
+          yield step.id; // a long component can be cancelled between its steps
+          next = run.next();
+        }
+      } catch (err) {
+        // Cancelled at a yield: the inner build disposes what it made
+        try {
+          run.throw(err);
+        } catch {
+          // the same error, rethrown below
+        }
+        throw err;
+      }
+      const inner = next.value;
+      try {
+        part = { children: asmFromTree(inner.tree, inner.outputs, `${definition}/`, own), warnings: inner.warnings };
+      } finally {
+        inner.dispose();
+      }
+      builtParts.set(key, part);
+      if (cache) {
+        PART_CACHES.get(cache)?.set(key, { children: part.children.map((c) => cloneAsm(c, () => {})), warnings: part.warnings });
+      }
+    }
+    const group: AsmGroup = {
+      kind: "group",
+      id: step.id,
+      name: step.name ?? step.component,
+      definition,
+      placement: RIGID_IDENTITY,
+      ...(component.anchors ? { anchors: componentAnchors(step.component, component.anchors, resolved) } : {}),
+      children: part.children,
+    };
+    return { group, key, cached: cached !== undefined, warnings: part.warnings.map((w) => useWarning(step, w)) };
+  }
+
   try {
     for (const step of recipe.steps) {
       yield step.id;
       stepWarnings = [];
       stepHoles = undefined;
+      stepCount = undefined;
       selectorNotes = stepWarnings;
       noteName(step);
       const started = trace ? now() : 0;
       try {
-        if (step.op === "use") {
-          const component = componentOf(recipe, step);
-          const set = useParams(step, component, params);
-          const resolved = resolveParams(component.params ?? {}, set);
-          const key = useKey(component, resolved, opts.assets);
-          if (cache) stepKeys[step.id] = key;
-          const definition = `use:${step.component}#${key.slice(0, 12)}`;
-          const cached = cache ? PART_CACHES.get(cache)?.get(key) : undefined;
-          const known = cached ?? builtParts.get(key);
-          let part: BuiltPart;
-          if (known) {
-            if (cached) cacheStats.hits++;
-            part = { children: known.children.map((c) => cloneAsm(c, own)), warnings: known.warnings };
-          } else {
-            if (cache) cacheStats.misses++;
-            // The component builds as a recipe of its own: only its params and steps, no cache
-            // (its key is this step's), the outer build's assets
-            const run = evaluateRecipe(
-              { params: component.params, paramMeta: component.paramMeta, steps: component.steps, outputs: component.outputs },
-              { paramOverrides: set, validate: false, assets: opts.assets },
-            );
-            let next = run.next();
-            try {
-              while (!next.done) {
-                yield step.id; // a long component can be cancelled between its steps
-                next = run.next();
-              }
-            } catch (err) {
-              // Cancelled at a yield: the inner build disposes what it made
-              try {
-                run.throw(err);
-              } catch {
-                // the same error, rethrown below
-              }
-              throw err;
-            }
-            const inner = next.value;
-            try {
-              part = { children: asmFromTree(inner.tree, inner.outputs, `${definition}/`, own), warnings: inner.warnings };
-            } finally {
-              inner.dispose();
-            }
-            builtParts.set(key, part);
-            if (cache) {
-              PART_CACHES.get(cache)?.set(key, { children: part.children.map((c) => cloneAsm(c, () => {})), warnings: part.warnings });
-            }
+        const plan = planStep(step);
+        if (plan.kind === "pass") {
+          passThrough(step, plan.target, plan.reason, started);
+          continue;
+        }
+        if (plan.kind === "absent") {
+          absent.set(step.id, plan.cause);
+          finishSkipped(step, plan.reason, false, started);
+          continue;
+        }
+        const eff = plan.step;
+        const n = plan.count;
+        stepCount = n;
+        if (eff.op === "use") {
+          if (n === undefined) {
+            const made = yield* usePart(eff, params);
+            if (cache) stepKeys[step.id] = made.key;
+            groups[step.id] = made.group;
+            finishStep(eff, () => measureAsm(made.group), made.cached, started, asmSolids(made.group).length, made.warnings);
+            continue;
+          }
+          const copies: { group: AsmGroup; key: string; cached: boolean; warnings: RecipeWarning[] }[] = [];
+          for (let i = 0; i < n; i++) copies.push(yield* usePart(eff, repeatBindings(params, i, n)));
+          if (cache) stepKeys[step.id] = digestKey(JSON.stringify({ copies: copies.map((c) => c.key), separate: eff.separate }));
+          const seen = new Set<string>();
+          const inner = copies
+            .flatMap((c) => c.warnings)
+            .filter((w) => !seen.has(`${w.kind}|${w.message}`) && seen.add(`${w.kind}|${w.message}`) !== undefined);
+          const fromCache = copies.every((c) => c.cached);
+          if (eff.separate === false) {
+            // The parts' bodies joined: one body (a cutter made of repeated parts)
+            const joined = named(Solid.unionAll(copies.flatMap((c) => asmSolids(c.group))), step.id);
+            owned.push(joined);
+            solids[step.id] = joined;
+            finishStep(eff, () => joined.measure(), fromCache, started, undefined, inner);
+            continue;
           }
           const group: AsmGroup = {
             kind: "group",
             id: step.id,
-            name: step.name ?? step.component,
-            definition,
+            name: step.id,
+            definition: `group:${step.id}`,
             placement: RIGID_IDENTITY,
-            ...(component.anchors ? { anchors: componentAnchors(step.component, component.anchors, resolved) } : {}),
-            children: part.children,
+            children: copies.map((c, i) => ({ ...c.group, instance: i + 1 })),
           };
           groups[step.id] = group;
-          finishStep(step, () => measureAsm(group), cached !== undefined, started, asmSolids(group).length, part.warnings.map((w) => useWarning(step, w)));
+          finishStep(eff, () => measureAsm(group), fromCache, started, asmSolids(group).length, inner);
           continue;
         }
-        const cacheKey = cache ? computeStepCacheKey(step, params, stepKeys, opts.assets) : "";
+        const cacheKey = cache ? computeStepCacheKey(eff, params, stepKeys, opts.assets, n) : "";
         if (cache) stepKeys[step.id] = cacheKey;
-        const group = buildGroupStep(step);
+        const group =
+          n === undefined ? buildGroupStep(eff) : (eff as RepeatCopies).separate === true && COPY_OPS.has(eff.op) ? buildCopies(eff, n, cacheKey) : undefined;
         if (group) {
           groups[step.id] = group;
-          finishStep(step, () => measureAsm(group), false, started, asmSolids(group).length);
+          finishStep(eff, () => measureAsm(group), false, started, asmSolids(group).length);
           continue;
         }
         if (cache) {
@@ -2642,635 +3565,16 @@ function* evaluateRecipe(
             owned.push(copy);
             stepWarnings.push(...cache.warningsFor(cacheKey));
             stepHoles = cache.holesFor(cacheKey);
-            finishStep(step, () => copy.measure(), true, started);
+            finishStep(eff, () => copy.measure(), true, started);
             continue;
           }
           cacheStats.misses++;
         }
 
-        let result: Solid;
-        switch (step.op) {
-          case "box": {
-            const [dx, dy, dz] = evalVec3(step.size, params);
-            result = Solid.box(dx, dy, dz, {
-              center: step.center,
-              origin: step.origin ? evalVec3(step.origin, params) : undefined,
-            });
-            break;
-          }
-          case "cylinder": {
-            result = Solid.cylinder(
-              evalNumber(step.radius, params),
-              evalNumber(step.height, params),
-              {
-                center: step.center,
-                origin: step.origin ? evalVec3(step.origin, params) : undefined,
-              },
-            );
-            break;
-          }
-          case "cone": {
-            result = Solid.cone(
-              evalNumber(step.baseRadius, params),
-              evalNumber(step.topRadius, params),
-              evalNumber(step.height, params),
-              {
-                center: step.center,
-                origin: step.origin ? evalVec3(step.origin, params) : undefined,
-              },
-            );
-            break;
-          }
-          case "sphere": {
-            result = Solid.sphere(
-              evalNumber(step.radius, params),
-              step.center ? evalVec3(step.center, params) : undefined,
-            );
-            break;
-          }
-          case "torus": {
-            result = Solid.torus(
-              evalNumber(step.majorRadius, params),
-              evalNumber(step.minorRadius, params),
-              step.center ? evalVec3(step.center, params) : undefined,
-            );
-            break;
-          }
-          case "extrude": {
-            const o = step.options ?? {};
-            const start = o.start !== undefined ? evalNumber(o.start, params) : undefined;
-            const end = o.end !== undefined ? evalNumber(o.end, params) : undefined;
-            if (step.distance === undefined && (start === undefined || end === undefined)) {
-              throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
-            }
-            result = Solid.extrude(
-              resolveProfile(step.profile, params),
-              step.distance !== undefined ? evalNumber(step.distance, params) : (end as number) - (start as number),
-              {
-                start,
-                end,
-                symmetric: o.symmetric,
-                draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, params) : undefined,
-              },
-            );
-            break;
-          }
-          case "revolve": {
-            result = Solid.revolve(
-              resolveProfile(step.profile, params),
-              evalVec3(step.axis, params),
-              step.angleDeg !== undefined ? evalNumber(step.angleDeg, params) : 360,
-              step.origin ? evalVec3(step.origin, params) : undefined,
-            );
-            break;
-          }
-          case "sweep": {
-            const profile = resolveProfile(step.profile, params);
-            if (step.options?.frame === "translate") checkTranslateSweep(profile.plane ?? "XY", step.path);
-            try {
-              result = Solid.sweep(profile, step.path, step.options);
-            } catch (err) {
-              // The kernel says what failed; say what to change
-              const frame = step.options?.frame ?? "follow";
-              const hint =
-                frame === "upright"
-                  ? "frame \"upright\" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame \"follow\"."
-                  : frame === "translate"
-                    ? "frame \"translate\" keeps the profile's orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame \"follow\"."
-                    : "With frame \"follow\": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile's plane must cross the path, not contain its direction.";
-              if (err instanceof GeometryError) {
-                throw new GeometryError(err.message, { op: "sweep", hint: err.hint ?? hint });
-              }
-              throw err;
-            }
-            break;
-          }
-          case "loft": {
-            result = Solid.loft(
-              step.sections.map((s) => resolveProfile(s, params)),
-              step.degree,
-            );
-            break;
-          }
-          case "screwSweep": {
-            result = Solid.screwSweep(
-              resolveProfile(step.profile, params),
-              evalNumber(step.pitch, params),
-              evalNumber(step.turns, params),
-              {
-                origin: step.origin ? evalVec3(step.origin, params) : undefined,
-                axis: step.axis ? evalVec3(step.axis, params) : undefined,
-                tolerance: step.tolerance,
-              },
-            );
-            break;
-          }
-          case "union": {
-            result = Solid.unionAll(step.bodies.map((id) => getSolid(id, step.id)));
-            break;
-          }
-          case "subtract": {
-            const target = getSolid(step.target, step.id);
-            const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
-            let acc = target.clone();
-            try {
-              for (const tid of tools) {
-                const next = acc.subtract(getSolid(tid, step.id));
-                acc.dispose();
-                acc = next;
-              }
-              result = acc;
-            } catch (err) {
-              acc.dispose();
-              throw err;
-            }
-            break;
-          }
-          case "intersect": {
-            result = getSolid(step.a, step.id).intersect(getSolid(step.b, step.id));
-            break;
-          }
-          case "fillet": {
-            const target = getSolid(step.target, step.id);
-            const edges = resolveEdgeSpec(target.topology(), step.edges, params, target).resolve();
-            result = target.fillet(edges, evalNumber(step.radius, params), {
-              followTangent: step.followTangent,
-            });
-            break;
-          }
-          case "chamfer": {
-            const target = getSolid(step.target, step.id);
-            const topo = target.topology();
-            const edges = resolveEdgeSpec(topo, step.edges, params, target).resolve();
-            const d1 = evalNumber(step.distance, params);
-            if (step.distance2 !== undefined || step.angleDeg !== undefined) {
-              const alongFaces =
-                step.alongFaces !== undefined
-                  ? resolveFaceSpec(topo, step.alongFaces, params, target).resolve()
-                  : undefined;
-              result = target.chamferAsymmetric(
-                edges,
-                d1,
-                step.angleDeg !== undefined
-                  ? evalNumber(step.angleDeg, params)
-                  : evalNumber(step.distance2!, params),
-                {
-                  mode: step.angleDeg !== undefined ? "angle" : "distance",
-                  alongFaces,
-                },
-              );
-            } else {
-              result = target.chamfer(edges, d1, { followTangent: step.followTangent });
-            }
-            break;
-          }
-          case "split": {
-            const target = getSolid(step.target, step.id);
-            result = target.splitKeep(
-              evalVec3(step.origin, params),
-              evalVec3(step.normal, params),
-              step.keep,
-            );
-            break;
-          }
-          case "hole": {
-            const target = getSolid(step.target, step.id);
-            const rawAt = step.at;
-            const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
-            let points: Vec3[];
-            let dir: Vec3 | undefined;
-            if (step.face !== undefined) {
-              // On a face: `at` is 2D on it, the drill goes into the material
-              if (step.direction !== undefined) {
-                throw new ValidationError("hole: with `face` the direction is into the face; leave out `direction`", { op: "hole" });
-              }
-              const frame = faceFrame(target, step.face, params, "hole");
-              points = rawPoints.map((pt) => {
-                if (pt.length !== 2) {
-                  throw new ValidationError("hole: with `face`, `at` takes 2D points [u, v] on the face", { op: "hole" });
-                }
-                return onFrame(frame, evalVec2(pt as Vec2Expr, params));
-              });
-              dir = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
-            } else {
-              points = rawPoints.map((pt) => {
-                if (pt.length !== 3) {
-                  throw new ValidationError("hole: `at` takes 3D world points [x, y, z] (2D points need `face`)", { op: "hole" });
-                }
-                return evalVec3(pt as Vec3Expr, params);
-              });
-              dir = step.direction ? evalVec3(step.direction, params) : undefined;
-            }
-            const diameter =
-              step.diameter !== undefined ? evalNumber(step.diameter, params) : undefined;
-            const depth = step.depth !== undefined ? evalNumber(step.depth, params) : undefined;
-            const counterbore =
-              typeof step.counterbore === "object"
-                ? {
-                    diameter: evalNumber(step.counterbore.diameter, params),
-                    depth: evalNumber(step.counterbore.depth, params),
-                  }
-                : step.counterbore;
-            const countersink =
-              typeof step.countersink === "object"
-                ? {
-                    diameter: evalNumber(step.countersink.diameter, params),
-                    angleDeg:
-                      step.countersink.angleDeg !== undefined
-                        ? evalNumber(step.countersink.angleDeg, params)
-                        : undefined,
-                  }
-                : step.countersink;
-            let acc = target.clone();
-            try {
-              const d = unit(dir ?? [0, 0, -1]);
-              // The hole's radius, to tell a hole started in the air from one enlarging a bore
-              const holeRadius =
-                (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
-              // A through hole (no depth) cuts everything along its axis: tessellate once to find
-              // the walls it passes, so drilling one wall of a hollow part through both is seen
-              const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
-              const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
-              stepHoles = points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) }));
-              for (const pt of points) {
-                const next = acc.hole({
-                  at: pt,
-                  direction: dir,
-                  diameter,
-                  size: step.size,
-                  fit: step.fit,
-                  depth,
-                  counterbore,
-                  countersink,
-                });
-                acc.dispose();
-                acc = next;
-                const where = `[${pt.map(round2).join(", ")}]`;
-                const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
-                const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
-                const drillsAway = ahead === "outside" && behind === "inside";
-                if (drillsAway) {
-                  // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
-                  stepWarnings.push(
-                    `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
-                  );
-                } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
-                  stepWarnings.push(
-                    `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
-                  );
-                }
-                if (mesh && !drillsAway) {
-                  const walls = wallsAlong(target, mesh, pt, d);
-                  if (walls.length > 1) stepWarnings.push(throughWallsWarning(`the through hole at ${where}`, walls));
-                }
-              }
-              // One volume check for the whole step (per hole it would cost a measure each)
-              const before = target.measure().volume;
-              if (Math.abs(before - acc.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
-                stepWarnings.push(
-                  "the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)",
-                );
-              }
-              result = acc;
-            } catch (err) {
-              acc.dispose();
-              throw err;
-            }
-            break;
-          }
-          case "boss": {
-            // A profile on a face, extruded outward and joined (starting just inside the face)
-            const target = getSolid(step.target, step.id);
-            const frame = faceFrame(target, step.face, params, "boss");
-            const height = evalNumber(step.height, params);
-            if (height <= 0) throw new ValidationError(`boss: height must be > 0 (got ${height})`, { op: "boss" });
-            const feature = Solid.extrude(
-              {
-                plane: { origin: frame.origin, x: frame.x, y: frame.y },
-                outer: resolveLoop(step.outer, params),
-                holes: step.holes?.map((h) => resolveLoop(h, params)),
-              },
-              height,
-              { start: -0.05, end: height },
-            );
-            try {
-              result = target.union(feature);
-            } finally {
-              feature.dispose();
-            }
-            break;
-          }
-          case "pocket": {
-            // A profile on a face, cut into the material (from just outside the face)
-            const target = getSolid(step.target, step.id);
-            const frame = faceFrame(target, step.face, params, "pocket");
-            let depth: number;
-            if (step.depth !== undefined) {
-              depth = evalNumber(step.depth, params);
-              if (depth <= 0) throw new ValidationError(`pocket: depth must be > 0 (got ${depth})`, { op: "pocket" });
-            } else {
-              const size = target.measure().bounds.size;
-              depth = Math.hypot(size[0], size[1], size[2]) + 10;
-            }
-            const tool = Solid.extrude(
-              {
-                plane: { origin: frame.origin, x: frame.x, y: frame.y },
-                outer: resolveLoop(step.outer, params),
-                holes: step.holes?.map((h) => resolveLoop(h, params)),
-              },
-              -(depth + 0.5),
-              { start: -depth, end: 0.5 },
-            );
-            try {
-              if (step.depth === undefined) {
-                // Through everything behind the face: in a hollow part also the far wall
-                const probe = pocketProbePoint(tool, frame);
-                if (probe) {
-                  const into: Vec3 = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
-                  const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, probe), into);
-                  if (walls.length > 1) {
-                    stepWarnings.push(
-                      throughWallsWarning(`the pocket without depth (probed at [${round2(probe[0])}, ${round2(probe[1])}] on the face)`, walls),
-                    );
-                  }
-                }
-              }
-              result = target.subtract(tool);
-            } finally {
-              tool.dispose();
-            }
-            break;
-          }
-          case "shell": {
-            const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.openFaces, params, target).resolve();
-            // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
-            if (faces.length === 0 && !(Array.isArray(step.openFaces) && step.openFaces.length === 0)) {
-              throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
-                op: "shell",
-                hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
-              });
-            }
-            result = target.shell(faces, evalNumber(step.thickness, params));
-            break;
-          }
-          case "offsetFaces": {
-            const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.faces, params, target).resolve();
-            result = target.offsetFaces(faces, evalNumber(step.distance, params));
-            break;
-          }
-          case "offsetSolid": {
-            const target = getSolid(step.target, step.id);
-            result = target.offsetSolid(evalNumber(step.distance, params), step.round ?? true);
-            break;
-          }
-          case "draft": {
-            const target = getSolid(step.target, step.id);
-            const faces = resolveFaceSpec(target.topology(), step.faces, params, target).resolve();
-            result = target.draft(faces, evalNumber(step.angleDeg, params), {
-              neutralOrigin: step.neutralOrigin ? evalVec3(step.neutralOrigin, params) : undefined,
-              neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, params) : undefined,
-              pull: step.pull ? evalVec3(step.pull, params) : undefined,
-            });
-            break;
-          }
-          case "translate": {
-            const [dx, dy, dz] = evalVec3(step.by, params);
-            result = getSolid(step.target, step.id).translate(dx, dy, dz);
-            break;
-          }
-          case "rotate": {
-            result = getSolid(step.target, step.id).rotate(
-              evalVec3(step.axis, params),
-              evalNumber(step.angleDeg, params),
-              step.origin ? evalVec3(step.origin, params) : undefined,
-            );
-            break;
-          }
-          case "scale": {
-            result = getSolid(step.target, step.id).scale(
-              evalNumber(step.factor, params),
-              step.center ? evalVec3(step.center, params) : undefined,
-            );
-            break;
-          }
-          case "mirror": {
-            const original = getSolid(step.target, step.id);
-            const image = original.mirror(
-              evalVec3(step.normal, params),
-              step.origin ? evalVec3(step.origin, params) : undefined,
-            );
-            if (step.keepOriginal) {
-              try {
-                result = original.union(image);
-              } finally {
-                image.dispose();
-              }
-            } else {
-              result = image;
-            }
-            break;
-          }
-          case "align": {
-            // Against a body or a group's bounds (a body against a body: `Solid.alignTo`)
-            const target = getSolid(step.target, step.id);
-            const d = alignOffset(target.measure().bounds, boundsOf(step.to, step.id), alignOptions(step, params));
-            result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
-            break;
-          }
-          case "stack": {
-            const target = getSolid(step.target, step.id);
-            const d = alignOffset(
-              target.measure().bounds,
-              boundsOf(step.on, step.id),
-              stackAlignOptions(step.side, {
-                offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
-                align: step.align,
-              }),
-            );
-            result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
-            break;
-          }
-          case "patternLinear": {
-            const base = patternBase(step.target, step.id);
-            try {
-              result = base.solid.patternLinear(evalNumber(step.count, params), evalVec3(step.step, params), {
-                count2: step.count2 !== undefined ? evalNumber(step.count2, params) : undefined,
-                step2: step.step2 ? evalVec3(step.step2, params) : undefined,
-              });
-            } finally {
-              if (base.temporary) base.solid.dispose();
-            }
-            break;
-          }
-          case "patternCircular": {
-            const base = patternBase(step.target, step.id);
-            try {
-              const { count, axis, origin, angleDeg } = circularPattern(step, params);
-              result = base.solid.patternCircular(count, { axis, origin, angleDeg });
-            } finally {
-              if (base.temporary) base.solid.dispose();
-            }
-            break;
-          }
-          case "group":
-          case "attach":
-            throw new Error("unreachable: group steps are built by buildGroupStep");
-          case "part": {
-            switch (step.kind) {
-              case "heatSetBoss":
-                result = heatSetBoss({
-                  size: (step.size ?? "M3") as HeatSetSize,
-                  height: step.height !== undefined ? evalNumber(step.height, params) : 8,
-                  outerDiameter:
-                    step.outerDiameter !== undefined ? evalNumber(step.outerDiameter, params) : undefined,
-                  holeDepth: step.holeDepth !== undefined ? evalNumber(step.holeDepth, params) : undefined,
-                  baseFlange: step.baseFlange
-                    ? {
-                        diameter: evalNumber(step.baseFlange.diameter, params),
-                        height: evalNumber(step.baseFlange.height, params),
-                      }
-                    : undefined,
-                });
-                break;
-              case "hexNutTrap":
-                result = hexNutTrap({
-                  size: (step.size ?? "M3") as MetricSize,
-                  depth: step.depth !== undefined ? evalNumber(step.depth, params) : undefined,
-                  clearance: step.clearance !== undefined ? evalNumber(step.clearance, params) : undefined,
-                  slotLength: step.slotLength !== undefined ? evalNumber(step.slotLength, params) : undefined,
-                  slotDirection: step.slotDirection,
-                  throughHoleDepth:
-                    step.throughHoleDepth !== undefined
-                      ? evalNumber(step.throughHoleDepth, params)
-                      : undefined,
-                });
-                break;
-              case "bearing":
-                result = bearing({
-                  designation: (step.designation ?? "608") as BearingDesignation,
-                  mode: step.mode === "pocket" ? "pocket" : "solid",
-                  clearance: step.clearance !== undefined ? evalNumber(step.clearance, params) : undefined,
-                  shoulder: step.shoulder !== undefined ? evalNumber(step.shoulder, params) : undefined,
-                  throughBoreDepth:
-                    step.throughBoreDepth !== undefined
-                      ? evalNumber(step.throughBoreDepth, params)
-                      : undefined,
-                });
-                break;
-              case "stepperMount":
-                result = stepperMountPlate({
-                  size: (step.size ?? "NEMA17") as NemaSize,
-                  thickness: step.thickness !== undefined ? evalNumber(step.thickness, params) : undefined,
-                  plateSize: step.plateSize !== undefined ? evalNumber(step.plateSize, params) : undefined,
-                  cornerRadius:
-                    step.cornerRadius !== undefined ? evalNumber(step.cornerRadius, params) : undefined,
-                  mode: step.mode === "cutout" ? "cutout" : "plate",
-                });
-                break;
-              case "extrusion2020":
-                result = extrusion2020({
-                  length: step.length !== undefined ? evalNumber(step.length, params) : 100,
-                  profile: step.profile,
-                  slotWidth: step.slotWidth !== undefined ? evalNumber(step.slotWidth, params) : undefined,
-                  centerBore: step.centerBore !== undefined ? evalNumber(step.centerBore, params) : undefined,
-                });
-                break;
-              case "gussetRib":
-                result = gussetRib({
-                  width: step.width !== undefined ? evalNumber(step.width, params) : 15,
-                  height: step.height !== undefined ? evalNumber(step.height, params) : 15,
-                  thickness: step.thickness !== undefined ? evalNumber(step.thickness, params) : 4,
-                  tipFlat: step.tipFlat !== undefined ? evalNumber(step.tipFlat, params) : undefined,
-                });
-                break;
-            }
-            break;
-          }
-          case "text": {
-            result = engraveText({
-              text: step.text,
-              height: step.height !== undefined ? evalNumber(step.height, params) : undefined,
-              depth: step.depth !== undefined ? evalNumber(step.depth, params) : undefined,
-              stroke: step.stroke !== undefined ? evalNumber(step.stroke, params) : undefined,
-              spacing: step.spacing !== undefined ? evalNumber(step.spacing, params) : undefined,
-              align: step.align,
-              plane: step.plane ? resolvePlane(step.plane, params) : undefined,
-            });
-            break;
-          }
-          case "style": {
-            let cur = getSolid(step.target, step.id).clone();
-            try {
-              if (step.name !== undefined) {
-                const next = cur.withName(step.name);
-                cur.dispose();
-                cur = next;
-              }
-              if (step.color !== undefined) {
-                const next = cur.withColor(step.color);
-                cur.dispose();
-                cur = next;
-              }
-              result = cur;
-            } catch (err) {
-              cur.dispose();
-              throw err;
-            }
-            break;
-          }
-          case "importStep": {
-            const stepText = resolveStepAssetText(step, opts.assets);
-            const imported = importStep(stepText);
-            try {
-              if (imported.length === 0) {
-                throw new ValidationError("importStep: STEP file contained 0 solids", {
-                  op: "importStep",
-                  stepId: step.id,
-                });
-              }
-              if (step.combine) {
-                result = Solid.unionAll(imported);
-              } else if (step.bodyName !== undefined) {
-                const want = step.bodyName.toLowerCase();
-                const found = imported.find((s) => s.name.toLowerCase() === want);
-                if (!found) {
-                  throw new ValidationError(
-                    `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
-                    { op: "importStep", stepId: step.id },
-                  );
-                }
-                result = found.clone();
-              } else {
-                const idx = step.bodyIndex ?? 0;
-                if (idx < 0 || idx >= imported.length) {
-                  throw new ValidationError(
-                    `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
-                    { op: "importStep", stepId: step.id },
-                  );
-                }
-                result = imported[idx].clone();
-              }
-            } finally {
-              for (const s of imported) s.dispose();
-            }
-            break;
-          }
-        }
-
-        if (!result.name) {
-          try {
-            const named = result.withName(step.id);
-            result.dispose();
-            result = named;
-          } catch (err) {
-            result.dispose();
-            throw err;
-          }
-        }
+        let result =
+          n === undefined ? named(buildBody(eff, params, (id) => getSolid(id, step.id)), step.id) : buildRepeated(eff, n);
         owned.push(result); // owned before anything below can throw, so an error disposes it
-        stepWarnings.push(...checkStepResult(step, result, (id) => getSolid(id, step.id)));
+        if (n === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
         if (cache) {
@@ -3278,7 +3582,7 @@ function* evaluateRecipe(
         }
         solids[step.id] = result;
         const built = result;
-        finishStep(step, () => built.measure(), false, started);
+        finishStep(eff, () => built.measure(), false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim
         let e = err;
@@ -3305,12 +3609,23 @@ function* evaluateRecipe(
       }
     }
 
-    const outputIds =
+    const requested =
       recipe.outputs && recipe.outputs.length > 0
         ? recipe.outputs
         : recipe.steps.length > 0
           ? [recipe.steps[recipe.steps.length - 1].id]
           : [];
+    // An output switched off by `when` drops out; only when none is left is that an error
+    const outputIds = requested.filter((id) => !absent.has(id));
+    if (outputIds.length === 0) {
+      throw new ValidationError(
+        `Nothing to output: ${requested.map((id) => `"${id}" is absent (${absent.get(id)})`).join("; ")}`,
+        {
+          op: "outputs",
+          hint: "Output a step that is always built as well, or change the param that switches the outputs off.",
+        },
+      );
+    }
     // A group outputs its tree; a body is called by its id unless named on purpose
     const outputNodes = outputIds.map((id): AsmNode => {
       if (isGroup(id)) return groups[id];
@@ -3332,7 +3647,7 @@ function* evaluateRecipe(
         if (Object.hasOwn(solids, id)) return [solids[id]];
         // Validation refuses it; a build with `validate: false` gets here
         throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
-      }),
+      }, isAbsent),
     );
     const scene = summarizeScene(outputs, { tree });
     const summary = [scene, formatWarnings(warnings)].filter(Boolean).join("\n\n");
@@ -3349,6 +3664,7 @@ function* evaluateRecipe(
       tree,
       warnings,
       ...(trace ? { stepTrace: trace } : {}),
+      skipped,
       summary,
       cacheStats,
       dispose,

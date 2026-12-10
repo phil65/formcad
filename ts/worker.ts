@@ -22,6 +22,7 @@ import {
   deserializeError,
   type SerializedFormCadError,
   serializeError,
+  ValidationError,
   WasmTrapError,
 } from "./errors.js";
 import {
@@ -285,6 +286,10 @@ function previewBodies(
       preview: { stepId, mode: "solid", ...(mode === "delta" ? { note: reason ?? `step "${stepId}" makes a group, which has no delta` } : {}) },
       dispose: () => {},
     };
+  }
+  const gone = res.skipped.find((x) => x.id === stepId && x.absent);
+  if (gone) {
+    throw new ValidationError(`step "${stepId}" is skipped in this build (${gone.reason}): it has no body to show`, { op: "preview", stepId });
   }
   const body = res.solids[stepId];
   if (mode === "delta" && base !== undefined) {

@@ -13,6 +13,7 @@ import {
   type SolidDiffResult,
 } from "./diff.js";
 import { zlibDeflateSync } from "./deflate.js";
+import { ValidationError } from "./errors.js";
 import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
@@ -1512,10 +1513,14 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
     const ids = options.stepIds
       ? [...options.stepIds]
       : sampleSteps(
-          trace.filter((t) => t.op !== "style").map((t) => t.id),
+          trace.filter((t) => t.op !== "style" && !t.absent).map((t) => t.id),
           options.maxSteps ?? 12,
         );
-    for (const id of ids) stepDeltaBase(recipe, id); // unknown ids fail before any drawing
+    for (const id of ids) {
+      stepDeltaBase(recipe, id); // unknown ids fail before any drawing
+      const gone = res.skipped.find((x) => x.id === id && x.absent);
+      if (gone) throw new ValidationError(`step "${id}" is skipped in this build (${gone.reason}): it has no body to show`, { op: "storyboard", stepId: id });
+    }
 
     const columns = Math.max(1, Math.min(options.columns ?? 4, ids.length || 1));
     const rows = Math.max(1, Math.ceil(ids.length / columns));

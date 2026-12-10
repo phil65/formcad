@@ -52,6 +52,9 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) and if(cond, a, b) exist |
 | `Trailing characters at 3 in expression "10 mm"` | Units, `^`, implicit multiplication (`2w`) or another unsupported token |
 | `Division by zero in expression "w / n"` | A divisor param is 0 (`"if(n > 0, w / n, 0)"` guards it) |
+| `"$i" in expression ... is only defined in a step with \`repeat\`` | `$i`, `$n`, `$t` exist only in a step with `repeat`, and not in its `when`, `repeat` or `expect` |
+| `Nothing to output: "lid" is absent (step "lid", when: withLid = 0)` | Every output was switched off by a `when` (or a `repeat` below 1): output a step that is always built as well |
+| `repeat 200 is above the cap of 128 copies` | A count that came out too high; uniform copies are a pattern |
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |
 | `shell: thickness must be non-zero` | |
 | `rotate: axis must be a non-zero vector` | |

@@ -112,6 +112,57 @@ Make every dimension that should follow a size a parameter or an expression; a p
 - Only params given as plain numbers take a range: an expression follows the others. A name that is not a param, `min` above `max` or a value outside its range is a validation error.
 - A value outside the range (`paramOverrides`, `--param`) still builds, with a warning from `params`: the design is not meant for it.
 
+## Optional and repeated steps: `when` and `repeat`
+
+Every step takes `when` (build it only when an expression is true) and `repeat` (run it several times). Both keep the recipe data: one step, a condition or a count, no program.
+
+**`when`: optional features.** A step with `"when": "withLid"` is built when the expression is true (not 0) and skipped when it is 0. Switch a feature with a toggle param: a plain `0`/`1` with `paramMeta` `{ "min": 0, "max": 1, "integer": true }` (hosts may show a checkbox; the param check builds both ends):
+
+```json recipe size=40x30x20,40x30x2
+{
+  "params": { "w": 40, "d": 30, "h": 20, "gap": 1, "withLid": 1 },
+  "paramMeta": { "withLid": { "min": 0, "max": 1, "integer": true, "label": "Lid" } },
+  "steps": [
+    { "op": "box", "id": "case", "size": ["w", "d", "h"], "center": [true, true, false] },
+    { "op": "box", "id": "lidPlate", "size": ["w", "d", 2], "center": [true, true, false], "when": "withLid" },
+    { "op": "stack", "id": "lid", "target": "lidPlate", "on": "case", "side": "top", "offset": "gap" },
+    { "op": "hole", "id": "lidVent", "target": "lid", "face": "top", "at": [0, 0], "diameter": 6 }
+  ],
+  "outputs": ["case", "lidVent"],
+  "checks": [{ "clearance": ["case", "lidVent"], "min": "gap - 0.1", "label": "lid gap" }]
+}
+```
+
+What a skipped step leaves behind:
+
+- A step that **changes a body** (it has a `target`: `hole`, `fillet`, `subtract`, `translate`, `stack`, `attach`, patterns, `style`, ...) passes its target through unchanged under its own id: later steps go on with the body as it was (a group stays a group, a part keeps its anchors).
+- A step that **makes a body** (`box`, `extrude`, `part`, `use`, `union`, `group`, `intersect`, ...) is absent. An absent step drops out of `union` bodies, `group` members, `subtract` tools, `outputs` and `checks` (a check with an absent side doesn't apply). Above, `withLid = 0` leaves `case` alone: `lidPlate` is absent, so are `lid` and `lidVent`, the output and the check.
+- A step that needs an absent one is absent too: as `target`, `intersect` `a`/`b`, `align` `to`, `stack` `on` or `attach` `to`. A `subtract` whose tools are all absent passes its target through; a `union` or `group` of nothing but absent steps is absent.
+- Only when every output is absent is that an error: `Nothing to output: "lidVent" is absent (step "lidPlate", when: withLid = 0)`.
+- A skipped step's `expect` is not checked, and it has no warnings. The trace shows it (`#1 lidPlate (box): skipped (when: withLid = 0), no body`), the outline too (at the given values).
+- Validation doesn't know the values: it checks a recipe as if every step were built.
+
+**`repeat`: copies that differ.** A step with `"repeat": "n"` runs `n` times (rounded down, at most 128; below 1 it is skipped like a false `when`). In its expressions `$i` is the copy (0, 1, ...), `$n` the count and `$t` runs from 0 to 1 (`$i / ($n - 1)`; 0 for a single copy). Ribs that follow a length and grow towards the end:
+
+```json recipe size=100x20x15.5 solids=1
+{
+  "params": { "len": 100, "ribs": 5, "t": 4 },
+  "steps": [
+    { "op": "box", "id": "base", "size": ["len", 20, "t"] },
+    { "op": "box", "id": "rib", "repeat": "ribs",
+      "size": [3, 20, "4 + 8 * $t"], "origin": ["4 + $t * (len - 11)", 0, "t - 0.5"] },
+    { "op": "union", "id": "part", "bodies": ["base", "rib"] }
+  ]
+}
+```
+
+- A step that **makes a body** makes `$n` copies, joined into one body (copies that don't touch stay separate solids in it). `"separate": true` keeps them as separate parts instead, a group of instances (`rib[1]`, `rib[2]`, ...). A repeated `use` is a group of parts, each with its anchors (`"separate": false` joins their bodies into one).
+- A step that **changes a body** is applied `$n` times in a row, each time to the result before: `{ "op": "hole", "id": "drilled", "target": "plate", "at": ["10 + $i * 20", 10, 5], "diameter": 4, "repeat": 5 }` drills five holes.
+- Not on `group`, `union`, `intersect`, `subtract` (repeat its tool), `style`, `importStep`, placements and patterns: a validation error says why. `when` and `repeat` themselves and `expect` can't use `$i` (they are decided once per step); outside a repeated step, `$i` is an error.
+- `when` decides first: a skipped step's `repeat` is never evaluated.
+- Uniform copies (a row of equal holes, a bolt circle) stay a pattern; `repeat` is for copies that differ. Several steps per copy: make them a component and repeat the `use`.
+- The trace names the count (`#1 rib (box, repeat 5): ...`), the outline the expression and its value (`repeat: ribs = 5`). Integer params used as a `repeat` count keep their value in the param check's +20 % variant, as pattern counts do.
+
 ## Steps, ids and bodies
 
 - Every step creates exactly one new body under its `id`. Bodies never change: `fillet` on `blank` makes a new body, and `blank` is still there for later steps.

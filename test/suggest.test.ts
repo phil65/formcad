@@ -33,7 +33,7 @@ describe("validation messages", () => {
 
   test("an unknown field without a close name lists the fields", () => {
     const [msg] = messages({ steps: [{ op: "box", id: "b", size: [1, 2, 3], note: "x" }] });
-    expect(msg).toStartWith('$.steps[0].note: Unknown property "note"; the fields are: op, id, expect, size');
+    expect(msg).toStartWith('$.steps[0].note: Unknown property "note"; the fields are: op, id, when, repeat, separate, expect, size');
   });
 
   test("ops: a suggestion, or the list", () => {

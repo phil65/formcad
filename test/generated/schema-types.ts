@@ -8,137 +8,137 @@ type None<T> = [T] extends [never] ? true : T;
 type Step<Op> = Extract<RecipeStep, { op: Op }>;
 
 // box
-export const boxOnlyInType: None<Exclude<keyof Step<"box">, "op" | "id" | "expect" | "size" | "origin" | "center">> = true;
-export const boxOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "size" | "origin" | "center", keyof Step<"box">>> = true;
+export const boxOnlyInType: None<Exclude<keyof Step<"box">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "size" | "origin" | "center">> = true;
+export const boxOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "size" | "origin" | "center", keyof Step<"box">>> = true;
 export const boxExample0 = {"op":"box","id":"block","size":[40,30,10],"center":[true,true,false]} as const satisfies RecipeStep;
 // cylinder
-export const cylinderOnlyInType: None<Exclude<keyof Step<"cylinder">, "op" | "id" | "expect" | "radius" | "height" | "origin" | "center">> = true;
-export const cylinderOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "radius" | "height" | "origin" | "center", keyof Step<"cylinder">>> = true;
+export const cylinderOnlyInType: None<Exclude<keyof Step<"cylinder">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center">> = true;
+export const cylinderOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center", keyof Step<"cylinder">>> = true;
 export const cylinderExample0 = {"op":"cylinder","id":"pin","radius":4,"height":20} as const satisfies RecipeStep;
 // cone
-export const coneOnlyInType: None<Exclude<keyof Step<"cone">, "op" | "id" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center">> = true;
-export const coneOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center", keyof Step<"cone">>> = true;
+export const coneOnlyInType: None<Exclude<keyof Step<"cone">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center">> = true;
+export const coneOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center", keyof Step<"cone">>> = true;
 export const coneExample0 = {"op":"cone","id":"tip","baseRadius":6,"topRadius":2,"height":10} as const satisfies RecipeStep;
 // sphere
-export const sphereOnlyInType: None<Exclude<keyof Step<"sphere">, "op" | "id" | "expect" | "radius" | "center">> = true;
-export const sphereOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "radius" | "center", keyof Step<"sphere">>> = true;
+export const sphereOnlyInType: None<Exclude<keyof Step<"sphere">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "center">> = true;
+export const sphereOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "center", keyof Step<"sphere">>> = true;
 export const sphereExample0 = {"op":"sphere","id":"ball","radius":5,"center":[0,0,5]} as const satisfies RecipeStep;
 // torus
-export const torusOnlyInType: None<Exclude<keyof Step<"torus">, "op" | "id" | "expect" | "majorRadius" | "minorRadius" | "center">> = true;
-export const torusOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "majorRadius" | "minorRadius" | "center", keyof Step<"torus">>> = true;
+export const torusOnlyInType: None<Exclude<keyof Step<"torus">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "majorRadius" | "minorRadius" | "center">> = true;
+export const torusOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "majorRadius" | "minorRadius" | "center", keyof Step<"torus">>> = true;
 export const torusExample0 = {"op":"torus","id":"ring","majorRadius":10,"minorRadius":2} as const satisfies RecipeStep;
 // extrude
-export const extrudeOnlyInType: None<Exclude<keyof Step<"extrude">, "op" | "id" | "expect" | "profile" | "distance" | "options">> = true;
-export const extrudeOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "profile" | "distance" | "options", keyof Step<"extrude">>> = true;
+export const extrudeOnlyInType: None<Exclude<keyof Step<"extrude">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "distance" | "options">> = true;
+export const extrudeOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "distance" | "options", keyof Step<"extrude">>> = true;
 export const extrudeExample0 = {"op":"extrude","id":"plate","profile":{"outer":{"kind":"roundedRect","width":40,"height":30,"radius":4},"holes":[{"kind":"circle","radius":3}]},"distance":5} as const satisfies RecipeStep;
 // revolve
-export const revolveOnlyInType: None<Exclude<keyof Step<"revolve">, "op" | "id" | "expect" | "profile" | "axis" | "angleDeg" | "origin">> = true;
-export const revolveOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "profile" | "axis" | "angleDeg" | "origin", keyof Step<"revolve">>> = true;
+export const revolveOnlyInType: None<Exclude<keyof Step<"revolve">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "axis" | "angleDeg" | "origin">> = true;
+export const revolveOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "axis" | "angleDeg" | "origin", keyof Step<"revolve">>> = true;
 export const revolveExample0 = {"op":"revolve","id":"washer","profile":{"plane":{"origin":[0,0,0],"x":[1,0,0],"y":[0,0,1]},"outer":{"kind":"rect","width":4,"height":2,"center":[6,1]}},"axis":[0,0,1]} as const satisfies RecipeStep;
 // sweep
-export const sweepOnlyInType: None<Exclude<keyof Step<"sweep">, "op" | "id" | "expect" | "profile" | "path" | "options">> = true;
-export const sweepOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "profile" | "path" | "options", keyof Step<"sweep">>> = true;
+export const sweepOnlyInType: None<Exclude<keyof Step<"sweep">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "path" | "options">> = true;
+export const sweepOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "path" | "options", keyof Step<"sweep">>> = true;
 export const sweepExample0 = {"op":"sweep","id":"rod","profile":{"outer":{"kind":"circle","radius":2}},"path":[{"kind":"line","start":[0,0,0],"end":[0,0,30]}]} as const satisfies RecipeStep;
 // loft
-export const loftOnlyInType: None<Exclude<keyof Step<"loft">, "op" | "id" | "expect" | "sections" | "degree">> = true;
-export const loftOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "sections" | "degree", keyof Step<"loft">>> = true;
+export const loftOnlyInType: None<Exclude<keyof Step<"loft">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "sections" | "degree">> = true;
+export const loftOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "sections" | "degree", keyof Step<"loft">>> = true;
 export const loftExample0 = {"op":"loft","id":"taper","sections":[{"outer":{"kind":"circle","radius":10}},{"plane":{"origin":[0,0,20],"x":[1,0,0],"y":[0,1,0]},"outer":{"kind":"circle","radius":5}}]} as const satisfies RecipeStep;
 // screwSweep
-export const screwSweepOnlyInType: None<Exclude<keyof Step<"screwSweep">, "op" | "id" | "expect" | "profile" | "pitch" | "turns" | "origin" | "axis" | "tolerance">> = true;
-export const screwSweepOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "profile" | "pitch" | "turns" | "origin" | "axis" | "tolerance", keyof Step<"screwSweep">>> = true;
+export const screwSweepOnlyInType: None<Exclude<keyof Step<"screwSweep">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "pitch" | "turns" | "origin" | "axis" | "tolerance">> = true;
+export const screwSweepOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "pitch" | "turns" | "origin" | "axis" | "tolerance", keyof Step<"screwSweep">>> = true;
 export const screwSweepExample0 = {"op":"screwSweep","id":"spring","profile":{"plane":{"origin":[8,0,0],"x":[1,0,0],"y":[0,0,1]},"outer":{"kind":"circle","radius":1}},"pitch":4,"turns":3} as const satisfies RecipeStep;
 // union
-export const unionOnlyInType: None<Exclude<keyof Step<"union">, "op" | "id" | "expect" | "bodies">> = true;
-export const unionOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "bodies", keyof Step<"union">>> = true;
+export const unionOnlyInType: None<Exclude<keyof Step<"union">, "op" | "id" | "when" | "repeat" | "expect" | "bodies">> = true;
+export const unionOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "bodies", keyof Step<"union">>> = true;
 export const unionExample0 = {"op":"union","id":"merged","bodies":["base","tool"]} as const satisfies RecipeStep;
 // subtract
-export const subtractOnlyInType: None<Exclude<keyof Step<"subtract">, "op" | "id" | "expect" | "target" | "tool">> = true;
-export const subtractOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "tool", keyof Step<"subtract">>> = true;
+export const subtractOnlyInType: None<Exclude<keyof Step<"subtract">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "tool">> = true;
+export const subtractOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "tool", keyof Step<"subtract">>> = true;
 export const subtractExample0 = {"op":"subtract","id":"drilled","target":"base","tool":"tool"} as const satisfies RecipeStep;
 // intersect
-export const intersectOnlyInType: None<Exclude<keyof Step<"intersect">, "op" | "id" | "expect" | "a" | "b">> = true;
-export const intersectOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "a" | "b", keyof Step<"intersect">>> = true;
+export const intersectOnlyInType: None<Exclude<keyof Step<"intersect">, "op" | "id" | "when" | "repeat" | "expect" | "a" | "b">> = true;
+export const intersectOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "a" | "b", keyof Step<"intersect">>> = true;
 export const intersectExample0 = {"op":"intersect","id":"common","a":"base","b":"tool"} as const satisfies RecipeStep;
 // fillet
-export const filletOnlyInType: None<Exclude<keyof Step<"fillet">, "op" | "id" | "expect" | "target" | "edges" | "radius" | "followTangent">> = true;
-export const filletOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "edges" | "radius" | "followTangent", keyof Step<"fillet">>> = true;
+export const filletOnlyInType: None<Exclude<keyof Step<"fillet">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "edges" | "radius" | "followTangent">> = true;
+export const filletOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "edges" | "radius" | "followTangent", keyof Step<"fillet">>> = true;
 export const filletExample0 = {"op":"fillet","id":"rounded","target":"base","edges":"vertical","radius":3} as const satisfies RecipeStep;
 // chamfer
-export const chamferOnlyInType: None<Exclude<keyof Step<"chamfer">, "op" | "id" | "expect" | "target" | "edges" | "distance" | "distance2" | "angleDeg" | "alongFaces" | "followTangent">> = true;
-export const chamferOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "edges" | "distance" | "distance2" | "angleDeg" | "alongFaces" | "followTangent", keyof Step<"chamfer">>> = true;
+export const chamferOnlyInType: None<Exclude<keyof Step<"chamfer">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "edges" | "distance" | "distance2" | "angleDeg" | "alongFaces" | "followTangent">> = true;
+export const chamferOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "edges" | "distance" | "distance2" | "angleDeg" | "alongFaces" | "followTangent", keyof Step<"chamfer">>> = true;
 export const chamferExample0 = {"op":"chamfer","id":"eased","target":"base","edges":"top","distance":1} as const satisfies RecipeStep;
 // split
-export const splitOnlyInType: None<Exclude<keyof Step<"split">, "op" | "id" | "expect" | "target" | "origin" | "normal" | "keep">> = true;
-export const splitOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "origin" | "normal" | "keep", keyof Step<"split">>> = true;
+export const splitOnlyInType: None<Exclude<keyof Step<"split">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "origin" | "normal" | "keep">> = true;
+export const splitOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "origin" | "normal" | "keep", keyof Step<"split">>> = true;
 export const splitExample0 = {"op":"split","id":"upper","target":"base","origin":[0,0,5],"normal":[0,0,1],"keep":"positive"} as const satisfies RecipeStep;
 // hole
-export const holeOnlyInType: None<Exclude<keyof Step<"hole">, "op" | "id" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink">> = true;
-export const holeOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink", keyof Step<"hole">>> = true;
+export const holeOnlyInType: None<Exclude<keyof Step<"hole">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink">> = true;
+export const holeOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink", keyof Step<"hole">>> = true;
 export const holeExample0 = {"op":"hole","id":"drilled","target":"base","face":"top","at":[[-12,0],[12,0]],"size":"M3","counterbore":true} as const satisfies RecipeStep;
 export const holeExample1 = {"op":"hole","id":"sideHole","target":"base","face":"front","at":[0,5],"diameter":4,"depth":6} as const satisfies RecipeStep;
 export const holeExample2 = {"op":"hole","id":"worldHole","target":"base","at":[0,0,10],"diameter":3} as const satisfies RecipeStep;
 // boss
-export const bossOnlyInType: None<Exclude<keyof Step<"boss">, "op" | "id" | "expect" | "target" | "face" | "outer" | "holes" | "height">> = true;
-export const bossOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "face" | "outer" | "holes" | "height", keyof Step<"boss">>> = true;
+export const bossOnlyInType: None<Exclude<keyof Step<"boss">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "outer" | "holes" | "height">> = true;
+export const bossOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "outer" | "holes" | "height", keyof Step<"boss">>> = true;
 export const bossExample0 = {"op":"boss","id":"post","target":"base","face":"top","outer":{"kind":"circle","radius":4,"center":[-10,0]},"height":6} as const satisfies RecipeStep;
 // pocket
-export const pocketOnlyInType: None<Exclude<keyof Step<"pocket">, "op" | "id" | "expect" | "target" | "face" | "outer" | "holes" | "depth">> = true;
-export const pocketOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "face" | "outer" | "holes" | "depth", keyof Step<"pocket">>> = true;
+export const pocketOnlyInType: None<Exclude<keyof Step<"pocket">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "outer" | "holes" | "depth">> = true;
+export const pocketOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "outer" | "holes" | "depth", keyof Step<"pocket">>> = true;
 export const pocketExample0 = {"op":"pocket","id":"recess","target":"base","face":"top","outer":{"kind":"circle","radius":8},"depth":2} as const satisfies RecipeStep;
 export const pocketExample1 = {"op":"pocket","id":"window","target":"base","face":"front","outer":{"kind":"rect","width":12,"height":4,"center":[0,5]}} as const satisfies RecipeStep;
 // shell
-export const shellOnlyInType: None<Exclude<keyof Step<"shell">, "op" | "id" | "expect" | "target" | "openFaces" | "thickness">> = true;
-export const shellOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "openFaces" | "thickness", keyof Step<"shell">>> = true;
+export const shellOnlyInType: None<Exclude<keyof Step<"shell">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "openFaces" | "thickness">> = true;
+export const shellOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "openFaces" | "thickness", keyof Step<"shell">>> = true;
 export const shellExample0 = {"op":"shell","id":"tray","target":"base","openFaces":"top","thickness":-2} as const satisfies RecipeStep;
 // offsetFaces
-export const offsetFacesOnlyInType: None<Exclude<keyof Step<"offsetFaces">, "op" | "id" | "expect" | "target" | "faces" | "distance">> = true;
-export const offsetFacesOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "faces" | "distance", keyof Step<"offsetFaces">>> = true;
+export const offsetFacesOnlyInType: None<Exclude<keyof Step<"offsetFaces">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "faces" | "distance">> = true;
+export const offsetFacesOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "faces" | "distance", keyof Step<"offsetFaces">>> = true;
 export const offsetFacesExample0 = {"op":"offsetFaces","id":"taller","target":"base","faces":"top","distance":2} as const satisfies RecipeStep;
 // offsetSolid
-export const offsetSolidOnlyInType: None<Exclude<keyof Step<"offsetSolid">, "op" | "id" | "expect" | "target" | "distance" | "round">> = true;
-export const offsetSolidOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "distance" | "round", keyof Step<"offsetSolid">>> = true;
+export const offsetSolidOnlyInType: None<Exclude<keyof Step<"offsetSolid">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "distance" | "round">> = true;
+export const offsetSolidOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "distance" | "round", keyof Step<"offsetSolid">>> = true;
 export const offsetSolidExample0 = {"op":"offsetSolid","id":"grown","target":"base","distance":1} as const satisfies RecipeStep;
 // draft
-export const draftOnlyInType: None<Exclude<keyof Step<"draft">, "op" | "id" | "expect" | "target" | "faces" | "angleDeg" | "neutralOrigin" | "neutralNormal" | "pull">> = true;
-export const draftOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "faces" | "angleDeg" | "neutralOrigin" | "neutralNormal" | "pull", keyof Step<"draft">>> = true;
+export const draftOnlyInType: None<Exclude<keyof Step<"draft">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "faces" | "angleDeg" | "neutralOrigin" | "neutralNormal" | "pull">> = true;
+export const draftOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "faces" | "angleDeg" | "neutralOrigin" | "neutralNormal" | "pull", keyof Step<"draft">>> = true;
 export const draftExample0 = {"op":"draft","id":"drafted","target":"base","faces":{"not":{"or":["top","bottom"]}},"angleDeg":3} as const satisfies RecipeStep;
 // translate
-export const translateOnlyInType: None<Exclude<keyof Step<"translate">, "op" | "id" | "expect" | "target" | "by">> = true;
-export const translateOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "by", keyof Step<"translate">>> = true;
+export const translateOnlyInType: None<Exclude<keyof Step<"translate">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "by">> = true;
+export const translateOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "by", keyof Step<"translate">>> = true;
 export const translateExample0 = {"op":"translate","id":"raised","target":"base","by":[0,0,10]} as const satisfies RecipeStep;
 // rotate
-export const rotateOnlyInType: None<Exclude<keyof Step<"rotate">, "op" | "id" | "expect" | "target" | "axis" | "angleDeg" | "origin">> = true;
-export const rotateOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "axis" | "angleDeg" | "origin", keyof Step<"rotate">>> = true;
+export const rotateOnlyInType: None<Exclude<keyof Step<"rotate">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "axis" | "angleDeg" | "origin">> = true;
+export const rotateOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "axis" | "angleDeg" | "origin", keyof Step<"rotate">>> = true;
 export const rotateExample0 = {"op":"rotate","id":"turned","target":"base","axis":[0,0,1],"angleDeg":45} as const satisfies RecipeStep;
 // scale
-export const scaleOnlyInType: None<Exclude<keyof Step<"scale">, "op" | "id" | "expect" | "target" | "factor" | "center">> = true;
-export const scaleOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "factor" | "center", keyof Step<"scale">>> = true;
+export const scaleOnlyInType: None<Exclude<keyof Step<"scale">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "factor" | "center">> = true;
+export const scaleOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "factor" | "center", keyof Step<"scale">>> = true;
 export const scaleExample0 = {"op":"scale","id":"half","target":"base","factor":0.5} as const satisfies RecipeStep;
 // mirror
-export const mirrorOnlyInType: None<Exclude<keyof Step<"mirror">, "op" | "id" | "expect" | "target" | "normal" | "origin" | "keepOriginal">> = true;
-export const mirrorOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "normal" | "origin" | "keepOriginal", keyof Step<"mirror">>> = true;
+export const mirrorOnlyInType: None<Exclude<keyof Step<"mirror">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "normal" | "origin" | "keepOriginal">> = true;
+export const mirrorOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "normal" | "origin" | "keepOriginal", keyof Step<"mirror">>> = true;
 export const mirrorExample0 = {"op":"mirror","id":"mirrored","target":"base","normal":[1,0,0],"origin":[20,0,0]} as const satisfies RecipeStep;
 export const mirrorExample1 = {"op":"mirror","id":"bothHalves","target":"base","normal":[1,0,0],"origin":[20,0,0],"keepOriginal":true} as const satisfies RecipeStep;
 // align
-export const alignOnlyInType: None<Exclude<keyof Step<"align">, "op" | "id" | "expect" | "target" | "to" | "x" | "y" | "z" | "offset">> = true;
-export const alignOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "to" | "x" | "y" | "z" | "offset", keyof Step<"align">>> = true;
+export const alignOnlyInType: None<Exclude<keyof Step<"align">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "to" | "x" | "y" | "z" | "offset">> = true;
+export const alignOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "to" | "x" | "y" | "z" | "offset", keyof Step<"align">>> = true;
 export const alignExample0 = {"op":"align","id":"onTop","target":"tool","to":"base","x":"center","y":"center","z":"after"} as const satisfies RecipeStep;
 // stack
-export const stackOnlyInType: None<Exclude<keyof Step<"stack">, "op" | "id" | "expect" | "target" | "on" | "side" | "offset" | "align">> = true;
-export const stackOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "on" | "side" | "offset" | "align", keyof Step<"stack">>> = true;
+export const stackOnlyInType: None<Exclude<keyof Step<"stack">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "on" | "side" | "offset" | "align">> = true;
+export const stackOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "on" | "side" | "offset" | "align", keyof Step<"stack">>> = true;
 export const stackExample0 = {"op":"stack","id":"stacked","target":"tool","on":"base","side":"top","offset":-0.5} as const satisfies RecipeStep;
 // patternLinear
-export const patternLinearOnlyInType: None<Exclude<keyof Step<"patternLinear">, "op" | "id" | "expect" | "target" | "count" | "step" | "count2" | "step2" | "separate">> = true;
-export const patternLinearOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "count" | "step" | "count2" | "step2" | "separate", keyof Step<"patternLinear">>> = true;
+export const patternLinearOnlyInType: None<Exclude<keyof Step<"patternLinear">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "count" | "step" | "count2" | "step2" | "separate">> = true;
+export const patternLinearOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "count" | "step" | "count2" | "step2" | "separate", keyof Step<"patternLinear">>> = true;
 export const patternLinearExample0 = {"op":"patternLinear","id":"row","target":"tool","count":3,"step":[-12,0,0]} as const satisfies RecipeStep;
 // patternCircular
-export const patternCircularOnlyInType: None<Exclude<keyof Step<"patternCircular">, "op" | "id" | "expect" | "target" | "count" | "axis" | "origin" | "angleDeg" | "endAngleDeg" | "separate">> = true;
-export const patternCircularOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "count" | "axis" | "origin" | "angleDeg" | "endAngleDeg" | "separate", keyof Step<"patternCircular">>> = true;
+export const patternCircularOnlyInType: None<Exclude<keyof Step<"patternCircular">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "count" | "axis" | "origin" | "angleDeg" | "endAngleDeg" | "separate">> = true;
+export const patternCircularOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "count" | "axis" | "origin" | "angleDeg" | "endAngleDeg" | "separate", keyof Step<"patternCircular">>> = true;
 export const patternCircularExample0 = {"op":"patternCircular","id":"ringOfHoles","target":"tool","count":4} as const satisfies RecipeStep;
 export const patternCircularExample1 = {"op":"patternCircular","id":"fan","target":"tool","count":3,"endAngleDeg":180} as const satisfies RecipeStep;
 // part
-export const partOnlyInType: None<Exclude<keyof Step<"part">, "op" | "id" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange">> = true;
-export const partOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange", keyof Step<"part">>> = true;
+export const partOnlyInType: None<Exclude<keyof Step<"part">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange">> = true;
+export const partOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange", keyof Step<"part">>> = true;
 export const partExample0 = {"op":"part","id":"boss","kind":"heatSetBoss","size":"M3","height":8} as const satisfies RecipeStep;
 export const partExample1 = {"op":"part","id":"nutTrap","kind":"hexNutTrap","size":"M3","slotLength":8} as const satisfies RecipeStep;
 export const partExample2 = {"op":"part","id":"seat","kind":"bearing","designation":"608","mode":"pocket"} as const satisfies RecipeStep;
@@ -146,28 +146,28 @@ export const partExample3 = {"op":"part","id":"motorPlate","kind":"stepperMount"
 export const partExample4 = {"op":"part","id":"rail","kind":"extrusion2020","length":60} as const satisfies RecipeStep;
 export const partExample5 = {"op":"part","id":"rib","kind":"gussetRib","width":15,"height":15,"thickness":4} as const satisfies RecipeStep;
 // text
-export const textOnlyInType: None<Exclude<keyof Step<"text">, "op" | "id" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane">> = true;
-export const textOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane", keyof Step<"text">>> = true;
+export const textOnlyInType: None<Exclude<keyof Step<"text">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane">> = true;
+export const textOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane", keyof Step<"text">>> = true;
 export const textExample0 = {"op":"text","id":"label","text":"V1","height":6,"depth":1} as const satisfies RecipeStep;
 // style
-export const styleOnlyInType: None<Exclude<keyof Step<"style">, "op" | "id" | "expect" | "target" | "name" | "color">> = true;
-export const styleOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "name" | "color", keyof Step<"style">>> = true;
+export const styleOnlyInType: None<Exclude<keyof Step<"style">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "name" | "color">> = true;
+export const styleOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "name" | "color", keyof Step<"style">>> = true;
 export const styleExample0 = {"op":"style","id":"finished","target":"base","name":"Base plate","color":"#3b82f6"} as const satisfies RecipeStep;
 // group
-export const groupOnlyInType: None<Exclude<keyof Step<"group">, "op" | "id" | "expect" | "members" | "name">> = true;
-export const groupOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "members" | "name", keyof Step<"group">>> = true;
+export const groupOnlyInType: None<Exclude<keyof Step<"group">, "op" | "id" | "when" | "repeat" | "expect" | "members" | "name">> = true;
+export const groupOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "members" | "name", keyof Step<"group">>> = true;
 export const groupExample0 = {"op":"group","id":"parts","members":["base","tool"],"name":"Base with pin"} as const satisfies RecipeStep;
 // use
-export const useOnlyInType: None<Exclude<keyof Step<"use">, "op" | "id" | "expect" | "component" | "params" | "name">> = true;
-export const useOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "component" | "params" | "name", keyof Step<"use">>> = true;
+export const useOnlyInType: None<Exclude<keyof Step<"use">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "component" | "params" | "name">> = true;
+export const useOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "component" | "params" | "name", keyof Step<"use">>> = true;
 export const useExample0 = {"op":"use","id":"wheelFL","component":"wheel","params":{"d":30}} as const satisfies RecipeStep;
 // attach
-export const attachOnlyInType: None<Exclude<keyof Step<"attach">, "op" | "id" | "expect" | "target" | "anchor" | "to" | "spin" | "offset">> = true;
-export const attachOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "target" | "anchor" | "to" | "spin" | "offset", keyof Step<"attach">>> = true;
+export const attachOnlyInType: None<Exclude<keyof Step<"attach">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "anchor" | "to" | "spin" | "offset">> = true;
+export const attachOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "anchor" | "to" | "spin" | "offset", keyof Step<"attach">>> = true;
 export const attachExample0 = {"op":"attach","id":"stacked","target":"wheel2","anchor":"hub","to":"wheel1.rim"} as const satisfies RecipeStep;
 // importStep
-export const importStepOnlyInType: None<Exclude<keyof Step<"importStep">, "op" | "id" | "expect" | "asset" | "stepText" | "bodyIndex" | "bodyName" | "combine">> = true;
-export const importStepOnlyInSchema: None<Exclude<"op" | "id" | "expect" | "asset" | "stepText" | "bodyIndex" | "bodyName" | "combine", keyof Step<"importStep">>> = true;
+export const importStepOnlyInType: None<Exclude<keyof Step<"importStep">, "op" | "id" | "when" | "repeat" | "expect" | "asset" | "stepText" | "bodyIndex" | "bodyName" | "combine">> = true;
+export const importStepOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "asset" | "stepText" | "bodyIndex" | "bodyName" | "combine", keyof Step<"importStep">>> = true;
 export const importStepExample0 = {"op":"importStep","id":"imported","asset":"part.step"} as const satisfies RecipeStep;
 
 export const opsOnlyInType: None<Exclude<RecipeStep["op"], "box" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve" | "sweep" | "loft" | "screwSweep" | "union" | "subtract" | "intersect" | "fillet" | "chamfer" | "split" | "hole" | "boss" | "pocket" | "shell" | "offsetFaces" | "offsetSolid" | "draft" | "translate" | "rotate" | "scale" | "mirror" | "align" | "stack" | "patternLinear" | "patternCircular" | "part" | "text" | "style" | "group" | "use" | "attach" | "importStep">> = true;

@@ -4,7 +4,7 @@
 
 Every operation of the recipe language: what it makes, each field with its type, default and meaning, and an example. The JSON Schema (`CAD_RECIPE_SCHEMA`, `formcad schema`) carries the same text.
 
-Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation), `id` (the unique name of the body it creates) and an optional `expect` (what its body should measure, see [stepExpect](#stepexpect)), left out of the tables.
+Reading the tables: *Req.* marks required fields; an empty *Default* means there is no fixed default, and the description says what happens without the field. [number \| expr](#numexpr) fields take a number or an expression string over `params`; fields typed plain `number` don't. Every step also has `op` (the operation), `id` (the unique name of the body it creates), an optional `expect` (what its body should measure, see [stepExpect](#stepexpect)), `when` (build it only when an expression is true) and `repeat` (run it several times, with `$i`; `separate` keeps the copies of a body apart), see [recipes.md](recipes.md#optional-and-repeated-steps-when-and-repeat); they are left out of the tables.
 
 The examples are single steps. They refer to two bodies, `base` and `tool`, which these steps make:
 
@@ -1008,7 +1008,7 @@ What one param may be. `min` and `max` are plain numbers; the param's own value 
 
 ### numExpr
 
-A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Examples: `"width / 2 - wall"`, `"if(len > 80, 3, 2)"`.
+A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. In a step with `repeat` also `$i`, `$n`, `$t`. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Examples: `"width / 2 - wall"`, `"if(len > 80, 3, 2)"`.
 
 ### stepExpect
 

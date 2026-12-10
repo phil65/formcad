@@ -163,6 +163,8 @@ export {
   resolveParams,
   type RunRecipeAsyncOptions,
   type RecipeStepCommon,
+  type RepeatCopies,
+  type SkippedStep,
   MODIFYING_OPS,
   type RunRecipeOptions,
   runRecipe,

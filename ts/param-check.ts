@@ -14,6 +14,7 @@ import {
   type RecipeStep,
   type RecipeWarning,
   resolveParams,
+  type SkippedStep,
   runRecipe,
 } from "./recipe.js";
 import type { Solid } from "./solid.js";
@@ -41,7 +42,12 @@ export interface ParamCheckOptions {
    * The base build's outputs and warnings when the caller has built the recipe already (they
    * stay the caller's: nothing here disposes them). Without it the recipe is built here first.
    */
-  base?: { readonly outputs: readonly Solid[]; readonly warnings: readonly RecipeWarning[] };
+  base?: {
+    readonly outputs: readonly Solid[];
+    readonly warnings: readonly RecipeWarning[];
+    /** The steps the base build left out (`RecipeResult.skipped`): a variant that switches others is compared by output name. */
+    readonly skipped?: readonly SkippedStep[];
+  };
 }
 
 /** One problem `checkParams` found in the variant. */
@@ -85,19 +91,23 @@ export interface ParamCheckResult {
 }
 
 const ANGLE_KEY = /deg$|angle/i;
-const COUNT_KEY = /^count\d*$/;
+const COUNT_KEY = /^(count\d*|repeat)$/;
 
 function identifiers(expr: unknown, names: ReadonlySet<string>): string[] {
   if (typeof expr !== "string") return [];
   return expressionNames(expr).filter((id) => names.has(id));
 }
 
-/** The parameters referenced in angle fields (`angleDeg`, ...) and in pattern counts, with the parameters they are computed from. */
-function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<string> } {
+/**
+ * The parameters referenced in angle fields (`angleDeg`, ...), in pattern counts and `repeat`,
+ * and in `when` (switches), with the parameters they are computed from.
+ */
+function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<string>; switches: Set<string> } {
   const raw = recipe.params ?? {};
   const names = new Set(Object.keys(raw));
   const angles = new Set<string>();
   const counts = new Set<string>();
+  const switches = new Set<string>();
   const mark = (value: unknown, into: Set<string>) => {
     const items = Array.isArray(value) ? value : [value];
     for (const item of items) for (const id of identifiers(item, names)) into.add(id);
@@ -111,12 +121,13 @@ function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<strin
     for (const [key, value] of Object.entries(node)) {
       if (ANGLE_KEY.test(key)) mark(value, angles);
       else if (COUNT_KEY.test(key)) mark(value, counts);
+      else if (key === "when") mark(value, switches);
       walk(value);
     }
   };
   walk(recipe.steps);
   // A parameter computed from others passes its use on to them
-  for (const set of [angles, counts]) {
+  for (const set of [angles, counts, switches]) {
     const queue = [...set];
     while (queue.length > 0) {
       const name = queue.pop() as string;
@@ -128,7 +139,7 @@ function paramKinds(recipe: CadRecipe): { angles: Set<string>; counts: Set<strin
       }
     }
   }
-  return { angles, counts };
+  return { angles, counts, switches };
 }
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -147,14 +158,15 @@ export function defaultParamVariant(
 ): { values: Record<string, number>; kept: string[] } {
   const raw = recipe.params ?? {};
   const base = resolveParams(raw, paramOverrides);
-  const { angles, counts } = paramKinds(recipe);
+  const { angles, counts, switches } = paramKinds(recipe);
   const values: Record<string, number> = {};
   const kept: string[] = [];
   for (const name of Object.keys(raw)) {
     const numeric = typeof raw[name] === "number" || Object.hasOwn(paramOverrides, name);
     if (!numeric || hasRange(recipe, name)) continue;
     const v = base[name];
-    if (angles.has(name) || (counts.has(name) && Number.isInteger(v))) {
+    // A switch at 1.2 is still on: scaling it only hides the change of the others
+    if (angles.has(name) || (counts.has(name) && Number.isInteger(v)) || (switches.has(name) && (v === 0 || v === 1))) {
       kept.push(name);
       continue;
     }
@@ -480,6 +492,22 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
   }
 }
 
+/** The outputs both builds have, paired by name (the k-th of a name with the k-th). */
+function matchByName(a: readonly Solid[], b: readonly Solid[]): [Solid[], Solid[]] {
+  const pool = new Map<string, Solid[]>();
+  for (const s of b) pool.set(s.name, [...(pool.get(s.name) ?? []), s]);
+  const left: Solid[] = [];
+  const right: Solid[] = [];
+  for (const s of a) {
+    const match = pool.get(s.name)?.shift();
+    if (match) {
+      left.push(s);
+      right.push(match);
+    }
+  }
+  return [left, right];
+}
+
 /** Builds one variant and compares it with the base build. */
 function checkVariant(
   recipe: CadRecipe,
@@ -507,26 +535,36 @@ function checkVariant(
         message: w.op === "params" ? `params: ${w.message}` : `step "${w.stepId}" (${w.op}): ${w.message}`,
       });
     }
-    if (res.outputs.length !== base.outputs.length) {
+    // A variant that switches steps on or off (`when`, `repeat`) has other outputs by design:
+    // compare the outputs both builds have, by name, and don't count the ones switched
+    const absentIds = (list: readonly SkippedStep[] | undefined) =>
+      (list ?? []).filter((x) => x.absent).map((x) => x.id).sort().join("|");
+    const switched = base.skipped !== undefined && absentIds(base.skipped) !== absentIds(res.skipped);
+    let baseOut: readonly Solid[] = base.outputs;
+    let varOut: readonly Solid[] = res.outputs;
+    if (switched) {
+      [baseOut, varOut] = matchByName(base.outputs, res.outputs);
+    } else if (res.outputs.length !== base.outputs.length) {
       issues.push({ kind: "outputs", message: `${res.outputs.length} outputs instead of ${base.outputs.length}` });
       return issues;
     }
-    for (let i = 0; i < res.outputs.length; i++) {
-      for (let j = i + 1; j < res.outputs.length; j++) {
-        const v = overlapVolume(res.outputs[i], res.outputs[j]);
-        if (v > 0 && overlapVolume(base.outputs[i], base.outputs[j]) === 0) {
+    for (let i = 0; i < varOut.length; i++) {
+      for (let j = i + 1; j < varOut.length; j++) {
+        const v = overlapVolume(varOut[i], varOut[j]);
+        if (v > 0 && overlapVolume(baseOut[i], baseOut[j]) === 0) {
           issues.push({
             kind: "overlap",
-            message: `"${res.outputs[i].name}" and "${res.outputs[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,
+            message: `"${varOut[i].name}" and "${varOut[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,
           });
         }
       }
     }
-    const before = base.outputs.map(shapeOf);
-    const after = res.outputs.map(shapeOf);
+    const before = baseOut.map(shapeOf);
+    const after = varOut.map(shapeOf);
     const unchanged = before.map((b, i) => sameShape(b, after[i]));
     if (unchanged.every(Boolean)) {
-      issues.push({ kind: "unchanged", message: `no output changed: the steps don't use the changed params (${HINT})` });
+      // Only a switch changed: what it switched is the change
+      if (!switched) issues.push({ kind: "unchanged", message: `no output changed: the steps don't use the changed params (${HINT})` });
     } else {
       for (let i = 0; i < before.length; i++) {
         if (unchanged[i]) {

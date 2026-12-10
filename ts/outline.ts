@@ -4,7 +4,7 @@
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
 import { checkSides } from "./checks.js";
-import { expressionNames } from "./expr.js";
+import { describeRepeat, describeWhen, evalNumber, expressionNames, repeatCount, resolveParams } from "./expr.js";
 import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep } from "./recipe.js";
 import { stepReferences } from "./schema.js";
 
@@ -39,6 +39,14 @@ export interface OutlineStep {
   component?: string;
   /** For a `use` step: the component's params it sets. */
   sets?: string[];
+  /**
+   * Its `when` at the recipe's own param values: `when: withLid = 1`, or for a step that is
+   * skipped there `skipped (when: withLid = 0)`. A step skipped because one it needs is, shows in
+   * the build's trace.
+   */
+  when?: string;
+  /** Its `repeat` at the recipe's own param values: `repeat: ribs = 5`. */
+  repeat?: string;
 }
 
 /** A component of the recipe (`components`), briefly. */
@@ -165,6 +173,37 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
     paramUses.set(name, used);
   }
 
+  // `when` and `repeat` at the given values; a recipe whose params don't resolve shows them as written
+  let values: Record<string, number> | undefined;
+  try {
+    values = resolveParams((recipe.params ?? {}) as Record<string, NumExpr>);
+  } catch {
+    values = undefined;
+  }
+  const control = (step: RecipeStep): { when?: string; repeat?: string } => {
+    const out: { when?: string; repeat?: string } = {};
+    const asWritten = (key: "when" | "repeat", v: NumExpr) => `${key}: ${typeof v === "string" ? JSON.stringify(v) : v}`;
+    if (step.when !== undefined) {
+      try {
+        const v = evalNumber(step.when, values ?? {});
+        out.when = v === 0 ? `skipped (${describeWhen(step.when, values ?? {}, v)})` : describeWhen(step.when, values ?? {}, v);
+        if (v === 0) return out;
+      } catch {
+        out.when = asWritten("when", step.when);
+      }
+    }
+    if (step.repeat !== undefined) {
+      try {
+        const n = repeatCount(evalNumber(step.repeat, values ?? {}));
+        const text = describeRepeat(step.repeat, values ?? {}, n);
+        out.repeat = n < 1 ? `skipped (${text})` : text;
+      } catch {
+        out.repeat = asWritten("repeat", step.repeat);
+      }
+    }
+    return out;
+  };
+
   const outlineSteps: OutlineStep[] = steps.map((step, index) => {
     const used = new Set<string>();
     // A `use` reads the recipe's params only in the values it sets (its keys are the component's)
@@ -183,6 +222,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
       params: [...used].sort(),
       readBy: [],
       ...(step.op === "use" ? { component: String(step.component), sets } : {}),
+      ...control(step),
     };
   });
   const byId = new Map(outlineSteps.map((s) => [s.id, s]));
@@ -361,6 +401,8 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
       ...(s.name ? [JSON.stringify(s.name)] : []),
     ];
     const rel = [
+      s.when ?? "",
+      s.repeat ?? "",
       s.sets?.length ? `sets: ${s.sets.join(", ")}` : "",
       s.reads.length ? `reads: ${s.reads.join(", ")}` : "",
       s.params.length ? `uses: ${s.params.join(", ")}` : "",

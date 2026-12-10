@@ -24,6 +24,24 @@ const STEP_EXPECT = {
   description: "What this step's body should measure; a mismatch is a build warning.",
 } as const;
 
+const STEP_WHEN = {
+  $ref: "#/definitions/numExpr",
+  description:
+    "Build this step only when the expression is true (not 0): `\"withLid\"`, `\"len > 80 and holes\"`. When false the step is skipped: one that changes a body (it has a `target`) passes the target through unchanged under this id; one that makes a body is absent, and drops out of `union` and `group` members, `subtract` tools, `outputs` and `checks`. A step that needs an absent one (as `target`, `to`, `on`, `a` or `b`) is absent too.",
+} as const;
+
+const STEP_REPEAT = {
+  $ref: "#/definitions/numExpr",
+  description:
+    "Run the step this many times (rounded down, at most 128; below 1 it is skipped as by `when`), with `$i` (the copy, from 0), `$n` (the count) and `$t` (`$i / ($n - 1)`, 0 .. 1; 0 for one copy) in its expressions. A step that makes a body makes `$n` copies, joined into one body (`separate: true` keeps them apart); a step that changes a body is applied `$n` times in a row, each time to the result before. For copies that differ (ribs that grow along a length); uniform copies are a pattern. Not on `group`, `union`, `intersect`, `subtract`, `style`, `importStep`, placements and patterns.",
+} as const;
+
+const STEP_SEPARATE = {
+  type: "boolean",
+  description:
+    "With `repeat`: `true` keeps the copies as separate parts, a group of instances (`ribs[1]`, `ribs[2]`, ...), instead of joining them into one body. A repeated `use` keeps its parts apart (a group of parts, each with its anchors) unless `false`.",
+} as const;
+
 const TARGET_REF = {
   type: "string",
   minLength: 1,
@@ -267,7 +285,7 @@ export const CAD_RECIPE_SCHEMA = {
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
-        "A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Examples: `\"width / 2 - wall\"`, `\"if(len > 80, 3, 2)\"`.",
+        "A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. In a step with `repeat` also `$i`, `$n`, `$t`. No `^`, no units, no implicit multiplication (`2*w`, not `2w`). Examples: `\"width / 2 - wall\"`, `\"if(len > 80, 3, 2)\"`.",
     },
     stepExpect: {
       type: "object",
@@ -1002,6 +1020,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "box", description: "Box primitive." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             size: { $ref: "#/definitions/vec3Expr", description: "`[dx, dy, dz]`, each > 0, mm." },
             origin: {
@@ -1029,6 +1050,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "cylinder", description: "Cylinder primitive." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             radius: { $ref: "#/definitions/numExpr", description: "Radius (not diameter), > 0, mm." },
             height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
@@ -1053,6 +1077,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "cone", description: "Cone primitive." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             baseRadius: {
               $ref: "#/definitions/numExpr",
@@ -1077,6 +1104,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "sphere", description: "Sphere primitive." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             radius: { $ref: "#/definitions/numExpr", description: "Radius, > 0, mm." },
             center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
@@ -1091,6 +1121,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "torus", description: "Torus primitive." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             majorRadius: {
               $ref: "#/definitions/numExpr",
@@ -1120,6 +1153,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "extrude", description: "Extrusion." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             profile: { $ref: "#/definitions/profileSpec", description: "The region to extrude." },
             distance: {
@@ -1150,6 +1186,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "revolve", description: "Revolution." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
@@ -1182,6 +1221,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "sweep", description: "Sweep." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
@@ -1216,6 +1258,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "loft", description: "Loft." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             sections: {
               type: "array",
@@ -1255,6 +1300,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "screwSweep", description: "Helical sweep." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             profile: {
               $ref: "#/definitions/profileSpec",
@@ -1285,6 +1333,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "union", description: "Union." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             bodies: {
               type: "array",
@@ -1304,6 +1354,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "subtract", description: "Subtraction." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             tool: {
@@ -1324,6 +1376,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "intersect", description: "Intersection." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             a: { type: "string", minLength: 1, description: "Id of the first body (its colour, and a name given on purpose, carry over)." },
             b: { type: "string", minLength: 1, description: "Id of the second body." },
@@ -1338,6 +1392,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "fillet", description: "Edge fillet." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             edges: { $ref: "#/definitions/edgeSelector", description: "Edges to round." },
@@ -1362,6 +1418,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "chamfer", description: "Edge chamfer." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             edges: { $ref: "#/definitions/edgeSelector", description: "Edges to bevel." },
@@ -1400,6 +1458,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "split", description: "Plane split." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             origin: { $ref: "#/definitions/vec3Expr", description: "A point on the cutting plane." },
@@ -1426,6 +1486,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "hole", description: "Hole." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             face: {
@@ -1509,6 +1571,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "boss", description: "Boss on a face." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             face: { $ref: "#/definitions/faceSelector", description: "The planar face it stands on (one plane)." },
@@ -1530,6 +1594,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "pocket", description: "Pocket or cut-out on a face." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             face: { $ref: "#/definitions/faceSelector", description: "The planar face it is cut into (one plane)." },
@@ -1548,6 +1614,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "shell", description: "Shell." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             openFaces: {
@@ -1571,6 +1639,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "offsetFaces", description: "Face offset." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             faces: { $ref: "#/definitions/faceSelector", description: "Faces to move." },
@@ -1589,6 +1659,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "offsetSolid", description: "Solid offset." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             distance: {
@@ -1614,6 +1686,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "draft", description: "Draft." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             faces: {
@@ -1646,6 +1720,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "translate", description: "Translation." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             by: { $ref: "#/definitions/vec3Expr", description: "Offset `[dx, dy, dz]`, mm." },
@@ -1660,6 +1736,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "rotate", description: "Rotation." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction (non-zero)." },
@@ -1676,6 +1754,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "scale", description: "Uniform scale." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             factor: { $ref: "#/definitions/numExpr", description: "Scale factor, > 0." },
@@ -1695,6 +1775,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "mirror", description: "Mirror." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
@@ -1716,6 +1798,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "align", description: "Bounding-box alignment." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             to: { type: "string", minLength: 1, description: "Id of the reference body or group (not moved)." },
@@ -1739,6 +1823,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "stack", description: "Stacking." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             on: { type: "string", minLength: 1, description: "Id of the body or group to stack on (not moved)." },
@@ -1773,6 +1859,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "patternLinear", description: "Linear pattern." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             count: { $ref: "#/definitions/numExpr", description: "Copies along `step`, >= 1 (rounded)." },
@@ -1807,6 +1895,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "patternCircular", description: "Circular pattern." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: PLACED_REF,
             count: { $ref: "#/definitions/numExpr", description: "Number of copies including the original, >= 1 (rounded)." },
@@ -1845,6 +1935,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "part", description: "Standard part." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             kind: {
               type: "string",
@@ -1968,6 +2061,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "text", description: "3D text." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: STEP_EXPECT,
             text: {
               type: "string",
@@ -2022,6 +2118,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "style", description: "Name and colour." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             target: TARGET_REF,
             name: {
@@ -2042,6 +2140,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "group", description: "Group of parts." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: {
               $ref: "#/definitions/stepExpect",
               description: "What the group measures: bounding box over all its bodies, volume and solids summed.",
@@ -2070,6 +2170,9 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "use", description: "Build a component." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
+            separate: STEP_SEPARATE,
             expect: {
               $ref: "#/definitions/stepExpect",
               description: "What the part measures: bounding box over all its bodies, volume and solids summed.",
@@ -2098,6 +2201,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "attach", description: "Attach a part by an anchor." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: {
               $ref: "#/definitions/stepExpect",
               description: "What the moved part measures: bounding box over all its bodies, volume and solids summed.",
@@ -2141,6 +2246,8 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             op: { const: "importStep", description: "Import an existing B-Rep solid from STEP." },
             id: STEP_ID,
+            when: STEP_WHEN,
+            repeat: STEP_REPEAT,
             expect: STEP_EXPECT,
             asset: {
               type: "string",
@@ -2641,6 +2748,131 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   return issues;
 }
 
+/**
+ * Ops whose `repeat` makes copies of a body (the others with `repeat` change their `target`).
+ * @internal
+ */
+export const COPY_OPS: ReadonlySet<string> = new Set([
+  "box",
+  "cylinder",
+  "cone",
+  "sphere",
+  "torus",
+  "extrude",
+  "revolve",
+  "sweep",
+  "loft",
+  "screwSweep",
+  "part",
+  "text",
+  "use",
+]);
+
+/**
+ * Ops that take no `repeat`, with the reason: their fields can't differ from copy to copy, or
+ * a repeat would only redo the same move.
+ */
+const NO_REPEAT: Readonly<Record<string, string>> = {
+  group: "a group collects what exists: repeat its members, or pattern the group",
+  union: "joining the same bodies again changes nothing: repeat the bodies, a repeated step joins its copies itself",
+  intersect: "intersecting the same bodies again changes nothing",
+  subtract: "its tools are ids: repeat the tool (its copies join into one cutter), then subtract once",
+  style: "styling twice changes nothing",
+  importStep: "the same file again would sit on itself",
+  translate: "a placement repeated is one placement: give the sum",
+  rotate: "a placement repeated is one placement: give the sum",
+  scale: "a placement repeated is one placement: give the product",
+  mirror: "mirroring again undoes it: use `keepOriginal` or a pattern",
+  align: "aligning again changes nothing",
+  stack: "stacking again changes nothing",
+  attach: "attaching again changes nothing: repeat the `use`, then attach each part",
+  patternLinear: "a pattern already repeats: give it the count, or repeat the step it patterns",
+  patternCircular: "a pattern already repeats: give it the count, or repeat the step it patterns",
+};
+
+/** Why an op takes no `repeat`, or undefined when it takes one. @internal */
+export function repeatRefusal(op: string): string | undefined {
+  return Object.hasOwn(NO_REPEAT, op) ? NO_REPEAT[op] : undefined;
+}
+
+/**
+ * The most copies (or passes) a `repeat` makes: more is an error, not a slow build.
+ * @internal
+ */
+export const REPEAT_MAX = 128;
+
+/** The keys whose strings are names, text or files, not expressions. */
+const NOT_EXPRESSIONS = new Set([
+  "op",
+  "id",
+  "name",
+  "text",
+  "asset",
+  "stepText",
+  "color",
+  "bodyName",
+  "kind",
+  "font",
+  "component",
+  "anchor",
+  "target",
+  "bodies",
+  "tool",
+  "a",
+  "b",
+  "to",
+  "on",
+  "members",
+]);
+
+/** Each expression string of a step (or of a value) with its JSON path. */
+function expressionStrings(value: unknown, path: string, out: [string, string][], key?: string): void {
+  if (key !== undefined && NOT_EXPRESSIONS.has(key)) return;
+  if (typeof value === "string") out.push([path, value]);
+  else if (Array.isArray(value)) value.forEach((v, i) => expressionStrings(v, `${path}[${i}]`, out));
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) expressionStrings(v, `${path}.${k}`, out, k);
+  }
+}
+
+/**
+ * `when`, `repeat` and `separate`: `repeat` only where copies or passes mean something, at most
+ * `REPEAT_MAX` when it is a plain number, `separate` only with it; `$i`, `$n`, `$t` only in a
+ * step with `repeat`, and not in its `when`, `repeat` or `expect` (they are decided once).
+ */
+function controlRules(step: Record<string, unknown>, path: string): RecipeValidationIssue[] {
+  const issues: RecipeValidationIssue[] = [];
+  const id = String(step.id ?? "?");
+  const op = String(step.op);
+  const repeated = step.repeat !== undefined;
+  if (repeated && Object.hasOwn(NO_REPEAT, op)) {
+    issues.push({ path: `${path}.repeat`, message: `Step "${id}" (${op}) takes no \`repeat\`: ${NO_REPEAT[op]}` });
+  }
+  if (typeof step.repeat === "number" && step.repeat > REPEAT_MAX) {
+    issues.push({ path: `${path}.repeat`, message: `Step "${id}": repeat ${step.repeat} is above the cap of ${REPEAT_MAX}` });
+  }
+  if (step.separate !== undefined && COPY_OPS.has(op) && !repeated) {
+    issues.push({ path: `${path}.separate`, message: `Step "${id}": \`separate\` goes with \`repeat\` (it keeps the copies apart)` });
+  }
+  const found: [string, string][] = [];
+  expressionStrings(step, path, found);
+  for (const [where, expr] of found) {
+    for (const name of expressionNames(expr)) {
+      if (!name.startsWith("$")) continue;
+      const field = where.slice(path.length + 1).split(/[.[]/)[0];
+      const message = !REPEAT_NAMES.includes(name)
+        ? `Unknown name "${name}" (a step with \`repeat\` binds ${REPEAT_NAMES.join(", ")})`
+        : !repeated
+          ? `"${name}" is only defined in a step with \`repeat\``
+          : field === "when" || field === "repeat" || field === "expect"
+            ? `"${name}" can't be used in \`${field}\`: it is decided once for the whole step, before the copies`
+            : undefined;
+      if (message) issues.push({ path: where, message: `Step "${id}": ${message}` });
+    }
+  }
+  return issues;
+}
+
 /** Param names the expressions can't read as names: the language's words, and `$` names. */
 function paramNameRules(params: unknown, base: string): RecipeValidationIssue[] {
   if (!params || typeof params !== "object" || Array.isArray(params)) return [];
@@ -2710,12 +2942,23 @@ function groupRules(
     const step = raw as Record<string, unknown>;
     const id = typeof step.id === "string" ? step.id : undefined;
     const path = `${base}.steps[${i}]`;
+    // Copies of a repeated step: a group of them, or (joined) one body
+    const copies = step.repeat !== undefined && COPY_OPS.has(String(step.op));
+    const repeatOne = step.repeat === 1;
     if (step.op === "use") {
       // A part: a group of the component's outputs (its bodies are its own, new ones)
       const info = typeof step.component === "string" ? components.get(step.component) : undefined;
+      if (copies && step.separate === false) return; // the copies joined: a body
       if (id !== undefined) {
         groupBodies.set(id, new Set([id]));
-        if (!info?.singleBody) several.add(id);
+        if (!info?.singleBody || (copies && !repeatOne)) several.add(id);
+      }
+      return;
+    }
+    if (copies && step.separate === true) {
+      if (id !== undefined) {
+        groupBodies.set(id, new Set([id]));
+        if (!repeatOne) several.add(id);
       }
       return;
     }
@@ -2744,12 +2987,12 @@ function groupRules(
     }
     const target = typeof step.target === "string" ? step.target : undefined;
     const pattern = step.op === "patternLinear" || step.op === "patternCircular";
-    const copies = pattern && !(isOne(step.count) && isOne(step.count2));
+    const patternCopies = pattern && !(isOne(step.count) && isOne(step.count2));
     if (target !== undefined && pattern && step.separate === true && !groupBodies.has(target)) {
       // A body's copies as instances: a group
       if (id !== undefined) {
         groupBodies.set(id, new Set([target]));
-        if (copies) several.add(id);
+        if (patternCopies) several.add(id);
       }
       return;
     }
@@ -2761,7 +3004,7 @@ function groupRules(
         // original, so those still hold the target's bodies
         const copy = !pattern && !(step.op === "mirror" && step.keepOriginal === true);
         groupBodies.set(id, copy ? new Set([id]) : (groupBodies.get(target) as Set<string>));
-        if (several.has(target) || copies || (step.op === "mirror" && step.keepOriginal === true)) several.add(id);
+        if (several.has(target) || patternCopies || (step.op === "mirror" && step.keepOriginal === true)) several.add(id);
       }
       return;
     }
@@ -2953,7 +3196,11 @@ function attachRules(
     defined.add(id);
     parts.delete(id);
     patterns.delete(id);
-    if (step.op === "use" && typeof step.component === "string") parts.set(id, step.component);
+    if (step.op === "use" && typeof step.component === "string") {
+      // Repeated, it is a pattern of parts (or, joined, a body)
+      if (step.repeat === undefined) parts.set(id, step.component);
+      else if (step.separate !== false) patterns.add(id);
+    }
     else if (target !== undefined && parts.has(target) && MOVES.has(String(step.op)) && !(step.op === "mirror" && step.keepOriginal === true)) {
       parts.set(id, parts.get(target) as string);
     } else if (target !== undefined && parts.has(target) && (step.op === "patternLinear" || step.op === "patternCircular") && step.separate !== false) {
@@ -2987,6 +3234,7 @@ function stepsRules(
       }
     }
     errors.push(...fieldRules(stepObj, path));
+    errors.push(...controlRules(stepObj, path));
     errors.push(...useRules(stepObj, path, components));
     if (typeof stepObj.id === "string" && stepObj.id.length > 0) {
       if (defined.has(stepObj.id)) {
@@ -3107,6 +3355,10 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
       if (sides[0] === sides[1] && typeof sides[0] === "string") {
         out.push({ path: `${path}.${kind}`, message: `Check names "${sides[0]}" twice: name two different parts` });
       }
+    }
+    for (const key of ["min", "max"]) {
+      const names = expressionNames(c[key]).filter((n) => n.startsWith("$"));
+      if (names.length) out.push({ path: `${path}.${key}`, message: `"${names[0]}" is only defined in a step with \`repeat\`` });
     }
     if (kind === "clearance") {
       if (c.min === undefined && c.max === undefined) {

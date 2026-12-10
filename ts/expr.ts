@@ -360,3 +360,50 @@ export function resolveParams(
   }
   return params;
 }
+
+const fmtValue = (v: number) => String(Math.round(v * 1e4) / 1e4);
+
+/** The params an expression reads, with their values: `len = 60, wall = 2`. */
+function valuesRead(expr: string, params: Record<string, number>): string {
+  const names = [...new Set(expressionNames(expr))].filter((n) => Object.hasOwn(params, n));
+  return names.map((n) => `${n} = ${fmtValue(params[n])}`).join(", ");
+}
+
+/**
+ * A step's `when` with its outcome, for the trace, the outline and messages: `when: withLid = 0`,
+ * `when: "len > 80" is false (len = 60)`.
+ * @internal
+ */
+export function describeWhen(expr: number | string, params: Record<string, number>, value: number): string {
+  if (typeof expr === "number") return `when: ${fmtValue(expr)}`;
+  const src = expr.trim();
+  if (/^[A-Za-z_]\w*$/.test(src) && Object.hasOwn(params, src)) return `when: ${src} = ${fmtValue(value)}`;
+  const read = valuesRead(src, params);
+  return `when: "${src}" is ${value !== 0 ? "true" : "false"}${read ? ` (${read})` : ""}`;
+}
+
+/**
+ * A step's `repeat` with its count: `repeat: ribs = 5`, `repeat: "floor(len / 20)" = 3 (len = 60)`.
+ * @internal
+ */
+export function describeRepeat(expr: number | string, params: Record<string, number>, count: number): string {
+  if (typeof expr === "number") return `repeat: ${fmtValue(count)}`;
+  const src = expr.trim();
+  if (/^[A-Za-z_]\w*$/.test(src) && Object.hasOwn(params, src)) return `repeat: ${src} = ${fmtValue(count)}`;
+  const read = valuesRead(src, params);
+  return `repeat: "${src}" = ${fmtValue(count)}${read ? ` (${read})` : ""}`;
+}
+
+/**
+ * A `repeat` count: rounded down (a hair below a whole number counts as it, so `0.3 * 10` makes
+ * 3).
+ * @internal
+ */
+export function repeatCount(raw: number): number {
+  return Math.floor(raw + 1e-9);
+}
+
+/** The params of copy `i` of `n`: `$i`, `$n`, and `$t` from 0 to 1 (0 for a single copy). @internal */
+export function repeatBindings(params: Record<string, number>, i: number, n: number): Record<string, number> {
+  return { ...params, $i: i, $n: n, $t: n > 1 ? i / (n - 1) : 0 };
+}

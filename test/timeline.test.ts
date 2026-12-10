@@ -55,6 +55,7 @@ describe("recipeTimeline", () => {
     expect(row("holed").when).toBe("when: withHole = 1");
     expect(row("holed").off).toBeUndefined();
     expect(row("rib").repeat).toBe("repeat: ribs = 3");
+    expect(row("rib").repeatCount).toBe(3);
     expect(row("peg1").component).toBe("peg");
     expect(row("base").line).toBeGreaterThan(1);
     expect(row("base").build).toBeUndefined();
@@ -73,6 +74,9 @@ describe("recipeTimeline", () => {
     const t = recipeTimeline(plate(1), { paramOverrides: { withHole: 0, nope: 3 } });
     expect(t.steps.find((s) => s.id === "holed")).toMatchObject({ off: true, when: "skipped (when: withHole = 0)" });
     expect(t.params.find((p) => p.name === "withHole")?.value).toBe(0);
+    // the count before any build, at the slider's value
+    expect(recipeTimeline(plate(1), { paramOverrides: { ribs: 5 } }).steps.find((s) => s.id === "rib")?.repeatCount).toBe(5);
+    expect(recipeTimeline(plate(1), { paramOverrides: { ribs: 0 } }).steps.find((s) => s.id === "rib")).toMatchObject({ off: true, repeatCount: 0 });
   });
 
   test("with a build: the numbers of each step", () => {

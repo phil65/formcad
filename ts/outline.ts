@@ -47,6 +47,12 @@ export interface OutlineStep {
   when?: string;
   /** Its `repeat` at the recipe's own param values: `repeat: ribs = 5`. */
   repeat?: string;
+  /**
+   * Its `repeat` count at those values (0 when it switches the step off), for a host that shows
+   * `×5` before any build; absent when the count can't be worked out (an unknown name, a param
+   * that doesn't resolve).
+   */
+  repeatCount?: number;
 }
 
 /** A component of the recipe (`components`), briefly. */
@@ -180,8 +186,8 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
   } catch {
     values = undefined;
   }
-  const control = (step: RecipeStep): { when?: string; repeat?: string } => {
-    const out: { when?: string; repeat?: string } = {};
+  const control = (step: RecipeStep): { when?: string; repeat?: string; repeatCount?: number } => {
+    const out: { when?: string; repeat?: string; repeatCount?: number } = {};
     const asWritten = (key: "when" | "repeat", v: NumExpr) => `${key}: ${typeof v === "string" ? JSON.stringify(v) : v}`;
     if (step.when !== undefined) {
       try {
@@ -197,6 +203,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
         const n = repeatCount(evalNumber(step.repeat, values ?? {}));
         const text = describeRepeat(step.repeat, values ?? {}, n);
         out.repeat = n < 1 ? `skipped (${text})` : text;
+        out.repeatCount = Math.max(0, n);
       } catch {
         out.repeat = asWritten("repeat", step.repeat);
       }

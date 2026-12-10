@@ -46,6 +46,8 @@ Node 20+ (`npx formcad ...`) or Bun (`bunx formcad ...`):
 formcad validate part.cad.json              # schema + references, no geometry; exit 1 on errors
 formcad outline part.cad.json               # one line per param and step: line, reads, uses, read by (no build)
 formcad outline part.cad.json --focus holes # what a step (or param) depends on and every step and output it changes
+formcad op fillet                           # one operation's fields, types, defaults and example (not all of operations.md)
+formcad op --find "round edges"            # the operations and value types that match
 formcad build part.cad.json                 # build, print the summary
 formcad build part.cad.json --param w=80    # override declared params (repeatable)
 formcad build part.cad.json -o part.step    # also .3mf .stl .glb .svg (4-view drawing) .png (4-view preview) .apng (turntable)
@@ -63,7 +65,7 @@ formcad mcp                                 # stdio MCP server
 
 | Tool | Use |
 | --- | --- |
-| `read_manual` | This manual: a whole `file`, or only the reference `sections` you need (`["hole", "pocket", "loopSpec"]`): far shorter than all of operations.md |
+| `read_manual` | This manual: a whole `file`, `find` (words: `"round edges"` names the sections that match), or only the reference `sections` you need (`["hole", "pocket", "loopSpec"]`): far shorter than all of operations.md |
 | `build_recipe` | Build and check in one call: `recipe` (or `modelId` + `patches`), `paramOverrides`, `preview` (`true` or options), `diff` (`true` or options when updating a stored `modelId`), `measurements`, `drawing`, `exports: [{ path }]`, `trace` (one line per step: size, position, volume change; default true), `paramCheck` (build again at the ranges' ends, params without a range +20 %, and report what breaks; default on, `false` or `{ name: value }`), `includeTopology` (default true), `maxFaces` / `maxEdges` (how many faces and edges the summary lists, default 24), `material` |
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |

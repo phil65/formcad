@@ -42,6 +42,10 @@
       "types": "./dist/outline.d.ts",
       "import": "./dist/outline.js"
     },
+    "./manual": {
+      "types": "./dist/manual.d.ts",
+      "import": "./dist/manual.js"
+    },
     "./mcp": {
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"

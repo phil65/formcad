@@ -82,6 +82,13 @@ export {
   rangeParamVariants,
 } from "./param-check.js";
 export {
+  findManualSections,
+  type ManualMatch,
+  manualSection,
+  manualSectionNames,
+  suggestManualSection,
+} from "./manual.js";
+export {
   formatRecipeOutline,
   type OutlineFocus,
   type OutlineOptions,

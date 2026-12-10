@@ -99,6 +99,7 @@ res.dispose();
 ```sh
 formcad validate part.cad.json
 formcad outline part.cad.json --focus wall   # what a step or param reaches, no build
+formcad op fillet                            # one operation from the manual (--find "round edges")
 formcad build part.cad.json -o part.step --param size=80
 formcad build part.cad.json -o drawing.svg
 formcad inspect part.step --json

@@ -21,6 +21,7 @@ import {
 } from "./index.js";
 import type { OutputNode } from "./assembly.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
+import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { startMcpStdioServer } from "./mcp.js";
 
 function usage(): string {
@@ -31,6 +32,8 @@ function usage(): string {
     "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
     "  formcad validate <recipe.json>",
     "  formcad outline <recipe.json> [--focus <step id|param>] [--json]",
+    "  formcad op <name...>            one operation or value type of the manual (fillet, loopSpec)",
+    "  formcad op --find <words>       the sections that match, e.g. --find \"round edges\"",
     "  formcad mcp",
     "  formcad schema",
   ].join("\n");
@@ -163,6 +166,29 @@ async function main() {
 
   if (cmd === "mcp") {
     await startMcpStdioServer();
+    return;
+  }
+
+  if (cmd === "op") {
+    // The manual by section, without the engine: before init() and the file arguments
+    if (rest[0] === "--find") {
+      const found = findManualSections(rest.slice(1).join(" "));
+      if (found.length === 0) throw new Error(`No section matches. Sections: ${manualSectionNames().join(", ")}`);
+      for (const m of found) console.log(`${m.name}: ${m.summary}`);
+      return;
+    }
+    if (rest.length === 0) {
+      console.log(manualSectionNames().join("\n"));
+      return;
+    }
+    for (const name of rest) {
+      const section = manualSection(name);
+      if (section === undefined) {
+        const s = suggestManualSection(name);
+        throw new Error(`Unknown section "${name}"${s ? ` (did you mean "${s}"?)` : ""}; \`formcad op\` lists them`);
+      }
+      console.log(`${section}\n`);
+    }
     return;
   }
 

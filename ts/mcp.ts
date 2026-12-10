@@ -44,6 +44,7 @@ import {
   version,
 } from "./solid.js";
 import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
+import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { formatRecipeOutline, outlineRecipe } from "./outline.js";
 import { formatStepTrace, summarizeScene } from "./summary.js";
 import { measureBetweenFaces } from "./three.js";
@@ -154,17 +155,6 @@ const PATCH_ARRAY_SCHEMA = {
 
 const MANUAL_FILES: readonly AgentDoc[] = [FORMCAD_SKILL, ...AGENT_REFERENCE_DOCS];
 
-/** The reference sections of operations.md (`### hole`, `### loopSpec`, ...) by name. */
-const MANUAL_SECTIONS: ReadonlyMap<string, string> = (() => {
-  const ops = AGENT_REFERENCE_DOCS.find((d) => d.name === "operations.md")?.markdown ?? "";
-  const sections = new Map<string, string>();
-  const parts = ops.split(/^(?=### )/m).slice(1);
-  for (const part of parts) {
-    const heading = /^### `?([A-Za-z0-9]+)`?/.exec(part);
-    if (heading) sections.set(heading[1], part.split(/^(?=## )/m)[0].trimEnd());
-  }
-  return sections;
-})();
 
 /** The worked examples of examples.md (`## Revolved knob`, ...), by their short name from its table. */
 const MANUAL_EXAMPLES: ReadonlyMap<string, string> = (() => {
@@ -205,20 +195,34 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
     }
     return { text: names.map((n) => MANUAL_EXAMPLES.get(n)).join("\n\n"), isError: false };
   }
+  if (typeof args.find === "string" && args.find.trim()) {
+    const found = findManualSections(args.find);
+    if (found.length === 0) {
+      return { text: `No section matches "${args.find}". Sections: ${manualSectionNames().join(", ")}`, isError: true };
+    }
+    return {
+      text: [`Sections for "${args.find}" (read them with \`sections\`):`, ...found.map((m) => `- ${m.name}: ${m.summary}`)].join("\n"),
+      isError: false,
+    };
+  }
   if (Array.isArray(args.sections) && args.sections.length > 0) {
     const names = args.sections.map(String);
-    const unknown = names.filter((n) => !MANUAL_SECTIONS.has(n) && !MCP_TOOLS.some((t) => t.name === n));
+    const unknown = names.filter((n) => manualSection(n) === undefined && !MCP_TOOLS.some((t) => t.name === n));
     if (unknown.length > 0) {
+      const hints = unknown.map((n) => {
+        const s = suggestManualSection(n);
+        return s ? `${n} (did you mean "${s}"?)` : n;
+      });
       return {
-        text: `Unknown section(s): ${unknown.join(", ")}. Sections: ${[...MANUAL_SECTIONS.keys()].join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
+        text: `Unknown section(s): ${hints.join(", ")}. Sections: ${manualSectionNames().join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
         isError: true,
       };
     }
-    return { text: names.map((n) => MANUAL_SECTIONS.get(n) ?? toolSection(n)).join("\n\n"), isError: false };
+    return { text: names.map((n) => manualSection(n) ?? toolSection(n)).join("\n\n"), isError: false };
   }
   const doc = MANUAL_FILES.find((d) => d.name === args.file);
   if (!doc) {
-    return { text: `Give \`file\` (${files}) or \`sections\`.`, isError: true };
+    return { text: `Give \`file\` (${files}), \`sections\` or \`find\`.`, isError: true };
   }
   return { text: doc.markdown, isError: false };
 }
@@ -226,7 +230,7 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
 const MCP_TOOLS = [
   {
     name: "read_manual",
-    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md), or single worked examples (\`examples\`: e.g. ["knob"]; examples.md has all of them). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
+    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md; \`find\`: words such as "round edges" name the matching sections), or single worked examples (\`examples\`: e.g. ["knob"]; examples.md has all of them). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -234,7 +238,12 @@ const MCP_TOOLS = [
         sections: {
           type: "array",
           items: { type: "string" },
-          description: `Operation and value-type sections of operations.md: ${[...MANUAL_SECTIONS.keys()].join(", ")}; or a tool's name for its parameters.`,
+          description: `Operation and value-type sections of operations.md: ${manualSectionNames().join(", ")}; or a tool's name for its parameters.`,
+        },
+        find: {
+          type: "string",
+          description:
+            "Words to look for (e.g. \"round edges\", \"thread\"): the best matching sections, one line each, to read with `sections`.",
         },
         examples: {
           type: "array",

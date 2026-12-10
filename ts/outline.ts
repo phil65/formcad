@@ -279,7 +279,8 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
   return outline;
 }
 
-function focusOf(outline: RecipeOutline, name: string): OutlineFocus {
+/** What depends on a step or param and what it reaches (`OutlineOptions.focus`). @internal */
+export function focusOf(outline: RecipeOutline, name: string): OutlineFocus {
   const byId = new Map(outline.steps.map((s) => [s.id, s]));
   const order = (set: Set<string>) => outline.steps.filter((s) => set.has(s.id)).map((s) => s.id);
   const reach = (start: Iterable<string>): Set<string> => {

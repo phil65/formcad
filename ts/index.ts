@@ -262,6 +262,14 @@ export {
   type SummaryOptions,
 } from "./summary.js";
 export {
+  recipeTimeline,
+  type RecipeTimeline,
+  type TimelineOptions,
+  type TimelineParam,
+  type TimelineStep,
+  type TimelineStepBuild,
+} from "./timeline.js";
+export {
   type AgentPick,
   decodeRecipeHash,
   encodeRecipeHash,

@@ -9,6 +9,7 @@
     "ts/render.ts",
     "ts/schema.ts",
     "ts/ops.ts",
+    "ts/timeline.ts",
     "ts/mcp.ts",
     "ts/agent-docs.ts"
   ],

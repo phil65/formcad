@@ -50,6 +50,10 @@
       "types": "./dist/ops.d.ts",
       "import": "./dist/ops.js"
     },
+    "./timeline": {
+      "types": "./dist/timeline.d.ts",
+      "import": "./dist/timeline.js"
+    },
     "./mcp": {
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"

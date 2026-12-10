@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-10
+
 ### Changed
 
 - MCP `build_recipe` no longer prints a 3D-printing analysis on every build (bed contact, overhangs, the thinnest wall, mass, PRINTABLE / NEEDS ATTENTION): it assumed FDM printing for every part. It checks only what any process needs instead (`checkGeometry`: each body watertight, valid and one solid; no outputs intersect), one line when all is well. Its `material`, `maxOverhangDeg` and `minWallMm` arguments are gone; `export_model` prints the same geometry check.

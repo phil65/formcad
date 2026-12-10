@@ -2,6 +2,11 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- The manual's warnings are tested: a ```` ```json recipe-warning=<words> ```` fence must build and give a warning with those words; `errors-and-traps.md` shows five of them as recipes (a cut that misses, a hole through two walls, bodies that don't touch, a far `near` pick, an `expect` miss).
+
 ## [0.15.0] - 2026-12-10
 
 ### Added

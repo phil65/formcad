@@ -256,9 +256,9 @@ function parseInfo(info: string): { lang: string; kind?: string; attrs: Record<s
     }
     const key = tok.slice(0, eq);
     const value = tok.slice(eq + 1);
-    if (key === "recipe-error") {
+    if (key === "recipe-error" || key === "recipe-warning") {
       if (kind !== undefined) throw new Error(`fence "${info}": more than one tag`);
-      kind = "recipe-error";
+      kind = key;
     }
     attrs[key] = value;
   }
@@ -271,6 +271,9 @@ function parseInfo(info: string): { lang: string; kind?: string; attrs: Record<s
     if (kind === "recipe-error" && !attrs["recipe-error"]) {
       throw new Error(`fence "${info}": recipe-error needs the expected code (recipe-error=CODE)`);
     }
+    if (kind === "recipe-warning" && !attrs["recipe-warning"]) {
+      throw new Error(`fence "${info}": recipe-warning needs words of the warning (recipe-warning=removed-nothing)`);
+    }
   }
   return { lang, kind, attrs };
 }
@@ -279,6 +282,7 @@ function parseInfo(info: string): { lang: string; kind?: string; attrs: Record<s
 const FENCE_ATTRS: Record<string, readonly string[]> = {
   recipe: ["size", "solids"],
   "recipe-error": ["recipe-error"],
+  "recipe-warning": ["recipe-warning"],
   step: ["solids"],
   steps: [],
   build_recipe: [],
@@ -351,6 +355,7 @@ describe("Agent manual examples", () => {
     expect(kinds.filter((k) => k === "recipe").length).toBeGreaterThanOrEqual(25);
     expect(kinds.filter((k) => k === "step").length).toBeGreaterThanOrEqual(37);
     expect(kinds.filter((k) => k === "recipe-error").length).toBeGreaterThanOrEqual(3);
+    expect(kinds.filter((k) => k === "recipe-warning").length).toBeGreaterThanOrEqual(4);
     expect(kinds.filter((k) => k === "build_recipe").length).toBeGreaterThanOrEqual(2);
     for (const f of jsonFences) {
       const { kind } = parseInfo(f.info);
@@ -395,9 +400,19 @@ describe("Agent manual examples", () => {
     test(`${where} (${kind})`, () => {
       const before = liveSolidCount();
       const value = JSON.parse(f.body) as unknown;
-      if (kind === "recipe" || kind === "recipe-error") {
+      if (kind === "recipe" || kind === "recipe-error" || kind === "recipe-warning") {
         const recipe = value as CadRecipe;
-        if (kind === "recipe-error") {
+        if (kind === "recipe-warning") {
+          // A documented trap: it builds, and says so (`removed-nothing` = "removed nothing")
+          const words = attrs["recipe-warning"].replace(/-/g, " ");
+          expect({ where, result: validateRecipe(recipe) }).toEqual({ where, result: { valid: true, errors: [] } });
+          using res = runRecipe(recipe, { assets: getExampleAssets() });
+          const messages = res.warnings.map((w) => w.message);
+          expect({ where, warned: messages.some((m) => m.includes(words)) ? words : messages }).toEqual({
+            where,
+            warned: words,
+          });
+        } else if (kind === "recipe-error") {
           let code: string | undefined;
           try {
             assertValidRecipe(recipe);

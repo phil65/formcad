@@ -82,8 +82,23 @@ describe("group validation", () => {
       'Body "a" would be output twice (in group "g1" and in group "g2"); output it once, alone or in one group',
     ]);
     expect(issues({ steps, outputs: ["g1", "b"] })[0]).toContain('Body "b" would be output twice (in group "g1" and as "b")');
-    // A moved copy holds the same bodies
-    expect(issues({ steps, outputs: ["g1", "g1moved"] }).length).toBe(2);
+    // A moved group is a placed copy, as a moved body is: both may be output
+    expect(issues({ steps, outputs: ["g1", "g1moved"] })).toEqual([]);
+  });
+
+  test("a group and its moved copy build side by side", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "box", id: "a", size: [1, 1, 1] },
+        { op: "box", id: "b", size: [1, 1, 1], origin: [3, 0, 0] },
+        { op: "group", id: "g", members: ["a", "b"] },
+        { op: "translate", id: "up", target: "g", by: [0, 0, 5] },
+        { op: "rotate", id: "turned", target: "g", axis: [0, 0, 1], angleDeg: 90 },
+      ],
+      outputs: ["g", "up", "turned"],
+    });
+    expect(res.tree.map((n) => n.id)).toEqual(["g", "up", "turned"]);
+    expect(treeBodies(res.tree).length).toBe(6);
   });
 
   test("body operations don't take a group of several bodies; placement, patterns and references do", () => {

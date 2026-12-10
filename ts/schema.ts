@@ -2698,8 +2698,11 @@ function groupRules(
     const merged = pattern && step.separate === false;
     if (GROUP_PLACEMENT_OPS.has(String(step.op)) && !merged && target !== undefined && groupBodies.has(target)) {
       if (id !== undefined) {
-        // An attached part is a placed copy, as a `use` is: several of one part go out side by side
-        groupBodies.set(id, step.op === "attach" ? new Set([id]) : (groupBodies.get(target) as Set<string>));
+        // A moved group is a placed copy, as a moved body is: the original and its copies may go
+        // out side by side. A pattern's first copy (and a mirror keeping its original) sits on the
+        // original, so those still hold the target's bodies
+        const copy = !pattern && !(step.op === "mirror" && step.keepOriginal === true);
+        groupBodies.set(id, copy ? new Set([id]) : (groupBodies.get(target) as Set<string>));
         if (several.has(target) || copies || (step.op === "mirror" && step.keepOriginal === true)) several.add(id);
       }
       return;

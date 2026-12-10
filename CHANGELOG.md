@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A moved group (`translate`, `rotate`, `mirror` without `keepOriginal`, `align`, `stack`) is a new copy, as an attached part is: a group and its moved copies can all be outputs.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added

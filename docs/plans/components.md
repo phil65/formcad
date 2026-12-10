@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) released in 0.17.0; step 3 (anchors) released in 0.18.0; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -111,7 +111,7 @@ Decided while building (2026-12-10), beyond the list above:
 - Not done yet: the outline of a component's own steps (the outline lists components briefly),
   MCP patches that edit a component (the recipe has to be sent again), components from files.
 
-### 3. Anchors: named points to attach by (built, unreleased)
+### 3. Anchors: named points to attach by (released in 0.18.0)
 
 Decided (owner, 2026-12-10). A component declares anchors: named points with a direction, as
 expressions over its own params, so they follow a size change. An `attach` step places a part
@@ -170,7 +170,10 @@ Decided while building (2026-12-10), beyond the list above:
   with `keepOriginal` the result is a group of the two, not a part (attaching to it is an error).
   A `group` of parts is not a part either.
 - Validation: an attached part counts as new bodies (as a `use` does), so several attaches of one
-  `use` can be output side by side. Moved groups (`translate`, ...) keep the old rule.
+  `use` can be output side by side. After 0.18.0 (coordinator's call, owner left it open): every
+  moved group (`translate`, `rotate`, `mirror` without `keepOriginal`, `align`, `stack`) is a placed
+  copy too, as a moved body is; patterns and a mirror keeping its original still hold the
+  target's bodies (their first copy sits on the original).
 - Attaching a part to itself is an error; `anchors` on the recipe itself is refused with a
   message that says they belong on components.
 - An unknown part in `attach` gets a "did you mean" at validation (the general "references

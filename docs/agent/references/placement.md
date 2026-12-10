@@ -188,7 +188,7 @@ What to know:
 - **`align` and `stack` use the bounding box of the whole group**, pins included: stacking the lid group `on` the base would put the pin tips on the base's top. Seat a group by the number you know (`translate` by `T` above), or align a member first and build the rest of the sub-assembly from it.
 - `mirror` of a group mirrors every member; with `keepOriginal: true` the result is a group of the original and its mirror image. `scale` does not take a group.
 - A group can be the reference of another placement: `align` `to` a group, `stack` `on` a group.
-- A body is in a group only once (also not through a nested group). It may be in two groups, but no body is output twice: output either the group or the body.
+- A body is in a group only once (also not through a nested group). It may be in two groups, but no body is output twice: output either the group or the body. A moved group (translate, rotate, align, stack, attach) is a new copy: the group and its moved copies can all be outputs.
 - `expect` on a group step checks all its bodies together: bounding box, volume and solids summed.
 - The build summary starts with the output tree and names each body by its path (`Lid assembly/pins/Pin[2]/Dowel pin`: the second copy of the pin group). The trace marks group steps (`group of 5 bodies`).
 - Exports: STEP writes a product tree (each group an assembly, each instance written once and placed); 3MF makes each top-level group one object of its bodies (a slicer keeps them together); GLB gets a node per group. STL needs a single body.

@@ -12,7 +12,9 @@ export {
   type BomItem,
   type BomReport,
   checkInterference,
+  checkGeometry,
   generateBom,
+  type GeometryReport,
   inspectReference,
   type InterferenceReport,
   MATERIALS,
@@ -155,7 +157,9 @@ export {
   type OutputGroupNode,
   type OutputNode,
   treeBodies,
+  treeBodyLabels,
 } from "./assembly.js";
+export { didYouMean, suggestName } from "./suggest.js";
 export {
   applyRecipePatches,
   type CadRecipe,

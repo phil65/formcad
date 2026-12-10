@@ -72,10 +72,19 @@ Second stage, once the first has proved itself: components from other files (`"c
 "./wheel.cad.json"`), resolved beside the recipe as `importStep` assets are, handed in by hosts
 (contexter: the VFS); a cycle is an error naming the chain.
 
-Open questions for the owner:
-- `use` as the op name (backlog) or `component`?
-- First stage without nesting (a component can't `use` another), or nesting from the start?
-- Patterns of a `use` (a group): separate instances, as `patternLinear` of a group does now?
+Decided (owner, 2026-12-10):
+- The op is **`use`**.
+- **No nesting** at first: a component's steps are ordinary steps (a `use` inside a component is
+  a validation error); nesting can come later without breaking recipes.
+- **A `use` is a part:** it always gives a group (named after the component), also with one
+  output, so a pattern of it makes instances (STEP writes it once, the BOM counts it).
+- To keep that consistent, two general rules (not special cases of `use`):
+  - **a group of one body counts as that body** where an operation needs a body (`fillet`,
+    `subtract` tool, `union`, ...), for every group;
+  - patterns take **`separate`**: default as now (a body's copies merge, a group's stay
+    instances); `separate: false` merges a group's copies into one body (a cutter made as a
+    component), `separate: true` makes instances of a body.
+- Other ideas that come up go to the backlog (`ideas-and-backlog.md`) if they're worth keeping.
 
 ### 3. Anchors: named points to attach by
 

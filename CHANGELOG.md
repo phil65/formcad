@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-10
+
 ### Added
 
 - Wall thickness: `wallThickness(mesh)` gives the thinnest wall of a tessellation (thickness, the point it was measured from, where the ray came out, the faces on both sides); `wallThicknessAt(mesh, point)` the wall at the surface point nearest a point. Rays go from points spread over the surface (by area, at least one per triangle) straight inward to where they leave the body, through a BVH over the triangles. Where two faces meet at an angle (the edge of a wedge) is a corner, not a wall, and is skipped; a rib that tapers counts its width across the middle. No engine needed.

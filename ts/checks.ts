@@ -6,9 +6,12 @@
  */
 import { minMeshSurfaceDistance } from "./analyze.js";
 import { FormCadError, GeometryError } from "./errors.js";
+import type { CheckKind } from "./check-sides.js";
 import type { RecipeCheck } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData } from "./types.js";
+
+export { CHECK_KINDS, type CheckKind, checkSides, checkTitle } from "./check-sides.js";
 
 /** A gap under this is contact, mm (as `checkInterference`). */
 const TOUCH_GAP = 0.02;
@@ -19,25 +22,6 @@ const OVERLAP_TOL = 1e-3;
  * 0.2 mm gap around a pin measures 0.199 (the facets lie inside the curved surface).
  */
 const GAP_TOL = 0.01;
-
-/** The kind of a check: the one of its keys that names the two sides. */
-export type CheckKind = "clearance" | "touching" | "apart";
-export const CHECK_KINDS: readonly CheckKind[] = ["clearance", "touching", "apart"];
-
-/** The check's kind and its two sides (validation makes sure there is exactly one kind). */
-export function checkSides(check: RecipeCheck): { kind: CheckKind; sides: [string, string] } {
-  for (const kind of CHECK_KINDS) {
-    const sides = (check as Partial<Record<CheckKind, [string, string]>>)[kind];
-    if (sides) return { kind, sides };
-  }
-  throw new Error("a check needs one of clearance, touching, apart");
-}
-
-/** `clearance "lid"/"case" (lid fit)`: how a check names itself in its messages. */
-export function checkTitle(check: RecipeCheck): string {
-  const { kind, sides } = checkSides(check);
-  return `${kind} "${sides[0]}"/"${sides[1]}"${check.label ? ` (${check.label})` : ""}`;
-}
 
 /** `0.2 .. 0.5`, `>= 0.2`, `<= 0.5`. */
 export function rangeText(min: number | undefined, max: number | undefined): string {

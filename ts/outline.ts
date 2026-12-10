@@ -3,7 +3,7 @@
  * and what reads it. For finding your way in a large recipe, and for what a change reaches
  * (`focus`): the steps that depend on a step or param, directly and further on.
  */
-import { checkSides } from "./checks.js";
+import { checkSides } from "./check-sides.js";
 import { describeRepeat, describeWhen, evalNumber, expressionNames, repeatCount, resolveParams } from "./expr.js";
 import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep } from "./recipe.js";
 import { stepReferences } from "./schema.js";

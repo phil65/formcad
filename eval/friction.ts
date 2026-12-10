@@ -39,7 +39,7 @@ for (const task of tasks) {
   let builds = 0;
   const errors: Record<string, number> = {};
   for (const e of entries) {
-    if (e.type === "user") console.log(`  -- user turn ${e.userTurn}`);
+    if (e.type === "user") console.log(e.debrief ? "  -- debrief prompt" : `  -- user turn ${e.userTurn}`);
     if (e.type !== "tool") continue;
     n++;
     if (e.name === "build_recipe") builds++;

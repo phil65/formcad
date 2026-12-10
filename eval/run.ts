@@ -248,7 +248,7 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       warnings = text.match(/^(Expectations not met|Checks not met|Warnings \(built)[^\n]*(\n {2}- [^\n]*)*/gm)?.join("\n");
       geometry = /^Geometry:[^\n]*(\n {2}! [^\n]*)*/m.exec(text)?.[0];
       if (!isError) {
-        const verdict = paramCheck ? (/: (ok|\d+ issues?)$/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error") : args.paramCheck === false ? "off" : "-";
+        const verdict = paramCheck ? (/: (ok|\d+ issues?|not run)\b/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error") : args.paramCheck === false ? "off" : "-";
         result.paramChecks?.push(verdict);
       }
       result.builds++;

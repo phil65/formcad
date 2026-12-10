@@ -1,6 +1,6 @@
 # Components: parts with an interface
 
-Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
+Status: plan, 2026-12-10. Step 1 (parameter ranges) released in 0.14.0; step 2 (components, `use`) built, unreleased; the rest open. Steps 2 and 5 follow the owner's backlog (`ideas-and-backlog.md`, "Composable Recipes"): components inside the recipe first, files later.
 
 Goal: formcad as a small, efficient "CAD coding" library. A part can be reused in another part
 through a defined interface, assemblies hang together by named points instead of coordinates,
@@ -32,7 +32,7 @@ the param check builds at every `min` and every `max`; the outline shows them; h
 sliders of them (the playground does; contexter next). This is the interface's first half: what
 may be set, within which limits.
 
-### 2. Components: parts defined in the recipe, used by `use`
+### 2. Components: parts defined in the recipe, used by `use` (built, unreleased)
 
 As in the backlog: a recipe defines components, and a `use` step builds one with its params.
 
@@ -85,6 +85,31 @@ Decided (owner, 2026-12-10):
     instances); `separate: false` merges a group's copies into one body (a cutter made as a
     component), `separate: true` makes instances of a body.
 - Other ideas that come up go to the backlog (`ideas-and-backlog.md`) if they're worth keeping.
+
+Decided while building (2026-12-10), beyond the list above:
+- `use` takes an optional `name`, as `group` does: the part's name, default the component's name.
+  The group's id is the step's id.
+- `use.params` sets only params the component gives as plain numbers; setting one written as an
+  expression is a validation error (the same rule as `paramMeta`).
+- A component output that is itself a group stays a nested group inside the part.
+- Identical uses (same component definition, same resolved params, defaults included) share one
+  definition (`use:wheel#<key>`): STEP writes them once even when they are separate `use` steps.
+  The definitions of the bodies inside get that prefix, so a component's `hub` never meets a
+  recipe body `hub`.
+- Cache: `RecipeCache` keeps a built `use` whole (its bodies and warnings) apart from the step
+  bodies, with the same size limit; `cache.size` still counts step bodies. The component's inner
+  steps are not cached one by one. A `use` taken from the cache counts as one hit. Without a cache,
+  identical uses in one build still build once.
+- A component's range warning is `kind: "params"` with the `use` step's id and op ("use"), and
+  names the component: `component "wheel" (step "wheelFL"): d = 100 is above its max 80`.
+- Body copies of a pattern with `separate: true` are numbered like group instances
+  (`OutputBodyNode.instance`, path `pins/pin[2]`).
+- Validation counts a group as one body only when it surely is: a pattern of it makes several
+  copies unless its counts are literally 1; mirroring with `keepOriginal` makes two.
+- `runRecipeAsync` can be cancelled between a component's steps (reported as before the `use`
+  step); the component's built bodies are disposed.
+- Not done yet: the outline of a component's own steps (the outline lists components briefly),
+  MCP patches that edit a component (the recipe has to be sent again), components from files.
 
 ### 3. Anchors: named points to attach by
 

@@ -1,4 +1,4 @@
-# Placement, transforms, patterns, groups and outputs
+# Placement, transforms, patterns, groups, components and outputs
 
 How to put bodies where they belong without coordinate arithmetic (`align`, `stack`), the plain transforms (`translate`, `rotate`, `scale`, `mirror`), repeating bodies (`patternLinear`, `patternCircular`), products of several parts (`group`), and how several bodies leave a recipe (`outputs`, `style`). Field tables are in [operations.md](operations.md).
 
@@ -83,6 +83,7 @@ Standing a flat-built part up: build a plate in XY, then `rotate` it 90° about 
   - `endAngleDeg`: from 0 to that angle, both ends included: 3 copies with `endAngleDeg: 180` sit at 0°, 90° and 180°.
 - Counts take expressions and are rounded.
 - Copies that do not touch stay separate solids in one body (`solids: N`). That is right for a cutter; for a finished part make them overlap something.
+- `separate: true` keeps the copies as separate parts instead (a group of instances: four screws, not one body); `separate: false` on a group joins all its copies' bodies into one body (a cutter made as a component). Without it, a body's copies merge and a group's stay separate.
 
 The efficient way to cut many features: build one cutter, pattern it, subtract the pattern once.
 
@@ -182,8 +183,8 @@ A base with a lid held by four dowel pins. The lid sub-assembly is built on z = 
 
 What to know:
 
-- **Body operations take bodies, not groups**: `union`, `subtract`, `fillet`, `hole`, `style` and the other features refuse a group (a validation error). Change a member before the `group` step.
-- **A pattern of a group makes separate parts** (instances): four pins stay four bodies, STEP writes the pin once and places it four times, the BOM says `4× Dowel pin`. A pattern of a body still unions its copies into one body (right for a cutter). To repeat one part as separate copies, group it alone first (`onePin` above).
+- **Body operations take bodies, not groups of several**: `union`, `subtract`, `fillet`, `hole`, `style` and the other features refuse a group of several bodies (a validation error); change a member before the `group` step. A group of one body counts as that body.
+- **A pattern of a group makes separate parts** (instances): four pins stay four bodies, STEP writes the pin once and places it four times, the BOM says `4× Dowel pin`. A pattern of a body still unions its copies into one body (right for a cutter); `separate: true` keeps them apart.
 - **`align` and `stack` use the bounding box of the whole group**, pins included: stacking the lid group `on` the base would put the pin tips on the base's top. Seat a group by the number you know (`translate` by `T` above), or align a member first and build the rest of the sub-assembly from it.
 - `mirror` of a group mirrors every member; with `keepOriginal: true` the result is a group of the original and its mirror image. `scale` does not take a group.
 - A group can be the reference of another placement: `align` `to` a group, `stack` `on` a group.
@@ -204,6 +205,67 @@ How the parts move, at each level of the output tree (a group moves as one part,
 - Each part moves just far enough to clear the parts already placed, plus a gap of a quarter of the level's largest side (`spacing: 0.25`).
 
 Grouping the parts that belong together (the lid with its pins) gives the clearest exploded view: the lid assembly comes off the base as one, and the pins come out of the lid.
+
+## Components: one part, used several times
+
+A part that appears several times (a wheel, a vent slot, a bracket on each corner) is defined once in `components` and built with `use`. A component is a recipe of its own: `params` (its defaults), optional `paramMeta`, `steps` and `outputs`. A `use` step names it and sets its params, by number or by expressions over the recipe's params: `{ "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": "wheelD" } }`.
+
+- **A `use` is a part**: always a group named after the component (or its `name`), also with one output. Move it like a group; a pattern of it makes instances (STEP writes the part once, the BOM counts it). Identical uses build once.
+- **A component sees only its own params and steps**, never the recipe's: pass what it needs through `params`. Its step ids only need to be unique inside it. A component can't `use` another one (yet).
+- **A part of one body works as a body**: a `subtract` tool, a `fillet` target, a `union` member (any group of one body does). To cut with a pattern of a cutter component, pattern it with `separate: false`: one body.
+- Errors and warnings name both steps: `Step "wheelFL" (use wheel): Step "tyre" (cylinder): ...`. A `use` outside the component's `paramMeta` range builds, with a warning.
+
+Four wheels of one wheel component, placed by one `translate` and one grid pattern; the chassis between them:
+
+```json recipe size=110x56x12,40x10x40,40x10x40,40x10x40,40x10x40
+{
+  "params": { "wheelD": 40, "base": 90, "track": 70 },
+  "components": {
+    "wheel": {
+      "params": { "d": 40, "w": 10, "bore": 6 },
+      "paramMeta": { "d": { "min": 20, "max": 80 } },
+      "steps": [
+        { "op": "cylinder", "id": "disc", "radius": "d / 2", "height": "w", "center": true },
+        { "op": "cylinder", "id": "hole", "radius": "bore / 2", "height": "w + 2", "center": true },
+        { "op": "subtract", "id": "bored", "target": "disc", "tool": "hole" },
+        { "op": "rotate", "id": "upright", "target": "bored", "axis": [1, 0, 0], "angleDeg": 90 },
+        { "op": "style", "id": "tyre", "target": "upright", "name": "Wheel", "color": "#333333" }
+      ]
+    }
+  },
+  "steps": [
+    { "op": "box", "id": "frame", "size": ["base + 20", "track - 14", 12], "center": [true, true, false] },
+    { "op": "translate", "id": "chassis", "target": "frame", "by": [0, 0, "wheelD / 2 - 6"] },
+    { "op": "use", "id": "wheel", "component": "wheel", "params": { "d": "wheelD" } },
+    { "op": "translate", "id": "wheelFL", "target": "wheel", "by": ["-base / 2", "-track / 2", "wheelD / 2"] },
+    { "op": "patternLinear", "id": "wheels", "target": "wheelFL", "count": 2, "step": ["base", 0, 0],
+      "count2": 2, "step2": [0, "track", 0],
+      "expect": { "size": ["base + wheelD", "track + 10", "wheelD"], "min": ["-base / 2 - wheelD / 2", "-track / 2 - 5", 0] } }
+  ],
+  "outputs": ["chassis", "wheels"]
+}
+```
+
+A vent slot as a component, patterned into one cutter and subtracted once:
+
+```json recipe size=80x50x3
+{
+  "params": { "L": 80, "W": 50, "t": 3 },
+  "components": {
+    "slot": {
+      "params": { "len": 20, "width": 4 },
+      "steps": [{ "op": "box", "id": "cut", "size": ["width", "len", 10], "center": true }]
+    }
+  },
+  "steps": [
+    { "op": "box", "id": "plate", "size": ["L", "W", "t"], "center": [true, true, false] },
+    { "op": "use", "id": "slot", "component": "slot", "params": { "len": "W - 20" } },
+    { "op": "translate", "id": "firstSlot", "target": "slot", "by": [-30, 0, 0] },
+    { "op": "patternLinear", "id": "vents", "target": "firstSlot", "count": 7, "step": [10, 0, 0], "separate": false },
+    { "op": "subtract", "id": "vented", "target": "plate", "tool": "vents" }
+  ]
+}
+```
 
 ## Outputs, several bodies and style
 

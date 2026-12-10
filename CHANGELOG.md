@@ -2,6 +2,17 @@
 
 All notable changes to **FormCAD** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Components: a recipe can define parts once in `components: { <name>: { params, paramMeta, steps, outputs } }` and build them with `{ "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": "wheelD" } }`. A component is a recipe of its own (its steps see only its own params and steps); `use` sets its plain-number params with numbers or expressions over the recipe's params, the others keep their defaults. A `use` is always a part: a group named after the component (or its `name`), so a pattern of it makes instances (STEP writes it once, the BOM counts it). Identical uses build once and share one definition; `RecipeCache` keeps a built component whole, keyed by its definition and resolved params. Errors and warnings name both steps (`Step "wheelFL" (use wheel): Step "tyre" (cylinder): ...`); a value outside the component's range warns (`kind: "params"`, on the `use` step). Validation checks a component's steps like a recipe's, with paths into it (`$.components.wheel.steps[1].radius`), and refuses an unknown component or param (with "did you mean") and a `use` inside a component (no nesting yet). `outlineRecipe` shows a `use` as one line (`use wheel  sets: d  uses: wheelD`) and lists the components.
+- `patternLinear` / `patternCircular` take `separate`: `true` keeps a body's copies as separate parts (a group of instances; `OutputBodyNode.instance` numbers them, paths `pins/pin[2]`), `false` joins a group's copies into one body (a cutter made as a component). Without it, as before.
+- The manual has a section on components ([placement.md](docs/agent/references/placement.md#components-one-part-used-several-times)), with a four-wheel and a vent-slot example.
+
+### Changed
+- A group of one body counts as that body wherever an operation needs a body (`subtract` tool, `fillet` target, `union`, `hole`, `style`, ...), for every group; a group of several bodies is still refused, now saying `is a group of several bodies` (validation) and `is a group of N bodies` (build).
+- "Output references unknown body or group" suggests a close step id.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added

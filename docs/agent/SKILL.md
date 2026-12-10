@@ -19,6 +19,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 
 - the parameters (overall size, wall, hole size, clearances), each with the range the design allows (`paramMeta`, see [recipes.md](references/recipes.md#parameter-ranges)): where a hole would leave the plate or a wall get thinner than the nozzle, that is the end of the range;
 - placement: the part on z = 0, centred in X and Y; for a product of several parts, the sub-assemblies (parts that move together, built where they sit, then grouped and placed as one: [placement.md](references/placement.md#groups-products-of-several-parts));
+- a sub-part that repeats (a wheel, a bracket, a vent slot) is a component, defined once and built by `use` ([placement.md](references/placement.md#components-one-part-used-several-times));
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
 - the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
 - the world point of every hole and every edge or face you will select.
@@ -143,7 +144,7 @@ The message names the step and the operation (`Step "rounded" (fillet): ...`). T
 | [operations.md](references/operations.md) | Every operation and value type: fields, types, defaults, examples (generated from the JSON Schema) |
 | [profiles-and-paths.md](references/profiles-and-paths.md) | Loops, filleted paths, holes in profiles, planes; extrude, revolve, sweep paths and arcs, loft, screwSweep |
 | [selectors.md](references/selectors.md) | Edge and face selectors: how they match, combinations, finding indices, what goes wrong |
-| [placement.md](references/placement.md) | `align`, `stack`, transforms, mirror, linear and circular patterns, groups of parts, outputs, names and colours |
+| [placement.md](references/placement.md) | `align`, `stack`, transforms, mirror, linear and circular patterns, groups of parts, components (`use`), outputs, names and colours |
 | [parts.md](references/parts.md) | Holes (sizes, fits, counterbores, countersinks), standard parts with their dimension tables, text |
 | [errors-and-traps.md](references/errors-and-traps.md) | Every error message with its fix, mistakes without errors, the order of operations, build times |
 | [examples.md](references/examples.md) | Eight complete parts with the reasons for their build order |

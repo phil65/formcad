@@ -90,6 +90,18 @@ describe("param check time budget", () => {
     expect(full).not.toContain("not checked");
   });
 
+  test("arguments sent as text (Claude Code) mean what they say", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    const handler = createMcpHandler({ paramCheckBudgetMs: 1 });
+    const text = async (args: Record<string, unknown>) => {
+      const res = await handler.callTool("build_recipe", { recipe, ...args });
+      return res.content.map((c) => ("text" in c ? c.text : "")).join("\n");
+    };
+    expect(await text({ paramCheck: '"full"' })).toContain("Param check (at min, at max): ok");
+    expect(await text({ paramCheck: "false" })).not.toContain("Param check");
+    expect(await text({ paramCheck: "false", trace: "true" })).toContain("#0 plate (box)");
+  });
+
   test("within the budget everything runs, nothing is skipped", () => {
     const result = checkParams(recipe, { budgetMs: 60_000 });
     expect(result?.variants.map((v) => v.name)).toEqual(["at min", "at max"]);

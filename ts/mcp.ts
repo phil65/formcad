@@ -228,6 +228,60 @@ const MANUAL_EXAMPLES: ReadonlyMap<string, string> = (() => {
   return examples;
 })();
 
+interface ArgSchema {
+  type?: string | string[];
+  enum?: unknown[];
+  const?: unknown;
+  oneOf?: ArgSchema[];
+  anyOf?: ArgSchema[];
+}
+
+/** Whether `value` fits one of the schema's alternatives (by type and enum, not deeper). */
+function argFits(schema: ArgSchema, value: unknown): boolean {
+  const alts = schema.oneOf ?? schema.anyOf;
+  if (alts) return alts.some((alt) => argFits(alt, value));
+  if (schema.const !== undefined) return schema.const === value;
+  if (schema.enum) return schema.enum.includes(value);
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.length === 0) return true;
+  return types.some((t) =>
+    t === "array"
+      ? Array.isArray(value)
+      : t === "object"
+        ? value !== null && typeof value === "object" && !Array.isArray(value)
+        : t === "integer"
+          ? Number.isInteger(value)
+          : typeof value === t,
+  );
+}
+
+/**
+ * Arguments some clients send as text (Claude Code sends a `boolean | "full"` field as `"false"`,
+ * sometimes JSON-quoted: `"\"full\""`): a string the field doesn't take becomes the value it
+ * stands for when that fits. Recipes sent as text keep their own error.
+ */
+function coerceStringArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const tool = MCP_TOOLS.find((t) => t.name === name);
+  const props = (tool?.inputSchema as { properties?: Record<string, ArgSchema> } | undefined)?.properties;
+  if (!props) return args;
+  let out: Record<string, unknown> | undefined;
+  for (const [key, value] of Object.entries(args)) {
+    const schema = props[key];
+    if (typeof value !== "string" || !schema || (RECIPE_ARGS as readonly string[]).includes(key) || argFits(schema, value)) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      continue;
+    }
+    if (argFits(schema, parsed)) {
+      out ??= { ...args };
+      out[key] = parsed;
+    }
+  }
+  return out ?? args;
+}
+
 /** A tool's description and parameters, as a manual section (agents ask for tools by name). */
 function toolSection(name: string): string {
   const tool = MCP_TOOLS.find((t) => t.name === name);
@@ -1058,7 +1112,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
   async function callTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
     const ctx: CallContext = { onSuccess: [] };
-    const result = await callToolInner(name, args, ctx);
+    const result = await callToolInner(name, coerceStringArgs(name, args), ctx);
     if (!result.isError) {
       if (ctx.store) {
         const existing = models.get(ctx.store.modelId);

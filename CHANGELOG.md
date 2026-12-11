@@ -17,6 +17,11 @@ All notable changes to **FormCAD** are documented in this file.
 - `RecipeCache.readThrough(base)`: a cache view that reads `base` and stores nothing.
 - `RecipeResult.timings` with `trace: true`: the time before the first step, of the steps, of the outputs and of the `checks`.
 
+### Fixed
+
+- MCP tool arguments sent as text are read as what they stand for: Claude Code sends a `boolean | "full"` field as `"false"`, sometimes JSON-quoted (`"\"full\""`); formcad took those for neither, so `paramCheck: "full"` asked that way ran with the time budget (seen in the eval). A string a field doesn't take becomes its JSON value when that fits the field.
+- The mesh distance (clearance checks, `checkInterference`) searches a BVH of the triangles instead of every triangle per point: the same result, much faster on dense meshes.
+
 ## [0.28.1] - 2026-12-11
 
 ### Changed

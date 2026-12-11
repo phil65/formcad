@@ -106,11 +106,15 @@ function fmtVolume(v: number): string {
   return Math.abs(v) >= 100 ? Math.round(v).toString() : fmt(v, 1);
 }
 
+function fmtSeconds(ms: number): string {
+  return ms >= 1000 ? `${fmt(ms / 1000, 1)} s` : `${Math.round(ms)} ms`;
+}
+
 /**
  * One short line per step of a build trace (`runRecipe(recipe, { trace: true }).stepTrace`):
  * size, min corner, volume and the volume change against the step's first input, the solid
- * count when it is not 1, and a mark on steps with warnings; a repeated step with its count, a
- * skipped one with its reason. Meant for agents: it shows which step added or removed how much,
+ * count when it is not 1, a mark on steps with warnings, and the step's time (`cached` for a step
+ * taken from the cache); a repeated step with its count, a skipped one with its reason. Meant for agents: it shows which step added or removed how much,
  * without a picture.
  */
 export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
@@ -135,10 +139,10 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
       parts.push(`holes ${diameters} at ${at}${more}`);
     }
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
-    return `  ${parts.join(" ")}`;
+    return `  ${parts.join(" ")}, ${t.cached ? "cached" : fmtSeconds(t.durationMs)}`;
   });
   return [
-    "Steps (size, min corner, volume; in brackets the change against the step's first input):",
+    "Steps (size, min corner, volume; in brackets the change against the step's first input; then the step's time):",
     ...lines,
   ].join("\n");
 }

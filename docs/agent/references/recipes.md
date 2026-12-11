@@ -266,15 +266,15 @@ When a build fails, the error names the step (`Step "rounded" (fillet): ...`); [
 The summary describes the outputs only. What each step did is in the trace: MCP `build_recipe` adds it to a model's first build (`trace: true` to every build, `false` leaves it out), and `runRecipe(recipe, { trace: true })` gives it as `stepTrace`. One line per step:
 
 ```text
-Steps (size, min corner, volume; in brackets the change against the step's first input):
-  #0 outer (box): 70 x 50 x 30 at [-35, -25, 0], 105000 mm³
-  #1 rounded (fillet): 70 x 50 x 30 at [-35, -25, 0], 104588 mm³ (-412)
-  #2 shellBody (shell): 70 x 50 x 30 at [-35, -25, 0], 19676 mm³ (-84912)
-  #3 boss (cylinder): 6 x 6 x 18.5 at [-32, -22, 1.5], 523 mm³
-  #4 bosses (patternLinear): 64 x 44 x 18.5 at [-32, -22, 1.5], 2092 mm³ (+1569) 4 solids
-  #5 withBosses (union): 70 x 50 x 30 at [-35, -25, 0], 21712 mm³ (+2036)
-  #6 bossHoles (hole): 70 x 50 x 30 at [-35, -25, 0], 21516 mm³ (-196)
-  #7 enclosure (hole): 70 x 50 x 30 at [-35, -25, 0], 21415 mm³ (-101)
+Steps (size, min corner, volume; in brackets the change against the step's first input; then the step's time):
+  #0 outer (box): 70 x 50 x 30 at [-35, -25, 0], 105000 mm³, 3 ms
+  #1 rounded (fillet): 70 x 50 x 30 at [-35, -25, 0], 104588 mm³ (-412), 41 ms
+  #2 shellBody (shell): 70 x 50 x 30 at [-35, -25, 0], 19676 mm³ (-84912), 187 ms
+  #3 boss (cylinder): 6 x 6 x 18.5 at [-32, -22, 1.5], 523 mm³, 2 ms
+  #4 bosses (patternLinear): 64 x 44 x 18.5 at [-32, -22, 1.5], 2092 mm³ (+1569) 4 solids, 35 ms
+  #5 withBosses (union): 70 x 50 x 30 at [-35, -25, 0], 21712 mm³ (+2036), 96 ms
+  #6 bossHoles (hole): 70 x 50 x 30 at [-35, -25, 0], 21516 mm³ (-196), 64 ms
+  #7 enclosure (hole): 70 x 50 x 30 at [-35, -25, 0], 21415 mm³ (-101), 58 ms
 ```
 
 - Size and min corner are the step's bounding box: a part built in the wrong place or along the wrong axis shows at the step that put it there.
@@ -284,6 +284,7 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 - `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
 - A `hole` step lists where its holes went in, in world coordinates (`holes Ø3.4 at [-15, -10, 10], ...`): the volume says a hole was drilled, not where. Check a hole on a face against your plan here: `[u, v]` on a side face is easy to turn the wrong way (`at: [0, 5]` on `front` is x 0, height 5).
 - `[1 warning]` marks steps with a warning; the warnings themselves are listed above the trace.
+- The time at the end is the step's own (`cached`: taken from the cache). A slow build shows here which step to make cheaper.
 
 After a patch (or a rebuild of a stored model at other params), `build_recipe` lists only the steps whose numbers changed, each with what it was:
 

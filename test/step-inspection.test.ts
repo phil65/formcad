@@ -122,8 +122,17 @@ describe("step trace", () => {
     const text = formatStepTrace(res.stepTrace!);
     const lines = text.split("\n");
     expect(lines.length).toBe(plate.steps.length + 1);
-    expect(lines[1]).toBe("  #0 base (box): 40 x 30 x 10 at [-20, -15, 0], 12000 mm³");
-    expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\)$/);
+    expect(lines[1]).toMatch(/^ {2}#0 base \(box\): 40 x 30 x 10 at \[-20, -15, 0\], 12000 mm³, \d+ ms$/);
+    expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\), \d+ ms$/);
+  });
+
+  test("formatStepTrace: every step with its time, a cached one marked", () => {
+    using first = runRecipe(plate, { trace: true });
+    const entry = (id: string, durationMs: number, cached = false) => ({ ...first.stepTrace![0], id, durationMs, cached });
+    const lines = formatStepTrace([entry("a", 3.4), entry("b", 3612), entry("c", 1, true)]).split("\n");
+    expect(lines[1]).toEndWith(", 3 ms");
+    expect(lines[2]).toEndWith(", 3.6 s");
+    expect(lines[3]).toEndWith(", cached");
   });
 });
 

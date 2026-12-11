@@ -425,7 +425,7 @@ const MCP_TOOLS = [
         trace: {
           oneOf: [{ type: "boolean" }, { type: "string", enum: ["auto"] }],
           description:
-            "The step trace: every step in one line (its body's size, min corner, volume, and the volume it added or removed against its first input; shows which step did not do what the plan says), and on a stored model's next build only the steps whose numbers changed (`Changed by this patch (2 of 14 steps)`, each number with what it was; time only when a step got over twice as slow and took over 1 s). `\"auto\"` (default): the full trace on a model's first build, the changes after that; `true`: the full trace always, plus the changes; `false`: neither.",
+            "The step trace: every step in one line (its body's size, min corner, volume, the volume it added or removed against its first input, and its time; shows which step did not do what the plan says), and on a stored model's next build only the steps whose numbers changed (`Changed by this patch (2 of 14 steps)`, each number with what it was; time only when a step got over twice as slow and took over 1 s). `\"auto\"` (default): the full trace on a model's first build, the changes after that; `true`: the full trace always, plus the changes; `false`: neither.",
         },
         paramCheck: {
           oneOf: [

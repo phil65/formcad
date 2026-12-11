@@ -15,6 +15,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 
+- The step trace gives every step's time at the end of its line (`, 3.6 s`; `, cached` for a step from the cache): a slow build shows which step costs.
 - `RecipeCache.readThrough(base)`: a cache view that reads `base` and stores nothing.
 - `RecipeResult.timings` with `trace: true`: the time before the first step, of the steps, of the outputs and of the `checks`.
 

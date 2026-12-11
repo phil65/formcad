@@ -96,7 +96,7 @@ export interface McpToolResult {
   /** The call failed: the text says why. */
   isError?: true;
   /**
-   * The problems the text reports for a call that succeeded (`build_recipe`, `export_model`):
+   * The problems the text reports for a call that succeeded (`build_recipe`, `compare_variants`, `export_model`):
    * what the CLI exits non-zero for. In-process only: `tools/call` sends `content` and `isError`.
    */
   problems?: McpProblem[];
@@ -607,7 +607,7 @@ const MCP_TOOLS = [
   {
     name: "compare_variants",
     description:
-      "Evaluates multiple parameter variants of a recipe in ONE call (reusing cached upstream steps), returning a comparison table of volume, mass, printability, and collisions plus an optional side-by-side shaded PNG contact sheet.",
+      "Builds several parameter variants of a recipe in ONE call (reusing cached upstream steps) and reports per variant what `build_recipe` reports: size and volume, the recipe's `expect` and `checks` that don't hold, other warnings, and the geometry check (watertight, valid, one solid, no outputs intersect); a 3D-printing check only with `printability`. Plus an optional side-by-side shaded PNG contact sheet.",
     inputSchema: {
       type: "object",
       required: ["variants"],
@@ -632,6 +632,11 @@ const MCP_TOOLS = [
           description: "Include a side-by-side shaded PNG contact sheet of all variants (default true).",
         },
         highlightOverhangs: { type: "boolean" },
+        printability: {
+          ...PRINTABILITY_SCHEMA,
+          description:
+            "A 3D-printing check per variant too (PRINTABLE / NEEDS ATTENTION, mass, what to fix), for a part meant to be printed: `{}` for FDM defaults.",
+        },
       },
       additionalProperties: false,
     },
@@ -881,6 +886,21 @@ async function writeModelArtifact(
   };
   await fs.writeFile(outputPath, data);
   return { path: outputPath, bytes: exportByteLength(data) };
+}
+
+/** The outputs' overall size, `60 × 40 × 12 mm` (their common bounding box). */
+function sizeText(solids: readonly Solid[]): string {
+  if (solids.length === 0) return "no body";
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const s of solids) {
+    const b = s.measure().bounds;
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], b.min[i]);
+      max[i] = Math.max(max[i], b.max[i]);
+    }
+  }
+  return `${[0, 1, 2].map((i) => String(Math.round((max[i] - min[i]) * 100) / 100)).join(" × ")} mm`;
 }
 
 /** `printability` tool options as `analyzeAssembly` options. */
@@ -1443,40 +1463,63 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           if (!Array.isArray(variantSpecs) || variantSpecs.length === 0) {
             return textResult("compare_variants requires a non-empty `variants` array.", true);
           }
+          const printability = args.printability;
+          if (printability !== undefined && (!printability || typeof printability !== "object" || Array.isArray(printability))) {
+            return textResult("`printability` is an object: `{}` for FDM defaults, or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`.", true);
+          }
           await init();
           const stepAssets = await resolveRecipeAssets(recipe);
-          const built: {
-            label: string;
-            res: ReturnType<typeof runRecipe>;
-            analysis: ReturnType<typeof analyzeAssembly>;
-          }[] = [];
+          const built: { label: string; res: ReturnType<typeof runRecipe> }[] = [];
           try {
+            const sections: string[] = [];
+            const problems = new Set<McpProblem>();
+            const withProblems: string[] = [];
             for (const [i, v] of variantSpecs.entries()) {
               const paramOverrides = paramOverridesArg(v.params, recipe, `variants[${i}].params`);
               const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
-              const analysis = analyzeAssembly(res.outputs);
-              built.push({ label: v.label, res, analysis });
+              built.push({ label: v.label, res });
+              // What build_recipe says of a build: the recipe's own numbers and checks first, the geometry
+              const geometry = checkGeometry(res.outputs, { tree: res.tree });
+              const own = (w: { kind: string }) => w.kind === "expect" || w.kind === "check";
+              const misses = res.warnings.filter(own);
+              const others = res.warnings.filter((w) => !own(w));
+              const found: McpProblem[] = [
+                ...(geometry.warnings.length > 0 ? (["geometry"] as const) : []),
+                ...(misses.some((w) => w.kind === "expect") ? (["expect"] as const) : []),
+                ...(misses.some((w) => w.kind === "check") ? (["check"] as const) : []),
+              ];
+              for (const p of found) problems.add(p);
+              if (found.length > 0 || others.length > 0) withProblems.push(`"${v.label}"`);
+              const volume = res.outputs.reduce((sum, o) => sum + o.measure().volume, 0);
+              const values = Object.entries(paramOverrides ?? {}).map(([k, x]) => `${k}=${x}`).join(", ");
+              const lines = [
+                `"${v.label}"${values ? ` (${values})` : ""}: ${res.outputs.length} output${res.outputs.length === 1 ? "" : "s"}, ${sizeText(res.outputs)}, volume ${volume.toFixed(1)} mm³`,
+                ...(res.warnings.length > 0 ? [formatWarnings([...misses, ...others])] : []),
+                geometry.summary,
+              ];
+              if (printability) {
+                const analysis = analyzeAssembly(
+                  res.outputs,
+                  printabilityOptions(printability as Record<string, unknown>, res.tree),
+                );
+                const mass = analysis.bodies.reduce((sum, b) => sum + b.solidMassGrams, 0);
+                const printable = analysis.bodies.every((b) => b.printable) && analysis.warnings.length === 0;
+                lines.push(
+                  printable
+                    ? `Printability: PRINTABLE (${mass.toFixed(1)} g ${analysis.bom.material})`
+                    : ["Printability: NEEDS ATTENTION", ...analysis.warnings.map((w) => `  ! ${w}`)].join("\n"),
+                );
+              }
+              sections.push(lines.join("\n").replace(/\n/g, "\n  "));
             }
-            const rows = built.map((b) => {
-              const totalVol = b.analysis.bodies.reduce((s, x) => s + x.volumeCm3, 0);
-              const totalMass = b.analysis.bodies.reduce((s, x) => s + x.solidMassGrams, 0);
-              const allPrintable = b.analysis.bodies.every((x) => x.printable) && b.analysis.warnings.length === 0;
-              return {
-                label: b.label,
-                params: b.res.params,
-                volumeCm3: Number(totalVol.toFixed(3)),
-                solidMassGrams: Number(totalMass.toFixed(2)),
-                printable: allPrintable,
-                warningCount: b.analysis.warnings.length,
-                warnings: b.analysis.warnings,
-                cacheStats: b.res.cacheStats,
-              };
-            });
-
+            const verdict =
+              withProblems.length === 0
+                ? "Every variant: ok (its expect and checks hold, no warnings, geometry ok)."
+                : `Not ok: ${withProblems.join(", ")} (see above).`;
             const blocks: McpContentBlock[] = [
               {
                 type: "text",
-                text: `Variant comparison (${rows.length} variants):\n${JSON.stringify(rows, null, 2)}`,
+                text: [`Variant comparison (${built.length} variant${built.length === 1 ? "" : "s"}):`, ...sections, verdict].join("\n\n"),
               },
             ];
             if (args.preview !== false) {
@@ -1486,7 +1529,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               );
               blocks.push({ type: "image", data: bytesToBase64(sheet), mimeType: "image/png" });
             }
-            return contentResult(blocks);
+            return contentResult(blocks, false, [...problems]);
           } finally {
             for (const b of built) b.res.dispose();
           }

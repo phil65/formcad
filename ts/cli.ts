@@ -31,6 +31,7 @@ Usage:
   formcad diff <before> <after> [-o <diff.png>]                             diff_models
       each side a recipe or a STEP file; -p k=v (both sides), --before-param k=v, --after-param k=v
   formcad compare <recipe.json> --variant <label>:k=v[,k=v]... [-o <sheet.png>]   compare_variants
+      per variant what build says (expect, checks, warnings, Geometry); --printability, --material
   formcad validate <recipe.json> [--outline] [--focus <step id|param>]      validate_recipe
   formcad manual [<section|tool>...] [--find <words>] [--file <name>] [--example <name>]...
                                                                             read_manual
@@ -47,8 +48,8 @@ PNG views: --view iso|iso-back|front|back|right|left|top|bottom|<azimuth>,<eleva
 Exit status 1 when a tool fails (an invalid recipe, a step that fails, a file it can't read or
 write), and when a build or a check reports a problem: a geometry problem (\`Geometry:\` lists it),
 a step's \`expect\` or a recipe \`checks\` entry that doesn't hold, issues of the param check. That is
-build, inspect of a STEP file and call (build_recipe, export_model, inspect_step); inspect of a
-recipe fails only when the build does. Otherwise 0.`;
+build, compare (in any variant), inspect of a STEP file and call (build_recipe, compare_variants,
+export_model, inspect_step); inspect of a recipe fails only when the build does. Otherwise 0.`;
 
 /** Flags that take a value. */
 const VALUE_FLAGS = new Set([
@@ -99,7 +100,7 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
     "--no-topology",
   ],
   diff: ["-p", "--before-param", "--after-param", "-o", "--view", "--layout"],
-  compare: ["--variant", "-o"],
+  compare: ["--variant", "-o", "--printability", "--material"],
   validate: ["--outline", "--focus"],
   manual: ["--find", "--file", "--example"],
   call: ["-o"],
@@ -459,12 +460,16 @@ async function compare(p: Parsed): Promise<void> {
     const values = params({ positional: [], flags: new Map([["--variant", pairs]]) }, "--variant") ?? {};
     return { label: spec.slice(0, colon), params: values };
   });
+  const printability = has(p, "--printability") || has(p, "--material")
+    ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
+    : undefined;
   const s = new Session();
   const out = one(p, "-o");
   await s.call("compare_variants", {
     recipe: await loadRecipe(s.handler, file),
     variants,
     preview: out !== undefined,
+    ...(printability ? { printability } : {}),
   });
   await s.writeImages(out);
   s.finish();

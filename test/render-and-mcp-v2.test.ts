@@ -204,6 +204,47 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     expect(r.problems).toEqual(["geometry", "check"]);
   });
 
+  test("compare_variants reports per variant what build_recipe does: expect, checks, geometry", async () => {
+    const recipe: CadRecipe = {
+      params: { gap: 0 },
+      steps: [
+        { op: "box", id: "base", size: [40, 30, 5] },
+        { op: "cylinder", id: "post", radius: 3, height: 10, origin: [20, 15, "5 + gap"], expect: { min: [17, 12, 5] } },
+      ],
+      outputs: ["base", "post"],
+      checks: [{ touching: ["post", "base"] }],
+    };
+    const mcp = createMcpHandler();
+    const r = await mcp.callTool("compare_variants", {
+      recipe,
+      variants: [
+        { label: "gap 1", params: { gap: 1 } },
+        { label: "gap 0", params: { gap: 0 } },
+      ],
+      preview: false,
+    });
+    const text = r.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+    const [gap1, gap0] = text.split('\n\n"gap 0"');
+    expect(gap1).toContain('"gap 1" (gap=1): 2 outputs');
+    expect(gap1).toContain("Expectations not met");
+    expect(gap1).toContain("expected min");
+    expect(gap1).toContain('touching "post"/"base": 1 mm apart, wanted touching');
+    expect(gap0).not.toContain("not met");
+    expect(gap0).toContain("Geometry: ok");
+    expect(text).toContain('Not ok: "gap 1"');
+    expect(text).not.toContain("rintab");
+    expect(r.problems).toEqual(["expect", "check"]);
+    // printing only when asked
+    const printed = await mcp.callTool("compare_variants", {
+      recipe,
+      variants: [{ label: "gap 0", params: { gap: 0 } }],
+      preview: false,
+      printability: {},
+    });
+    expect(printed.content[0].type === "text" && printed.content[0].text).toMatch(/Printability: (PRINTABLE|NEEDS ATTENTION)/);
+    expect(printed.problems).toBeUndefined();
+  });
+
   test("MCP v2 stateful modelId + patches + inline PNG preview + exports + measurements in ONE call + compare_variants", async () => {
     await settleGc();
     const before = liveSolidCount();
@@ -298,8 +339,8 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
         },
       });
       const content3 = (r3?.result as { content: { type: string; text?: string }[] }).content;
-      expect(content3[0].text).toContain('"label": "THIN"');
-      expect(content3[0].text).toContain('"label": "THICK"');
+      expect(content3[0].text).toContain('"THIN" (t=6)');
+      expect(content3[0].text).toContain('"THICK" (t=18)');
       expect(content3.some((c) => c.type === "image")).toBe(true);
 
       // Call 4: render_preview_png with cutaway sectionPlane + APNG turntable save

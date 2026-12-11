@@ -186,7 +186,7 @@ const PRINTABILITY_SCHEMA = {
 const PATCH_ARRAY_SCHEMA = {
   type: "array",
   description:
-    "Incremental patches applied to the stored `modelId` (or provided `recipe`), in order: setParams (`params`, merged), upsertStep (`step`, whole; `afterStepId`), removeStep (`stepId`), setOutputs (`outputs`), setName (`name`), setChecks (`checks`: the whole list, `[]` removes them), setParamMeta (`paramMeta` by param, each replaced whole; `null` removes one), setComponents (`components` by name, each replaced or added whole; `null` removes one).",
+    "Incremental patches applied to the stored `modelId` (or provided `recipe`), in order: setParams (`params`, merged), upsertStep (`step`, whole; `afterStepId`: after that step, an existing one moves there), removeStep (`stepId`; the outputs and checks that name it go too), setOutputs (`outputs`), setName (`name`), setChecks (`checks`: the whole list, `[]` removes them), setParamMeta (`paramMeta` by param, each replaced whole; `null` removes one), setComponents (`components` by name, each replaced or added whole; `null` removes one).",
   items: {
     type: "object",
     required: ["kind"],

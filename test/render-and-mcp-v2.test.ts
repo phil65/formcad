@@ -13,6 +13,7 @@ import {
   renderVariantSheetPng,
   runRecipe,
   Solid,
+  validateRecipe,
   withScope,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
@@ -149,6 +150,28 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     expect(res.outputs[0].measure().bounds.size[0]).toBeCloseTo(60, 1);
     res.dispose();
     expect(liveSolidCount()).toBe(before);
+  });
+
+  test("upsertStep with afterStepId moves an existing step; removeStep drops the outputs and checks that name it", () => {
+    const base: CadRecipe = {
+      steps: [
+        { op: "box", id: "a", size: [10, 10, 10] },
+        { op: "box", id: "b", size: [5, 5, 5], origin: [20, 0, 0] },
+        { op: "box", id: "c", size: [5, 5, 5], origin: [40, 0, 0] },
+      ],
+      outputs: ["a", "b", "c"],
+      checks: [{ apart: ["a", "b"] }, { minWall: "c", min: 1 }, { clearance: ["c", "b"], min: 1 }],
+    };
+    const moved = applyRecipePatches(base, [{ kind: "upsertStep", afterStepId: "c", step: { op: "box", id: "a", size: [8, 8, 8] } }]);
+    expect(moved.steps.map((s) => s.id)).toEqual(["b", "c", "a"]);
+    expect(moved.steps[2]).toEqual({ op: "box", id: "a", size: [8, 8, 8] });
+    expect(() => applyRecipePatches(base, [{ kind: "upsertStep", afterStepId: "a", step: { op: "box", id: "a", size: [1, 1, 1] } }])).toThrow(
+      'upsertStep: step "a" can\'t go after itself',
+    );
+    const removed = applyRecipePatches(base, [{ kind: "removeStep", stepId: "b" }]);
+    expect(removed.outputs).toEqual(["a", "c"]);
+    expect(removed.checks).toEqual([{ minWall: "c", min: 1 }]);
+    expect(validateRecipe(removed).errors).toEqual([]);
   });
 
   test("patches set checks, paramMeta and components; a component and its use in one call", async () => {

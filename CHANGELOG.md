@@ -6,6 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
+- `removeStep` drops the checks that name the step, as it already dropped it from `outputs` (they had to be cleared with `setChecks` first).
 - Faster builds, the same results. A body's copies (`clone`, `withName`, `withColor`) share what is known about its geometry: its measurement, topology, B-Rep check (`check()`, now computed once per level and frozen) and its intersection and clearance with another body. The recipe cache keeps a copy of every step's body, so a rebuild measures and checks only what changed. A `style` step no longer measures its body again (it used to cost as much as measuring the whole part), nor do the outputs named by their id.
 - `RecipeResult.summary` is made when first read (it lists every output's faces and edges): read it before `dispose()`. The MCP server, components and the param check's variants never read it.
 - `checkGeometry` only asks whether two outputs intersect: no clearance mesh distance for pairs that don't. Bodies taken from the cache keep their check, and pairs of them their answer, so a rebuild after a patch checks only the changed bodies and the pairs with them.
@@ -15,6 +16,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 
+- `upsertStep` with `afterStepId` moves an existing step there (it was replaced in place, so moving meant removing and re-adding it).
 - `expect` `size` and `min` take `null` for an axis not checked (`min: [null, null, 5]`); a miss shows it as `any`.
 - The step trace gives every step's time at the end of its line (`, 3.6 s`; `, cached` for a step from the cache): a slow build shows which step costs.
 - `RecipeCache.readThrough(base)`: a cache view that reads `base` and stores nothing.

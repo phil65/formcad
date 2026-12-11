@@ -298,8 +298,12 @@ export interface RecipeAnchor {
 }
 
 /**
- * One edit for `applyRecipePatches`: set parameters, insert or replace a step, remove one, set the
- * outputs or the name, replace the `checks`, set param ranges (`paramMeta`) or components by name.
+ * One edit for `applyRecipePatches`: set parameters, insert, replace or move a step, remove one,
+ * set the outputs or the name, replace the `checks`, set param ranges (`paramMeta`) or components
+ * by name.
+ * - `upsertStep`: replaces the step with its id in place; with `afterStepId` it goes after that
+ *   step (an existing one moves there); a new one without it goes at the end.
+ * - `removeStep`: the outputs and checks that name the step go with it.
  * - `setChecks`: the whole `checks` list (an empty list removes them).
  * - `setParamMeta`: each param's meta replaced as given; `null` removes a param's meta.
  * - `setComponents`: each component replaced (or added) whole; `null` removes one.
@@ -354,20 +358,24 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
         break;
       case "upsertStep": {
         const idx = next.steps.findIndex((s) => s.id === patch.step.id);
-        if (idx >= 0) {
-          next.steps[idx] = patch.step;
-        } else if (patch.afterStepId) {
-          const afterIdx = next.steps.findIndex((s) => s.id === patch.afterStepId);
-          if (afterIdx < 0) {
-            throw new ValidationError(
-              `upsertStep: afterStepId "${patch.afterStepId}" does not exist in recipe`,
-              { op: "applyRecipePatches" },
-            );
-          }
-          next.steps.splice(afterIdx + 1, 0, patch.step);
-        } else {
-          next.steps.push(patch.step);
+        if (patch.afterStepId === undefined) {
+          if (idx >= 0) next.steps[idx] = patch.step;
+          else next.steps.push(patch.step);
+          break;
         }
+        if (patch.afterStepId === patch.step.id) {
+          throw new ValidationError(`upsertStep: step "${patch.step.id}" can't go after itself`, { op: "applyRecipePatches" });
+        }
+        // An existing step moves: out of its place, in after `afterStepId`
+        if (idx >= 0) next.steps.splice(idx, 1);
+        const afterIdx = next.steps.findIndex((s) => s.id === patch.afterStepId);
+        if (afterIdx < 0) {
+          throw new ValidationError(
+            `upsertStep: afterStepId "${patch.afterStepId}" does not exist in recipe`,
+            { op: "applyRecipePatches" },
+          );
+        }
+        next.steps.splice(afterIdx + 1, 0, patch.step);
         break;
       }
       case "removeStep": {
@@ -378,8 +386,21 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
           });
         }
         next.steps.splice(idx, 1);
+        // Outputs and checks that name it go with it
         if (next.outputs) {
           next.outputs = next.outputs.filter((id) => id !== patch.stepId);
+        }
+        if (next.checks) {
+          const names = (c: RecipeCheck) => {
+            try {
+              return checkSides(c).sides;
+            } catch {
+              return []; // not a check: validation says so
+            }
+          };
+          const checks = next.checks.filter((c) => !names(c).includes(patch.stepId));
+          if (checks.length > 0) next.checks = checks;
+          else delete next.checks;
         }
         break;
       }

@@ -156,7 +156,7 @@ Example:
 
 ### `extrude`
 
-Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters).
+Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters). The plane is `profile.plane` (default the XY plane, extruding up +Z); the normal is its `x` × `y`: `{ origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] }` draws in XZ and extrudes towards -Y.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -164,7 +164,7 @@ Extrudes a 2D profile along its plane normal into a prism (plates, brackets from
 | `distance` | [number \| expr](#numexpr) |  |  | Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required unless `options` gives `start` and `end` (then leave it out). |
 | `options` | [extrude options](#extrudeoptions) |  |  | Symmetric, explicit range or draft. |
 
-Example:
+Examples:
 
 ```json step
 {
@@ -175,6 +175,18 @@ Example:
     "holes": [{ "kind": "circle", "radius": 3 }]
   },
   "distance": 5
+}
+```
+
+```json step
+{
+  "op": "extrude",
+  "id": "bracket",
+  "profile": {
+    "plane": { "origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 0, 1] },
+    "outer": { "kind": "polygon", "points": [[0, 0], [40, 0], [40, 4], [4, 4], [4, 30], [0, 30]] }
+  },
+  "distance": 20
 }
 ```
 

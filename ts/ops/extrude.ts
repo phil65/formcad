@@ -33,7 +33,7 @@ export const extrude = defineOp<ExtrudeStep>({
     required: ["op", "id", "profile"],
     additionalProperties: false,
     description:
-      "Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters).",
+      "Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters). The plane is `profile.plane` (default the XY plane, extruding up +Z); the normal is its `x` × `y`: `{ origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] }` draws in XZ and extrudes towards -Y.",
     examples: [
       {
         op: "extrude",
@@ -43,6 +43,15 @@ export const extrude = defineOp<ExtrudeStep>({
           holes: [{ kind: "circle", radius: 3 }],
         },
         distance: 5,
+      },
+      {
+        op: "extrude",
+        id: "bracket",
+        profile: {
+          plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
+          outer: { kind: "polygon", points: [[0, 0], [40, 0], [40, 4], [4, 4], [4, 30], [0, 30]] },
+        },
+        distance: 20,
       },
     ],
     properties: {

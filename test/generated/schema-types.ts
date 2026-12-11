@@ -31,6 +31,7 @@ export const torusExample0 = {"op":"torus","id":"ring","majorRadius":10,"minorRa
 export const extrudeOnlyInType: None<Exclude<keyof Step<"extrude">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "distance" | "options">> = true;
 export const extrudeOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "distance" | "options", keyof Step<"extrude">>> = true;
 export const extrudeExample0 = {"op":"extrude","id":"plate","profile":{"outer":{"kind":"roundedRect","width":40,"height":30,"radius":4},"holes":[{"kind":"circle","radius":3}]},"distance":5} as const satisfies RecipeStep;
+export const extrudeExample1 = {"op":"extrude","id":"bracket","profile":{"plane":{"origin":[0,0,0],"x":[1,0,0],"y":[0,0,1]},"outer":{"kind":"polygon","points":[[0,0],[40,0],[40,4],[4,4],[4,30],[0,30]]}},"distance":20} as const satisfies RecipeStep;
 // revolve
 export const revolveOnlyInType: None<Exclude<keyof Step<"revolve">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "axis" | "angleDeg" | "origin">> = true;
 export const revolveOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "profile" | "axis" | "angleDeg" | "origin", keyof Step<"revolve">>> = true;

@@ -6,6 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
+- The `extrude` reference says where its plane goes (`profile.plane`, its normal `x` × `y`) and shows a side profile drawn in XZ.
 - `removeStep` drops the checks that name the step, as it already dropped it from `outputs` (they had to be cleared with `setChecks` first).
 - Faster builds, the same results. A body's copies (`clone`, `withName`, `withColor`) share what is known about its geometry: its measurement, topology, B-Rep check (`check()`, now computed once per level and frozen) and its intersection and clearance with another body. The recipe cache keeps a copy of every step's body, so a rebuild measures and checks only what changed. A `style` step no longer measures its body again (it used to cost as much as measuring the whole part), nor do the outputs named by their id.
 - `RecipeResult.summary` is made when first read (it lists every output's faces and edges): read it before `dispose()`. The MCP server, components and the param check's variants never read it.

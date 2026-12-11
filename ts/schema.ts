@@ -189,11 +189,11 @@ export const CAD_RECIPE_SCHEMA = {
           type: "string",
           minLength: 1,
           description:
-            "A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall).",
+            "A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall). Curved walls read a few hundredths of a mm thin: put `min` a little below the nominal wall.",
         },
         min: {
           $ref: "#/definitions/numExpr",
-          description: "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm.",
+          description: "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack.",
         },
         max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm." },
         label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },

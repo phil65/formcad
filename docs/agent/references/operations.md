@@ -963,8 +963,8 @@ One check: exactly one of `clearance`, `touching`, `apart`, each naming two step
 | `clearance` | [checkPair](#checkpair) |  |  | The smallest gap between the two lies within `min` .. `max` (give at least one). An overlap always misses. |
 | `touching` | [checkPair](#checkpair) |  |  | The two meet (a gap under 0.02 mm) and don't overlap. |
 | `apart` | [checkPair](#checkpair) |  |  | The two share no volume; touching is fine. |
-| `minWall` | string |  |  | A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall). |
-| `min` | [number \| expr](#numexpr) |  |  | For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. |
+| `minWall` | string |  |  | A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall). Curved walls read a few hundredths of a mm thin: put `min` a little below the nominal wall. |
+| `min` | [number \| expr](#numexpr) |  |  | For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack. |
 | `max` | [number \| expr](#numexpr) |  |  | For `clearance`: the largest gap allowed, mm. |
 | `label` | string |  |  | A name for the check, shown in its message (`lid fit`). |
 

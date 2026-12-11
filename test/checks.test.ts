@@ -171,6 +171,15 @@ describe("minWall", () => {
     expect(checkMessages(tray([{ minWall: "tray", min: "wall" }]))[0]).toContain("wanted >= 2");
   });
 
+  test("a miss within 0.05 mm of the limit says it is measured on the tessellation", () => {
+    const near = "measured on the tessellation, which reads curved faces a few hundredths of a mm off";
+    expect(checkMessages(tray([{ minWall: "tray", min: 0.83 }]))[0]).toContain(`wanted >= 0.83 (${near}`);
+    expect(checkMessages(tray([{ minWall: "tray", min: 0.9 }]))[0]).not.toContain(near);
+    expect(checkMessages(cubes([{ clearance: ["a", "b"], min: 0.53 }], 0.5))[0]).toContain(`0.5 mm, wanted >= 0.53 (${near}`);
+    expect(checkMessages(cubes([{ clearance: ["a", "b"], max: 0.47 }], 0.5))[0]).toContain(near);
+    expect(checkMessages(cubes([{ clearance: ["a", "b"], min: 1 }], 0.5))[0]).not.toContain(near);
+  });
+
   test("a group: its thinnest body, named", () => {
     const [miss] = checkMessages(tray([{ minWall: "set", min: 2.5 }]));
     expect(miss).toMatch(/^minWall "set": thinnest wall 0\.8 mm at .* in "tray", wanted >= 2\.5$/);

@@ -24,6 +24,20 @@ const OVERLAP_TOL = 1e-3;
  * 0.2 mm gap around a pin measures 0.199 (the facets lie inside the curved surface).
  */
 const GAP_TOL = 0.01;
+/**
+ * A miss closer to the limit than this, mm, says how it was measured: on the tessellation, whose
+ * facets lie a few hundredths of a mm inside curved faces (a 0.8 mm lip with rounded corners
+ * reads 0.78), so a limit equal to the nominal size can miss with nothing wrong.
+ */
+const NEAR_LIMIT = 0.05;
+const NEAR_NOTE =
+  " (measured on the tessellation, which reads curved faces a few hundredths of a mm off: a limit at the nominal size needs that much slack)";
+
+/** The note for a measured value just past its limit, else "". */
+function nearNote(measured: number, min: number | undefined, max: number | undefined): string {
+  const off = Math.max(min !== undefined ? min - measured : 0, max !== undefined ? measured - max : 0);
+  return off > 0 && off <= NEAR_LIMIT ? NEAR_NOTE : "";
+}
 
 /** `0.2 .. 0.5`, `>= 0.2`, `<= 0.5`. */
 export function rangeText(min: number | undefined, max: number | undefined): string {
@@ -151,7 +165,7 @@ export function evaluateCheck(
   if (max === undefined && min !== undefined && m.pairs[0].box >= min) return undefined;
   const gap = m.gap();
   const ok = (min === undefined || gap >= min - GAP_TOL) && (max === undefined || gap <= max + GAP_TOL);
-  return ok ? undefined : `${fmt(gap)} mm, ${wanted}`;
+  return ok ? undefined : `${fmt(gap)} mm, ${wanted}${nearNote(gap, min, max)}`;
 }
 
 /**
@@ -169,7 +183,7 @@ export function evaluateMinWall(bodies: readonly Solid[], min: number): string |
   if (thinnest.wall.thicknessMm >= min - GAP_TOL) return undefined;
   // Face numbers are per body: with several, say which
   const where = bodies.length > 1 && thinnest.body.name ? ` in "${thinnest.body.name}"` : "";
-  return `thinnest wall ${wallText(thinnest.wall)}${where}, ${wanted}`;
+  return `thinnest wall ${wallText(thinnest.wall)}${where}, ${wanted}${nearNote(thinnest.wall.thicknessMm, min, undefined)}`;
 }
 
 /** A kernel error as one line, for "could not be measured". */

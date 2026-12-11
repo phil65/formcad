@@ -140,6 +140,24 @@ describe("errors instead of silent changes", () => {
     );
   });
 
+  test("a part step takes the keys every step has: expect, when, repeat", () => {
+    const recipe: CadRecipe = {
+      params: { on: 1 },
+      steps: [
+        { op: "part", id: "b", kind: "bearing", designation: "608", expect: { size: [22, 22, 7] }, when: "on" },
+        { op: "part", id: "boss", kind: "heatSetBoss", size: "M3", repeat: 2, separate: true },
+      ],
+      outputs: ["b", "boss"],
+    };
+    expect(validateRecipe(recipe).errors).toEqual([]);
+    using res = runRecipe(recipe);
+    expect(res.warnings).toEqual([]);
+    using off = runRecipe(recipe, { paramOverrides: { on: 0 } });
+    expect(off.skipped.map((s) => s.id)).toContain("b");
+    using wrong = runRecipe({ ...recipe, steps: [{ ...recipe.steps[0], expect: { size: [22, 22, 8] } }, recipe.steps[1]] });
+    expect(wrong.warnings.map((w) => w.kind)).toEqual(["expect"]);
+  });
+
   test("a selector that matches nothing says what the body has", () => {
     expect(() => runRecipe(plate([{ op: "fillet", id: "f", target: "base", edges: { atZ: 7 }, radius: 1 }]))).toThrow(
       expect.objectContaining({ hint: expect.stringContaining("flat edges at z = 0, 10") }),

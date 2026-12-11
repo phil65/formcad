@@ -20,6 +20,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- A `part` step takes the keys every step has (`expect`, `when`, `repeat`, `separate`); the per-kind field check refused them (`` `expect` is not used by part kind "bearing" ``).
 - MCP `paramOverrides` (and `beforeParamOverrides`, `afterParamOverrides`, a variant's `params`) with a name the recipe doesn't declare is an error with did-you-mean, not a silent new param.
 
 ## [0.27.0] - 2026-12-10

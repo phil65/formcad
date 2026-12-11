@@ -820,7 +820,7 @@ Example:
 
 ### `part`
 
-A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error.
+A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error; the keys every step takes (`expect`, `when`, `repeat`, `separate`) work as on any step.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |

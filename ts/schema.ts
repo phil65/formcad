@@ -1937,7 +1937,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["op", "id", "kind"],
           additionalProperties: false,
           description:
-            "A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error.",
+            "A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error; the keys every step takes (`expect`, `when`, `repeat`, `separate`) work as on any step.",
           examples: [
             { op: "part", id: "boss", kind: "heatSetBoss", size: "M3", height: 8 },
             { op: "part", id: "nutTrap", kind: "hexNutTrap", size: "M3", slotLength: 8 },
@@ -2673,7 +2673,10 @@ export function stepReferences(step: Record<string, unknown>): string[] {
  * Validates any unknown JSON value against `CAD_RECIPE_SCHEMA` plus semantic graph checks
  * (unique step IDs and valid body references).
  */
-/** The fields each standard part `kind` reads, besides `op`, `id` and `kind`. */
+/** The fields every step takes, whatever its op (`STEP_WHEN`, `STEP_REPEAT`, ...). */
+const STEP_KEYS = ["when", "repeat", "separate", "expect"] as const;
+
+/** The fields each standard part `kind` reads, besides `op`, `id`, `kind` and `STEP_KEYS`. */
 const PART_FIELDS: Readonly<Record<string, readonly string[]>> = {
   heatSetBoss: ["size", "height", "outerDiameter", "holeDepth", "baseFlange"],
   hexNutTrap: ["size", "depth", "clearance", "slotLength", "slotDirection", "throughHoleDepth"],
@@ -2697,7 +2700,8 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   const has = (o: unknown, k: string) =>
     o !== null && typeof o === "object" && (o as Record<string, unknown>)[k] !== undefined;
   if (step.op === "part" && typeof step.kind === "string" && PART_FIELDS[step.kind]) {
-    const allowed = new Set(["op", "id", "kind", ...PART_FIELDS[step.kind]]);
+    // The keys every step has (`when`, `repeat`, `separate`, `expect`) are not the kind's to refuse
+    const allowed = new Set(["op", "id", "kind", ...STEP_KEYS, ...PART_FIELDS[step.kind]]);
     for (const key of Object.keys(step)) {
       if (step[key] !== undefined && !allowed.has(key)) {
         issues.push({

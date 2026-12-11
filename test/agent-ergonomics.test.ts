@@ -330,9 +330,10 @@ describe("Built-in FormCAD MCP Server", () => {
         jsonrpc: "2.0",
         id: 9,
         method: "tools/call",
-        params: { name: "inspect_step", arguments: { stepPath } },
+        params: { name: "inspect_step", arguments: { stepPath, printability: {} } },
       });
       const inspText = (inspResp?.result as { content: { text: string }[] }).content[0].text;
+      expect(inspText).toContain("Geometry: ok");
       expect(inspText).toContain("PRINTABLE");
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });

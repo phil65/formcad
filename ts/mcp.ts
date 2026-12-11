@@ -7,7 +7,14 @@
  */
 import { AGENT_REFERENCE_DOCS, type AgentDoc, FORMCAD_SKILL } from "./agent-docs.js";
 import { CAD_AGENT_GUIDE } from "./agent-guide.js";
-import { analyzeAssembly, checkGeometry, inspectReference, MATERIALS, type MaterialName } from "./analyze.js";
+import {
+  analyzeAssembly,
+  checkGeometry,
+  inspectReference,
+  MATERIALS,
+  type MaterialName,
+  type PrintabilityOptions,
+} from "./analyze.js";
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
@@ -71,9 +78,36 @@ export interface JsonRpcResponse {
   error?: { code: number; message: string; data?: unknown };
 }
 
-type McpContentBlock =
+/** One block of a tool result: text, or an inline PNG (base64). */
+export type McpContentBlock =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: "image/png" };
+
+/**
+ * What a call reported as wrong although it succeeded: `geometry` (a body not watertight, not
+ * valid or in pieces, outputs that intersect), `expect` (a step's `expect` that doesn't hold),
+ * `check` (a recipe `checks` entry that doesn't hold), `paramCheck` (issues at other param values).
+ */
+export type McpProblem = "geometry" | "expect" | "check" | "paramCheck";
+
+/** A tool call's result, as `callTool` gives it. */
+export interface McpToolResult {
+  content: McpContentBlock[];
+  /** The call failed: the text says why. */
+  isError?: true;
+  /**
+   * The problems the text reports for a call that succeeded (`build_recipe`, `export_model`):
+   * what the CLI exits non-zero for. In-process only: `tools/call` sends `content` and `isError`.
+   */
+  problems?: McpProblem[];
+}
+
+/** A tool as `tools/list` gives it: name, description, JSON Schema of its arguments. */
+export interface McpToolInfo {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: object;
+}
 
 /**
  * MCP 2026-07-28 (stateless: `server/discover` instead of `initialize`, the protocol version travels in
@@ -136,6 +170,18 @@ const PREVIEW_OPTIONS_SCHEMA = {
     },
   ],
 };
+
+/** The options of a printability check (`inspect_model`, `inspect_step`). */
+const PRINTABILITY_SCHEMA = {
+  type: "object",
+  properties: {
+    maxOverhangDeg: { type: "number", description: "Steepest overhang that prints without support, degrees from vertical (default 45)." },
+    minWallMm: { type: "number", description: "Thinnest wall that prints, mm (default 1.2, FDM-typical)." },
+    bedSizeMm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Build volume [x, y, z], mm (default [250, 250, 250])." },
+    material: { type: "string", enum: Object.keys(MATERIALS), description: "Material for the mass (default PLA)." },
+  },
+  additionalProperties: false,
+} as const;
 
 const PATCH_ARRAY_SCHEMA = {
   type: "array",
@@ -228,7 +274,15 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
   }
   const doc = MANUAL_FILES.find((d) => d.name === args.file);
   if (!doc) {
-    return { text: `Give \`file\` (${files}), \`sections\` or \`find\`.`, isError: true };
+    return {
+      text: [
+        `Give \`file\`, \`sections\`, \`find\` or \`examples\`.`,
+        `Files: ${files}`,
+        `Sections: ${manualSectionNames().join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
+        `Examples: ${[...MANUAL_EXAMPLES.keys()].join(", ")}`,
+      ].join("\n"),
+      isError: true,
+    };
   }
   return { text: doc.markdown, isError: false };
 }
@@ -466,14 +520,7 @@ const MCP_TOOLS = [
             "Wall thickness instead of the face and edge lists (ask `faces` or `edges` too for both): with `at`, the wall there (its thickness, the faces on both sides, where the ray came out); `{}`: the thinnest wall of each body. Measured on the tessellation.",
         },
         printability: {
-          type: "object",
-          properties: {
-            maxOverhangDeg: { type: "number", description: "Steepest overhang that prints without support, degrees from vertical (default 45)." },
-            minWallMm: { type: "number", description: "Thinnest wall that prints, mm (default 1.2, FDM-typical)." },
-            bedSizeMm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Build volume [x, y, z], mm (default [250, 250, 250])." },
-            material: { type: "string", enum: Object.keys(MATERIALS), description: "Material for the mass (default PLA)." },
-          },
-          additionalProperties: false,
+          ...PRINTABILITY_SCHEMA,
           description:
             "A 3D-printing check instead of the face and edge lists, for when the part is meant to be printed: bed contact and fit, overhangs (steepest angle, faces), the thinnest wall, mass, a PRINTABLE / NEEDS ATTENTION verdict per body, and how the outputs clear each other. `{}` for FDM defaults. Builds never print this on their own.",
         },
@@ -586,7 +633,7 @@ const MCP_TOOLS = [
   {
     name: "diff_models",
     description:
-      "Computes an exact B-Rep geometric difference (added = green, removed = red, unchanged = ghosted gray) between two designs — e.g. a stored `modelId` vs its previous revision, a candidate `patches` change, two parameter sets, or two explicit recipes — returning exact volume/bounds deltas and an inline shaded 3D diff PNG.",
+      "Computes an exact B-Rep geometric difference (added = green, removed = red, unchanged = ghosted gray) between two designs — e.g. a stored `modelId` vs its previous revision, a candidate `patches` change, two parameter sets, two explicit recipes, or a recipe against a STEP file — returning exact volume/bounds deltas and an inline shaded 3D diff PNG.",
     inputSchema: {
       type: "object",
       properties: {
@@ -597,6 +644,11 @@ const MCP_TOOLS = [
         },
         beforeRecipe: { type: "object", description: "Explicit baseline CadRecipe, a JSON object (optional)." },
         afterRecipe: { type: "object", description: "Explicit updated CadRecipe, a JSON object (optional)." },
+        beforeStep: {
+          type: "string",
+          description: "Path to a .step file for the before side, instead of a recipe (e.g. the original part a recipe rebuilds).",
+        },
+        afterStep: { type: "string", description: "Path to a .step file for the after side, instead of a recipe." },
         beforeParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
@@ -706,7 +758,7 @@ const MCP_TOOLS = [
   {
     name: "inspect_step",
     description:
-      "Imports an existing ISO 10303-21 STEP file from disk, registers it as a named asset for brownfield `{ op: 'importStep', asset }` recipes, and returns exact B-Rep measurements, detected mounting holes (with ISO metric hints), bosses, major planar faces, topology, printability, interference analysis, and optional inline shaded PNG preview.",
+      "Imports an existing ISO 10303-21 STEP file from disk, registers it as a named asset for brownfield `{ op: 'importStep', asset }` recipes, and returns exact B-Rep measurements, detected mounting holes (with ISO metric hints), bosses, major planar faces, topology, a geometry check (watertight, valid, bodies that intersect), printability on request, and optional inline shaded PNG preview.",
     inputSchema: {
       type: "object",
       required: ["stepPath"],
@@ -718,6 +770,11 @@ const MCP_TOOLS = [
             "Optional asset key to register the STEP file under for `{ op: 'importStep', asset }` (default: file basename).",
         },
         includeTopology: { type: "boolean", description: "Include face/edge listings (default true)." },
+        printability: {
+          ...PRINTABILITY_SCHEMA,
+          description:
+            "Add a 3D-printing check: bed contact and fit, overhangs, the thinnest wall, mass, a PRINTABLE / NEEDS ATTENTION verdict per body. `{}` for FDM defaults.",
+        },
         preview: PREVIEW_OPTIONS_SCHEMA,
       },
       additionalProperties: false,
@@ -734,19 +791,37 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-function contentResult(content: McpContentBlock[], isError = false) {
+function contentResult(content: McpContentBlock[], isError = false, problems: McpProblem[] = []): McpToolResult {
   return {
     content,
-    ...(isError ? { isError: true } : {}),
+    ...(isError ? { isError: true as const } : {}),
+    ...(problems.length > 0 ? { problems } : {}),
   };
 }
 
-function textResult(text: string, isError = false) {
-  return contentResult([{ type: "text", text }], isError);
+function textResult(text: string, isError = false, problems: McpProblem[] = []): McpToolResult {
+  return contentResult([{ type: "text", text }], isError, problems);
 }
 
 /** How long `build_recipe`'s default param check may build variants, ms. */
 const PARAM_CHECK_BUDGET_MS = 10_000;
+
+/**
+ * A tool's `paramOverrides` (or `beforeParamOverrides`, a variant's `params`), checked against
+ * the recipe's params: a name the recipe doesn't declare is an error, not a silent new param.
+ */
+function paramOverridesArg(value: unknown, recipe: CadRecipe, key: string): Record<string, number> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const declared = Object.keys(recipe.params ?? {});
+  const unknown = Object.keys(value).filter((k) => !declared.includes(k));
+  if (unknown.length > 0) {
+    throw new ValidationError(
+      `Unknown param${unknown.length === 1 ? "" : "s"} ${unknown.map((k) => `"${k}"${didYouMean(k, declared)}`).join(", ")} in \`${key}\` (recipe parameters: ${declared.join(", ") || "none"})`,
+      { op: "mcp" },
+    );
+  }
+  return value as Record<string, number>;
+}
 
 /** Tool arguments that carry a whole recipe (a JSON object). */
 const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
@@ -758,8 +833,9 @@ const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
 function runParamCheck(
   recipe: CadRecipe,
   option: unknown,
-  opts: Omit<ParamCheckOptions, "values">,
-): string | undefined {
+  opts: Omit<ParamCheckOptions, "values" | "budgetMs">,
+  budgetMs: number | undefined,
+): { text: string; issues: number } | undefined {
   if (option === false) return undefined;
   const values =
     option && typeof option === "object" && !Array.isArray(option)
@@ -769,9 +845,10 @@ function runParamCheck(
   try {
     // The default check has a time budget (the build must come back before a host's timeout);
     // values the agent asks for are checked whatever they take
-    return checkParams(recipe, { ...opts, values, ...(values ? {} : { budgetMs: PARAM_CHECK_BUDGET_MS }) })?.summary;
+    const result = checkParams(recipe, { ...opts, values, ...(values ? {} : { budgetMs }) });
+    return result ? { text: result.summary, issues: result.issues.length } : undefined;
   } catch (err) {
-    return `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`;
+    return { text: `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`, issues: 0 };
   }
 }
 
@@ -800,12 +877,45 @@ async function writeModelArtifact(
   return { path: outputPath, bytes: exportByteLength(data) };
 }
 
+/** `printability` tool options as `analyzeAssembly` options. */
+function printabilityOptions(o: Record<string, unknown>, tree: readonly OutputNode[] | undefined): PrintabilityOptions {
+  return {
+    ...(tree ? { tree } : {}),
+    maxOverhangDeg: typeof o.maxOverhangDeg === "number" ? o.maxOverhangDeg : undefined,
+    minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
+    bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
+    material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+  };
+}
+
+/** A text file from disk (a STEP file); in browser mode there is no disk. */
+async function readDiskText(filePath: string, browserMode: boolean | undefined): Promise<string> {
+  if (browserMode) {
+    throw new ValidationError(`Can't read "${filePath}": no disk access here (browser mode).`, { op: "mcp" });
+  }
+  const nodeFsSpec = "node:fs/promises";
+  const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
+    readFile(p: string, enc: string): Promise<string>;
+  };
+  return fs.readFile(filePath, "utf8");
+}
+
 /** Options for `createMcpHandler`. */
 export interface McpHandlerOptions {
   /** When true, omits disk-only tools (`export_model`, `inspect_step`) from `tools/list`. */
   browserMode?: boolean;
   /** Optional callback fired whenever `build_recipe` succeeds with the resolved recipe. */
   onModelBuilt?: (info: { modelId?: string; recipe: CadRecipe }) => void;
+  /**
+   * Time `build_recipe`'s default param check may spend on its variant builds, ms (default
+   * 10 000, so a build comes back before a host's timeout); `Infinity` checks every variant.
+   */
+  paramCheckBudgetMs?: number;
+  /**
+   * Whether `build_recipe` ends with how to go on with the stored model (patch it, ask
+   * `inspect_model` for its faces); default true. Off for one-shot callers such as the CLI.
+   */
+  modelHints?: boolean;
 }
 
 const DISK_ONLY_TOOLS = new Set(["export_model", "inspect_step"]);
@@ -823,9 +933,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   /** A model's last `build_recipe`: its param overrides (what `inspect_model` rebuilds) and step trace. */
   const lastBuilds = new Map<string, { paramOverrides?: Record<string, number>; trace?: StepTraceEntry[] }>();
   const assets = new Map<string, string>();
-  const exposedTools = options.browserMode
+  const exposedTools: readonly McpToolInfo[] = options.browserMode
     ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name))
     : MCP_TOOLS;
+  const paramCheckBudgetMs = options.paramCheckBudgetMs ?? PARAM_CHECK_BUDGET_MS;
+  const modelHints = options.modelHints !== false;
 
   async function resolveRecipeAssets(recipe: CadRecipe): Promise<Record<string, string> | undefined> {
     const names = collectRecipeAssets(recipe);
@@ -917,7 +1029,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     );
   }
 
-  async function callTool(name: string, args: Record<string, unknown>) {
+  async function callTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
     const ctx: CallContext = { onSuccess: [] };
     const result = await callToolInner(name, args, ctx);
     if (!result.isError) {
@@ -933,7 +1045,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     return result;
   }
 
-  async function callToolInner(name: string, args: Record<string, unknown>, ctx: CallContext) {
+  async function callToolInner(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<McpToolResult> {
     // A recipe sent as JSON text instead of an object: say so, not "$: Expected type object"
     for (const key of RECIPE_ARGS) {
       if (typeof args[key] === "string") {
@@ -990,10 +1102,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const resent = args.recipe !== undefined && priorRecipe !== undefined;
           ctx.store = { modelId, recipe };
           await init();
-          const paramOverrides =
-            args.paramOverrides && typeof args.paramOverrides === "object"
-              ? (args.paramOverrides as Record<string, number>)
-              : undefined;
+          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
           const traceMode = args.trace === false ? "off" : args.trace === true ? "full" : "auto";
           const buildStarted = performance.now();
@@ -1021,7 +1130,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
             const summary = summarizeScene(res.outputs, { tree: res.tree, topology: false });
             // The face and edge lists moved to inspect_model: asked for, filtered, with selectors
-            const topologyNote = `Faces and edges: \`inspect_model { modelId: "${modelId}" }\` lists them, with filters (near, kind, facing, atZ, radius), each with a selector to copy.`;
+            const topologyNote = modelHints && `Faces and edges: \`inspect_model { modelId: "${modelId}" }\` lists them, with filters (near, kind, facing, atZ, radius), each with a selector to copy.`;
 
             // On a stored model's next build: the steps whose numbers changed, before the rest of the trace
             const lastTrace = lastBuilds.get(modelId)?.trace;
@@ -1112,33 +1221,44 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   : res.outputs[0].projectSvg(view, { showHidden: dOpts.showHidden ?? true }).svg;
             }
 
-            const paramCheckText = runParamCheck(recipe, args.paramCheck, {
-              paramOverrides,
-              assets: stepAssets,
-              base: res,
-              // A cached build says little about a fresh one (the variants use no cache): the
-              // model's last fresh build does
-              estimateMs: res.cacheStats.hits > 0 ? freshBuildMs.get(modelId) : buildMs,
-            });
+            const paramCheck = runParamCheck(
+              recipe,
+              args.paramCheck,
+              {
+                paramOverrides,
+                assets: stepAssets,
+                base: res,
+                // A cached build says little about a fresh one (the variants use no cache): the
+                // model's last fresh build does
+                estimateMs: res.cacheStats.hits > 0 ? freshBuildMs.get(modelId) : buildMs,
+              },
+              paramCheckBudgetMs,
+            );
 
             // The recipe's own numbers and checks that don't hold come first, above everything
             // (the plan is off: the most telling); then the summaries once, and only what they don't say
             const own = (w: { kind: string }) => w.kind === "expect" || w.kind === "check";
             const misses = res.warnings.filter(own);
             const others = res.warnings.filter((w) => !own(w));
+            const problems: McpProblem[] = [
+              ...(geometry.warnings.length > 0 ? (["geometry"] as const) : []),
+              ...(misses.some((w) => w.kind === "expect") ? (["expect"] as const) : []),
+              ...(misses.some((w) => w.kind === "check") ? (["check"] as const) : []),
+              ...(paramCheck && paramCheck.issues > 0 ? (["paramCheck"] as const) : []),
+            ];
             const lines = [
               ...(misses.length > 0 ? [formatWarnings(misses), ""] : []),
               summary,
-              topologyNote,
+              ...(topologyNote ? [topologyNote] : []),
               ...(others.length > 0 ? ["", formatWarnings(others)] : []),
               ...traceLines.flatMap((t) => ["", t]),
               "",
               geometry.summary,
-              ...(paramCheckText ? ["", paramCheckText] : []),
+              ...(paramCheck ? ["", paramCheck.text] : []),
               "",
-              resent
-                ? `Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`); retyping a recipe is how steps lose fields.`
-                : `Stored as modelId "${modelId}". To change it, send \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`), not the whole recipe again: the other steps stay as they are and come from the cache.`,
+              ...(!modelHints ? [] : resent
+                ? [`Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`); retyping a recipe is how steps lose fields.`]
+                : [`Stored as modelId "${modelId}". To change it, send \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`), not the whole recipe again: the other steps stay as they are and come from the cache.`]),
               `params: ${JSON.stringify(res.params)}`,
               `cache: ${res.cacheStats.hits} hits, ${res.cacheStats.misses} misses`,
             ];
@@ -1188,7 +1308,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               }
             }
 
-            return contentResult(blocks);
+            return contentResult(blocks, false, problems);
           } finally {
             res.dispose();
           }
@@ -1239,16 +1359,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               if (!printability || typeof printability !== "object" || Array.isArray(printability)) {
                 return textResult("`printability` is an object: `{}` for FDM defaults, or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`.", true);
               }
-              const o = printability as Record<string, unknown>;
               const analysis = analyzeAssembly(
                 bodies.map((b) => b.solid),
-                {
-                  ...(body ? {} : { tree: res.tree }),
-                  maxOverhangDeg: typeof o.maxOverhangDeg === "number" ? o.maxOverhangDeg : undefined,
-                  minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
-                  bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
-                  material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
-                },
+                printabilityOptions(printability as Record<string, unknown>, body ? undefined : res.tree),
               );
               sections.push(analysis.summary);
             }
@@ -1263,10 +1376,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_preview_png": {
           const recipe = resolveRecipeFromArgs(args, ctx);
           await init();
-          const paramOverrides =
-            args.paramOverrides && typeof args.paramOverrides === "object"
-              ? (args.paramOverrides as Record<string, number>)
-              : undefined;
+          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -1335,8 +1445,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             analysis: ReturnType<typeof analyzeAssembly>;
           }[] = [];
           try {
-            for (const v of variantSpecs) {
-              const res = runRecipe(recipe, { paramOverrides: v.params, assets: stepAssets, cache, validate: false });
+            for (const [i, v] of variantSpecs.entries()) {
+              const paramOverrides = paramOverridesArg(v.params, recipe, `variants[${i}].params`);
+              const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
               const analysis = analyzeAssembly(res.outputs);
               built.push({ label: v.label, res, analysis });
             }
@@ -1378,17 +1489,17 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "diff_models": {
           const modelId =
             typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
-          const beforeParamOverrides =
-            args.beforeParamOverrides && typeof args.beforeParamOverrides === "object"
-              ? (args.beforeParamOverrides as Record<string, number>)
-              : undefined;
-          const afterParamOverrides =
-            args.afterParamOverrides && typeof args.afterParamOverrides === "object"
-              ? (args.afterParamOverrides as Record<string, number>)
-              : undefined;
           const patches = Array.isArray(args.patches) && args.patches.length > 0
             ? (args.patches as RecipePatch[])
             : undefined;
+          const beforeStep = typeof args.beforeStep === "string" && args.beforeStep.trim() ? args.beforeStep : undefined;
+          const afterStep = typeof args.afterStep === "string" && args.afterStep.trim() ? args.afterStep : undefined;
+          if (beforeStep && args.beforeRecipe !== undefined) {
+            throw new ValidationError("Give `beforeStep` or `beforeRecipe`, not both.", { op: "diff_models" });
+          }
+          if (afterStep && args.afterRecipe !== undefined) {
+            throw new ValidationError("Give `afterStep` or `afterRecipe`, not both.", { op: "diff_models" });
+          }
 
           let beforeRecipe: CadRecipe | undefined;
           let afterRecipe: CadRecipe | undefined;
@@ -1401,8 +1512,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             assertValidRecipe(args.afterRecipe);
             afterRecipe = args.afterRecipe;
           }
+          const overridesGiven = args.beforeParamOverrides !== undefined || args.afterParamOverrides !== undefined;
 
-          if (!beforeRecipe || !afterRecipe) {
+          const needBefore = !beforeStep && !beforeRecipe;
+          const needAfter = !afterStep && !afterRecipe;
+          if (needBefore || needAfter) {
             if (modelId) {
               const current = models.get(modelId);
               if (!current) {
@@ -1411,7 +1525,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   { op: "diff_models" },
                 );
               }
-              if (patches || afterParamOverrides || beforeParamOverrides) {
+              if (beforeStep || afterStep) {
+                // A STEP file on one side: the stored model is the other (the after side with `patches`)
+                if (needBefore) beforeRecipe = current;
+                if (needAfter) afterRecipe = patches ? applyRecipePatches(current, patches) : current;
+              } else if (patches || overridesGiven) {
                 beforeRecipe ??= current;
                 afterRecipe ??= patches ? applyRecipePatches(beforeRecipe, patches) : beforeRecipe;
               } else {
@@ -1425,40 +1543,48 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 beforeRecipe ??= prev!;
                 afterRecipe ??= current;
               }
-            } else if (beforeRecipe && (patches || afterParamOverrides || beforeParamOverrides)) {
-              afterRecipe ??= patches ? applyRecipePatches(beforeRecipe, patches) : beforeRecipe;
+            } else if (beforeRecipe && needAfter && (patches || overridesGiven)) {
+              afterRecipe = patches ? applyRecipePatches(beforeRecipe, patches) : beforeRecipe;
             }
           }
 
-          if (!beforeRecipe || !afterRecipe) {
+          if ((!beforeStep && !beforeRecipe) || (!afterStep && !afterRecipe)) {
             throw new ValidationError(
-              "Provide `modelId`, or `beforeRecipe` + `afterRecipe` (or `beforeRecipe` + `patches`/`afterParamOverrides`).",
+              "Provide `modelId`, or `beforeRecipe` + `afterRecipe` (or `beforeRecipe` + `patches`/`afterParamOverrides`); a STEP file (`beforeStep`, `afterStep`) can stand for either side.",
               { op: "diff_models" },
             );
           }
-          assertValidRecipe(beforeRecipe);
-          assertValidRecipe(afterRecipe);
+          if (beforeRecipe) assertValidRecipe(beforeRecipe);
+          if (afterRecipe) assertValidRecipe(afterRecipe);
+          const overridesOf = (key: string, recipe: CadRecipe | undefined) => {
+            if (args[key] === undefined) return undefined;
+            if (!recipe) throw new ValidationError(`\`${key}\` needs a recipe on that side, not a STEP file.`, { op: "diff_models" });
+            return paramOverridesArg(args[key], recipe, key);
+          };
+          const beforeParamOverrides = overridesOf("beforeParamOverrides", beforeRecipe);
+          const afterParamOverrides = overridesOf("afterParamOverrides", afterRecipe);
 
           await init();
-          const beforeAssets = await resolveRecipeAssets(beforeRecipe);
-          const afterAssets = await resolveRecipeAssets(afterRecipe);
-          const beforeRes = runRecipe(beforeRecipe, {
-            paramOverrides: beforeParamOverrides,
-            assets: beforeAssets,
-            cache,
-            validate: false,
-          });
+          /** One side's bodies: the STEP file's, or the recipe's outputs. */
+          const load = async (
+            stepPath: string | undefined,
+            recipe: CadRecipe | undefined,
+            paramOverrides: Record<string, number> | undefined,
+          ): Promise<{ outputs: readonly Solid[]; dispose(): void }> => {
+            if (stepPath) {
+              const solids = importStep(await readDiskText(stepPath, options.browserMode));
+              return { outputs: solids, dispose: () => { for (const s of solids) s.dispose(); } };
+            }
+            const r = recipe as CadRecipe;
+            return runRecipe(r, { paramOverrides, assets: await resolveRecipeAssets(r), cache, validate: false });
+          };
+          const beforeRes = await load(beforeStep, beforeRecipe, beforeParamOverrides);
           try {
-            const afterRes = runRecipe(afterRecipe, {
-              paramOverrides: afterParamOverrides,
-              assets: afterAssets,
-              cache,
-              validate: false,
-            });
+            const afterRes = await load(afterStep, afterRecipe, afterParamOverrides);
             try {
               const diff = diffSolids(beforeRes.outputs, afterRes.outputs);
               try {
-                const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = diff;
+                const { added: _a, removed: _r, unchanged: _u, dispose: _d, summary: _s, ...metrics } = diff;
                 const dOpts: RenderDiffOptions = {
                   layout: args.layout as RenderDiffOptions["layout"],
                   view: args.view as RenderDiffOptions["view"],
@@ -1486,7 +1612,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 const blocks: McpContentBlock[] = [
                   {
                     type: "text",
-                    text: `${diff.summary}${savedNote}\n\n${JSON.stringify(metrics, null, 2)}`,
+                    text: `${diff.summary}${savedNote}\n\n${JSON.stringify(metrics)}`,
                   },
                 ];
                 if (png && args.preview !== false) {
@@ -1511,10 +1637,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_drawing_svg": {
           const recipe = resolveRecipeFromArgs(args, ctx);
           await init();
-          const paramOverrides =
-            args.paramOverrides && typeof args.paramOverrides === "object"
-              ? (args.paramOverrides as Record<string, number>)
-              : undefined;
+          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -1548,10 +1671,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             return textResult("Missing required outputPath string.", true);
           }
           await init();
-          const paramOverrides =
-            args.paramOverrides && typeof args.paramOverrides === "object"
-              ? (args.paramOverrides as Record<string, number>)
-              : undefined;
+          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -1559,6 +1679,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
             return textResult(
               `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})\n\n${geometry.summary}`,
+              false,
+              geometry.warnings.length > 0 ? ["geometry"] : [],
             );
           } finally {
             res.dispose();
@@ -1568,12 +1690,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "inspect_step": {
           const stepPath = typeof args.stepPath === "string" ? args.stepPath : "";
           if (!stepPath) return textResult("Missing required stepPath string.", true);
+          const printability = args.printability;
+          if (printability !== undefined && (!printability || typeof printability !== "object" || Array.isArray(printability))) {
+            return textResult("`printability` is an object: `{}` for FDM defaults, or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`.", true);
+          }
           await init();
-          const nodeFsSpec = "node:fs/promises";
-          const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
-            readFile(p: string, enc: string): Promise<string>;
-          };
-          const stepText = await fs.readFile(stepPath, "utf8");
+          const stepText = await readDiskText(stepPath, options.browserMode);
           const baseName = stepPath.split(/[\\/]/).pop() || stepPath;
           const assetKey =
             typeof args.registerAs === "string" && args.registerAs.trim()
@@ -1585,10 +1707,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (stepPath !== assetKey) assets.set(stepPath, stepText);
             const summary = summarizeScene(solids, { topology: args.includeTopology !== false });
             const ref = inspectReference(solids);
-            const analysis = analyzeAssembly(solids);
+            const geometry = checkGeometry(solids);
+            const analysis = printability
+              ? analyzeAssembly(solids, printabilityOptions(printability as Record<string, unknown>, undefined)).summary
+              : undefined;
             const registerNote = `Registered STEP asset "${assetKey}" for brownfield recipes: \`{ "op": "importStep", "id": "reference", "asset": ${JSON.stringify(assetKey)} }\`.`;
             const blocks: McpContentBlock[] = [
-              { type: "text", text: `${summary}\n\n${ref.summary}\n\n${analysis.summary}\n\n${registerNote}` },
+              {
+                type: "text",
+                text: [summary, ref.summary, geometry.summary, ...(analysis ? [analysis] : []), registerNote].join("\n\n"),
+              },
             ];
             if (args.preview) {
               const pOpts: RenderPreviewOptions =
@@ -1596,7 +1724,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               const png = renderPreviewPng(solids, pOpts);
               blocks.push({ type: "image", data: bytesToBase64(png), mimeType: "image/png" });
             }
-            return contentResult(blocks);
+            return contentResult(blocks, false, geometry.warnings.length > 0 ? ["geometry"] : []);
           } finally {
             for (const s of solids) s.dispose();
           }
@@ -1683,7 +1811,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           p.arguments && typeof p.arguments === "object"
             ? (p.arguments as Record<string, unknown>)
             : {};
-        const result = await callTool(toolName, toolArgs);
+        const { problems: _problems, ...result } = await callTool(toolName, toolArgs);
         return { jsonrpc: "2.0", id, result };
       }
       default:
@@ -1705,6 +1833,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
   return {
     handleRequest,
+    /**
+     * Runs one tool in this process, as `tools/call` does (the same models, cache and assets),
+     * with the result's `problems` too. Never throws: a failure is `isError` with its text.
+     */
+    callTool,
+    /** The tools this handler serves, as `tools/list` gives them. */
+    tools: exposedTools,
     /** Seeds or replaces a named recipe in the handler's stateful workbench. */
     setModel(modelId: string, recipe: CadRecipe) {
       models.set(modelId, recipe);

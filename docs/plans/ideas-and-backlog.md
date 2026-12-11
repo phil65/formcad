@@ -16,8 +16,6 @@ Printability is a query on request (`inspect_model` `printability`), builds chec
 
 ## Before 1.0: architecture and distribution
 
-- **One registry per op:** `ts/recipe.ts` and `ts/schema.ts` need 4–5 places touched per new op;
-  one module per op group (schema, type, rules, cache key, executor, doc example).
 - **Tighten the root exports:** which adapters (`render`, `mcp`, `three`, `agent-docs`, `parts`)
   stay subpath-only.
 - **Prebuilt native packages** per platform (`@formcad/native-linux-x64`, ...) from a CI matrix,

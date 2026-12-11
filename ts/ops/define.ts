@@ -185,6 +185,11 @@ export interface OpDef<S extends AnyStep = AnyStep> {
    * `target` when that is a string.
    */
   refs?(step: Record<string, unknown>): string[];
+  /**
+   * Whether the steps it reads are members it collects, not inputs it changes: the step trace
+   * gives it no volume change against the first (`group`).
+   */
+  collects?: boolean;
   /** For a list of inputs that may lose absent members (`union` bodies): the plan without them. */
   dropAbsent?(step: S, absent: ReadonlyMap<string, string>): StepPlan<S> | undefined;
   /** Whether its body is named on purpose (not after its id when output). */

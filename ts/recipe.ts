@@ -6,17 +6,13 @@ import {
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
-import type { MetricSize } from "./holes.js";
 import {
   bearing,
-  type BearingDesignation,
   engraveText,
   extrusion2020,
   gussetRib,
   heatSetBoss,
-  type HeatSetSize,
   hexNutTrap,
-  type NemaSize,
   stepperMountPlate,
 } from "./parts.js";
 import { releaseFromScopes } from "./scope.js";
@@ -37,41 +33,17 @@ import {
   type OutputNode,
   publishAsm,
   RIGID_IDENTITY,
-  type Rigid,
   rigidFromMatrix,
   rotationRigid,
   translationRigid,
 } from "./assembly.js";
-import {
-  type AlignOptions,
-  type AxisAlign,
-  alignOffset,
-  importStep,
-  Solid,
-  type StackSide,
-  stackAlignOptions,
-} from "./solid.js";
+import { alignOffset, importStep, Solid, stackAlignOptions } from "./solid.js";
 import { summarizeScene } from "./summary.js";
-import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal } from "./schema.js";
+import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
-import { opDef } from "./ops/index.js";
 import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
-import type { IntersectStep, SubtractStep, UnionStep } from "./ops/booleans.js";
-import type { ChamferStep } from "./ops/chamfer.js";
-import type { DraftStep } from "./ops/draft.js";
-import type { ExtrudeStep } from "./ops/extrude.js";
-import type { BossStep, PocketStep } from "./ops/face-features.js";
-import type { FilletStep } from "./ops/fillet.js";
-import type { HoleStep } from "./ops/hole.js";
-import type { LoftStep } from "./ops/loft.js";
-import type { OffsetFacesStep, OffsetSolidStep } from "./ops/offset.js";
-import type { BoxStep, ConeStep, CylinderStep, SphereStep, TorusStep } from "./ops/primitives.js";
-import type { RevolveStep } from "./ops/revolve.js";
-import type { ScrewSweepStep } from "./ops/screw-sweep.js";
-import type { ShellStep } from "./ops/shell.js";
-import type { SplitStep } from "./ops/split.js";
-import type { SweepStep } from "./ops/sweep.js";
-import type { MirrorStep, RotateStep, ScaleStep, TranslateStep } from "./ops/transforms.js";
+import type { UseStep } from "./ops/group.js";
+import { opDef, type RecipeStep } from "./ops/index.js";
 import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
@@ -83,25 +55,12 @@ import {
   repeatCount,
   resolveParams,
 } from "./expr.js";
-import {
-  describeNearMisses,
-  describeTopology,
-  setSelectorNotes,
-} from "./ops/select.js";
-import {
-  evalVec3,
-  type NumExpr,
-  type RecipePlaneSpec,
-  type RepeatCopies,
-  resolvePlane,
-  round2,
-  type StepExpect,
-  type Vec3Expr,
-  type WithStepCommon,
-} from "./ops/values.js";
-import type { BoundsInfo, Rgb, Vec3 } from "./types.js";
+import { describeNearMisses, describeTopology, setSelectorNotes } from "./ops/select.js";
+import { evalVec3, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
+import type { BoundsInfo, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
+export type { RecipeStep } from "./ops/index.js";
 export type {
   EdgeSelectorSpec,
   FaceSelectorSpec,
@@ -145,12 +104,6 @@ const kernel = (): Kernel => (kernelFns ??= {
   RIGID_IDENTITY,
 });
 
-/** Ops that carry a cutter on unchanged in kind: what reads one of them is what the cutter is for. */
-const CUTTER_CARRIERS: ReadonlySet<string> = new Set([
-  "patternLinear",
-  "patternCircular",
-]);
-
 /**
  * The steps whose body is only ever a cutter: every step that reads it subtracts it (`subtract`
  * `tool`) or carries it on to such a step (a move, a pattern, a union of cutters), and it is no
@@ -168,10 +121,11 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
     const id = steps[i].id;
     const read = readers.get(id) ?? [];
     if (out.has(id) || read.length === 0) continue;
+    // `subtract` reads its tools as cutters; a move, a pattern or a union carries one on
     const asCutter = (r: RecipeStep) => {
       const def = opDef(r.op);
       if (def?.cutsWith) return def.cutsWith(r, id);
-      return (def?.carriesCutter === true || CUTTER_CARRIERS.has(r.op)) && cutters.has(r.id);
+      return def?.carriesCutter === true && cutters.has(r.id);
     };
     if (read.every(asCutter)) cutters.add(id);
   }
@@ -180,12 +134,7 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
 
 /** Warnings for a built step whose result is most likely not what the recipe means. */
 function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => Solid): string[] {
-  const def = opDef(step.op);
-  if (def) return def.check?.(step, result, get) ?? [];
-  switch (step.op) {
-    default:
-      return [];
-  }
+  return opDef(step.op)?.check?.(step, result, get) ?? [];
 }
 
 const SIZE_TOL = 0.05;
@@ -244,187 +193,12 @@ function checkExpect(expect: StepExpect, m: Measured, params: Record<string, num
   return out;
 }
 
-/** One operation of a recipe; `op` names it. */
-export type RecipeStep =
-  | BoxStep
-  | CylinderStep
-  | ConeStep
-  | SphereStep
-  | TorusStep
-  | ExtrudeStep
-  | RevolveStep
-  | SweepStep
-  | LoftStep
-  | ScrewSweepStep
-  | UnionStep
-  | SubtractStep
-  | IntersectStep
-  | FilletStep
-  | ChamferStep
-  | HoleStep
-  | BossStep
-  | PocketStep
-  | ShellStep
-  | SplitStep
-  | OffsetFacesStep
-  | OffsetSolidStep
-  | DraftStep
-  | TranslateStep
-  | RotateStep
-  | ScaleStep
-  | MirrorStep
-  | WithStepCommon<
-  | {
-      op: "align";
-      id: string;
-      target: string;
-      to: string;
-      x?: AxisAlign;
-      y?: AxisAlign;
-      z?: AxisAlign;
-      offset?: Vec3Expr;
-    }
-  | {
-      op: "stack";
-      id: string;
-      target: string;
-      on: string;
-      side: StackSide;
-      offset?: NumExpr;
-      align?: "center" | "min" | "max" | "keep";
-    }
-  | {
-      op: "patternLinear";
-      id: string;
-      target: string;
-      count: NumExpr;
-      step: Vec3Expr;
-      count2?: NumExpr;
-      step2?: Vec3Expr;
-      /**
-       * `true`: the copies stay separate parts (a group of instances); `false`: they merge into
-       * one body. Default: a body's copies merge, a group's stay separate.
-       */
-      separate?: boolean;
-    }
-  | {
-      op: "patternCircular";
-      id: string;
-      target: string;
-      count: NumExpr;
-      axis?: Vec3Expr;
-      origin?: Vec3Expr;
-      angleDeg?: NumExpr;
-      endAngleDeg?: NumExpr;
-      /** As for `patternLinear`: `true` keeps the copies as separate parts, `false` merges them. */
-      separate?: boolean;
-    }
-  | ({
-      op: "part";
-      id: string;
-      kind:
-        | "heatSetBoss"
-        | "hexNutTrap"
-        | "bearing"
-        | "stepperMount"
-        | "extrusion2020"
-        | "gussetRib";
-      /** Fastener or motor size (e.g. `"M3"`, `"NEMA17"`). */
-      size?: HeatSetSize | MetricSize | NemaSize;
-      /** Bearing designation (e.g. `"608"`, `"6000"`). */
-      designation?: BearingDesignation;
-      /** Extrusion cross-section (`"2020"` | `"2040"`). */
-      profile?: "2020" | "2040";
-      /** Part mode (`"solid"` | `"pocket"` for bearing; `"plate"` | `"cutout"` for stepperMount). */
-      mode?: "solid" | "pocket" | "plate" | "cutout";
-      height?: NumExpr;
-      width?: NumExpr;
-      depth?: NumExpr;
-      length?: NumExpr;
-      thickness?: NumExpr;
-      outerDiameter?: NumExpr;
-      holeDepth?: NumExpr;
-      plateSize?: NumExpr;
-      cornerRadius?: NumExpr;
-      clearance?: NumExpr;
-      shoulder?: NumExpr;
-      throughBoreDepth?: NumExpr;
-      throughHoleDepth?: NumExpr;
-      slotLength?: NumExpr;
-      slotDirection?: "x" | "-x" | "y" | "-y";
-      slotWidth?: NumExpr;
-      centerBore?: NumExpr;
-      tipFlat?: NumExpr;
-      baseFlange?: { diameter: NumExpr; height: NumExpr };
-    } & RepeatCopies)
-  | ({
-      op: "text";
-      id: string;
-      text: string;
-      height?: NumExpr;
-      depth?: NumExpr;
-      stroke?: NumExpr;
-      spacing?: NumExpr;
-      align?: "left" | "center" | "right";
-      plane?: RecipePlaneSpec;
-    } & RepeatCopies)
-  | { op: "style"; id: string; target: string; name?: string; color?: Rgb | string }
-  | {
-      op: "group";
-      id: string;
-      /** Bodies and groups (ids of earlier steps), in order. */
-      members: string[];
-      /** The group's name in exports and the output tree (default its id). */
-      name?: string;
-    }
-  | ({
-      op: "use";
-      id: string;
-      /** Name of a component in the recipe's `components`. */
-      component: string;
-      /** Values for the component's params (numbers or expressions over the recipe's params). */
-      params?: Record<string, NumExpr>;
-      /** The part's name in exports and the output tree (default the component's name). */
-      name?: string;
-    } & RepeatCopies)
-  | {
-      op: "attach";
-      id: string;
-      /** The part to move (a `use`, or a part made from one by moving it). */
-      target: string;
-      /** Its anchor: `name`, or `name[i]` for one point of a list (from 1). */
-      anchor: string;
-      /** The anchor to put it on: `"<part>.<anchor>"` or `"<part>.<anchor>[i]"`. */
-      to: string;
-      /** Degrees, turned further about the `to` anchor's direction (right-hand rule). */
-      spin?: NumExpr;
-      /** Mm along the `to` anchor's direction: positive leaves a gap, negative overlaps. */
-      offset?: NumExpr;
-    }
-  | {
-      op: "importStep";
-      id: string;
-      /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
-      asset?: string;
-      /** Inline ISO 10303-21 STEP text (alternative to `asset`). */
-      stepText?: string;
-      /** Zero-based index of the solid to pick from a multi-body STEP file (default `0`). */
-      bodyIndex?: number;
-      /** Optional case-insensitive product name to pick from a multi-body STEP file. */
-      bodyName?: string;
-      /** When `true`, unions all bodies in the STEP file into a single solid. */
-      combine?: boolean;
-    }
->;
-
 /** Returns the distinct external STEP asset names referenced by `{ op: "importStep", asset }` steps. */
 export function collectRecipeAssets(recipe: CadRecipe): string[] {
   const seen = new Set<string>();
   const components = Object.values(recipe.components ?? {});
   for (const step of [...recipe.steps, ...components.flatMap((c) => c.steps)]) {
-    if (step.op === "importStep" && typeof step.asset === "string" && step.asset.length > 0 && !step.stepText) {
-      seen.add(step.asset);
-    }
+    for (const asset of opDef(step.op)?.assets?.(step) ?? []) seen.add(asset);
   }
   return Array.from(seen);
 }
@@ -923,28 +697,9 @@ const PART_CACHES = new WeakMap<RecipeCache, PartCache>();
  */
 export function stepDependencies(step: RecipeStep): string[] {
   const def = opDef(step.op);
-  if (def) {
-    if (def.refs) return def.refs(step as unknown as Record<string, unknown>);
-    return def.effect === "makes" ? [] : [(step as { target: string }).target];
-  }
-  switch (step.op) {
-    case "group":
-      return step.members;
-    case "align":
-      return [step.target, step.to];
-    case "stack":
-      return [step.target, step.on];
-    case "attach": {
-      const to = parseAnchorRef(step.to);
-      return to ? [step.target, to.part] : [step.target];
-    }
-    case "patternLinear":
-    case "patternCircular":
-    case "style":
-      return [step.target];
-    default:
-      return [];
-  }
+  if (def?.refs) return def.refs(step as unknown as Record<string, unknown>);
+  // The ops that make a body read nothing; the others read their `target`
+  return def === undefined || def.effect === "makes" ? [] : [(step as { target: string }).target];
 }
 
 /**
@@ -992,30 +747,6 @@ function collectUsedParams(value: unknown, params: Record<string, number>, out: 
   }
 }
 
-function resolveStepAssetText(
-  step: Extract<RecipeStep, { op: "importStep" }>,
-  assets: Readonly<Record<string, string>> | undefined,
-): string {
-  if (typeof step.stepText === "string" && step.stepText.trim().length > 0) {
-    return step.stepText;
-  }
-  if (typeof step.asset === "string" && step.asset.length > 0) {
-    const text = assets && Object.hasOwn(assets, step.asset) ? assets[step.asset] : undefined;
-    if (typeof text === "string" && text.trim().length > 0) {
-      return text;
-    }
-    const avail = assets ? Object.keys(assets) : [];
-    throw new ValidationError(
-      `importStep: STEP asset "${step.asset}" not found (${avail.length > 0 ? `available: ${avail.join(", ")}` : "no assets provided"})`,
-      { op: "importStep", stepId: step.id },
-    );
-  }
-  throw new ValidationError("importStep: provide `asset` or inline `stepText`", {
-    op: "importStep",
-    stepId: step.id,
-  });
-}
-
 function computeStepCacheKey(
   step: RecipeStep,
   params: Record<string, number>,
@@ -1029,16 +760,9 @@ function computeStepCacheKey(
   const usedParams: Record<string, number> = {};
   collectUsedParams(geometry, params, usedParams);
   const deps = stepDependencies(step).map((id) => [id, stepKeys[id] ?? id]);
-  let assetDigest: string | undefined;
-  if (step.op === "importStep") {
-    const text =
-      typeof step.stepText === "string"
-        ? step.stepText
-        : step.asset && assets && Object.hasOwn(assets, step.asset)
-          ? assets[step.asset]
-          : "";
-    assetDigest = digestKey(text);
-  }
+  // Input text outside the recipe (a STEP asset) is part of the key
+  const cacheText = opDef(step.op)?.cacheText;
+  const assetDigest = cacheText ? digestKey(cacheText(step, assets)) : undefined;
   // Digest, not the JSON itself: a key embeds its dependencies' keys, so raw JSON keys would
   // grow (and re-escape) with every chained step, doubling per step and exhausting memory.
   return digestKey(JSON.stringify({ step: geometry, usedParams, deps, assetDigest, count }));
@@ -1065,7 +789,6 @@ function digestKey(text: string): string {
 const GROUP_USE_HINT =
   "A group of one body counts as that body. A group of several can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular: separate copies, or one body with `separate: false`), used as the reference of align `to` / stack `on`, put into another group and output. Body operations (union, subtract, fillet, hole, style, ...) take its member bodies: change a member before the `group` step.";
 
-type UseStep = Extract<RecipeStep, { op: "use" }>;
 
 /** The component a `use` step builds; an unknown name is a `ValidationError` with "did you mean". */
 function componentOf(recipe: CadRecipe, step: UseStep): RecipeComponent {
@@ -1109,9 +832,10 @@ function useKey(
   resolved: Record<string, number>,
   assets: Readonly<Record<string, string>> | undefined,
 ): string {
-  const assetDigests = component.steps
-    .filter((s): s is Extract<RecipeStep, { op: "importStep" }> => s.op === "importStep")
-    .map((s) => digestKey(typeof s.stepText === "string" ? s.stepText : s.asset && assets && Object.hasOwn(assets, s.asset) ? assets[s.asset] : ""));
+  const assetDigests = component.steps.flatMap((s) => {
+    const cacheText = opDef(s.op)?.cacheText;
+    return cacheText ? [digestKey(cacheText(s, assets))] : [];
+  });
   return digestKey(JSON.stringify({ use: component, params: resolved, assetDigests }));
 }
 
@@ -1161,140 +885,6 @@ function componentAnchors(
     out[anchorName] = points.map((pt) => makeAnchor(evalVec3(pt, p), dir, x, `anchor "${anchorName}" of component "${name}"`));
   }
   return out;
-}
-
-/** What an `attach` reads of a part: names in the messages, and the parts' anchors. */
-const ANCHOR_HINT =
-  "Anchors live on components (`anchors` beside `steps`): a part is a `use` step, or one moved from it (translate, rotate, mirror, align, stack, attach).";
-
-/**
- * The anchor `name` (or `name[i]`) of the part `id`, for `attach`: a clear error for a body, a
- * group without anchors, a pattern (its instances' anchors can't be addressed yet), an unknown
- * name (did you mean) or an index out of range.
- */
-function partAnchor(
-  groups: Readonly<Record<string, AsmGroup>>,
-  id: string,
-  ref: string,
-  stepId: string,
-  role: string,
-  isBody: (id: string) => boolean,
-): AsmAnchor {
-  const fail = (message: string, hint?: string): never => {
-    throw new ValidationError(message, { op: "attach", stepId, ...(hint ? { hint } : {}) });
-  };
-  const g = Object.hasOwn(groups, id) ? groups[id] : undefined;
-  if (!g && !isBody(id)) fail(`Step "${stepId}" references unknown part "${id}"${didYouMean(id, Object.keys(groups))}`);
-  if (!g) fail(`${role} "${id}" is a body, not a part: it has no anchors`, ANCHOR_HINT);
-  const group = g as AsmGroup;
-  if (!group.anchors) {
-    const pattern = group.children.some((c) => c.kind === "group" && c.instance !== undefined && c.anchors);
-    if (pattern) {
-      fail(
-        `${role} "${id}" is a pattern of parts: the anchors of its instances can't be addressed yet`,
-        "Attach the part first, then pattern the attached part; or attach a separate `use` of the component.",
-      );
-    }
-    fail(`${role} "${id}" is a group without anchors (not a part)`, ANCHOR_HINT);
-  }
-  const anchors = group.anchors as Record<string, AsmAnchor[]>;
-  const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$/.exec(ref);
-  if (!m) fail(`${role} anchor "${ref}" must be a name or name[i]`);
-  const [, name, index] = m as RegExpExecArray;
-  const names = Object.keys(anchors);
-  if (!Object.hasOwn(anchors, name)) {
-    fail(`part "${id}" has no anchor "${name}"${didYouMean(name, names) || `; its anchors: ${names.join(", ") || "none"}`}`);
-  }
-  const list = anchors[name];
-  if (index === undefined) {
-    if (list.length > 1) fail(`anchor "${name}" of part "${id}" has ${list.length} points: name one, ${name}[1] to ${name}[${list.length}]`);
-    return list[0];
-  }
-  const i = Number(index);
-  if (i < 1 || i > list.length) {
-    fail(`anchor ${name}[${i}] of part "${id}" is out of range: it has ${list.length} point${list.length === 1 ? "" : "s"} (${name}[1]${list.length > 1 ? ` to ${name}[${list.length}]` : ""})`);
-  }
-  return list[i - 1];
-}
-
-type PatternStep = Extract<RecipeStep, { op: "patternLinear" | "patternCircular" }>;
-
-/** The copies of a pattern as rigid moves (copy 0 stays where it is). */
-function patternCopies(step: PatternStep, p: Record<string, number>): { m: Rigid; fn: (s: Solid) => Solid }[] {
-  const copies: { m: Rigid; fn: (s: Solid) => Solid }[] = [];
-  if (step.op === "patternLinear") {
-    const { n1, n2, step1, step2 } = linearPattern(step, p);
-    for (let i = 0; i < n1; i++) {
-      for (let j = 0; j < n2; j++) {
-        const d: Vec3 = [i * step1[0] + j * step2[0], i * step1[1] + j * step2[1], i * step1[2] + j * step2[2]];
-        copies.push({ m: translationRigid(d), fn: (s) => s.translate(d[0], d[1], d[2]) });
-      }
-    }
-  } else {
-    const { count, axis, origin, angleDeg } = circularPattern(step, p);
-    const span = angleDeg ?? 360;
-    for (let i = 0; i < count; i++) {
-      const deg = (span * i) / count;
-      copies.push({ m: rotationRigid(axis, deg, origin), fn: (s) => s.rotate(axis, deg, origin) });
-    }
-  }
-  return copies;
-}
-
-function alignOptions(step: Extract<RecipeStep, { op: "align" }>, p: Record<string, number>): AlignOptions {
-  return { x: step.x, y: step.y, z: step.z, offset: step.offset ? evalVec3(step.offset, p) : undefined };
-}
-
-/** A linear pattern's counts and steps, checked as `Solid.patternLinear` checks them. */
-function linearPattern(
-  step: Extract<RecipeStep, { op: "patternLinear" }>,
-  p: Record<string, number>,
-): { n1: number; n2: number; step1: Vec3; step2: Vec3 } {
-  const count = evalNumber(step.count, p);
-  const count2 = step.count2 !== undefined ? evalNumber(step.count2, p) : 1;
-  for (const [name, v] of [["count", count], ["count2", count2]] as const) {
-    if (!Number.isFinite(v) || v < 1) {
-      throw new ValidationError(`patternLinear ${name} must be >= 1 (got ${v})`, { op: "patternLinear" });
-    }
-  }
-  return {
-    n1: Math.round(count),
-    n2: Math.round(count2),
-    step1: evalVec3(step.step, p),
-    step2: step.step2 ? evalVec3(step.step2, p) : [0, 0, 0],
-  };
-}
-
-/** A circular pattern's count, axis and spread (`endAngleDeg` turned into the `angleDeg` it means). */
-function circularPattern(
-  step: Extract<RecipeStep, { op: "patternCircular" }>,
-  p: Record<string, number>,
-): { count: number; axis: Vec3; origin: Vec3; angleDeg: number | undefined } {
-  if (step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
-    throw new ValidationError("patternCircular: give `angleDeg` or `endAngleDeg`, not both", {
-      op: "patternCircular",
-    });
-  }
-  const raw = evalNumber(step.count, p);
-  if (!Number.isFinite(raw) || raw < 1) {
-    throw new ValidationError(`patternCircular count must be >= 1 (got ${raw})`, { op: "patternCircular" });
-  }
-  const count = Math.round(raw);
-  // endAngleDeg includes both ends: spread over end * count / (count - 1)
-  const angleDeg =
-    step.endAngleDeg !== undefined
-      ? count > 1
-        ? (evalNumber(step.endAngleDeg, p) * count) / (count - 1)
-        : 0
-      : step.angleDeg !== undefined
-        ? evalNumber(step.angleDeg, p)
-        : undefined;
-  return {
-    count,
-    axis: step.axis ? evalVec3(step.axis, p) : [0, 0, 1],
-    origin: step.origin ? evalVec3(step.origin, p) : [0, 0, 0],
-    angleDeg,
-  };
 }
 
 /** Options of `runRecipe()`. */
@@ -1542,11 +1132,7 @@ function* evaluateRecipe(
   const noteName = (step: RecipeStep) => {
     const first = stepDependencies(step)[0];
     namedOnPurpose[step.id] =
-      opDef(step.op)?.namesBody?.(step) === true ||
-      (step.op === "style" && step.name !== undefined) ||
-      step.op === "part" ||
-      step.op === "text" ||
-      (first !== undefined && namedOnPurpose[first] === true);
+      opDef(step.op)?.namesBody?.(step) === true || (first !== undefined && namedOnPurpose[first] === true);
   };
   /** The current step's warnings (cached with its body). */
   let stepWarnings: string[] = [];
@@ -1592,7 +1178,7 @@ function* evaluateRecipe(
       const m = measure();
       const deps = stepDependencies(step);
       // A group's members are no input it changes: no volume change for it
-      const first = step.op !== "group" && deps.length > 0 ? measureOf(deps[0]) : undefined;
+      const first = !opDef(step.op)?.collects && deps.length > 0 ? measureOf(deps[0]) : undefined;
       trace.push({
         id: step.id,
         op: step.op,
@@ -1698,100 +1284,7 @@ function* evaluateRecipe(
    * group. `undefined` for every other step (it makes a body). Groups only move bodies, so they
    * are not cached; their bodies come from the cache.
    */
-  const buildGroupStep = (step: RecipeStep): AsmGroup | undefined => {
-    const def = opDef(step.op);
-    if (def) return def.buildGroup?.(step, groupContext(step));
-    if (step.op === "group") {
-      return {
-        kind: "group",
-        id: step.id,
-        name: step.name ?? step.id,
-        definition: `group:${step.id}`,
-        placement: RIGID_IDENTITY,
-        children: step.members.map((m): AsmNode => (isGroup(m) ? groups[m] : bodyLeaf(m, step.id))),
-      };
-    }
-    if (step.op === "patternLinear" || step.op === "patternCircular") {
-      // `separate` overrides the default: a body's copies as instances, a group's merged
-      if (step.separate === false) return undefined;
-      if (step.separate === true && !isGroup(step.target)) {
-        const leaf = bodyLeaf(step.target, step.id) as AsmBody;
-        return {
-          kind: "group",
-          id: step.id,
-          name: step.id,
-          definition: `group:${step.id}`,
-          placement: RIGID_IDENTITY,
-          children: patternCopies(step, params).map(
-            (c, i): AsmBody => ({ ...(i === 0 ? leaf : (moveAsm(leaf, c.m, c.fn, own) as AsmBody)), instance: i + 1 }),
-          ),
-        };
-      }
-    }
-    if (step.op === "attach") {
-      const isBody = (id: string) => Object.hasOwn(solids, id);
-      const to = parseAnchorRef(step.to);
-      if (!to) {
-        throw new ValidationError(`attach \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"`, { op: "attach", stepId: step.id });
-      }
-      if (to.instance) {
-        throw new ValidationError(
-          `attach \`to\` "${step.to}": the anchors of a pattern's instances can't be addressed yet`,
-          { op: "attach", stepId: step.id, hint: "Attach to the part before it is patterned, or to a separate `use` of it." },
-        );
-      }
-      if (to.part === step.target) {
-        throw new ValidationError(`attach: can't attach part "${step.target}" to itself`, { op: "attach", stepId: step.id });
-      }
-      const onto = partAnchor(groups, to.part, to.anchor, step.id, "`to` part", isBody);
-      const anchor = partAnchor(groups, step.target, step.anchor, step.id, "target", isBody);
-      const m = attachRigid(
-        anchor,
-        onto,
-        step.spin !== undefined ? evalNumber(step.spin, params) : 0,
-        step.offset !== undefined ? evalNumber(step.offset, params) : 0,
-      );
-      if ((anchor.x === undefined) !== (onto.x === undefined)) {
-        stepWarnings.push(
-          `only one of the two anchors has \`x\`, so the part turns as little as possible about the anchor direction; give \`x\` on both to fix the turn, or turn it with \`spin\``,
-        );
-      }
-      return { ...(moveAsm(groups[step.target], m, (s) => applyRigid(s, m), own) as AsmGroup), id: step.id };
-    }
-    if (!("target" in step) || typeof step.target !== "string" || !isGroup(step.target)) return undefined;
-    const g = groups[step.target];
-    const moved = (m: Rigid, fn: (s: Solid) => Solid): AsmGroup => ({ ...(moveAsm(g, m, fn, own) as AsmGroup), id: step.id });
-    const shifted = (d: Vec3): AsmGroup => moved(translationRigid(d), (s) => s.translate(d[0], d[1], d[2]));
-    /** A pattern's result: its copies as instances (copy 1 is the group where it is). */
-    const pattern = (copies: { m: Rigid; fn: (s: Solid) => Solid }[]): AsmGroup => ({
-      kind: "group",
-      id: step.id,
-      name: step.id,
-      definition: `group:${step.id}`,
-      placement: RIGID_IDENTITY,
-      children: copies.map((c, i) => ({ ...(i === 0 ? g : (moveAsm(g, c.m, c.fn, own) as AsmGroup)), instance: i + 1 })),
-    });
-    switch (step.op) {
-      case "align":
-        return shifted(alignOffset(measureAsm(g).bounds, boundsOf(step.to, step.id), alignOptions(step, params)));
-      case "stack":
-        return shifted(
-          alignOffset(
-            measureAsm(g).bounds,
-            boundsOf(step.on, step.id),
-            stackAlignOptions(step.side, {
-              offset: step.offset !== undefined ? evalNumber(step.offset, params) : undefined,
-              align: step.align,
-            }),
-          ),
-        );
-      case "patternLinear":
-      case "patternCircular":
-        return pattern(patternCopies(step, params));
-      default:
-        return undefined; // a body operation: `getSolid` takes a group of one body, refuses others
-    }
-  };
+  const buildGroupStep = (step: RecipeStep): AsmGroup | undefined => opDef(step.op)?.buildGroup?.(step, groupContext(step));
 
   /**
    * Builds one body step at the param values `p` (a repeated step's copy has `$i`, `$n`, `$t`
@@ -1799,199 +1292,8 @@ function* evaluateRecipe(
    */
   const buildBody = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): Solid => {
     const def = opDef(step.op);
-    if (def?.build) return def.build(step, bodyContext(step, p, input));
-    let result: Solid;
-    switch (step.op) {
-      case "align": {
-        // Against a body or a group's bounds (a body against a body: `Solid.alignTo`)
-        const target = input(step.target);
-        const d = alignOffset(target.measure().bounds, boundsOf(step.to, step.id), alignOptions(step, p));
-        result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
-        break;
-      }
-      case "stack": {
-        const target = input(step.target);
-        const d = alignOffset(
-          target.measure().bounds,
-          boundsOf(step.on, step.id),
-          stackAlignOptions(step.side, {
-            offset: step.offset !== undefined ? evalNumber(step.offset, p) : undefined,
-            align: step.align,
-          }),
-        );
-        result = d.every((v) => Math.abs(v) <= 1e-12) ? target.clone() : target.translate(d[0], d[1], d[2]);
-        break;
-      }
-      case "patternLinear": {
-        const base = patternBase(step.target, step.id);
-        try {
-          result = base.solid.patternLinear(evalNumber(step.count, p), evalVec3(step.step, p), {
-            count2: step.count2 !== undefined ? evalNumber(step.count2, p) : undefined,
-            step2: step.step2 ? evalVec3(step.step2, p) : undefined,
-          });
-        } finally {
-          if (base.temporary) base.solid.dispose();
-        }
-        break;
-      }
-      case "patternCircular": {
-        const base = patternBase(step.target, step.id);
-        try {
-          const { count, axis, origin, angleDeg } = circularPattern(step, p);
-          result = base.solid.patternCircular(count, { axis, origin, angleDeg });
-        } finally {
-          if (base.temporary) base.solid.dispose();
-        }
-        break;
-      }
-      case "group":
-      case "attach":
-      case "use":
-        throw new Error("unreachable: group steps are built by buildGroupStep, `use` on its own");
-      case "part": {
-        switch (step.kind) {
-          case "heatSetBoss":
-            result = heatSetBoss({
-              size: (step.size ?? "M3") as HeatSetSize,
-              height: step.height !== undefined ? evalNumber(step.height, p) : 8,
-              outerDiameter:
-                step.outerDiameter !== undefined ? evalNumber(step.outerDiameter, p) : undefined,
-              holeDepth: step.holeDepth !== undefined ? evalNumber(step.holeDepth, p) : undefined,
-              baseFlange: step.baseFlange
-                ? {
-                    diameter: evalNumber(step.baseFlange.diameter, p),
-                    height: evalNumber(step.baseFlange.height, p),
-                  }
-                : undefined,
-            });
-            break;
-          case "hexNutTrap":
-            result = hexNutTrap({
-              size: (step.size ?? "M3") as MetricSize,
-              depth: step.depth !== undefined ? evalNumber(step.depth, p) : undefined,
-              clearance: step.clearance !== undefined ? evalNumber(step.clearance, p) : undefined,
-              slotLength: step.slotLength !== undefined ? evalNumber(step.slotLength, p) : undefined,
-              slotDirection: step.slotDirection,
-              throughHoleDepth:
-                step.throughHoleDepth !== undefined
-                  ? evalNumber(step.throughHoleDepth, p)
-                  : undefined,
-            });
-            break;
-          case "bearing":
-            result = bearing({
-              designation: (step.designation ?? "608") as BearingDesignation,
-              mode: step.mode === "pocket" ? "pocket" : "solid",
-              clearance: step.clearance !== undefined ? evalNumber(step.clearance, p) : undefined,
-              shoulder: step.shoulder !== undefined ? evalNumber(step.shoulder, p) : undefined,
-              throughBoreDepth:
-                step.throughBoreDepth !== undefined
-                  ? evalNumber(step.throughBoreDepth, p)
-                  : undefined,
-            });
-            break;
-          case "stepperMount":
-            result = stepperMountPlate({
-              size: (step.size ?? "NEMA17") as NemaSize,
-              thickness: step.thickness !== undefined ? evalNumber(step.thickness, p) : undefined,
-              plateSize: step.plateSize !== undefined ? evalNumber(step.plateSize, p) : undefined,
-              cornerRadius:
-                step.cornerRadius !== undefined ? evalNumber(step.cornerRadius, p) : undefined,
-              mode: step.mode === "cutout" ? "cutout" : "plate",
-            });
-            break;
-          case "extrusion2020":
-            result = extrusion2020({
-              length: step.length !== undefined ? evalNumber(step.length, p) : 100,
-              profile: step.profile,
-              slotWidth: step.slotWidth !== undefined ? evalNumber(step.slotWidth, p) : undefined,
-              centerBore: step.centerBore !== undefined ? evalNumber(step.centerBore, p) : undefined,
-            });
-            break;
-          case "gussetRib":
-            result = gussetRib({
-              width: step.width !== undefined ? evalNumber(step.width, p) : 15,
-              height: step.height !== undefined ? evalNumber(step.height, p) : 15,
-              thickness: step.thickness !== undefined ? evalNumber(step.thickness, p) : 4,
-              tipFlat: step.tipFlat !== undefined ? evalNumber(step.tipFlat, p) : undefined,
-            });
-            break;
-        }
-        break;
-      }
-      case "text": {
-        result = engraveText({
-          text: step.text,
-          height: step.height !== undefined ? evalNumber(step.height, p) : undefined,
-          depth: step.depth !== undefined ? evalNumber(step.depth, p) : undefined,
-          stroke: step.stroke !== undefined ? evalNumber(step.stroke, p) : undefined,
-          spacing: step.spacing !== undefined ? evalNumber(step.spacing, p) : undefined,
-          align: step.align,
-          plane: step.plane ? resolvePlane(step.plane, p) : undefined,
-        });
-        break;
-      }
-      case "style": {
-        let cur = input(step.target).clone();
-        try {
-          if (step.name !== undefined) {
-            const next = cur.withName(step.name);
-            cur.dispose();
-            cur = next;
-          }
-          if (step.color !== undefined) {
-            const next = cur.withColor(step.color);
-            cur.dispose();
-            cur = next;
-          }
-          result = cur;
-        } catch (err) {
-          cur.dispose();
-          throw err;
-        }
-        break;
-      }
-      case "importStep": {
-        const stepText = resolveStepAssetText(step, opts.assets);
-        const imported = importStep(stepText);
-        try {
-          if (imported.length === 0) {
-            throw new ValidationError("importStep: STEP file contained 0 solids", {
-              op: "importStep",
-              stepId: step.id,
-            });
-          }
-          if (step.combine) {
-            result = Solid.unionAll(imported);
-          } else if (step.bodyName !== undefined) {
-            const want = step.bodyName.toLowerCase();
-            const found = imported.find((s) => s.name.toLowerCase() === want);
-            if (!found) {
-              throw new ValidationError(
-                `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
-                { op: "importStep", stepId: step.id },
-              );
-            }
-            result = found.clone();
-          } else {
-            const idx = step.bodyIndex ?? 0;
-            if (idx < 0 || idx >= imported.length) {
-              throw new ValidationError(
-                `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
-                { op: "importStep", stepId: step.id },
-              );
-            }
-            result = imported[idx].clone();
-          }
-        } finally {
-          for (const s of imported) s.dispose();
-        }
-        break;
-      }
-      default:
-        throw new Error(`unreachable: op "${step.op}" has a definition`);
-    }
-    return result;
+    if (!def?.build) throw new Error(`unreachable: "${step.op}" makes no body (group steps are built by buildGroupStep, \`use\` on its own)`);
+    return def.build(step, bodyContext(step, p, input));
   };
 
   /** Steps left out of this build, by id: the step whose `when` (or `repeat`) started it, and why. */
@@ -2038,28 +1340,13 @@ function* evaluateRecipe(
     }
     // What it reads must be there; a list of inputs (`union` bodies) only loses the absent ones
     const def = opDef(step.op);
-    const needed: (string | undefined)[] = [target];
-    if (def) {
-      if (!def.dropAbsent) needed.push(...stepDependencies(step));
-    } else {
-      if (step.op === "align") needed.push(step.to);
-      if (step.op === "stack") needed.push(step.on);
-      if (step.op === "attach") needed.push(parseAnchorRef(step.to)?.part);
-    }
+    const needed: (string | undefined)[] = [target, ...(def?.dropAbsent ? [] : stepDependencies(step))];
     for (const id of needed) {
       const cause = id !== undefined ? absent.get(id) : undefined;
       if (cause !== undefined) return { kind: "absent", reason: `"${id}" is absent (${cause})`, cause };
     }
     const dropped = def?.dropAbsent?.(step, absent);
     if (dropped) return dropped as Plan;
-    const present = (ids: readonly string[]) => ids.filter((id) => !absent.has(id));
-    const firstCause = (ids: readonly string[]) => absent.get(ids.find((id) => absent.has(id)) as string) as string;
-    if (step.op === "group") {
-      const list = step.members;
-      const left = present(list);
-      if (left.length === 0) return { kind: "absent", reason: `all its members are absent (${firstCause(list)})`, cause: firstCause(list) };
-      if (left.length < list.length) return { kind: "build", step: { ...step, members: left } };
-    }
     return { kind: "build", step, count };
   };
 

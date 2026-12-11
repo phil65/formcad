@@ -1,12 +1,12 @@
 /**
  * The catalog of recipe operations: each op's family, effect and a short label. Static data for
- * hosts that draw a recipe (a timeline, a step list, an op palette), and the one place the docs
- * and the build take these classifications from. Loads no engine (`formcad/ops`).
+ * hosts that draw a recipe (a timeline, a step list, an op palette), and what the docs and the
+ * build take these classifications from. Each entry is part of its op's definition (`ts/ops/`,
+ * the op registry). Loads no engine (`formcad/ops`).
  *
  * @module formcad/ops
  */
-import type { OpDef } from "./ops/define.js";
-import { OP_DEFS } from "./ops/index.js";
+import { OP_LIST } from "./ops/index.js";
 import type { RecipeStep } from "./recipe.js";
 
 /** An operation of the recipe language (`RecipeStep["op"]`). */
@@ -80,55 +80,13 @@ export interface OpInfo {
   delta: boolean;
 }
 
-/** An op's catalog entry, from its definition. */
-function catalogEntry(def: OpDef): OpInfo {
-  return { family: def.family, effect: def.effect, label: def.label, delta: def.delta };
-}
-
 /**
- * Every operation of the recipe language, in the order of the operation reference. Typed by
- * `RecipeStep["op"]`, so an op added to the recipe types fails the typecheck until it is here.
+ * Every operation of the recipe language, in the order of the operation reference: each op's
+ * entry comes from its definition (`ts/ops/`).
  */
-export const OP_CATALOG: Readonly<Record<OpName, OpInfo>> = {
-  box: catalogEntry(OP_DEFS.box),
-  cylinder: catalogEntry(OP_DEFS.cylinder),
-  cone: catalogEntry(OP_DEFS.cone),
-  sphere: catalogEntry(OP_DEFS.sphere),
-  torus: catalogEntry(OP_DEFS.torus),
-  extrude: catalogEntry(OP_DEFS.extrude),
-  revolve: catalogEntry(OP_DEFS.revolve),
-  sweep: catalogEntry(OP_DEFS.sweep),
-  loft: catalogEntry(OP_DEFS.loft),
-  screwSweep: catalogEntry(OP_DEFS.screwSweep),
-  union: catalogEntry(OP_DEFS.union),
-  subtract: catalogEntry(OP_DEFS.subtract),
-  intersect: catalogEntry(OP_DEFS.intersect),
-  fillet: catalogEntry(OP_DEFS.fillet),
-  chamfer: catalogEntry(OP_DEFS.chamfer),
-  hole: catalogEntry(OP_DEFS.hole),
-  boss: catalogEntry(OP_DEFS.boss),
-  pocket: catalogEntry(OP_DEFS.pocket),
-  shell: catalogEntry(OP_DEFS.shell),
-  split: catalogEntry(OP_DEFS.split),
-  offsetFaces: catalogEntry(OP_DEFS.offsetFaces),
-  offsetSolid: catalogEntry(OP_DEFS.offsetSolid),
-  draft: catalogEntry(OP_DEFS.draft),
-  translate: catalogEntry(OP_DEFS.translate),
-  rotate: catalogEntry(OP_DEFS.rotate),
-  scale: catalogEntry(OP_DEFS.scale),
-  mirror: catalogEntry(OP_DEFS.mirror),
-  align: { family: "placement", effect: "moves", label: "Align", delta: false },
-  stack: { family: "placement", effect: "moves", label: "Stack", delta: false },
-  attach: { family: "placement", effect: "moves", label: "Attach", delta: false },
-  patternLinear: { family: "pattern", effect: "copies", label: "Linear pattern", delta: false },
-  patternCircular: { family: "pattern", effect: "copies", label: "Circular pattern", delta: false },
-  group: { family: "group", effect: "makes", label: "Group", delta: false },
-  use: { family: "group", effect: "makes", label: "Component", delta: false },
-  part: { family: "part", effect: "makes", label: "Standard part", delta: false },
-  text: { family: "part", effect: "makes", label: "Text", delta: false },
-  importStep: { family: "import", effect: "makes", label: "STEP import", delta: false },
-  style: { family: "presentation", effect: "describes", label: "Style", delta: false },
-};
+export const OP_CATALOG: Readonly<Record<OpName, OpInfo>> = Object.fromEntries(
+  OP_LIST.map((def) => [def.op, { family: def.family, effect: def.effect, label: def.label, delta: def.delta }]),
+) as Record<OpName, OpInfo>;
 
 /** Every operation, in catalog order. */
 export const OP_NAMES: readonly OpName[] = Object.keys(OP_CATALOG) as OpName[];

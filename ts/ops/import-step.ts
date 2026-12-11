@@ -1,0 +1,156 @@
+/**
+ * `importStep`: an existing B-Rep solid from a STEP file (a named asset or inline text).
+ *
+ * @module
+ * @internal
+ */
+import { ValidationError } from "../errors.js";
+import type { RecipeValidationIssue } from "../schema.js";
+import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN } from "./define.js";
+import type { WithStepCommon } from "./values.js";
+
+/** Imports a solid from STEP. */
+export type ImportStepStep = WithStepCommon<{
+  op: "importStep";
+  id: string;
+  /** Named STEP asset key resolved via `RunRecipeOptions.assets`. */
+  asset?: string;
+  /** Inline ISO 10303-21 STEP text (alternative to `asset`). */
+  stepText?: string;
+  /** Zero-based index of the solid to pick from a multi-body STEP file (default `0`). */
+  bodyIndex?: number;
+  /** Optional case-insensitive product name to pick from a multi-body STEP file. */
+  bodyName?: string;
+  /** When `true`, unions all bodies in the STEP file into a single solid. */
+  combine?: boolean;
+}>;
+
+function resolveStepAssetText(
+  step: ImportStepStep,
+  assets: Readonly<Record<string, string>> | undefined,
+): string {
+  if (typeof step.stepText === "string" && step.stepText.trim().length > 0) {
+    return step.stepText;
+  }
+  if (typeof step.asset === "string" && step.asset.length > 0) {
+    const text = assets && Object.hasOwn(assets, step.asset) ? assets[step.asset] : undefined;
+    if (typeof text === "string" && text.trim().length > 0) {
+      return text;
+    }
+    const avail = assets ? Object.keys(assets) : [];
+    throw new ValidationError(
+      `importStep: STEP asset "${step.asset}" not found (${avail.length > 0 ? `available: ${avail.join(", ")}` : "no assets provided"})`,
+      { op: "importStep", stepId: step.id },
+    );
+  }
+  throw new ValidationError("importStep: provide `asset` or inline `stepText`", {
+    op: "importStep",
+    stepId: step.id,
+  });
+}
+
+export const importStep = defineOp<ImportStepStep>({
+  op: "importStep",
+  family: "import",
+  effect: "makes",
+  label: "STEP import",
+  delta: false,
+  schema: {
+    type: "object",
+    required: ["op", "id"],
+    additionalProperties: false,
+    description:
+      "Imports an existing ISO 10303-21 STEP solid into the recipe for brownfield CAD (designing mounts, enclosures, or brackets around an existing part). Give `asset` (resolved from `RunRecipeOptions.assets`, relative files in CLI, or registered MCP/playground STEP files) or inline `stepText`.",
+    examples: [{ op: "importStep", id: "imported", asset: "part.step" }],
+    properties: {
+      op: { const: "importStep", description: "Import an existing B-Rep solid from STEP." },
+      id: STEP_ID,
+      when: STEP_WHEN,
+      repeat: STEP_REPEAT,
+      expect: STEP_EXPECT,
+      asset: {
+        type: "string",
+        minLength: 1,
+        description:
+          "Named STEP asset key (e.g. `\"board.step\"`) resolved via `RunRecipeOptions.assets`, CLI relative file paths, or registered MCP/playground STEP files.",
+      },
+      stepText: {
+        type: "string",
+        minLength: 1,
+        description:
+          "Inline ISO 10303-21 STEP text (alternative to `asset` for self-contained recipes).",
+      },
+      bodyIndex: {
+        type: "integer",
+        minimum: 0,
+        default: 0,
+        description:
+          "Zero-based index of the solid to pick when the STEP file contains multiple bodies (ignored when `bodyName` or `combine` is set).",
+      },
+      bodyName: {
+        type: "string",
+        minLength: 1,
+        description:
+          "Optional case-insensitive product name to pick from a multi-body STEP file.",
+      },
+      combine: {
+        type: "boolean",
+        default: false,
+        description:
+          "When `true`, unions all bodies in the STEP file into a single solid instead of picking one.",
+      },
+    },
+  },
+  noRepeat: "the same file again would sit on itself",
+  rules(step, path) {
+    const issues: RecipeValidationIssue[] = [];
+    if (step.asset === undefined && step.stepText === undefined) {
+      issues.push({ path, message: "`importStep` needs `asset` (a named STEP asset) or inline `stepText`" });
+    }
+    if (step.combine === true && (step.bodyIndex !== undefined || step.bodyName !== undefined)) {
+      issues.push({ path: `${path}.combine`, message: "`combine: true` merges all bodies; leave out `bodyIndex` and `bodyName`" });
+    }
+    return issues;
+  },
+  cacheText: (step, assets) =>
+    typeof step.stepText === "string"
+      ? step.stepText
+      : step.asset && assets && Object.hasOwn(assets, step.asset)
+        ? assets[step.asset]
+        : "",
+  assets: (step) => (typeof step.asset === "string" && step.asset.length > 0 && !step.stepText ? [step.asset] : []),
+  build(step, { assets, k }) {
+    const stepText = resolveStepAssetText(step, assets);
+    const imported = k.importStep(stepText);
+    try {
+      if (imported.length === 0) {
+        throw new ValidationError("importStep: STEP file contained 0 solids", {
+          op: "importStep",
+          stepId: step.id,
+        });
+      }
+      if (step.combine) return k.Solid.unionAll(imported);
+      if (step.bodyName !== undefined) {
+        const want = step.bodyName.toLowerCase();
+        const found = imported.find((s) => s.name.toLowerCase() === want);
+        if (!found) {
+          throw new ValidationError(
+            `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
+            { op: "importStep", stepId: step.id },
+          );
+        }
+        return found.clone();
+      }
+      const idx = step.bodyIndex ?? 0;
+      if (idx < 0 || idx >= imported.length) {
+        throw new ValidationError(
+          `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
+          { op: "importStep", stepId: step.id },
+        );
+      }
+      return imported[idx].clone();
+    } finally {
+      for (const s of imported) s.dispose();
+    }
+  },
+});

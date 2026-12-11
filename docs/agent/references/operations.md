@@ -1017,12 +1017,16 @@ Optional on every step: what its body should measure. The build compares, and a 
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `size` | [[x, y, z]](#vec3expr) |  |  | Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm. |
-| `min` | [[x, y, z]](#vec3expr) |  |  | Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits). |
+| `size` | [[x, y, z] or null each](#expectvec3) |  |  | Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm, `null` for an axis not checked. |
+| `min` | [[x, y, z] or null each](#expectvec3) |  |  | Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits), `null` for an axis not checked. |
 | `volume` | [number \| expr](#numexpr) \| { approx, tol } |  |  | Volume, mm³: a number (within 5 %) or `{ approx, tol }`. |
 | `volume.approx` | [number \| expr](#numexpr) | yes |  | Expected volume, mm³. |
 | `volume.tol` | number \| string |  | `"5%"` | Allowed difference: mm³ (a number) or a percentage of `approx` (`"10%"`). |
 | `solids` | integer |  |  | Number of separate solids in the body (1 for a one-piece part). |
+
+### expectVec3
+
+`[x, y, z]` in mm for `expect`; each entry a number, an expression, or `null` (that axis not checked): `[null, null, 5]`.
 
 ### vec2Expr
 

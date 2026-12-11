@@ -56,13 +56,14 @@ import {
   resolveParams,
 } from "./expr.js";
 import { describeNearMisses, describeTopology, setSelectorNotes } from "./ops/select.js";
-import { evalVec3, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
+import { evalVec3, type ExpectVec3, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
 import type { BoundsInfo, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
 export type { RecipeStep } from "./ops/index.js";
 export type {
   EdgeSelectorSpec,
+  ExpectVec3,
   FaceSelectorSpec,
   NumExpr,
   RecipeLoopSpec,
@@ -166,16 +167,21 @@ interface Measured {
 /** The warnings of a step whose body does not measure what its `expect` says. */
 function checkExpect(expect: StepExpect, m: Measured, params: Record<string, number>): string[] {
   const out: string[] = [];
+  // `null`: that axis is not checked (shown as `any`)
+  const wanted = (v: ExpectVec3) => v.map((x) => (x === null ? null : evalNumber(x, params)));
+  const misses = (want: (number | null)[], got: readonly number[]) =>
+    want.some((v, i) => v !== null && !(Math.abs(v - got[i]) <= SIZE_TOL));
+  const text = (want: (number | null)[]) => want.map((v) => (v === null ? "any" : fmtNum(v)));
   if (expect.size) {
-    const want = evalVec3(expect.size, params);
-    if (want.some((v, i) => !(Math.abs(v - m.bounds.size[i]) <= SIZE_TOL))) {
-      out.push(`expected size ${fmtVec3(want)}, got ${fmtVec3(m.bounds.size)}`);
+    const want = wanted(expect.size);
+    if (misses(want, m.bounds.size)) {
+      out.push(`expected size ${text(want).join(" x ")}, got ${fmtVec3(m.bounds.size)}`);
     }
   }
   if (expect.min) {
-    const want = evalVec3(expect.min, params);
-    if (want.some((v, i) => !(Math.abs(v - m.bounds.min[i]) <= SIZE_TOL))) {
-      out.push(`expected min corner [${want.map(fmtNum).join(", ")}], got [${m.bounds.min.map(fmtNum).join(", ")}]`);
+    const want = wanted(expect.min);
+    if (misses(want, m.bounds.min)) {
+      out.push(`expected min corner [${text(want).join(", ")}], got [${m.bounds.min.map(fmtNum).join(", ")}]`);
     }
   }
   if (expect.volume !== undefined) {

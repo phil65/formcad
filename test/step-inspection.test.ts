@@ -14,6 +14,7 @@ import {
   runRecipeAsync,
   stepDependencies,
   type StepTraceEntry,
+  validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 import { type CadWorkerLike, createCadWorkerClient } from "../ts/worker.js";
@@ -251,6 +252,18 @@ describe("expect", () => {
       ["drilled", "subtract", "expected 2 solids, got 1"],
     ]);
     expect(res.summary).toContain('step "drilled" (subtract): expected size 40 x 30 x 12');
+  });
+
+  test("null leaves an axis out", () => {
+    const spec = { size: [null, null, "t"], min: [null, "-d / 2", null] };
+    expect(validateRecipe(withExpect(spec)).errors).toEqual([]);
+    using res = runRecipe(withExpect(spec));
+    expect(res.warnings).toEqual([]);
+    using miss = runRecipe(withExpect({ size: [null, null, 12], min: [0, null, null] }));
+    expect(miss.warnings.map((w) => w.message)).toEqual([
+      "expected size any x any x 12, got 40 x 30 x 10",
+      "expected min corner [0, any, any], got [-20, -15, 0]",
+    ]);
   });
 
   test("tolerances: mm³ or a percentage, 5 % by default", () => {

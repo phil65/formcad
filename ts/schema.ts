@@ -268,12 +268,12 @@ export const CAD_RECIPE_SCHEMA = {
       examples: [{ size: [60, 40, 12], volume: { approx: 21000, tol: "10%" }, solids: 1 }],
       properties: {
         size: {
-          $ref: "#/definitions/vec3Expr",
-          description: "Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm.",
+          $ref: "#/definitions/expectVec3",
+          description: "Bounding box size `[dx, dy, dz]`, mm; each within 0.05 mm, `null` for an axis not checked.",
         },
         min: {
-          $ref: "#/definitions/vec3Expr",
-          description: "Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits).",
+          $ref: "#/definitions/expectVec3",
+          description: "Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits), `null` for an axis not checked.",
         },
         volume: {
           oneOf: [
@@ -300,6 +300,13 @@ export const CAD_RECIPE_SCHEMA = {
           description: "Number of separate solids in the body (1 for a one-piece part).",
         },
       },
+    },
+    expectVec3: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { oneOf: [{ $ref: "#/definitions/numExpr" }, { type: "null" }] },
+      description: "`[x, y, z]` in mm for `expect`; each entry a number, an expression, or `null` (that axis not checked): `[null, null, 5]`.",
     },
     vec2Expr: {
       type: "array",
@@ -1211,6 +1218,7 @@ function validateNode(
       (node.type === "number" && typeof val === "number" && Number.isFinite(val)) ||
       (node.type === "integer" && typeof val === "number" && Number.isInteger(val)) ||
       (node.type === "boolean" && typeof val === "boolean") ||
+      (node.type === "null" && val === null) ||
       (node.type === "array" && Array.isArray(val)) ||
       (node.type === "object" && val !== null && typeof val === "object" && !Array.isArray(val));
     if (!ok) {

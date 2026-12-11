@@ -246,7 +246,7 @@ export function hasNumericParams(recipe: CadRecipe): boolean {
  */
 function withParametricExpects(recipe: CadRecipe): CadRecipe {
   const names = new Set(Object.keys(recipe.params ?? {}));
-  const usesParam = (v: NumExpr | readonly NumExpr[] | undefined): boolean =>
+  const usesParam = (v: NumExpr | readonly (NumExpr | null)[] | undefined): boolean =>
     v !== undefined && (Array.isArray(v) ? v : [v]).some((item) => identifiers(item, names).length > 0);
   let changed = false;
   const steps = recipe.steps.map((step): RecipeStep => {

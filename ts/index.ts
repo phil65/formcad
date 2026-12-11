@@ -195,6 +195,7 @@ export {
   runRecipeAsync,
   stepDeltaBase,
   stepDependencies,
+  type ExpectVec3,
   type StepExpect,
   type StepTraceEntry,
   type TraceHole,

@@ -118,6 +118,7 @@ const REF_LABELS: Record<string, string> = {
   numExpr: "number \\| expr",
   vec2Expr: "[u, v]",
   vec3Expr: "[x, y, z]",
+  expectVec3: "[x, y, z] or null each",
   vec3Num: "[x, y, z] numbers",
   vec4Num: "[x, y, z, w] numbers",
   axisName: "axis",

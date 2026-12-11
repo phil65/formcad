@@ -126,11 +126,14 @@ export interface RecipeProfileSpec {
 }
 
 /** What a step's body should measure (`expect` on any step); a mismatch is a build warning. */
+/** `[x, y, z]` for `expect`: `null` for an axis not checked. */
+export type ExpectVec3 = readonly [NumExpr | null, NumExpr | null, NumExpr | null];
+
 export interface StepExpect {
-  /** Bounding box size, mm (each within 0.05 mm). */
-  size?: Vec3Expr;
-  /** Bounding box min corner, mm (each within 0.05 mm). */
-  min?: Vec3Expr;
+  /** Bounding box size, mm (each within 0.05 mm; `null`: that axis not checked). */
+  size?: ExpectVec3;
+  /** Bounding box min corner, mm (each within 0.05 mm; `null`: that axis not checked). */
+  min?: ExpectVec3;
   /** Volume, mm³: a number (within 5 %) or `{ approx, tol }` (`tol` in mm³ or `"10%"`). */
   volume?: NumExpr | { approx: NumExpr; tol?: number | string };
   /** Number of separate solids. */

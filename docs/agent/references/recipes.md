@@ -241,7 +241,7 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 }
 ```
 
-- `size` and `min` (the bounding box min corner) compare within 0.05 mm; `solids` exactly.
+- `size` and `min` (the bounding box min corner) compare within 0.05 mm; `solids` exactly. `null` leaves an axis out: `"min": [null, null, "t"]` checks only the height.
 - `volume` is a number (within 5 %) or `{ approx, tol }`, `tol` in mm³ or as a percentage (`"10%"`).
 - Values may be expressions over `params`. Then they follow a parameter change, and the check still holds after one; plain numbers check that one size only. With expressions the [param check](#the-param-check) tests them at other values too: a `min` written as an expression (`["axleLength / 2 - wheelWidth", ...]`) catches a part placed with a plain number.
 - Put it on the steps that matter: after a union (one solid, the size), after the cuts (the volume), and on every output body.

@@ -59,18 +59,72 @@ describe("checkParams", () => {
     expect(res!.summary).toBe("Param check (all params +20%): ok");
   });
 
-  test("an output that does not change at all is named", () => {
+  test("an output a changed param reaches that does not change at all is named", () => {
     const recipe: CadRecipe = {
       params: { L: 40 },
       steps: [
         { op: "box", id: "a", size: ["L", 4, 4] },
-        { op: "box", id: "b", size: [5, 5, 5], origin: [0, 20, 0] },
+        { op: "box", id: "b", size: [5, 5, "min(L, 5)"], origin: [0, 20, 0] },
       ],
       outputs: ["a", "b"],
     };
     const res = checkParams(recipe)!;
     expect(res.issues.map((i) => i.kind)).toEqual(["unchanged"]);
     expect(res.summary).toContain('"b": unchanged when params change');
+  });
+
+  test("an output no changed param reaches is not `unchanged` (outline per body)", () => {
+    const recipe: CadRecipe = {
+      params: { a: 10, b: 10 },
+      steps: [
+        { op: "box", id: "one", size: ["a", "a", "a"] },
+        { op: "box", id: "two", size: ["b", "b", "b"], origin: [30, 30, 30] },
+        // a fixed standard part in a group with a part that follows `a`: the group step doesn't count
+        { op: "part", id: "bearing", kind: "bearing", designation: "608" },
+        { op: "translate", id: "bearingAt", target: "bearing", offset: [-40, -40, 0] },
+        { op: "box", id: "plate", size: ["a", 2, 2], origin: [-80, -80, 0] },
+        { op: "group", id: "unit", members: ["bearingAt", "plate"] },
+      ],
+      outputs: ["one", "two", "unit"],
+    };
+    const res = checkParams(recipe, { values: { a: 12 } })!;
+    expect(res.issues).toEqual([]);
+    // a group placed by a param moves all of its bodies: a body in it that stays put is named
+    const moved = checkParams(
+      {
+        ...recipe,
+        steps: [...recipe.steps, { op: "translate", id: "unitAt", target: "unit", offset: [0, 0, "b - 10"] }],
+        outputs: ["one", "two", "unitAt"],
+      },
+      { values: { b: 12 } },
+    )!;
+    expect(moved.issues).toEqual([]);
+  });
+
+  test("two coordinates equal by chance that both move are no relation; one that stays is", () => {
+    const recipe = (qOrigin: number | string): CadRecipe => ({
+      params: { H: 10, k: 5 },
+      steps: [
+        { op: "box", id: "p", size: [10, 10, "H"] },
+        { op: "box", id: "q", size: [4, 4, "k + 5"], origin: [qOrigin, 0, 0] },
+      ],
+      outputs: ["p", "q"],
+    });
+    // z max: H and k + 5, both 10 at the given values, 12 and 11 at +20 %
+    expect(checkParams(recipe(20))!.issues).toEqual([]);
+    // q flush with p's side by a plain number: p grows into q, q's x min stays (q follows no
+    // param, so no `unchanged` line: its relation to p is the issue)
+    const flush: CadRecipe = {
+      params: { w: 10 },
+      steps: [
+        { op: "box", id: "p", size: ["w", 10, 10] },
+        { op: "box", id: "q", size: [4, 4, 4], origin: [10, 0, 0] },
+      ],
+      outputs: ["p", "q"],
+    };
+    const res = checkParams(flush)!;
+    expect(res.issues.map((i) => i.kind)).toEqual(["overlap", "relation"]);
+    expect(res.issues[1].message).toContain('"q" x min stayed at 10 while "p" x max moved to 12');
   });
 
   test("an expect with a parameter `min` fires only at the variant's values", () => {

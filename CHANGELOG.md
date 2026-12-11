@@ -23,6 +23,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- Param check false positives. `unchanged` is no longer reported for an output that no changed param reaches: per body, from the recipe outline (`outlineRecipe` `focus`), its own step and the `use`, placement or pattern of a group around it (a `group` step only collects); a standard part or a part that follows only the params a variant keeps stays put by design. Its relations to the parts that moved still count. `relation` is reported only where a coordinate stayed put (one of the two, or the centre of either part on that axis; for an origin plane, a coordinate of the part itself): two coordinates that both moved by different amounts were equal by chance (`"Lid plate" z centre and "Hinge pin" z max were equal`), not a plain number. `checkParams` `base` takes the build's `tree` for this (a `RecipeResult` has it).
 - Expressions: `^`, `**` and `%` say what to write (`"^" is not an operator in expression "r^2": write pow(a, b)`) instead of `Trailing characters at ...`.
 - A `part` step takes the keys every step has (`expect`, `when`, `repeat`, `separate`); the per-kind field check refused them (`` `expect` is not used by part kind "bearing" ``).
 - MCP `paramOverrides` (and `beforeParamOverrides`, `afterParamOverrides`, a variant's `params`) with a name the recipe doesn't declare is an error with did-you-mean, not a silent new param.

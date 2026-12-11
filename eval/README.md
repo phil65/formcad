@@ -76,7 +76,7 @@ The grader (no LLM, `inventProfile` and `invent.grade` in `tasks.ts`) checks the
 | at least 2 `checks`; none missed | gate |
 | no other build warning (`step`, `params`) | gate |
 | at least 4 params with a range at least 20 % of the value wide (a 0/1 toggle counts) | gate |
-| the param check (`checkParams`, every variant: at min, at max, other params +20 %) has no issue in each variant; an `unchanged` issue is left out when the outline proves that no param the variant changed reaches that body (a formcad false positive, see the 0.27 runs) | gate |
+| the param check (`checkParams`, every variant: at min, at max, other params +20 %) has no issue in each variant (formcad after 0.27 itself leaves out an `unchanged` body that no changed param reaches and a `relation` where nothing stayed put; the 0.27 runs were graded with that filter in the grader) | gate |
 | at least 20 steps, 10 distinct ops, 5 op families (`formcad/ops`) | breadth |
 | at least 2 of components (`use`), `attach`, `group`, `when`, `repeat` | breadth |
 

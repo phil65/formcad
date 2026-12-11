@@ -6,8 +6,10 @@
  * and still have a plain number where an expression belongs; this is how an agent finds out
  * without rebuilding by hand.
  */
+import type { OutputNode } from "./assembly.js";
 import { FormCadError, GeometryError, ValidationError } from "./errors.js";
 import { expressionNames } from "./expr.js";
+import { focusOf, outlineRecipe, type RecipeOutline } from "./outline.js";
 import {
   type CadRecipe,
   type NumExpr,
@@ -47,6 +49,12 @@ export interface ParamCheckOptions {
     readonly warnings: readonly RecipeWarning[];
     /** The steps the base build left out (`RecipeResult.skipped`): a variant that switches others is compared by output name. */
     readonly skipped?: readonly SkippedStep[];
+    /**
+     * The outputs as a tree (`RecipeResult.tree`): which steps make and move each body, to tell
+     * a body no changed param reaches from one that stayed put by mistake. Without it every
+     * output that stayed is reported.
+     */
+    readonly tree?: readonly OutputNode[];
   };
   /**
    * Time the variant builds may take in all, ms. A variant is not started when the time so far
@@ -65,8 +73,9 @@ export interface ParamCheckIssue {
    * `check`: a check between parts (`checks`) that holds at the given values, not here;
    * `warning`: a build warning (or an `expect` mismatch) only at the variant's values;
    * `overlap`: two outputs that were apart now intersect; `relation`: two outputs whose
-   * bounds lined up (or one on an origin plane) no longer do; `unchanged`: an output stayed
-   * exactly as it was while the others changed.
+   * bounds lined up (or one on an origin plane) no longer do, where a coordinate stayed put;
+   * `unchanged`: an output stayed exactly as it was while the others changed, although a
+   * changed param reaches it.
    */
   kind: "error" | "outputs" | "check" | "warning" | "overlap" | "relation" | "unchanged";
   message: string;
@@ -321,7 +330,12 @@ function centreStayed(
 /**
  * Lines up the outputs' bounds at the given values and at the variant's: two outputs whose
  * coordinates were equal (a wheel flush with the axle end, a lid on its box) and no longer are,
- * or an output that sat on an origin plane and left it. One line per pair of outputs, naming the
+ * or an output that sat on an origin plane and left it. Only where a coordinate stayed put (one
+ * of the two, or the centre of either on that axis off the origin plane; for the origin plane a
+ * coordinate of the output itself): that is what a plain number looks like. Two coordinates that
+ * both moved, by different amounts, were equal by chance (two expressions that agree at the given
+ * values) as often as on purpose, so they are not reported; an `expect` with param expressions
+ * or a `checks` entry states a relation that must hold. One line per pair of outputs, naming the
  * one that stayed put when the other moved. Outputs marked in `skip` are left out.
  */
 function relationIssues(
@@ -349,6 +363,10 @@ function relationIssues(
             if (Math.abs(a1 - b1) <= TOL) continue;
             const aStayed = Math.abs(a1 - a0) <= TOL;
             const bStayed = Math.abs(b1 - b0) <= TOL;
+            // Only with a coordinate that stayed put: two that both moved apart were most likely
+            // equal by chance (two expressions that agree at the given values), not a plain number
+            const stayed = aStayed !== bStayed ? "" : centreStayed(base, variant, [i, j], axis);
+            if (aStayed === bStayed && !stayed) continue;
             // a pair where one stayed put says most; then min / max before the centres
             const rank = (aStayed !== bStayed ? 0 : 2) + (fi === "centre" || fj === "centre" ? 1 : 0);
             if (rank >= foundRank) continue;
@@ -358,7 +376,7 @@ function relationIssues(
             found =
               aStayed !== bStayed
                 ? `${stay} stayed at ${fmt(stayV)} while ${move} moved to ${fmt(moveV)} (equal at the given values): ${HINT}`
-                : `${A} and ${B} were equal (${fmt(a0)}), now ${fmt(a1)} and ${fmt(b1)}${centreStayed(base, variant, [i, j], axis)}: ${HINT}`;
+                : `${A} and ${B} were equal (${fmt(a0)}), now ${fmt(a1)} and ${fmt(b1)}${stayed}: ${HINT}`;
             foundRank = rank;
           }
         }
@@ -372,6 +390,8 @@ function relationIssues(
   for (let i = 0; i < base.length; i++) {
     if (skip[i] || withPair.has(i)) continue;
     outer: for (let axis = 0; axis < 3; axis++) {
+      // As for a pair: only when one of its coordinates on that axis stayed put
+      if (!FEATURES.some((f) => Math.abs(feature(variant[i].bounds, axis, f) - feature(base[i].bounds, axis, f)) <= TOL)) continue;
       for (const f of FEATURES) {
         const v0 = feature(base[i].bounds, axis, f);
         const v1 = feature(variant[i].bounds, axis, f);
@@ -448,9 +468,12 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
 /**
  * Builds `recipe` again at changed parameter values and compares each result with the base
  * build: the variant fails, has warnings (an `expect` that uses parameters, evaluated with the
- * new values; a check between parts, `checks`, with all of its) the base build didn't, outputs that were apart now overlap, outputs that lined up
- * no longer do, or an output stayed exactly as it was while the others changed. That last pair
- * is what a plain number where an expression belongs looks like.
+ * new values; a check between parts, `checks`, with all of its) the base build didn't, outputs
+ * that were apart now overlap, outputs that lined up no longer do where a coordinate stayed put,
+ * or an output a changed param reaches stayed exactly as it was while the others changed. That
+ * last pair is what a plain number where an expression belongs looks like. An output no changed
+ * param reaches (`outlineRecipe` `focus`, per body: its step and the `use`, placement or pattern
+ * of a group around it) stays put by design and gets no line of its own.
  *
  * The variants: with `values`, those values. Otherwise every param with a range in `paramMeta`
  * at its `min` (one build) and at its `max` (another), and the params without a range +20 %
@@ -495,6 +518,7 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
     : runRecipe(recipe, { paramOverrides, assets: options.assets });
   try {
     const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
+    const reach = reachOf(recipe, base);
     const checked = withParametricExpects(recipe);
     const started = performance.now();
     let longest = options.estimateMs ?? 0;
@@ -507,7 +531,8 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
         continue;
       }
       const t0 = performance.now();
-      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets).map((issue) => ({
+      const reached = reach ? (index: number) => reach(index, Object.keys(values)) : () => true;
+      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets, reached).map((issue) => ({
         ...issue,
         variant: name,
       }));
@@ -519,6 +544,57 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
   } finally {
     ownBase?.dispose();
   }
+}
+
+/**
+ * Whether a changed param reaches an output body of the base build: one of the params reaches
+ * (`outlineRecipe` `focus`) the step that makes the body or a step that moves a group around it.
+ * A `group` step itself only collects (every param of a member reaches it), so it doesn't count;
+ * a `use`, a placement or a pattern of a group does. `undefined` without the tree, or when the
+ * outline can't be made: then every output counts as reached.
+ */
+function reachOf(
+  recipe: CadRecipe,
+  base: NonNullable<ParamCheckOptions["base"]>,
+): ((index: number, params: readonly string[]) => boolean) | undefined {
+  if (!base.tree) return undefined;
+  let outline: RecipeOutline;
+  try {
+    outline = outlineRecipe(recipe);
+  } catch {
+    return undefined;
+  }
+  const opOf = new Map(recipe.steps.map((st) => [st.id, st.op]));
+  // Output index -> the steps that make or move that body
+  const stepsOf = new Map<number, string[]>();
+  const walk = (nodes: readonly OutputNode[], around: readonly string[]) => {
+    for (const node of nodes) {
+      if (node.kind === "body") stepsOf.set(node.index, [node.id, ...around]);
+      else walk(node.children, opOf.get(node.id) === "group" ? around : [...around, node.id]);
+    }
+  };
+  walk(base.tree, []);
+  const affects = new Map<string, Set<string>>();
+  const affectsOf = (param: string): Set<string> => {
+    let set = affects.get(param);
+    if (!set) {
+      try {
+        set = new Set(focusOf(outline, param).affects);
+      } catch {
+        set = new Set();
+      }
+      affects.set(param, set);
+    }
+    return set;
+  };
+  return (index, params) => {
+    const steps = stepsOf.get(index);
+    if (!steps) return true;
+    return params.some((p) => {
+      const set = affectsOf(p);
+      return steps.some((id) => set.has(id));
+    });
+  };
 }
 
 /** The outputs both builds have, paired by name (the k-th of a name with the k-th). */
@@ -543,6 +619,7 @@ function checkVariant(
   base: NonNullable<ParamCheckOptions["base"]>,
   paramOverrides: Record<string, number>,
   assets: ParamCheckOptions["assets"],
+  reached: (baseIndex: number) => boolean,
 ): Omit<ParamCheckIssue, "variant">[] {
   let res: ReturnType<typeof runRecipe>;
   try {
@@ -595,13 +672,16 @@ function checkVariant(
       // Only a switch changed: what it switched is the change
       if (!switched) issues.push({ kind: "unchanged", message: `no output changed: the steps don't use the changed params (${HINT})` });
     } else {
+      // An output no changed param reaches stays put by design (a part that follows other
+      // params, a standard part): not a line of its own, but its relations to the rest count
+      const reported = unchanged.map((u, i) => u && reached(base.outputs.indexOf(baseOut[i])));
       for (let i = 0; i < before.length; i++) {
-        if (unchanged[i]) {
+        if (reported[i]) {
           issues.push({ kind: "unchanged", message: `"${before[i].name}": unchanged when params change: ${HINT}` });
         }
       }
       // an unchanged output already has its line
-      issues.push(...relationIssues(before, after, unchanged));
+      issues.push(...relationIssues(before, after, reported));
     }
     return issues;
   } finally {

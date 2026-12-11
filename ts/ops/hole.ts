@@ -1,0 +1,260 @@
+/**
+ * `hole`: drilled holes, plain, metric, counterbored or countersunk; with the warnings for a
+ * hole that drills away from the body, starts in the air or passes several walls.
+ *
+ * @module
+ * @internal
+ */
+import { ValidationError } from "../errors.js";
+import { evalNumber } from "../expr.js";
+import { type HoleFit, METRIC_HOLES, type MetricSize } from "../holes.js";
+import type { RecipeValidationIssue } from "../schema.js";
+import type { Vec3 } from "../types.js";
+import { defineOp, removedNothing, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
+import { faceFrame, onFrame } from "./select.js";
+import {
+  evalVec2,
+  evalVec3,
+  type FaceSelectorSpec,
+  type NumExpr,
+  round2,
+  unit,
+  type Vec2Expr,
+  type Vec3Expr,
+  type WithStepCommon,
+} from "./values.js";
+import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
+
+/** Drills holes into a body. */
+export type HoleStep = WithStepCommon<{
+  op: "hole";
+  id: string;
+  target: string;
+  /** World points; with `face`, 2D points [u, v] on that face. */
+  at: Vec3Expr | Vec3Expr[] | Vec2Expr | Vec2Expr[];
+  /** Drill into this planar face: `at` is 2D on it and the direction is into the material. */
+  face?: FaceSelectorSpec;
+  direction?: Vec3Expr;
+  diameter?: NumExpr;
+  size?: MetricSize;
+  fit?: HoleFit;
+  depth?: NumExpr;
+  counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
+  countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
+}>;
+
+export const hole = defineOp<HoleStep>({
+  op: "hole",
+  family: "feature",
+  effect: "changes",
+  label: "Hole",
+  delta: true,
+  schema: {
+    type: "object",
+    required: ["op", "id", "target", "at"],
+    additionalProperties: false,
+    description:
+      "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).",
+    examples: [
+      { op: "hole", id: "drilled", target: "base", face: "top", at: [[-12, 0], [12, 0]], size: "M3", counterbore: true },
+      { op: "hole", id: "sideHole", target: "base", face: "front", at: [0, 5], diameter: 4, depth: 6 },
+      { op: "hole", id: "worldHole", target: "base", at: [0, 0, 10], diameter: 3 },
+    ],
+    properties: {
+      op: { const: "hole", description: "Hole." },
+      id: STEP_ID,
+      when: STEP_WHEN,
+      repeat: STEP_REPEAT,
+      expect: STEP_EXPECT,
+      target: TARGET_REF,
+      face: {
+        $ref: "#/definitions/faceSelector",
+        description:
+          "Drill into this planar face (one plane; matching faces on different planes is an error). `at` is then 2D `[u, v]` on it and the direction is into the material; no `direction`.",
+      },
+      at: {
+        oneOf: [
+          { $ref: "#/definitions/vec2Expr" },
+          { $ref: "#/definitions/vec3Expr" },
+          {
+            type: "array",
+            minItems: 1,
+            items: { oneOf: [{ $ref: "#/definitions/vec2Expr" }, { $ref: "#/definitions/vec3Expr" }] },
+          },
+        ],
+        description:
+          "With `face`: `[u, v]` on the face, or a list. Without: the world entry point `[x, y, z]` on the surface, or a list. Depths count from this point: a point above the surface still drills a through hole, but a blind hole comes out shorter by the gap (or misses); a point beside the body drills nothing. They build; the drill that misses or starts in the air gets a warning.",
+      },
+      direction: {
+        $ref: "#/definitions/vec3Expr",
+        default: [0, 0, -1],
+        description: "Drilling direction, into the material (default straight down, for holes from the top face). Not with `face`.",
+      },
+      diameter: {
+        $ref: "#/definitions/numExpr",
+        description: "Hole diameter, mm; overrides `size`. One of `diameter` or `size` is required.",
+      },
+      size: { $ref: "#/definitions/metricSize", description: "Metric screw size; diameter from `fit`." },
+      fit: { $ref: "#/definitions/holeFit", default: "normal", description: "Clearance class for `size`." },
+      depth: {
+        $ref: "#/definitions/numExpr",
+        description: "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5.",
+      },
+      counterbore: {
+        oneOf: [
+          { type: "boolean" },
+          {
+            type: "object",
+            required: ["diameter", "depth"],
+            additionalProperties: false,
+            properties: {
+              diameter: { $ref: "#/definitions/numExpr", description: "Counterbore diameter, mm." },
+              depth: { $ref: "#/definitions/numExpr", description: "Counterbore depth from `at`, mm." },
+            },
+          },
+        ],
+        description:
+          "`true` = the socket-head counterbore of `size` (M3: 6.2 mm wide, 3.2 mm deep; needs `size`), or `{ diameter, depth }`.",
+      },
+      countersink: {
+        oneOf: [
+          { type: "boolean" },
+          {
+            type: "object",
+            required: ["diameter"],
+            additionalProperties: false,
+            properties: {
+              diameter: { $ref: "#/definitions/numExpr", description: "Countersink diameter at the surface, mm." },
+              angleDeg: {
+                $ref: "#/definitions/numExpr",
+                default: 90,
+                description: "Included cone angle, degrees (0..180).",
+              },
+            },
+          },
+        ],
+        description:
+          "`true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`.",
+      },
+    },
+  },
+  rules(step, path) {
+    const issues: RecipeValidationIssue[] = [];
+    if (step.face !== undefined && step.direction !== undefined) {
+      issues.push({ path: `${path}.direction`, message: "With `face` the hole drills into the face: leave out `direction`" });
+    }
+    // 2D points on a face, 3D world points without one
+    const at = step.at;
+    const points = Array.isArray(at) && Array.isArray(at[0]) ? (at as unknown[]) : [at];
+    const want = step.face !== undefined ? 2 : 3;
+    points.forEach((pt, i) => {
+      if (Array.isArray(pt) && pt.length !== want) {
+        issues.push({
+          path: Array.isArray(at) && Array.isArray(at[0]) ? `${path}.at[${i}]` : `${path}.at`,
+          message:
+            want === 2
+              ? "With `face`, `at` takes 2D points [u, v] on the face"
+              : "Without `face`, `at` takes 3D world points [x, y, z] (2D points need `face`)",
+        });
+      }
+    });
+    return issues;
+  },
+  selectors: [["face", "face"]],
+  build(step, { p, input, warn, drilled }) {
+    const target = input(step.target);
+    const rawAt = step.at;
+    const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
+    let points: Vec3[];
+    let dir: Vec3 | undefined;
+    if (step.face !== undefined) {
+      // On a face: `at` is 2D on it, the drill goes into the material
+      if (step.direction !== undefined) {
+        throw new ValidationError("hole: with `face` the direction is into the face; leave out `direction`", { op: "hole" });
+      }
+      const frame = faceFrame(target, step.face, p, "hole");
+      points = rawPoints.map((pt) => {
+        if (pt.length !== 2) {
+          throw new ValidationError("hole: with `face`, `at` takes 2D points [u, v] on the face", { op: "hole" });
+        }
+        return onFrame(frame, evalVec2(pt as Vec2Expr, p));
+      });
+      dir = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
+    } else {
+      points = rawPoints.map((pt) => {
+        if (pt.length !== 3) {
+          throw new ValidationError("hole: `at` takes 3D world points [x, y, z] (2D points need `face`)", { op: "hole" });
+        }
+        return evalVec3(pt as Vec3Expr, p);
+      });
+      dir = step.direction ? evalVec3(step.direction, p) : undefined;
+    }
+    const diameter = step.diameter !== undefined ? evalNumber(step.diameter, p) : undefined;
+    const depth = step.depth !== undefined ? evalNumber(step.depth, p) : undefined;
+    const counterbore =
+      typeof step.counterbore === "object"
+        ? {
+            diameter: evalNumber(step.counterbore.diameter, p),
+            depth: evalNumber(step.counterbore.depth, p),
+          }
+        : step.counterbore;
+    const countersink =
+      typeof step.countersink === "object"
+        ? {
+            diameter: evalNumber(step.countersink.diameter, p),
+            angleDeg: step.countersink.angleDeg !== undefined ? evalNumber(step.countersink.angleDeg, p) : undefined,
+          }
+        : step.countersink;
+    let acc = target.clone();
+    try {
+      const d = unit(dir ?? [0, 0, -1]);
+      // The hole's radius, to tell a hole started in the air from one enlarging a bore
+      const holeRadius = (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
+      // A through hole (no depth) cuts everything along its axis: tessellate once to find
+      // the walls it passes, so drilling one wall of a hollow part through both is seen
+      const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
+      const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
+      drilled(points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) })));
+      for (const pt of points) {
+        const next = acc.hole({
+          at: pt,
+          direction: dir,
+          diameter,
+          size: step.size,
+          fit: step.fit,
+          depth,
+          counterbore,
+          countersink,
+        });
+        acc.dispose();
+        acc = next;
+        const where = `[${pt.map(round2).join(", ")}]`;
+        const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
+        const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
+        const drillsAway = ahead === "outside" && behind === "inside";
+        if (drillsAway) {
+          // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
+          warn(
+            `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
+          );
+        } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
+          warn(
+            `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
+          );
+        }
+        if (mesh && !drillsAway) {
+          const walls = wallsAlong(target, mesh, pt, d);
+          if (walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
+        }
+      }
+      // One volume check for the whole step (per hole it would cost a measure each)
+      if (removedNothing(target, acc)) {
+        warn("the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)");
+      }
+      return acc;
+    } catch (err) {
+      acc.dispose();
+      throw err;
+    }
+  },
+});

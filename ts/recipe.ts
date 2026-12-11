@@ -6,7 +6,7 @@ import {
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
-import { type HoleFit, METRIC_HOLES, type MetricSize } from "./holes.js";
+import type { MetricSize } from "./holes.js";
 import {
   bearing,
   type BearingDesignation,
@@ -58,11 +58,18 @@ import { opDef } from "./ops/index.js";
 import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
 import type { IntersectStep, SubtractStep, UnionStep } from "./ops/booleans.js";
 import type { ChamferStep } from "./ops/chamfer.js";
+import type { DraftStep } from "./ops/draft.js";
 import type { ExtrudeStep } from "./ops/extrude.js";
+import type { BossStep, PocketStep } from "./ops/face-features.js";
+import type { FilletStep } from "./ops/fillet.js";
+import type { HoleStep } from "./ops/hole.js";
 import type { LoftStep } from "./ops/loft.js";
+import type { OffsetFacesStep, OffsetSolidStep } from "./ops/offset.js";
 import type { BoxStep, ConeStep, CylinderStep, SphereStep, TorusStep } from "./ops/primitives.js";
 import type { RevolveStep } from "./ops/revolve.js";
 import type { ScrewSweepStep } from "./ops/screw-sweep.js";
+import type { ShellStep } from "./ops/shell.js";
+import type { SplitStep } from "./ops/split.js";
 import type { SweepStep } from "./ops/sweep.js";
 import type { MirrorStep, RotateStep, ScaleStep, TranslateStep } from "./ops/transforms.js";
 import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
@@ -79,31 +86,20 @@ import {
 import {
   describeNearMisses,
   describeTopology,
-  faceFrame,
-  onFrame,
-  resolveEdgeSpec,
-  resolveFaceSpec,
   setSelectorNotes,
 } from "./ops/select.js";
 import {
-  type EdgeSelectorSpec,
-  evalVec2,
   evalVec3,
-  type FaceSelectorSpec,
   type NumExpr,
-  type RecipeLoopSpec,
   type RecipePlaneSpec,
   type RepeatCopies,
-  resolveLoop,
   resolvePlane,
   round2,
   type StepExpect,
-  unit,
-  type Vec2Expr,
   type Vec3Expr,
   type WithStepCommon,
 } from "./ops/values.js";
-import type { BoundsInfo, Rgb, Vec2, Vec3 } from "./types.js";
+import type { BoundsInfo, Rgb, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
 export type {
@@ -121,121 +117,6 @@ export type {
   Vec3Expr,
   WithStepCommon,
 } from "./ops/values.js";
-
-/**
- * Whether material lies just inside the entry of a hole, on its rim (eight points at 90 % of its
- * radius): then a centre point in the air is an existing bore being enlarged, not a gap.
- */
-function rimInMaterial(target: Solid, at: Vec3, d: Vec3, radius: number): boolean {
-  if (radius <= 0) return false;
-  // Two directions across the drill axis
-  const helper: Vec3 = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-  const e1 = unit([d[1] * helper[2] - d[2] * helper[1], d[2] * helper[0] - d[0] * helper[2], d[0] * helper[1] - d[1] * helper[0]]);
-  const e2: Vec3 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]];
-  for (let k = 0; k < 8; k++) {
-    const t = (k * Math.PI) / 4;
-    const r = radius * 0.9;
-    const p: Vec3 = [0, 1, 2].map(
-      (i) => at[i] + d[i] * 0.25 + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i]),
-    ) as unknown as Vec3;
-    if (target.classifyPoint(p) === "inside") return true;
-  }
-  return false;
-}
-
-/**
- * The stretches of material along a ray from `at` in direction `d` (distances from `at`): the
- * walls a through hole passes. The mesh gives the candidate surface crossings; the exact B-rep
- * classifies the middle of each stretch between two crossings, so a ray through mesh edges or
- * vertices still counts right.
- */
-function wallsAlong(target: Solid, mesh: { positions: Float32Array; indices: Uint32Array }, at: Vec3, d: Vec3): { start: number; end: number }[] {
-  const { positions: P, indices: I } = mesh;
-  const hits: number[] = [];
-  for (let i = 0; i < I.length; i += 3) {
-    const a = I[i] * 3;
-    const b = I[i + 1] * 3;
-    const c = I[i + 2] * 3;
-    // Möller-Trumbore
-    const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2];
-    const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
-    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
-    const det = e1x * px + e1y * py + e1z * pz;
-    if (Math.abs(det) < 1e-12) continue; // parallel to the triangle
-    const inv = 1 / det;
-    const tx = at[0] - P[a], ty = at[1] - P[a + 1], tz = at[2] - P[a + 2];
-    const u = (tx * px + ty * py + tz * pz) * inv;
-    if (u < -1e-6 || u > 1 + 1e-6) continue;
-    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
-    const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
-    if (v < -1e-6 || u + v > 1 + 1e-6) continue;
-    const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-    if (t > -0.5) hits.push(t); // from the 0.5 mm lead-in on
-  }
-  // The start of the lead-in is a boundary too: a hole starting inside material has its first
-  // wall from there
-  hits.push(-0.5);
-  hits.sort((x, y) => x - y);
-  const cuts = hits.filter((t, i) => i === 0 || t - hits[i - 1] > 1e-3);
-  const walls: { start: number; end: number }[] = [];
-  // Only air of at least a sliver's width separates two walls
-  let airSinceLastWall = true;
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const [a, b] = [cuts[i], cuts[i + 1]];
-    if (b <= 1e-3) continue; // behind `at`: not drilled
-    if (b - a < 0.05) continue; // a sliver between two mesh crossings: decides nothing
-    const mid = (a + b) / 2;
-    if (target.classifyPoint([at[0] + d[0] * mid, at[1] + d[1] * mid, at[2] + d[2] * mid]) !== "inside") {
-      airSinceLastWall = true;
-      continue;
-    }
-    const last = walls[walls.length - 1];
-    if (last && !airSinceLastWall) last.end = b;
-    else walls.push({ start: Math.max(0, a), end: b });
-    airSinceLastWall = false;
-  }
-  return walls;
-}
-
-/**
- * The warning for a cut without `depth` that passes several walls, with the depth for the first
- * wall (past it, but short of the next) and the one for all.
- */
-function throughWallsWarning(what: string, walls: { start: number; end: number }[]): string {
-  const end = walls[0].end;
-  const next = walls[1].start;
-  const want = Math.min(end + 0.5, (end + next) / 2);
-  let first = Math.ceil(want * 10) / 10;
-  if (first >= next) first = Math.round(want * 100) / 100;
-  const all = Math.ceil((walls[walls.length - 1].end + 0.5) * 10) / 10;
-  return `${what} goes through ${walls.length} walls with air between them: without \`depth\` it cuts everything along its axis. For the first wall only give \`depth: ${first}\`; if all are meant, say so with \`depth: ${all}\``;
-}
-
-/**
- * A face point `[u, v]` inside the region a pocket cuts (inside its outer loop, outside its holes,
- * whatever their shape): the grid point nearest the region's middle where the cutting tool is,
- * 0.25 mm above the face. Undefined if no grid point hits it.
- */
-function pocketProbePoint(tool: Solid, frame: { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 }): Vec2 | undefined {
-  const { min, max } = tool.measure().bounds;
-  const rel = (p: Vec3, axis: Vec3) => (p[0] - frame.origin[0]) * axis[0] + (p[1] - frame.origin[1]) * axis[1] + (p[2] - frame.origin[2]) * axis[2];
-  const corners: Vec3[] = [];
-  for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
-  const us = corners.map((c) => rel(c, frame.x));
-  const vs = corners.map((c) => rel(c, frame.y));
-  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-  const n = 9;
-  const grid: Vec2[] = [];
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) grid.push([u0 + ((i + 0.5) * (u1 - u0)) / n, v0 + ((j + 0.5) * (v1 - v0)) / n]);
-  const [cu, cv] = [(u0 + u1) / 2, (v0 + v1) / 2];
-  grid.sort((a, b) => Math.hypot(a[0] - cu, a[1] - cv) - Math.hypot(b[0] - cu, b[1] - cv));
-  for (const g of grid) {
-    const p = onFrame(frame, g);
-    const above: Vec3 = [p[0] + frame.normal[0] * 0.25, p[1] + frame.normal[1] * 0.25, p[2] + frame.normal[2] * 0.25];
-    if (tool.classifyPoint(above) === "inside") return g;
-  }
-  return undefined;
-}
 
 /**
  * The kernel the op executors call (`OpDef.build`): they import it as a type only. Made on first
@@ -297,28 +178,11 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
   return cutters;
 }
 
-/** A volume change below this fraction counts as none (a cut that removed nothing). */
-const VOLUME_EPS = 1e-6;
-
 /** Warnings for a built step whose result is most likely not what the recipe means. */
 function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => Solid): string[] {
   const def = opDef(step.op);
   if (def) return def.check?.(step, result, get) ?? [];
   switch (step.op) {
-    case "pocket": {
-      const before = get(step.target).measure().volume;
-      if (Math.abs(before - result.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
-        return ["removed nothing: the profile lies outside the face (u, v are world coordinates projected onto the face)"];
-      }
-      return [];
-    }
-    case "boss": {
-      const before = get(step.target).measure().solidCount;
-      if (result.measure().solidCount > before) {
-        return ["the boss does not touch the body: check the profile's position on the face"];
-      }
-      return [];
-    }
     default:
       return [];
   }
@@ -395,75 +259,21 @@ export type RecipeStep =
   | UnionStep
   | SubtractStep
   | IntersectStep
+  | FilletStep
   | ChamferStep
+  | HoleStep
+  | BossStep
+  | PocketStep
+  | ShellStep
+  | SplitStep
+  | OffsetFacesStep
+  | OffsetSolidStep
+  | DraftStep
   | TranslateStep
   | RotateStep
   | ScaleStep
   | MirrorStep
   | WithStepCommon<
-  | {
-      op: "fillet";
-      id: string;
-      target: string;
-      edges: EdgeSelectorSpec;
-      radius: NumExpr;
-      followTangent?: boolean;
-    }
-  | {
-      op: "split";
-      id: string;
-      target: string;
-      origin: Vec3Expr;
-      normal: Vec3Expr;
-      keep: "positive" | "negative";
-    }
-  | {
-      op: "hole";
-      id: string;
-      target: string;
-      /** World points; with `face`, 2D points [u, v] on that face. */
-      at: Vec3Expr | Vec3Expr[] | Vec2Expr | Vec2Expr[];
-      /** Drill into this planar face: `at` is 2D on it and the direction is into the material. */
-      face?: FaceSelectorSpec;
-      direction?: Vec3Expr;
-      diameter?: NumExpr;
-      size?: MetricSize;
-      fit?: HoleFit;
-      depth?: NumExpr;
-      counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
-      countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
-    }
-  | {
-      op: "boss";
-      id: string;
-      target: string;
-      face: FaceSelectorSpec;
-      outer: RecipeLoopSpec;
-      holes?: RecipeLoopSpec[];
-      height: NumExpr;
-    }
-  | {
-      op: "pocket";
-      id: string;
-      target: string;
-      face: FaceSelectorSpec;
-      outer: RecipeLoopSpec;
-      holes?: RecipeLoopSpec[];
-      depth?: NumExpr;
-    }
-  | { op: "shell"; id: string; target: string; openFaces: FaceSelectorSpec; thickness: NumExpr }
-  | { op: "offsetFaces"; id: string; target: string; faces: FaceSelectorSpec; distance: NumExpr }
-  | { op: "offsetSolid"; id: string; target: string; distance: NumExpr; round?: boolean }
-  | {
-      op: "draft";
-      id: string;
-      target: string;
-      faces: FaceSelectorSpec;
-      angleDeg: NumExpr;
-      neutralOrigin?: Vec3Expr;
-      neutralNormal?: Vec3Expr;
-      pull?: Vec3Expr;
-    }
   | {
       op: "align";
       id: string;
@@ -1128,15 +938,6 @@ export function stepDependencies(step: RecipeStep): string[] {
       const to = parseAnchorRef(step.to);
       return to ? [step.target, to.part] : [step.target];
     }
-    case "fillet":
-    case "split":
-    case "hole":
-    case "boss":
-    case "pocket":
-    case "shell":
-    case "offsetFaces":
-    case "offsetSolid":
-    case "draft":
     case "patternLinear":
     case "patternCircular":
     case "style":
@@ -2001,225 +1802,6 @@ function* evaluateRecipe(
     if (def?.build) return def.build(step, bodyContext(step, p, input));
     let result: Solid;
     switch (step.op) {
-      case "fillet": {
-        const target = input(step.target);
-        const edges = resolveEdgeSpec(target.topology(), step.edges, p, target).resolve();
-        result = target.fillet(edges, evalNumber(step.radius, p), {
-          followTangent: step.followTangent,
-        });
-        break;
-      }
-      case "split": {
-        const target = input(step.target);
-        result = target.splitKeep(
-          evalVec3(step.origin, p),
-          evalVec3(step.normal, p),
-          step.keep,
-        );
-        break;
-      }
-      case "hole": {
-        const target = input(step.target);
-        const rawAt = step.at;
-        const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
-        let points: Vec3[];
-        let dir: Vec3 | undefined;
-        if (step.face !== undefined) {
-          // On a face: `at` is 2D on it, the drill goes into the material
-          if (step.direction !== undefined) {
-            throw new ValidationError("hole: with `face` the direction is into the face; leave out `direction`", { op: "hole" });
-          }
-          const frame = faceFrame(target, step.face, p, "hole");
-          points = rawPoints.map((pt) => {
-            if (pt.length !== 2) {
-              throw new ValidationError("hole: with `face`, `at` takes 2D points [u, v] on the face", { op: "hole" });
-            }
-            return onFrame(frame, evalVec2(pt as Vec2Expr, p));
-          });
-          dir = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
-        } else {
-          points = rawPoints.map((pt) => {
-            if (pt.length !== 3) {
-              throw new ValidationError("hole: `at` takes 3D world points [x, y, z] (2D points need `face`)", { op: "hole" });
-            }
-            return evalVec3(pt as Vec3Expr, p);
-          });
-          dir = step.direction ? evalVec3(step.direction, p) : undefined;
-        }
-        const diameter =
-          step.diameter !== undefined ? evalNumber(step.diameter, p) : undefined;
-        const depth = step.depth !== undefined ? evalNumber(step.depth, p) : undefined;
-        const counterbore =
-          typeof step.counterbore === "object"
-            ? {
-                diameter: evalNumber(step.counterbore.diameter, p),
-                depth: evalNumber(step.counterbore.depth, p),
-              }
-            : step.counterbore;
-        const countersink =
-          typeof step.countersink === "object"
-            ? {
-                diameter: evalNumber(step.countersink.diameter, p),
-                angleDeg:
-                  step.countersink.angleDeg !== undefined
-                    ? evalNumber(step.countersink.angleDeg, p)
-                    : undefined,
-              }
-            : step.countersink;
-        let acc = target.clone();
-        try {
-          const d = unit(dir ?? [0, 0, -1]);
-          // The hole's radius, to tell a hole started in the air from one enlarging a bore
-          const holeRadius =
-            (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
-          // A through hole (no depth) cuts everything along its axis: tessellate once to find
-          // the walls it passes, so drilling one wall of a hollow part through both is seen
-          const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
-          const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
-          stepHoles = [...(stepHoles ?? []), ...points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) }))];
-          for (const pt of points) {
-            const next = acc.hole({
-              at: pt,
-              direction: dir,
-              diameter,
-              size: step.size,
-              fit: step.fit,
-              depth,
-              counterbore,
-              countersink,
-            });
-            acc.dispose();
-            acc = next;
-            const where = `[${pt.map(round2).join(", ")}]`;
-            const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
-            const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
-            const drillsAway = ahead === "outside" && behind === "inside";
-            if (drillsAway) {
-              // On a surface, material behind and air ahead: it only cuts the 0.5 mm lead-in
-              stepWarnings.push(
-                `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
-              );
-            } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
-              stepWarnings.push(
-                `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
-              );
-            }
-            if (mesh && !drillsAway) {
-              const walls = wallsAlong(target, mesh, pt, d);
-              if (walls.length > 1) stepWarnings.push(throughWallsWarning(`the through hole at ${where}`, walls));
-            }
-          }
-          // One volume check for the whole step (per hole it would cost a measure each)
-          const before = target.measure().volume;
-          if (Math.abs(before - acc.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
-            stepWarnings.push(
-              "the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)",
-            );
-          }
-          result = acc;
-        } catch (err) {
-          acc.dispose();
-          throw err;
-        }
-        break;
-      }
-      case "boss": {
-        // A profile on a face, extruded outward and joined (starting just inside the face)
-        const target = input(step.target);
-        const frame = faceFrame(target, step.face, p, "boss");
-        const height = evalNumber(step.height, p);
-        if (height <= 0) throw new ValidationError(`boss: height must be > 0 (got ${height})`, { op: "boss" });
-        const feature = Solid.extrude(
-          {
-            plane: { origin: frame.origin, x: frame.x, y: frame.y },
-            outer: resolveLoop(step.outer, p),
-            holes: step.holes?.map((h) => resolveLoop(h, p)),
-          },
-          height,
-          { start: -0.05, end: height },
-        );
-        try {
-          result = target.union(feature);
-        } finally {
-          feature.dispose();
-        }
-        break;
-      }
-      case "pocket": {
-        // A profile on a face, cut into the material (from just outside the face)
-        const target = input(step.target);
-        const frame = faceFrame(target, step.face, p, "pocket");
-        let depth: number;
-        if (step.depth !== undefined) {
-          depth = evalNumber(step.depth, p);
-          if (depth <= 0) throw new ValidationError(`pocket: depth must be > 0 (got ${depth})`, { op: "pocket" });
-        } else {
-          const size = target.measure().bounds.size;
-          depth = Math.hypot(size[0], size[1], size[2]) + 10;
-        }
-        const tool = Solid.extrude(
-          {
-            plane: { origin: frame.origin, x: frame.x, y: frame.y },
-            outer: resolveLoop(step.outer, p),
-            holes: step.holes?.map((h) => resolveLoop(h, p)),
-          },
-          -(depth + 0.5),
-          { start: -depth, end: 0.5 },
-        );
-        try {
-          if (step.depth === undefined) {
-            // Through everything behind the face: in a hollow part also the far wall
-            const probe = pocketProbePoint(tool, frame);
-            if (probe) {
-              const into: Vec3 = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
-              const walls = wallsAlong(target, target.tessellate(0.2), onFrame(frame, probe), into);
-              if (walls.length > 1) {
-                stepWarnings.push(
-                  throughWallsWarning(`the pocket without depth (probed at [${round2(probe[0])}, ${round2(probe[1])}] on the face)`, walls),
-                );
-              }
-            }
-          }
-          result = target.subtract(tool);
-        } finally {
-          tool.dispose();
-        }
-        break;
-      }
-      case "shell": {
-        const target = input(step.target);
-        const faces = resolveFaceSpec(target.topology(), step.openFaces, p, target).resolve();
-        // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
-        if (faces.length === 0 && !(Array.isArray(step.openFaces) && step.openFaces.length === 0)) {
-          throw new TopologySelectorError("face", "shell: openFaces matched 0 faces", {
-            op: "shell",
-            hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
-          });
-        }
-        result = target.shell(faces, evalNumber(step.thickness, p));
-        break;
-      }
-      case "offsetFaces": {
-        const target = input(step.target);
-        const faces = resolveFaceSpec(target.topology(), step.faces, p, target).resolve();
-        result = target.offsetFaces(faces, evalNumber(step.distance, p));
-        break;
-      }
-      case "offsetSolid": {
-        const target = input(step.target);
-        result = target.offsetSolid(evalNumber(step.distance, p), step.round ?? true);
-        break;
-      }
-      case "draft": {
-        const target = input(step.target);
-        const faces = resolveFaceSpec(target.topology(), step.faces, p, target).resolve();
-        result = target.draft(faces, evalNumber(step.angleDeg, p), {
-          neutralOrigin: step.neutralOrigin ? evalVec3(step.neutralOrigin, p) : undefined,
-          neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, p) : undefined,
-          pull: step.pull ? evalVec3(step.pull, p) : undefined,
-        });
-        break;
-      }
       case "align": {
         // Against a body or a group's bounds (a body against a body: `Solid.alignTo`)
         const target = input(step.target);
@@ -2779,14 +2361,10 @@ function* evaluateRecipe(
           const target = Object.hasOwn(solids, step.target) ? solids[step.target] : single.length === 1 ? single[0] : undefined;
           if (target && !target.isDisposed) {
             const what = describeTopology(target.topology(), err.entity);
-            const fields = step as Partial<Record<"edges" | "face" | "faces" | "openFaces" | "alongFaces", unknown>>;
-            const selectors = opDef(step.op)?.selectors;
-            const near = selectors ? selectors.flatMap(([field, entity]) => describeNearMisses(target, (step as unknown as Record<string, unknown>)[field], entity, params)) : [
-              ...describeNearMisses(target, fields.edges, "edge", params),
-              ...[fields.face, fields.faces, fields.openFaces, fields.alongFaces].flatMap((f) =>
-                describeNearMisses(target, f, "face", params),
-              ),
-            ];
+            const fields = step as unknown as Record<string, unknown>;
+            const near = (opDef(step.op)?.selectors ?? []).flatMap(([field, entity]) =>
+              describeNearMisses(target, fields[field], entity, params),
+            );
             e = new TopologySelectorError(err.entity, err.message, {
               op: err.op,
               hint: [err.hint, ...near, what].filter(Boolean).join(" "),

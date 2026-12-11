@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-11
+
 ### Changed
 
 - The param check in a build keeps its 10 s time budget (a build stays fast), and says plainly what it left out: `Param check: not run (one build takes about 23 s, over its time budget of 10 s in a build)` and `not checked: at min, at max, other params +20%. Check them once the design stands: paramCheck: "full" builds every variant without a time limit (about 69 s)`. New `paramCheck: "full"` (MCP `build_recipe`): every variant, no time limit. In the eval the budget left most builds of large designs unchecked and agents built range ends by hand.

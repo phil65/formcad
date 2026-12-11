@@ -495,8 +495,9 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       cwd,
       // The same instructions as the OpenRouter agent, instead of the agent's own system prompt
       systemPrompt: { mode: "override", content: [{ type: "text", text: SYSTEM }] } as never,
-      // Claude Code: no built-in tools, no user/project settings or skills, only these MCP servers
-      _meta: { claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true } } },
+      // Claude Code: no built-in tools, no user/project settings or skills, only these MCP servers,
+      // and don't persist ephemeral eval sessions into ~/.claude/projects/
+      _meta: { claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true, persistSession: false } } },
     });
     sessionId = session.sessionId;
     // Claude Code starts in "auto" mode, where a server-side classifier decides each tool call and

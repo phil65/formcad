@@ -14,6 +14,7 @@ import {
   validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
+import { isClosed } from "../ts/mesh-distance.js";
 
 beforeAll(async () => {
   await init();
@@ -161,6 +162,33 @@ describe("each kind", () => {
     } finally {
       Solid.prototype.intersect = intersect;
     }
+  });
+
+  test("large curved bodies a hair apart or overlapping: the pre-check leaves them to the kernel or finer meshes", () => {
+    const spheres = (gap: number): CadRecipe => ({
+      params: { gap },
+      steps: [
+        { op: "sphere", id: "a", radius: 50 },
+        { op: "sphere", id: "b", radius: 50, center: ["100 + gap", 0, 0] },
+      ],
+      outputs: ["a", "b"],
+      checks: [{ apart: ["a", "b"] }],
+    });
+    expect(checkMessages(spheres(-0.05))[0]).toMatch(/^apart "a"\/"b": overlap [\d.e-]+ mm³, wanted apart$/);
+    expect(checkMessages(spheres(0.3))).toEqual([]);
+  });
+
+  test("the pre-check takes only closed meshes wound one way", () => {
+    using box = Solid.box(10, 10, 10);
+    const mesh = box.tessellate();
+    expect(isClosed(mesh)).toBe(true);
+    // One face turned over: every side still has two triangles, but not one each way
+    const indices = Uint32Array.from(mesh.indices);
+    for (let t = 0; t < mesh.triangleCount; t++) {
+      if (mesh.faceIds[t] !== 0) continue;
+      [indices[t * 3 + 1], indices[t * 3 + 2]] = [indices[t * 3 + 2], indices[t * 3 + 1]];
+    }
+    expect(isClosed({ ...mesh, indices })).toBe(false);
   });
 
   test("touching: holds, apart, overlapping", () => {

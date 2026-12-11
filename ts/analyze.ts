@@ -498,24 +498,46 @@ function defaultChord(s: Solid): number {
   return diag > 1e-6 ? Math.max(diag * 1e-3, 1e-3) : 0.01;
 }
 
-/** Slack on top of the two chord tolerances before a mesh gap counts as clearly apart, mm. */
+/** Slack on top of the meshes' deviation before a mesh gap counts as clearly apart, mm. */
 const APART_SLACK = 0.01;
+/**
+ * How far a mesh may lie from its surface, in chord tolerances: the tessellator checks each
+ * triangle at its corners' midsides and centroid, and between them a doubly curved patch can
+ * sag up to 4/3 of that; twice is the bound used.
+ */
+const DEVIATION = 2;
 
 /**
- * Whether two bodies are clearly apart, from their default tessellations (`mesh`: where the
- * caller keeps them) alone: closed meshes whose gap is larger than both chord tolerances and
- * `APART_SLACK` together (so the true surfaces can't meet), neither inside the other. `false`
- * when unsure: the kernel decides then. Computed once per pair of geometries.
+ * Whether two meshes `d` mm apart, made at chord tolerances `ca` and `cb`, are clearly apart:
+ * closed, their gap larger than both deviations and `APART_SLACK` (so the true surfaces can't
+ * meet), neither inside the other.
+ */
+function meshesApart(ma: MeshData, mb: MeshData, d: number, ca: number, cb: number): boolean {
+  if (!isClosed(ma) || !isClosed(mb)) return false;
+  if (d <= DEVIATION * (ca + cb) + APART_SLACK) return false;
+  return somePieceInside(ma, mb) === false && somePieceInside(mb, ma) === false;
+}
+
+/**
+ * Whether two bodies are clearly apart, from tessellations alone (see `meshesApart`): first the
+ * default ones (`mesh`: where the caller keeps them); a gap too close to call on them (a fit of
+ * a few tenths of a mm on a large part) is checked again on finer meshes made for it, a sixth
+ * of the gap. `false` when unsure: the kernel decides then. Computed once per pair of geometries.
  * @internal
  */
 export function clearlyApart(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = (s) => s.tessellate()): boolean {
   return a._pair(b, "clearlyApart", () => {
     try {
-      const ma = mesh(a);
-      const mb = mesh(b);
-      if (!isClosed(ma) || !isClosed(mb)) return false;
-      if (surfaceDistance(a, b, mesh) <= defaultChord(a) + defaultChord(b) + APART_SLACK) return false;
-      return somePieceInside(ma, mb) === false && somePieceInside(mb, ma) === false;
+      const ca = defaultChord(a);
+      const cb = defaultChord(b);
+      const d = surfaceDistance(a, b, mesh);
+      if (meshesApart(mesh(a), mesh(b), d, ca, cb)) return true;
+      // Finer meshes pay off only for a real gap that the default ones can't settle
+      const fine = d / 6;
+      if (d <= 4 * APART_SLACK || fine >= Math.max(ca, cb)) return false;
+      const fa = a.tessellate(Math.min(ca, fine));
+      const fb = b.tessellate(Math.min(cb, fine));
+      return meshesApart(fa, fb, minMeshSurfaceDistance(fa, fb), Math.min(ca, fine), Math.min(cb, fine));
     } catch (err) {
       // A body that can't be meshed: the kernel decides
       if (err instanceof GeometryError) return false;

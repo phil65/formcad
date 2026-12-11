@@ -314,7 +314,7 @@ export function windingNumber(mesh: MeshData, p: readonly [number, number, numbe
 interface Shape {
   /** One vertex of each connected piece. */
   pieces: number[];
-  /** Every edge has two triangles (vertices at the same position counted as one). */
+  /** Every side is used once in each direction (vertices at the same position counted as one): closed and wound one way. */
   closed: boolean;
 }
 
@@ -353,7 +353,8 @@ function shape(mesh: MeshData): Shape {
     for (let k = 0; k < 3; k++) {
       const a = canon[idx[t * 3 + k]];
       const b = canon[idx[t * 3 + ((k + 1) % 3)]];
-      const key = a < b ? a * n + b : b * n + a;
+      // Directed: a closed mesh wound one way has every side once each way
+      const key = a * n + b;
       edges.set(key, (edges.get(key) ?? 0) + 1);
       const ra = find(a);
       const rb = find(b);
@@ -361,8 +362,9 @@ function shape(mesh: MeshData): Shape {
     }
   }
   let closed = mesh.triangleCount > 0;
-  for (const count of edges.values()) {
-    if (count !== 2) {
+  for (const [key, count] of edges) {
+    const a = Math.floor(key / n);
+    if (count !== 1 || edges.get((key - a * n) * n + a) !== 1) {
       closed = false;
       break;
     }
@@ -380,7 +382,7 @@ function shape(mesh: MeshData): Shape {
   return out;
 }
 
-/** Whether every edge of the mesh has two triangles: no face left out, no hole. */
+/** Whether the mesh is closed and wound one way: every side once in each direction (no face left out, none turned over). */
 export function isClosed(mesh: MeshData): boolean {
   return shape(mesh).closed;
 }

@@ -151,6 +151,59 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     expect(liveSolidCount()).toBe(before);
   });
 
+  test("patches set checks, paramMeta and components; a component and its use in one call", async () => {
+    const base: CadRecipe = {
+      params: { w: 40, gap: 0 },
+      paramMeta: { w: { min: 20, max: 60 }, gap: { min: 0, max: 2 } },
+      steps: [
+        { op: "box", id: "base", size: ["w", 30, 5], center: [true, true, false] },
+        { op: "cylinder", id: "post", radius: 3, height: 10, origin: [0, 0, "5 + gap"] },
+      ],
+      outputs: ["base", "post"],
+      checks: [{ touching: ["post", "base"] }],
+    };
+    const patched = applyRecipePatches(base, [
+      { kind: "setChecks", checks: [{ apart: ["post", "base"] }] },
+      { kind: "setParamMeta", paramMeta: { w: { min: 30, max: 50 }, gap: null } },
+      { kind: "setComponents", components: { peg: { params: { r: 2 }, steps: [{ op: "cylinder", id: "c", radius: "r", height: 4 }] } } },
+    ]);
+    expect(base.checks).toEqual([{ touching: ["post", "base"] }]);
+    expect(base.paramMeta).toEqual({ w: { min: 20, max: 60 }, gap: { min: 0, max: 2 } });
+    expect(base.components).toBeUndefined();
+    expect(patched.checks).toEqual([{ apart: ["post", "base"] }]);
+    expect(patched.paramMeta).toEqual({ w: { min: 30, max: 50 } });
+    expect(Object.keys(patched.components ?? {})).toEqual(["peg"]);
+    const cleared = applyRecipePatches(patched, [
+      { kind: "setChecks", checks: [] },
+      { kind: "setParamMeta", paramMeta: { w: null } },
+      { kind: "setComponents", components: { peg: null } },
+    ]);
+    expect("checks" in cleared || "paramMeta" in cleared || "components" in cleared).toBe(false);
+
+    // Over MCP: the component and the `use` that builds it in one call (a `use` alone was `Unknown component`)
+    const mcp = createMcpHandler();
+    const first = await mcp.callTool("build_recipe", { modelId: "pegs", recipe: base, trace: false, paramCheck: false });
+    expect(first.isError).toBeUndefined();
+    const r = await mcp.callTool("build_recipe", {
+      modelId: "pegs",
+      trace: false,
+      paramCheck: false,
+      patches: [
+        { kind: "setComponents", components: { peg: { params: { r: 2 }, steps: [{ op: "cylinder", id: "c", radius: "r", height: 4 }] } } },
+        { kind: "upsertStep", step: { op: "use", id: "peg1", component: "peg", params: { r: 1.5 } } },
+        { kind: "setOutputs", outputs: ["base", "post", "peg1"] },
+        { kind: "setChecks", checks: [{ apart: ["peg1", "base"], label: "pegs clear" }] },
+      ],
+    });
+    const text = r.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+    expect(r.isError).toBeUndefined();
+    // the new check replaced the old one (the post touches the base: the old check held)
+    expect(text).toContain("Checks not met");
+    expect(text).toContain('"peg1"/"base"');
+    expect(text).toContain("pegs clear");
+    expect(r.problems).toEqual(["geometry", "check"]);
+  });
+
   test("MCP v2 stateful modelId + patches + inline PNG preview + exports + measurements in ONE call + compare_variants", async () => {
     await settleGc();
     const before = liveSolidCount();

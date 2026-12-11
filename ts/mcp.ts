@@ -186,14 +186,14 @@ const PRINTABILITY_SCHEMA = {
 const PATCH_ARRAY_SCHEMA = {
   type: "array",
   description:
-    "Incremental patches applied to the stored `modelId` (or provided `recipe`): setParams, upsertStep, removeStep, setOutputs, setName.",
+    "Incremental patches applied to the stored `modelId` (or provided `recipe`), in order: setParams (`params`, merged), upsertStep (`step`, whole; `afterStepId`), removeStep (`stepId`), setOutputs (`outputs`), setName (`name`), setChecks (`checks`: the whole list, `[]` removes them), setParamMeta (`paramMeta` by param, each replaced whole; `null` removes one), setComponents (`components` by name, each replaced or added whole; `null` removes one).",
   items: {
     type: "object",
     required: ["kind"],
     properties: {
       kind: {
         type: "string",
-        enum: ["setParams", "upsertStep", "removeStep", "setOutputs", "setName"],
+        enum: ["setParams", "upsertStep", "removeStep", "setOutputs", "setName", "setChecks", "setParamMeta", "setComponents"],
       },
       params: { type: "object" },
       step: { type: "object" },
@@ -201,6 +201,9 @@ const PATCH_ARRAY_SCHEMA = {
       stepId: { type: "string" },
       outputs: { type: "array", items: { type: "string" } },
       name: { type: "string" },
+      checks: { type: "array", items: { type: "object" } },
+      paramMeta: { type: "object" },
+      components: { type: "object" },
     },
   },
 };
@@ -1257,8 +1260,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ...(paramCheck ? ["", paramCheck.text] : []),
               "",
               ...(!modelHints ? [] : resent
-                ? [`Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`); retyping a recipe is how steps lose fields.`]
-                : [`Stored as modelId "${modelId}". To change it, send \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`), not the whole recipe again: the other steps stay as they are and come from the cache.`]),
+                ? [`Replaced the stored model "${modelId}" with the whole recipe you sent. Next time send only the change: \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`, \`setChecks\`, \`setParamMeta\`, \`setComponents\`); retyping a recipe is how steps lose fields.`]
+                : [`Stored as modelId "${modelId}". To change it, send \`{ modelId: "${modelId}", patches: [...] }\` (\`setParams\`, \`upsertStep\` with the whole step, \`removeStep\`, \`setOutputs\`, \`setChecks\`, \`setParamMeta\`, \`setComponents\`), not the whole recipe again: the other steps stay as they are and come from the cache.`]),
               `params: ${JSON.stringify(res.params)}`,
               `cache: ${res.cacheStats.hits} hits, ${res.cacheStats.misses} misses`,
             ];

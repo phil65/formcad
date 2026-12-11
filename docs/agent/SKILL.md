@@ -115,7 +115,7 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
 }
 ```
 
-- `upsertStep` replaces the step with that `id` in place, or inserts it after `afterStepId` (or at the end). It does not rewire other steps: a step inserted in the middle of a chain is only used once the next step targets it. `removeStep` (`stepId`), `setOutputs` (`outputs`) and `setName` (`name`) complete the set; removing a step that others refer to is rejected.
+- `upsertStep` replaces the step with that `id` in place, or inserts it after `afterStepId` (or at the end). It does not rewire other steps: a step inserted in the middle of a chain is only used once the next step targets it. `removeStep` (`stepId`), `setOutputs` (`outputs`) and `setName` (`name`) complete the steps; removing a step that others refer to is rejected. The rest of the recipe: `setChecks` (`checks`, the whole list; `[]` removes them), `setParamMeta` (`paramMeta: { "w": { "min": 20, "max": 80 } }`, each param's meta replaced whole, `null` removes it) and `setComponents` (`components: { "flute": { ... } }`, each component replaced or added whole, `null` removes it): add the component and the `use` that builds it in one call.
 - Patches are checked against the schema first. A call that fails (an invalid patch, or a build error) stores nothing: the model stays as it was, and the next call patches that.
 - The other tools (`render_preview_png`, `compare_variants`, ...) take the `modelId` too: no need to send the recipe again.
 - `measurements: [{ faceA, faceB }]` (face indices of output 0 from the summary; `bodyA`/`bodyB` for other outputs) gives the plane-to-plane distance of parallel faces, the axis distance of parallel cylinders, and the angle.

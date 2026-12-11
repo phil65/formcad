@@ -1327,14 +1327,38 @@ export interface RecipeAnchor {
 
 /**
  * One edit for `applyRecipePatches`: set parameters, insert or replace a step, remove one, set the
- * outputs or the name.
+ * outputs or the name, replace the `checks`, set param ranges (`paramMeta`) or components by name.
+ * - `setChecks`: the whole `checks` list (an empty list removes them).
+ * - `setParamMeta`: each param's meta replaced as given; `null` removes a param's meta.
+ * - `setComponents`: each component replaced (or added) whole; `null` removes one.
  */
 export type RecipePatch =
   | { kind: "setParams"; params: Record<string, NumExpr> }
   | { kind: "upsertStep"; step: RecipeStep; afterStepId?: string }
   | { kind: "removeStep"; stepId: string }
   | { kind: "setOutputs"; outputs: string[] }
-  | { kind: "setName"; name: string };
+  | { kind: "setName"; name: string }
+  | { kind: "setChecks"; checks: RecipeCheck[] }
+  | { kind: "setParamMeta"; paramMeta: Record<string, ParamMeta | null> }
+  | { kind: "setComponents"; components: Record<string, RecipeComponent | null> };
+
+/** `base` with `changes` merged in by key; a `null` value removes the key. `undefined` when nothing is left. */
+function mergeByName<T>(base: Record<string, T> | undefined, changes: Record<string, T | null>): Record<string, T> | undefined {
+  const next: Record<string, T> = { ...(base ?? {}) };
+  for (const [name, value] of Object.entries(changes)) {
+    if (value === null) delete next[name];
+    else next[name] = value;
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function patchObject(patch: RecipePatch, key: string): Record<string, unknown> {
+  const value = (patch as unknown as Record<string, unknown>)[key];
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(`${patch.kind}: \`${key}\` must be an object by name`, { op: "applyRecipePatches" });
+  }
+  return value as Record<string, unknown>;
+}
 
 /**
  * Applies a sequence of incremental edits (`RecipePatch[]`) to a `CadRecipe` without mutating the original.
@@ -1390,6 +1414,25 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
       case "setOutputs":
         next.outputs = [...patch.outputs];
         break;
+      case "setChecks":
+        if (!Array.isArray(patch.checks)) {
+          throw new ValidationError("setChecks: `checks` must be the whole list (`[]` removes them)", { op: "applyRecipePatches" });
+        }
+        if (patch.checks.length > 0) next.checks = [...patch.checks];
+        else delete next.checks;
+        break;
+      case "setParamMeta": {
+        const meta = mergeByName(next.paramMeta, patchObject(patch, "paramMeta") as Record<string, ParamMeta | null>);
+        if (meta) next.paramMeta = meta;
+        else delete next.paramMeta;
+        break;
+      }
+      case "setComponents": {
+        const components = mergeByName(next.components, patchObject(patch, "components") as Record<string, RecipeComponent | null>);
+        if (components) next.components = components;
+        else delete next.components;
+        break;
+      }
       default:
         throw new ValidationError(
           `Unknown recipe patch kind "${String((patch as { kind?: unknown }).kind)}"`,

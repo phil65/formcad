@@ -15,6 +15,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 
+- Recipe patches for the rest of the recipe: `setChecks` (the whole `checks` list; `[]` removes them), `setParamMeta` (by param, each replaced whole; `null` removes one) and `setComponents` (by name, each replaced or added whole; `null` removes one). A component and the `use` that builds it go in one call; a check or a range no longer needs the whole recipe sent again.
 - Expressions: `mod(a, b)`, the remainder with the sign of `b` (`mod($i, 2)` alternates 0, 1).
 - MCP `diff_models` `beforeStep` / `afterStep`: a STEP file as either side (e.g. the original part against the recipe that rebuilds it).
 - `createMcpHandler()` gives `callTool(name, args)` (a tool in process, with `problems`: `geometry`, `expect`, `check`, `paramCheck`, what a call reported though it succeeded) and `tools`; options `paramCheckBudgetMs` and `modelHints` (off: no hints on going on with the stored model). Types `McpToolResult`, `McpContentBlock`, `McpProblem`, `McpToolInfo`.

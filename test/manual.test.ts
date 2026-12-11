@@ -25,6 +25,29 @@ describe("the manual by section", () => {
     });
   });
 
+  test("topics of the other references by the names agents ask for", () => {
+    for (const [name, heading] of [
+      ["expect", "## Expected numbers in the recipe"],
+      ["checks", "## Checks between parts"],
+      ["when", "## Optional and repeated steps"],
+      ["repeat", "## Optional and repeated steps"],
+      ["outputs", "## Outputs"],
+      ["anchors", "## Anchors"],
+      ["components", "## Components"],
+    ] as const) {
+      expect(manualSectionNames()).toContain(name);
+      expect(manualSection(name)).toStartWith(heading);
+    }
+    // a topic ends where the next `## ` starts, its `### ` subsections stay
+    expect(manualSection("outputs")).not.toContain("## Names and colours");
+    expect(manualSection("groups")).toContain("### Exploded views");
+    // `attach` and `anchor` stay the operation and the value type
+    expect(manualSection("attach")).toStartWith("### `attach`");
+    expect(suggestManualSection("output")).toBe("outputs");
+    expect(suggestManualSection("expects")).toBe("expect");
+    expect(findManualSections("optional steps").map((m) => m.name)).toContain("when");
+  });
+
   test("MCP read_manual: find, and did you mean for a section", async () => {
     const mcp = createMcpHandler();
     const call = async (args: Record<string, unknown>) => {
@@ -37,5 +60,11 @@ describe("the manual by section", () => {
     const typo = await call({ sections: ["filet"] });
     expect(typo.isError).toBe(true);
     expect(typo.content[0].text).toContain('filet (did you mean "fillet"?)');
+    const topics = await call({ sections: ["expect", "when"] });
+    expect(topics.isError).toBeUndefined();
+    expect(topics.content[0].text).toContain("## Expected numbers in the recipe");
+    const words = await call({ sections: ["stepExpectations"] });
+    expect(words.isError).toBe(true);
+    expect(words.content[0].text).toMatch(/stepExpectations \(sections about it: [^)]*"stepExpect"/);
   });
 });

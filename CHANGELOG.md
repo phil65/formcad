@@ -15,6 +15,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 
+- MCP `read_manual` `sections` reads the topics of the hand-written references by the names agents ask for: `expect`, `checks`, `when`, `repeat`, `outputs`, `components`, `anchors`, `groups`, `patterns`, `expressions`, `ranges`, `trace`, `paramCheck` (each a whole `## ` section of recipes.md or placement.md). An unknown name gets did-you-mean over all of them, or else the sections its words lead to (`stepExpectations (sections about it: "stepExpect", ...)`); `find` matches topic headings too.
 - Recipe patches for the rest of the recipe: `setChecks` (the whole `checks` list; `[]` removes them), `setParamMeta` (by param, each replaced whole; `null` removes one) and `setComponents` (by name, each replaced or added whole; `null` removes one). A component and the `use` that builds it go in one call; a check or a range no longer needs the whole recipe sent again.
 - Expressions: `mod(a, b)`, the remainder with the sign of `b` (`mod($i, 2)` alternates 0, 1).
 - MCP `diff_models` `beforeStep` / `afterStep`: a STEP file as either side (e.g. the original part against the recipe that rebuilds it).

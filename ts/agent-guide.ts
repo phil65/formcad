@@ -82,7 +82,7 @@ export const CAD_MCP_WORKFLOW_GUIDE = [
   "FormCAD MCP workflow:",
   "- Pass `recipe` (and `beforeRecipe` / `afterRecipe`) as a JSON object, not as a string of JSON.",
   "- `build_recipe` stores the model under a `modelId` (the one you pass, else the recipe's name) and says which: iterate with `modelId` + `patches` (`setParams`, `upsertStep`, `removeStep`, `setOutputs`; `setChecks` the whole `checks` list, `setParamMeta` and `setComponents` by name, `null` removes one) instead of re-sending the whole recipe (retyping it is how steps lose fields). The other tools take `modelId` too.",
-  "- `read_manual` gives a manual file, only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`), or single worked examples (`examples: ['knob']`).",
+  "- `read_manual` gives a manual file, only the reference sections you need (`sections: ['hole', 'pocket', 'loopSpec']`; topics too: `expect`, `checks`, `when`, `repeat`, `outputs`, `components`, `anchors`), or single worked examples (`examples: ['knob']`).",
   "- Combine `preview: true` (inline 4-view shaded PNG image), `diff: true` (when patching a stored model: green added / red removed / ghosted unchanged), `measurements`, `drawing`, and `exports` inside a SINGLE `build_recipe` call to minimize round trips.",
   "- Use `diff_models` to verify a patch or compare two parameter sets / recipes with exact volume/bounds deltas and a visual 3D diff PNG.",
   "- For brownfield designs around an existing STEP file, call `inspect_step` first: it reports detected mounting holes (with ISO metric hints), bosses, and major planar faces, and registers the file as a named asset for `{ op: 'importStep', asset }` in `build_recipe`.",

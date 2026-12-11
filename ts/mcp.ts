@@ -266,7 +266,10 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
     if (unknown.length > 0) {
       const hints = unknown.map((n) => {
         const s = suggestManualSection(n);
-        return s ? `${n} (did you mean "${s}"?)` : n;
+        if (s) return `${n} (did you mean "${s}"?)`;
+        // Not a typo: the sections its words lead to
+        const near = findManualSections(n.replace(/([a-z])([A-Z])/g, "$1 $2"), 3).map((m) => `"${m.name}"`);
+        return near.length > 0 ? `${n} (sections about it: ${near.join(", ")})` : n;
       });
       return {
         text: `Unknown section(s): ${hints.join(", ")}. Sections: ${manualSectionNames().join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
@@ -293,7 +296,7 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
 const MCP_TOOLS = [
   {
     name: "read_manual",
-    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations and value types by name, e.g. ["hole", "shell", "loopSpec"]; far shorter than all of operations.md; \`find\`: words such as "round edges" name the matching sections), or single worked examples (\`examples\`: e.g. ["knob"]; examples.md has all of them). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
+    description: `Reads the formcad agent manual: a whole file (\`file\`), or only the reference sections you need (\`sections\`: operations, value types and topics by name, e.g. ["hole", "shell", "loopSpec", "expect", "when"]; far shorter than all of operations.md; \`find\`: words such as "round edges" name the matching sections), or single worked examples (\`examples\`: e.g. ["knob"]; examples.md has all of them). Files: ${MANUAL_FILES.map((d) => `${d.name}: ${d.description}`).join(" ")}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -301,7 +304,7 @@ const MCP_TOOLS = [
         sections: {
           type: "array",
           items: { type: "string" },
-          description: `Operation and value-type sections of operations.md: ${manualSectionNames().join(", ")}; or a tool's name for its parameters.`,
+          description: `Sections by name: every operation and value type of operations.md, and the topics of the other references (expect, checks, when, repeat, outputs, components, anchors, ...): ${manualSectionNames().join(", ")}; or a tool's name for its parameters.`,
         },
         find: {
           type: "string",

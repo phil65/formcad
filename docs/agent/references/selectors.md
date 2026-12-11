@@ -145,7 +145,7 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
    Wall at [12, 5, 2.5] (F6 cylinder, the surface point nearest [12.5, 5, 2.5], 0.5 mm away): 8 mm, straight inward through to [20, 5, 2.5] (F5 plane)
    ```
 
-   A ray that leaves at a steep angle to the far face is a corner, not a wall across, and the answer says so. For a wall in the recipe that must stay thick enough over every param, write a `minWall` check ([placement.md](placement.md#checks-between-parts)).
+   A ray that leaves at a steep angle to the far face is a corner, not a wall across, and the answer says so; so is the tip of a tapering feature (a tooth tip, a thread crest) and a speck between tiny faces. For a wall in the recipe that must stay thick enough over every param, write a `minWall` check ([placement.md](placement.md#checks-between-parts)).
 2. Prefer a geometric selector that names what you want (`{ and: [{ radius: 3 }, { atZ: 10 }] }`) over the index (`[12]`): the index of an edge changes whenever an earlier step changes.
 3. With formcad's preview renderer, `labelFaces` prints `F0`, `F1` ... on the faces.
 

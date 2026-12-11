@@ -355,6 +355,9 @@ export function inspectThickness(bodies: readonly InspectBody[], query: Thicknes
   const on = many ? ` on ${label}` : "";
   const asked = wall.distanceMm > 0.005 ? `, the surface point nearest ${fmtPoint(at)}, ${fmt(wall.distanceMm)} mm away` : "";
   const line = `Wall at ${fmtPoint(wall.at)} (${faceLabel(solid, wall.face)}${on}${asked}): ${fmt(wall.thicknessMm)} mm, straight inward through to ${fmtPoint(wall.to)} (${faceLabel(solid, wall.toFace)})`;
+  if (wall.wall && wall.edge) return `${line}: a sharp edge, the two faces meet at ${fmt(wall.angleDeg, 1)}°`;
   if (wall.wall) return wall.angleDeg >= 1 ? `${line}, leaving at ${fmt(wall.angleDeg, 1)}° (the width across a slanted wall)` : line;
+  if (wall.tip) return `${line}: the tip of a tapering feature (a tooth tip, a thread crest), not a wall (the thinnest-wall measurement skips it).`;
+  if (wall.speck) return `${line}: between two faces barely larger than that, a speck, not a wall (the thinnest-wall measurement skips it).`;
   return `${line}; the ray left at ${fmt(wall.angleDeg, 1)}° to that face: a corner, not a wall across (the thinnest-wall measurement skips it).`;
 }

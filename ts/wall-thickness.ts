@@ -11,6 +11,18 @@
  * Between faces at an angle (a wedge-shaped rib between two cells cut around a cup) the ray is
  * longer than the rib is wide: a ray of length L leaving at θ to the far face's normal counts
  * as L·cos θ / cos(θ/2), the width across the rib's middle (L for parallel faces).
+ *
+ * A wedge that ends in free space close by is the tip of a tapering feature, not a wall: a gear
+ * tooth's tip, a thread's crest, a spike of material between engraved letters. From the middle
+ * of the measured width, towards where the faces close in, the material ends within twice the
+ * distance to the wedge's apex: such a hit doesn't count (`TIP_MIN_ANGLE_DEG` and wider). A rib
+ * that narrows into more material (a hub) goes on and counts.
+ *
+ * Nor is a speck: a thin spot between two faces that are each smaller than a square twice the
+ * thickness on a side and than a square 1/50 of the body's size on a side (a neck of material
+ * between engraved letters, 0.5 mm wide and 1 mm deep). A wall is wider than it is thick.
+ *
+ * Tips and specks count only when a body has nothing else to measure.
  */
 import type { MeshData, Vec3 } from "./types.js";
 
@@ -26,19 +38,28 @@ export interface WallThickness {
   face: number;
   /** The B-Rep face the ray left through. */
   toFace: number;
+  /** The angle between the inward ray and the normal of the face it left through, degrees. */
+  angleDeg: number;
+  /**
+   * A sharp edge: `face` and `toFace` are one face or touch, at under `ADJACENT_ANGLE_DEG` (a
+   * blade, thin up to its edge; a hole that nearly breaks out of a surface makes one).
+   */
+  edge: boolean;
 }
 
 /** A wall measured at a given point (`wallThicknessAt`). */
 export interface WallThicknessAt extends WallThickness {
   /** How far the given point is from the surface point `at`, mm. */
   distanceMm: number;
-  /** The angle between the inward ray and the normal of the face it left through, degrees. */
-  angleDeg: number;
   /**
-   * Whether this counts as a wall: `false` when the ray left at a steep angle (a corner, as
-   * `wallThickness` skips it).
+   * Whether this counts as a wall: `false` when the ray left at a steep angle (a corner), across
+   * the tip of a tapering feature (`tip`) or in a speck (`speck`), as `wallThickness` skips them.
    */
   wall: boolean;
+  /** Across the tip of a tapering feature (a tooth tip, a thread crest): not a wall. */
+  tip: boolean;
+  /** Between two tiny faces, barely larger than the thickness (a neck between engraved letters): not a wall. */
+  speck: boolean;
 }
 
 /** Options for `wallThickness`. */
@@ -54,7 +75,10 @@ export interface WallThicknessOptions {
 const ADJACENT_ANGLE_DEG = 20;
 /** A hit on any other face counts within this angle of opposite, degrees. */
 const WALL_ANGLE_DEG = 60;
+/** From this angle between the two faces on, a wedge that ends close by is a tip, not a wall. */
+const TIP_MIN_ANGLE_DEG = 20;
 const COS_ADJACENT = Math.cos((ADJACENT_ANGLE_DEG * Math.PI) / 180);
+const COS_TIP = Math.cos((TIP_MIN_ANGLE_DEG * Math.PI) / 180);
 const COS_WALL = Math.cos((WALL_ANGLE_DEG * Math.PI) / 180);
 /** The smallest width / ray length a counted hit can have (at `WALL_ANGLE_DEG`). */
 const MIN_WIDTH_RATIO = COS_WALL / Math.sqrt((1 + COS_WALL) / 2);
@@ -71,6 +95,10 @@ class MeshIndex {
   readonly n: Float64Array;
   readonly area: Float64Array;
   readonly faceIds: Uint32Array;
+  /** The area of each B-Rep face, mm². */
+  readonly faceArea: Float64Array;
+  /** A face smaller than this is a speck on the body: (1/50 of its box diagonal)², mm². */
+  readonly speckArea: number;
   readonly #adjacent = new Set<number>();
   readonly #faceCount: number;
   // BVH: per node its box, and either two children (left; right = left + 1) or a range of `order`
@@ -121,6 +149,15 @@ class MeshIndex {
     let faceCount = 0;
     for (let t = 0; t < tris; t++) faceCount = Math.max(faceCount, this.faceIds[t] + 1);
     this.#faceCount = faceCount;
+    this.faceArea = new Float64Array(faceCount);
+    for (let t = 0; t < tris; t++) this.faceArea[this.faceIds[t]] += area[t];
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < v.length; i++) {
+      lo[i % 3] = Math.min(lo[i % 3], v[i]);
+      hi[i % 3] = Math.max(hi[i % 3], v[i]);
+    }
+    this.speckArea = tris > 0 ? (Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 50) ** 2 : 0;
     const firstFace = new Map<string, number[]>();
     for (let t = 0; t < tris; t++) {
       const f = this.faceIds[t];
@@ -319,6 +356,33 @@ function isWall(index: MeshIndex, t: number, hit: number, cos: number): boolean 
   return cos >= (index.touching(index.faceIds[t], index.faceIds[hit]) ? COS_ADJACENT : COS_WALL);
 }
 
+/** Whether a wall `width` thick lies between two faces each a speck (see the module comment). */
+function isSpeck(index: MeshIndex, t: number, hit: number, width: number): boolean {
+  const limit = Math.min(4 * width * width, index.speckArea);
+  return index.faceArea[index.faceIds[t]] < limit && index.faceArea[index.faceIds[hit]] < limit;
+}
+
+/**
+ * Whether a wall measured from `p` on triangle `t` (inward normal `normal`, or the triangle's)
+ * across to `hit`, `dist` long, is the tip of a tapering feature: faces at `TIP_MIN_ANGLE_DEG` or
+ * more that don't touch, and from the middle of the ray, towards where they close in, the
+ * material ends within twice the distance to the wedge's apex (see the module comment).
+ */
+function isTip(index: MeshIndex, t: number, hit: number, p: Vec3, dist: number, cos: number, normal?: Vec3): boolean {
+  if (cos > COS_TIP || index.touching(index.faceIds[t], index.faceIds[hit])) return false;
+  const n = index.n;
+  const [ax, ay, az] = normal ?? [n[t * 3], n[t * 3 + 1], n[t * 3 + 2]];
+  // The outward normals of the two sides add up to the direction the wedge narrows towards
+  const ux = ax + n[hit * 3], uy = ay + n[hit * 3 + 1], uz = az + n[hit * 3 + 2];
+  const len = Math.hypot(ux, uy, uz);
+  if (len < 1e-9) return false;
+  const half = Math.acos(Math.min(1, cos)) / 2;
+  // From the middle of the measured width the apex is (dist / 2) / tan(half) away, about
+  const reach = dist / Math.tan(half);
+  const [h] = index.raycast(p[0] - ax * dist / 2, p[1] - ay * dist / 2, p[2] - az * dist / 2, ux / len, uy / len, uz / len, reach, -1);
+  return h >= 0;
+}
+
 /**
  * The thinnest wall of a closed mesh: thickness, where, and on which faces; `undefined` for a
  * mesh without one (empty, or open so no ray comes out). Rays go inward from points spread over
@@ -334,7 +398,9 @@ export function wallThickness(mesh: MeshData, options: WallThicknessOptions = {}
   for (let t = 0; t < index.tris; t++) total += area[t];
   const per = total / Math.max(1, options.samples ?? 10000);
   let best = Number.POSITIVE_INFINITY;
-  let found: { t: number; hit: number; dist: number; p: Vec3 } | undefined;
+  let found: { t: number; hit: number; dist: number; p: Vec3; cos: number } | undefined;
+  let spare = Number.POSITIVE_INFINITY;
+  let spareFound: typeof found;
   for (let t = 0; t < index.tris; t++) {
     if (area[t] <= 1e-12) continue;
     // A triangle in k x k pieces, measured from each piece's centre (none on an edge)
@@ -352,22 +418,35 @@ export function wallThickness(mesh: MeshData, options: WallThicknessOptions = {}
           const pz = c * v[o + 2] + a * v[o + 5] + b * v[o + 8];
           // A slanted ray up to 1 / MIN_WIDTH_RATIO times as long can still be a thinner wall
           const r = castInward(index, t, px, py, pz, best / MIN_WIDTH_RATIO);
-          if (!r || r.width >= best || !isWall(index, t, r.hit, r.cos)) continue;
+          if (!r || !isWall(index, t, r.hit, r.cos)) continue;
+          if (r.width >= best && (found || r.width >= spare)) continue;
+          const candidate = { t, hit: r.hit, dist: r.dist, p: [px, py, pz] as Vec3, cos: r.cos };
+          if (isTip(index, t, r.hit, candidate.p, r.dist, r.cos) || isSpeck(index, t, r.hit, r.width)) {
+            if (!found && r.width < spare) {
+              spare = r.width;
+              spareFound = candidate;
+            }
+            continue;
+          }
           best = r.width;
-          found = { t, hit: r.hit, dist: r.dist, p: [px, py, pz] };
+          found = candidate;
         }
       }
     }
   }
-  if (!found) return undefined;
-  const { t, hit, dist, p } = found;
+  // Tips and specks only when the body has no other wall (a wedge-shaped prism)
+  const pick = found ?? spareFound;
+  if (!pick) return undefined;
+  const { t, hit, dist, p, cos } = pick;
   const n = index.n;
   return {
-    thicknessMm: best,
+    thicknessMm: found ? best : spare,
     at: p,
     to: [p[0] - n[t * 3] * dist, p[1] - n[t * 3 + 1] * dist, p[2] - n[t * 3 + 2] * dist],
     face: index.faceIds[t],
     toFace: index.faceIds[hit],
+    angleDeg: angleOf(cos),
+    edge: index.touching(index.faceIds[t], index.faceIds[hit]),
   };
 }
 
@@ -410,16 +489,25 @@ export function wallThicknessAt(mesh: MeshData, point: Vec3): WallThicknessAt | 
   const normal: Vec3 = len > 1e-9 ? [mean[0] / len, mean[1] / len, mean[2] / len] : [n[tri * 3], n[tri * 3 + 1], n[tri * 3 + 2]];
   const r = castInward(index, tri, near[0], near[1], near[2], Number.POSITIVE_INFINITY, normal);
   if (!r) return undefined;
+  const tip = isWall(index, tri, r.hit, r.cos) && isTip(index, tri, r.hit, near, r.dist, r.cos, normal);
+  const speck = isSpeck(index, tri, r.hit, r.width);
   return {
     thicknessMm: r.width,
     at: near,
     to: [near[0] - normal[0] * r.dist, near[1] - normal[1] * r.dist, near[2] - normal[2] * r.dist],
     face: index.faceIds[tri],
     toFace: index.faceIds[r.hit],
+    angleDeg: angleOf(r.cos),
+    edge: index.touching(index.faceIds[tri], index.faceIds[r.hit]) && r.cos >= COS_ADJACENT,
     distanceMm: Math.sqrt(bestSq),
-    angleDeg: (Math.acos(Math.max(-1, Math.min(1, r.cos))) * 180) / Math.PI,
-    wall: isWall(index, tri, r.hit, r.cos),
+    wall: isWall(index, tri, r.hit, r.cos) && !tip && !speck,
+    tip,
+    speck,
   };
+}
+
+function angleOf(cos: number): number {
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
 }
 
 /** The point of triangle `v[o..o+9]` nearest to `p` (Ericson, Real-Time Collision Detection 5.1.5). */

@@ -443,11 +443,13 @@ function fmtMm(v: number): string {
 }
 
 /**
- * `2.4 mm at [12.5, 0, 30] (F7)`: a wall as the analysis and the checks write it.
+ * `2.4 mm at [12.5, 0, 30] (F7)`: a wall as the analysis and the checks write it; a blade says
+ * so (`(F9; a sharp edge, F9 and F12 meet at 14°)`).
  * @internal
  */
 export function wallText(w: WallThickness): string {
-  return `${fmtMm(w.thicknessMm)} mm at [${w.at.map(fmtMm).join(", ")}] (F${w.face})`;
+  const edge = w.edge ? `; a sharp edge, F${w.face} and F${w.toFace} meet at ${Math.round(w.angleDeg)}°` : "";
+  return `${fmtMm(w.thicknessMm)} mm at [${w.at.map(fmtMm).join(", ")}] (F${w.face}${edge})`;
 }
 
 /**

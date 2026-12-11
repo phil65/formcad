@@ -4,11 +4,13 @@ import {
   analyzePrintability,
   init,
   type MeshData,
+  runRecipe,
   Solid,
   wallThickness,
   wallThicknessAt,
   withScope,
 } from "../ts/index.js";
+import { wallText } from "../ts/analyze.js";
 
 beforeAll(async () => {
   await init();
@@ -55,6 +57,52 @@ describe("wallThickness", () => {
       const wedge = Solid.box(20, 20, 20).subtract(Solid.box(40, 40, 40).rotateY(30));
       expect(wallThickness(wedge.tessellate())?.thicknessMm).toBeGreaterThan(5);
     });
+  });
+
+  test("the tip of a tapering ridge (a tooth tip, a thread crest) is no wall", () => {
+    // A ridge with 48° flanks and a 0.4 mm crest on a 4 mm plate
+    using res = runRecipe({
+      steps: [
+        { op: "box", id: "plate", size: [20, 20, 4] },
+        {
+          op: "extrude",
+          id: "ridge",
+          profile: {
+            plane: { origin: [0, 0, 0], x: [0, 1, 0], y: [0, 0, 1] },
+            outer: { kind: "polygon", points: [[8, 3.5], [12, 3.5], [10.2, 7.5], [9.8, 7.5]] },
+          },
+          distance: 20,
+        },
+        { op: "union", id: "part", bodies: ["plate", "ridge"] },
+      ],
+    });
+    const w = wallThickness(res.solids.part.tessellate());
+    expect(w?.thicknessMm).toBeGreaterThan(3);
+    // At the crest: the tip, not a wall
+    const crest = wallThicknessAt(res.solids.part.tessellate(), [10, 10.15, 7.3]);
+    expect(crest?.tip).toBe(true);
+    expect(crest?.wall).toBe(false);
+  });
+
+  test("a speck (a thin spot between faces barely larger than it is thick) is no wall", () => {
+    withScope(() => {
+      // A 0.3 mm square pin 0.8 mm tall in a pocket: thinner than the floor, but no wall
+      const part = Solid.box(20, 20, 5)
+        .subtract(Solid.box(10, 10, 2).translate(5, 5, 4))
+        .union(Solid.box(0.3, 0.3, 0.8).translate(9.85, 9.85, 4));
+      expect(wallThickness(part.tessellate())?.thicknessMm).toBeGreaterThan(3.9);
+      // 10 mm tall it is a wall
+      const tall = Solid.box(20, 20, 5)
+        .subtract(Solid.box(10, 10, 2).translate(5, 5, 4))
+        .union(Solid.box(0.3, 0.3, 10).translate(9.85, 9.85, 4));
+      close(wallThickness(tall.tessellate())?.thicknessMm, 0.3);
+    });
+  });
+
+  test("a sharp edge says so", () => {
+    const w = { thicknessMm: 0.01, at: [32, 33.2, 23.04] as [number, number, number], to: [32, 33.21, 23.04] as [number, number, number], face: 9, toFace: 12, angleDeg: 13.9, edge: true };
+    expect(wallText(w)).toBe("0.01 mm at [32, 33.2, 23.04] (F9; a sharp edge, F9 and F12 meet at 14°)");
+    expect(wallText({ ...w, edge: false })).toBe("0.01 mm at [32, 33.2, 23.04] (F9)");
   });
 
   test("a body of two solids: each measured on its own", () => {

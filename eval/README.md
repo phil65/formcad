@@ -484,7 +484,7 @@ Run one after another on 2026-12-11, with the debrief.
 
 | Run | Model | Result | Time | Builds | Structure features | `invent` design |
 | --- | --- | --- | --- | --- | --- | --- |
-| `haiku-0.28` | Haiku | suite 2 5/5; `invent` 14/15 | 591 s | 19 + 2 | components | rotary part with anchors read, not used |
+| `haiku-0.28` | Haiku | suite 2 5/5; `invent` 14/15 | 591 s | 17 + 2 | components | rotary part with anchors read, not used |
 | `opus-invent-1` | Opus | **`invent` 16/16 (the first pass)**, stopped by the 1800 s limit | 1963 s | 26 (3 invalid) | components, attach, group, when, repeat | planetary gearbox: ring-gear housing, sun with input shaft, 3 planets (group), carrier, optional flange; 33 steps, 30 params |
 | `sonnet-invent-0.28` | Sonnet | `invent` 14/16 | 383 s (0.27: 1144–1497 s) | 5 | components | hinged lockbox with a knurled dial |
 | `haiku-invent-0.28` | Haiku | `invent` 14/15 | 228 s | 3 | none | rotary latch |

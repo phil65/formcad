@@ -18,6 +18,7 @@ import {
 import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.js";
 import {
   DisposedSolidError,
+  GeometryError,
   IoError,
   NotInitializedError,
   TopologySelectorError,
@@ -472,6 +473,33 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** A result about two bodies (`Solid._pair`): the value, or the `GeometryError` computing it threw. */
+type PairResult = { value: unknown } | { error: GeometryError };
+
+/**
+ * What is known about a body's geometry, computed once: shared by its copies (`clone`,
+ * `withName`, `withColor`), which have the same geometry in the same order. A copy that is cached
+ * (the recipe cache keeps one of every step's body) carries it on to the next build's copies, so a
+ * rebuild measures and checks only the bodies that changed.
+ */
+interface GeometryMemo {
+  measure: MeasureInfo | null;
+  topology: TopologyInfo | null;
+  faceSurfaces: FaceSurfaceIndex | null;
+  /** `check(level)` by level. */
+  checks: Map<string, CheckInfo>;
+  /** Results about this body and another (`Solid._pair`), by the other's memo, then by kind. */
+  pairs: WeakMap<GeometryMemo, Map<string, PairResult>>;
+}
+
+const newMemo = (): GeometryMemo => ({
+  measure: null,
+  topology: null,
+  faceSurfaces: null,
+  checks: new Map(),
+  pairs: new WeakMap(),
+});
+
 /**
  * Immutable value-semantic B-Rep solid backed by the `solidcore` geometry kernel
  * (native Node-API addon or WebAssembly).
@@ -490,9 +518,8 @@ function deepFreeze<T>(value: T): T {
 export class Solid {
   readonly #raw: KernelSolidHandle;
   #disposed = false;
-  #topoCache: TopologyInfo | null = null;
-  #measureCache: MeasureInfo | null = null;
-  #faceSurfaceCache: FaceSurfaceIndex | null = null;
+  /** Shared with the copies of this body; `null` once disposed. */
+  #memo: GeometryMemo | null = newMemo();
 
   /** @internal */
   constructor(raw: KernelSolidHandle) {
@@ -517,9 +544,7 @@ export class Solid {
   dispose(): void {
     if (!this.#disposed) {
       this.#disposed = true;
-      this.#topoCache = null;
-      this.#measureCache = null;
-      this.#faceSurfaceCache = null;
+      this.#memo = null;
       this.#raw.free();
     }
   }
@@ -773,24 +798,65 @@ export class Solid {
     return c ? [c[0], c[1], c[2]] : undefined;
   }
 
-  /** A copy with `name` set. */
+  /** A copy with `name` set; it shares this body's measurement, topology and checks (same geometry). */
   withName(name: string): Solid {
-    return new Solid(wrapWasmCall("withName", () => this._raw.withName(name)));
+    return this.#sameGeometry(new Solid(wrapWasmCall("withName", () => this._raw.withName(name))));
   }
 
-  /** A copy with its color set from `[r, g, b]` (0..255) or `"#rgb"` / `"#rrggbb"`. */
+  /**
+   * A copy with its color set from `[r, g, b]` (0..255) or `"#rgb"` / `"#rrggbb"`; it shares this
+   * body's measurement, topology and checks (same geometry).
+   */
   withColor(color: Rgb | string): Solid {
     const [r, g, b] = parseColor(color);
-    return new Solid(wrapWasmCall("withColor", () => this._raw.withColor(r, g, b)));
+    return this.#sameGeometry(new Solid(wrapWasmCall("withColor", () => this._raw.withColor(r, g, b))));
   }
 
-  /** A copy of the body; it keeps this body's measurement and topology (same geometry). */
+  /** A copy of the body; it shares this body's measurement, topology and checks (same geometry). */
   clone(): Solid {
-    const copy = new Solid(wrapWasmCall("clone", () => this._raw.clone_solid()));
-    copy.#measureCache = this.#measureCache;
-    copy.#topoCache = this.#topoCache;
-    copy.#faceSurfaceCache = this.#faceSurfaceCache;
+    return this.#sameGeometry(new Solid(wrapWasmCall("clone", () => this._raw.clone_solid())));
+  }
+
+  /** `copy` (a kernel copy of this body: same geometry, same order) sharing this body's memo. */
+  #sameGeometry(copy: Solid): Solid {
+    copy.#memo = this.#live();
     return copy;
+  }
+
+  /** The memo of a body that is not disposed. */
+  #live(): GeometryMemo {
+    if (this.#memo === null) throw new DisposedSolidError();
+    return this.#memo;
+  }
+
+  /**
+   * @internal A result about this body and `other` (an intersection, a distance), computed once
+   * per pair of geometries by `compute` and then shared by their copies: a rebuild that takes both
+   * bodies from the cache gets it without the kernel. A `GeometryError` is remembered and thrown
+   * again (the kernel gives the same answer); any other error is not remembered. `kind` names
+   * the question; the order of the two bodies counts.
+   */
+  _pair<T>(other: Solid, kind: string, compute: () => T): T {
+    const mine = this.#live();
+    const theirs = other.#live();
+    let byKind = mine.pairs.get(theirs);
+    if (!byKind) {
+      byKind = new Map();
+      mine.pairs.set(theirs, byKind);
+    }
+    const known = byKind.get(kind);
+    if (known) {
+      if ("error" in known) throw known.error;
+      return known.value as T;
+    }
+    try {
+      const value = compute();
+      byKind.set(kind, { value });
+      return value;
+    } catch (err) {
+      if (err instanceof GeometryError) byKind.set(kind, { error: err });
+      throw err;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1326,12 +1392,13 @@ export class Solid {
    * the returned object is frozen.
    */
   measure(): MeasureInfo {
-    if (!this.#measureCache) {
-      this.#measureCache = deepFreeze(
+    const memo = this.#live();
+    if (!memo.measure) {
+      memo.measure = deepFreeze(
         JSON.parse(wrapWasmCall("measure", () => this._raw.measureJson())) as MeasureInfo,
       );
     }
-    return this.#measureCache;
+    return memo.measure;
   }
 
   /**
@@ -1344,12 +1411,13 @@ export class Solid {
    * ```
    */
   topology(): TopologyInfo {
-    if (!this.#topoCache) {
-      this.#topoCache = deepFreeze(
+    const memo = this.#live();
+    if (!memo.topology) {
+      memo.topology = deepFreeze(
         JSON.parse(wrapWasmCall("topology", () => this._raw.topologyJson())) as TopologyInfo,
       );
     }
-    return this.#topoCache;
+    return memo.topology;
   }
 
   /**
@@ -1357,10 +1425,11 @@ export class Solid {
    * on first use, then cached).
    */
   faceSurfaces(): FaceSurfaceIndex {
-    if (!this.#faceSurfaceCache) {
-      this.#faceSurfaceCache = new FaceSurfaceIndex(this.topology().faces, this.tessellate());
+    const memo = this.#live();
+    if (!memo.faceSurfaces) {
+      memo.faceSurfaces = new FaceSurfaceIndex(this.topology().faces, this.tessellate());
     }
-    return this.#faceSurfaceCache;
+    return memo.faceSurfaces;
   }
 
   /**
@@ -1381,9 +1450,18 @@ export class Solid {
     ) as "inside" | "outside" | "on_boundary";
   }
 
-  /** Runs `solidcore` geometry & topology health checks. */
+  /**
+   * Runs `solidcore` geometry & topology health checks. Computed once per level and shared with
+   * the body's copies (same geometry); the returned object is frozen.
+   */
   check(level: "basic" | "geometry" | "all" = "geometry"): CheckInfo {
-    return JSON.parse(wrapWasmCall("check", () => this._raw.checkJson(level))) as CheckInfo;
+    const memo = this.#live();
+    let info = memo.checks.get(level);
+    if (!info) {
+      info = deepFreeze(JSON.parse(wrapWasmCall("check", () => this._raw.checkJson(level))) as CheckInfo);
+      memo.checks.set(level, info);
+    }
+    return info;
   }
 
   /**

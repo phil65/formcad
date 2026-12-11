@@ -5,7 +5,7 @@
  * what they can (a lower bound on the real gap), so parts far apart cost no mesh distance and
  * no boolean.
  */
-import { minMeshSurfaceDistance, wallText } from "./analyze.js";
+import { intersectionVolume, surfaceDistance, wallText } from "./analyze.js";
 import { FormCadError, GeometryError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
 import type { RecipeCheck } from "./recipe.js";
@@ -69,12 +69,33 @@ interface Pair {
   overlapping: boolean;
 }
 
-/** What a check measured, as much as it needed. */
+/**
+ * The tessellations a build's checks share (`runChecks`): a body in several checks is meshed once.
+ * @internal
+ */
+export type CheckMeshes = Map<Solid, MeshData>;
+
+/** A body's default tessellation, kept in `meshes`. */
+function meshOf(meshes: CheckMeshes, s: Solid): MeshData {
+  let m = meshes.get(s);
+  if (!m) {
+    m = s.tessellate();
+    meshes.set(s, m);
+  }
+  return m;
+}
+
+/**
+ * What a check measured, as much as it needed. Intersections and mesh distances are remembered
+ * per pair of geometries (`intersectionVolume`, `surfaceDistance`): a rebuild re-measures only
+ * the pairs with a changed body.
+ */
 class Measure {
   readonly pairs: Pair[];
-  readonly #meshes = new Map<Solid, MeshData>();
+  readonly #meshes: CheckMeshes;
 
-  constructor(a: readonly Solid[], b: readonly Solid[]) {
+  constructor(a: readonly Solid[], b: readonly Solid[], meshes: CheckMeshes = new Map()) {
+    this.#meshes = meshes;
     this.pairs = a
       .flatMap((x) =>
         b.map((y) => {
@@ -91,18 +112,12 @@ class Measure {
     let sum = 0;
     for (const p of pairs) {
       if (!p.overlapping) continue;
-      let inter: Solid;
       try {
-        inter = p.a.intersect(p.b);
+        sum += intersectionVolume(p.a, p.b);
       } catch (err) {
         // Bodies that only meet (or whose boxes overlap, not they) share nothing
         if (err instanceof GeometryError && /empty solid/.test(err.message)) continue;
         throw err;
-      }
-      try {
-        sum += inter.measure().volume;
-      } finally {
-        inter.dispose();
       }
     }
     return sum > OVERLAP_TOL ? sum : 0;
@@ -116,19 +131,10 @@ class Measure {
     let best = Number.POSITIVE_INFINITY;
     for (const p of this.pairs) {
       if (p.box >= best) break;
-      const d = Math.max(p.box, minMeshSurfaceDistance(this.#mesh(p.a), this.#mesh(p.b)));
+      const d = Math.max(p.box, surfaceDistance(p.a, p.b, (s) => meshOf(this.#meshes, s)));
       best = Math.min(best, d);
     }
     return best;
-  }
-
-  #mesh(s: Solid): MeshData {
-    let m = this.#meshes.get(s);
-    if (!m) {
-      m = s.tessellate();
-      this.#meshes.set(s, m);
-    }
-    return m;
   }
 }
 
@@ -143,8 +149,9 @@ export function evaluateCheck(
   b: readonly Solid[],
   min?: number,
   max?: number,
+  meshes?: CheckMeshes,
 ): string | undefined {
-  const m = new Measure(a, b);
+  const m = new Measure(a, b, meshes);
   if (m.pairs.length === 0) return undefined;
   if (kind === "apart") {
     const v = m.overlap();
@@ -172,10 +179,10 @@ export function evaluateCheck(
  * The thinnest wall of a part (its bodies together) against `min`: what was found when it is
  * thinner (`thinnest wall 0.8 mm at [5, 0, 1] (F3), wanted >= 1.2`), otherwise `undefined`.
  */
-export function evaluateMinWall(bodies: readonly Solid[], min: number): string | undefined {
+export function evaluateMinWall(bodies: readonly Solid[], min: number, meshes: CheckMeshes = new Map()): string | undefined {
   let thinnest: { wall: WallThickness; body: Solid } | undefined;
   for (const body of bodies) {
-    const wall = wallThickness(body.tessellate());
+    const wall = wallThickness(meshOf(meshes, body));
     if (wall && (!thinnest || wall.thicknessMm < thinnest.wall.thicknessMm)) thinnest = { wall, body };
   }
   const wanted = `wanted ${rangeText(min, undefined)}`;

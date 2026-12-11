@@ -4,6 +4,19 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Faster builds, the same results. A body's copies (`clone`, `withName`, `withColor`) share what is known about its geometry: its measurement, topology, B-Rep check (`check()`, now computed once per level and frozen) and its intersection and clearance with another body. The recipe cache keeps a copy of every step's body, so a rebuild measures and checks only what changed. A `style` step no longer measures its body again (it used to cost as much as measuring the whole part), nor do the outputs named by their id.
+- `RecipeResult.summary` is made when first read (it lists every output's faces and edges): read it before `dispose()`. The MCP server, components and the param check's variants never read it.
+- `checkGeometry` only asks whether two outputs intersect: no clearance mesh distance for pairs that don't. Bodies taken from the cache keep their check, and pairs of them their answer, so a rebuild after a patch checks only the changed bodies and the pairs with them.
+- A build's `checks` mesh a body once for all of them; intersections and gaps between bodies from the cache are not measured again.
+- The param check's variants take the steps no changed param reaches from the model's cache (`checkParams` option `cache`; MCP `build_recipe` passes its cache), read through `RecipeCache.readThrough(cache)`: nothing is added to the cache, evicted or reordered.
+
+### Added
+
+- `RecipeCache.readThrough(base)`: a cache view that reads `base` and stores nothing.
+- `RecipeResult.timings` with `trace: true`: the time before the first step, of the steps, of the outputs and of the `checks`.
+
 ## [0.28.1] - 2026-12-11
 
 ### Changed

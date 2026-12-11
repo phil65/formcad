@@ -609,8 +609,48 @@ export function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number
   return Number.isFinite(bestSq) ? Math.sqrt(Math.max(0, bestSq)) : 0;
 }
 
+/**
+ * The volume `a` and `b` share, mm³: the measured volume of `a.intersect(b)` (its `GeometryError`
+ * thrown, as `intersect` throws it). Computed once per pair of geometries: copies of the two
+ * bodies (a rebuild taking them from the recipe cache) get it again without the kernel.
+ * @internal
+ */
+export function intersectionVolume(a: Solid, b: Solid): number {
+  return a._pair(b, "intersectionVolume", () => {
+    const inter = a.intersect(b);
+    try {
+      return inter.measure().volume;
+    } finally {
+      inter.dispose();
+    }
+  });
+}
+
+/**
+ * `minMeshSurfaceDistance` of the two bodies' default tessellations (`mesh`: where the caller
+ * keeps them), computed once per pair of geometries like `intersectionVolume`.
+ * @internal
+ */
+export function surfaceDistance(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = (s) => s.tessellate()): number {
+  return a._pair(b, "surfaceDistance", () => minMeshSurfaceDistance(mesh(a), mesh(b)));
+}
+
 /** How far past `maxOverhangDeg` a face may lean before it counts: a face at the limit prints. */
 const OVERHANG_TOLERANCE_DEG = 0.5;
+
+/**
+ * The volume two bodies with touching or overlapping boxes share, mm³, as `checkInterference`
+ * counts it: 0 below 1e-4 mm³ (contact noise) or when the kernel can't intersect them.
+ */
+function interferenceVolume(a: Solid, b: Solid): number {
+  try {
+    const vol = intersectionVolume(a, b);
+    return vol > 1e-4 ? vol : 0;
+  } catch (err) {
+    if (!(err instanceof GeometryError)) throw err;
+    return 0;
+  }
+}
 
 /**
  * Checks exact B-Rep interference (collision) and surface-to-surface clearance between two solids.
@@ -629,7 +669,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
   const bboxGapMm = Math.hypot(gx, gy, gz);
 
   if (bboxGapMm > 1e-6) {
-    const minClearanceMm = Math.max(bboxGapMm, minMeshSurfaceDistance(a.tessellate(), b.tessellate()));
+    const minClearanceMm = Math.max(bboxGapMm, surfaceDistance(a, b));
     return {
       a: nameA,
       b: nameB,
@@ -641,24 +681,8 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
     };
   }
 
-  let intersects = false;
-  let interferenceVolumeMm3 = 0;
-  try {
-    const inter = a.intersect(b);
-    try {
-      const vol = inter.measure().volume;
-      if (vol > 1e-4) {
-        intersects = true;
-        interferenceVolumeMm3 = vol;
-      }
-    } finally {
-      inter.dispose();
-    }
-  } catch (err) {
-    if (!(err instanceof GeometryError)) {
-      throw err;
-    }
-  }
+  const interferenceVolumeMm3 = interferenceVolume(a, b);
+  const intersects = interferenceVolumeMm3 > 0;
 
   if (intersects) {
     return {
@@ -672,7 +696,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
     };
   }
 
-  const minClearanceMm = minMeshSurfaceDistance(a.tessellate(), b.tessellate());
+  const minClearanceMm = surfaceDistance(a, b);
   const isClear = minClearanceMm >= 0.02;
   return {
     a: nameA,
@@ -718,9 +742,12 @@ export function checkGeometry(solids: readonly Solid[], options: { tree?: readon
       const b = solids[j].measure().bounds;
       // Only boxes that share volume can hold bodies that do: the rest costs nothing
       if (![0, 1, 2].every((k) => a.min[k] < b.max[k] && b.min[k] < a.max[k])) continue;
-      const r = checkInterference(solids[i], solids[j]);
-      if (r.intersects) {
-        warnings.push(`"${nameOf(i)}" and "${nameOf(j)}" intersect by ${r.interferenceVolumeMm3.toFixed(2)} mm³`);
+      // Only whether they intersect, not `checkInterference`'s clearance (a mesh distance for
+      // every pair that doesn't); remembered per pair of geometries, so a rebuild checks only
+      // the pairs with a changed body
+      const volume = interferenceVolume(solids[i], solids[j]);
+      if (volume > 0) {
+        warnings.push(`"${nameOf(i)}" and "${nameOf(j)}" intersect by ${volume.toFixed(2)} mm³`);
       }
     }
   }

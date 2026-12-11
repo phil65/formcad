@@ -7,12 +7,14 @@
  * without rebuilding by hand.
  */
 import type { OutputNode } from "./assembly.js";
+import { intersectionVolume } from "./analyze.js";
 import { FormCadError, GeometryError, ValidationError } from "./errors.js";
 import { expressionNames } from "./expr.js";
 import { focusOf, outlineRecipe, type RecipeOutline } from "./outline.js";
 import {
   type CadRecipe,
   type NumExpr,
+  RecipeCache,
   type RecipeStep,
   type RecipeWarning,
   resolveParams,
@@ -40,6 +42,13 @@ export interface ParamCheckOptions {
   paramOverrides?: Readonly<Record<string, number>>;
   /** Named STEP assets for `importStep` steps, as for `runRecipe`. */
   assets?: Readonly<Record<string, string>>;
+  /**
+   * The cache the base build used (`runRecipe`'s `cache`): each variant takes the steps no changed
+   * param reaches from it (their cache key is the same) and rebuilds only the rest. The variants
+   * read it through `RecipeCache.readThrough`: nothing is added to it, evicted or reordered.
+   * Without `base`, the base build here uses it as well.
+   */
+  cache?: RecipeCache;
   /**
    * The base build's outputs and warnings when the caller has built the recipe already (they
    * stay the caller's: nothing here disposes them). Without it the recipe is built here first.
@@ -278,17 +287,16 @@ function boxesOverlap(a: BoundsInfo, b: BoundsInfo): boolean {
   return [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-6 && b.min[i] < a.max[i] - 1e-6);
 }
 
-/** The volume two bodies share (0 when their boxes are apart or the kernel can't intersect them). */
+/**
+ * The volume two bodies share (0 when their boxes are apart or the kernel can't intersect them).
+ * Remembered per pair of geometries: the base build's pairs are intersected once for all
+ * variants, and a variant's bodies taken from the cache share the base's answers.
+ */
 function overlapVolume(a: Solid, b: Solid): number {
   if (!boxesOverlap(a.measure().bounds, b.measure().bounds)) return 0;
   try {
-    const inter = a.intersect(b);
-    try {
-      const v = inter.measure().volume;
-      return v > 1e-4 ? v : 0;
-    } finally {
-      inter.dispose();
-    }
+    const v = intersectionVolume(a, b);
+    return v > 1e-4 ? v : 0;
   } catch (err) {
     if (err instanceof GeometryError) return 0;
     throw err;
@@ -484,8 +492,8 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
  * there is a real one: a slider can get there.
  *
  * Returns `null` when there is nothing to vary. A variant that fails to build is an issue, not
- * an exception; unknown names in `values` are a `ValidationError`. The variants use no cache and
- * free every solid they make.
+ * an exception; unknown names in `values` are a `ValidationError`. With `cache`, the variants
+ * take the steps no changed param reaches from it, without changing it; they free every solid they make.
  */
 export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}): ParamCheckResult | null {
   const paramOverrides = options.paramOverrides ?? {};
@@ -518,7 +526,7 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
 
   const ownBase = options.base
     ? undefined
-    : runRecipe(recipe, { paramOverrides, assets: options.assets });
+    : runRecipe(recipe, { paramOverrides, assets: options.assets, cache: options.cache });
   try {
     const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
     const reach = reachOf(recipe, base);
@@ -535,7 +543,7 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
       }
       const t0 = performance.now();
       const reached = reach ? (index: number) => reach(index, Object.keys(values)) : () => true;
-      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets, reached).map((issue) => ({
+      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets, reached, options.cache).map((issue) => ({
         ...issue,
         variant: name,
       }));
@@ -623,10 +631,13 @@ function checkVariant(
   paramOverrides: Record<string, number>,
   assets: ParamCheckOptions["assets"],
   reached: (baseIndex: number) => boolean,
+  cache: RecipeCache | undefined,
 ): Omit<ParamCheckIssue, "variant">[] {
   let res: ReturnType<typeof runRecipe>;
   try {
-    res = runRecipe(recipe, { paramOverrides, assets, validate: false });
+    // The steps no changed param reaches have the base build's cache keys: taken from its cache,
+    // which the variant leaves as it was
+    res = runRecipe(recipe, { paramOverrides, assets, validate: false, ...(cache ? { cache: RecipeCache.readThrough(cache) } : {}) });
   } catch (err) {
     return [{ kind: "error", message: `the build fails: ${oneLineError(err)}` }];
   }

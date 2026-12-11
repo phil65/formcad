@@ -44,7 +44,7 @@ import { OP_CATALOG, OP_NAMES } from "./ops.js";
 import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
-import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
+import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
   describeRepeat,
@@ -526,10 +526,20 @@ export interface RecipeResult {
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
   stepTrace?: StepTraceEntry[];
+  /**
+   * Where a traced build's time went (`trace: true`), ms, for what the step trace's `durationMs`
+   * don't cover. `validateMs`: before the first step (validation, params); `stepsMs`: all steps,
+   * their measuring for the trace included; `outputsMs`: naming the outputs and making the tree;
+   * `checksMs`: the recipe's `checks`. The summary is not in it: it is made when read.
+   */
+  timings?: { validateMs: number; stepsMs: number; outputsMs: number; checksMs: number };
   /** The steps this build left out (`when`, `repeat`), in step order. */
   skipped: SkippedStep[];
-  /** The scene summary, with the warnings at the end. */
-  summary: string;
+  /**
+   * The scene summary, with the warnings at the end. Made when first read (it lists every
+   * output's faces and edges, which costs a measurement of each): read it before `dispose()`.
+   */
+  readonly summary: string;
   cacheStats: RecipeCacheStats;
   /** Frees every solid of the result (not those in the `RecipeCache`). */
   dispose(): void;
@@ -547,6 +557,8 @@ export class RecipeCache {
   readonly #warnings = new Map<string, string[]>();
   readonly #holes = new Map<string, TraceHole[]>();
   readonly #maxEntries: number;
+  /** For a read-through view (`readThrough`): the cache it reads; it stores nothing itself. */
+  #base: RecipeCache | undefined;
 
   /**
    * A cache holding at most `maxEntries` step bodies (at least 4), least recently used evicted
@@ -557,6 +569,23 @@ export class RecipeCache {
     PART_CACHES.set(this, new PartCache(this.#maxEntries));
   }
 
+  /**
+   * A view of `base` for builds that must not change it (the param check's variants): a build
+   * with the view takes every step whose key is unchanged from `base`, and stores nothing. No
+   * entry of `base` is added, evicted or moved in its LRU order; disposing the view leaves
+   * `base` alone. The result is the same as a build without a cache.
+   */
+  static readThrough(base: RecipeCache): RecipeCache {
+    const view = new RecipeCache(4);
+    view.#base = base.#base ?? base;
+    return view;
+  }
+
+  /** @internal The cache a read-through view reads (`undefined` for a cache of its own). */
+  get _base(): RecipeCache | undefined {
+    return this.#base;
+  }
+
   /** Number of cached step bodies. */
   get size(): number {
     return this.#entries.size;
@@ -564,6 +593,7 @@ export class RecipeCache {
 
   /** The cached body for a step key (used by `runRecipe`). */
   get(key: string): Solid | undefined {
+    if (this.#base) return this.#base.#peek(key);
     const val = this.#entries.get(key);
     if (!val) return undefined;
     if (val.isDisposed) {
@@ -576,18 +606,33 @@ export class RecipeCache {
     return val;
   }
 
+  /** The body for a step key without touching the LRU order (what a read-through view reads). */
+  #peek(key: string): Solid | undefined {
+    const val = this.#entries.get(key);
+    return val && !val.isDisposed ? val : undefined;
+  }
+
   /** The warnings the step had when it was built (a cache hit reports them again). */
   warningsFor(key: string): string[] {
+    if (this.#base) return this.#base.warningsFor(key);
     return this.#warnings.get(key) ?? [];
   }
 
   /** The holes the step drilled when it was built (for the step trace of a cache hit). */
   holesFor(key: string): TraceHole[] | undefined {
+    if (this.#base) return this.#base.holesFor(key);
     return this.#holes.get(key);
   }
 
-  /** Stores a step body (the cache takes ownership) with the warnings it had and the holes it drilled. */
+  /**
+   * Stores a step body (the cache takes ownership) with the warnings it had and the holes it
+   * drilled. A read-through view stores nothing: it disposes `solid`.
+   */
   set(key: string, solid: Solid, warnings: readonly string[] = [], holes?: readonly TraceHole[]): void {
+    if (this.#base) {
+      solid.dispose();
+      return;
+    }
     if (warnings.length > 0) this.#warnings.set(key, [...warnings]);
     else this.#warnings.delete(key);
     if (holes && holes.length > 0) this.#holes.set(key, [...holes]);
@@ -649,6 +694,13 @@ class PartCache {
 
   constructor(max: number) {
     this.#max = max;
+  }
+
+  /** The part for `key` without touching the LRU order (for a read-through view). */
+  peek(key: string): BuiltPart | undefined {
+    const part = this.#entries.get(key);
+    if (!part || part.children.some((c) => asmSolids(c).some((s) => s.isDisposed))) return undefined;
+    return part;
   }
 
   get(key: string): BuiltPart | undefined {
@@ -1043,6 +1095,8 @@ function runChecks(
   isAbsent: (id: string) => boolean,
 ): RecipeWarning[] {
   const out: RecipeWarning[] = [];
+  // A body in several checks is meshed once
+  const meshes: CheckMeshes = new Map();
   (checks ?? []).forEach((check, i) => {
     const { kind, sides } = checkSides(check);
     // A part switched off by `when` has nothing to measure: the check doesn't apply
@@ -1054,8 +1108,8 @@ function runChecks(
     try {
       found =
         kind === "minWall"
-          ? evaluateMinWall(bodiesOf(sides[0]), min ?? 0)
-          : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max);
+          ? evaluateMinWall(bodiesOf(sides[0]), min ?? 0, meshes)
+          : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max, meshes);
     } catch (err) {
       // A trap leaves the engine unusable: that one stays an error
       if (!(err instanceof GeometryError)) throw err;
@@ -1098,6 +1152,7 @@ function* evaluateRecipe(
   recipe: CadRecipe,
   opts: RunRecipeOptions,
 ): Generator<string, RecipeResult, undefined> {
+  const startedAt = opts.trace ? now() : 0;
   if (!recipe || typeof recipe !== "object") {
     throw new ValidationError("Recipe must be an object", { op: "runRecipe" });
   }
@@ -1115,6 +1170,9 @@ function* evaluateRecipe(
   }
   const paramOverrides = opts.paramOverrides ?? {};
   const cache = opts.cache;
+  /** Whether built steps go into `cache`: not into a read-through view (`RecipeCache.readThrough`). */
+  const storing = cache !== undefined && cache._base === undefined;
+  const partCache = cache ? PART_CACHES.get(cache._base ?? cache) : undefined;
 
   const params = resolveParams(recipe.params ?? {}, paramOverrides);
   const cutterOnly = cutterOnlySteps(
@@ -1463,7 +1521,7 @@ function* evaluateRecipe(
         if (cache) cacheStats.misses++;
         const from = stepWarnings.length;
         solid = buildCopy(step, i, n);
-        cache?.set(copyKey, solid.clone(), stepWarnings.slice(from));
+        if (storing) cache?.set(copyKey, solid.clone(), stepWarnings.slice(from));
       }
       own(solid);
       children.push({
@@ -1490,7 +1548,7 @@ function* evaluateRecipe(
     const resolved = resolveParams(component.params ?? {}, set);
     const key = useKey(component, resolved, opts.assets);
     const definition = `use:${step.component}#${key.slice(0, 12)}`;
-    const cached = cache ? PART_CACHES.get(cache)?.get(key) : undefined;
+    const cached = storing ? partCache?.get(key) : partCache?.peek(key);
     const known = cached ?? builtParts.get(key);
     let part: BuiltPart;
     if (known) {
@@ -1526,8 +1584,8 @@ function* evaluateRecipe(
         inner.dispose();
       }
       builtParts.set(key, part);
-      if (cache) {
-        PART_CACHES.get(cache)?.set(key, { children: part.children.map((c) => cloneAsm(c, () => {})), warnings: part.warnings });
+      if (storing) {
+        partCache?.set(key, { children: part.children.map((c) => cloneAsm(c, () => {})), warnings: part.warnings });
       }
     }
     const group: AsmGroup = {
@@ -1542,6 +1600,7 @@ function* evaluateRecipe(
     return { group, key, cached: cached !== undefined, warnings: part.warnings.map((w) => useWarning(step, w)) };
   }
 
+  const validatedAt = opts.trace ? now() : 0;
   try {
     for (const step of recipe.steps) {
       yield step.id;
@@ -1633,8 +1692,8 @@ function* evaluateRecipe(
         if (n === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
-        if (cache) {
-          cache.set(cacheKey, result.clone(), stepWarnings, stepHoles);
+        if (storing) {
+          cache?.set(cacheKey, result.clone(), stepWarnings, stepHoles);
         }
         solids[step.id] = result;
         const built = result;
@@ -1662,6 +1721,7 @@ function* evaluateRecipe(
       }
     }
 
+    const stepsDoneAt = opts.trace ? now() : 0;
     const requested =
       recipe.outputs && recipe.outputs.length > 0
         ? recipe.outputs
@@ -1694,6 +1754,7 @@ function* evaluateRecipe(
       const [node] = publishAsm([g], bodies);
       groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
     }
+    const outputsDoneAt = opts.trace ? now() : 0;
     warnings.push(
       ...runChecks(recipe.checks, params, (id) => {
         if (isGroup(id)) return asmSolids(groups[id]);
@@ -1702,12 +1763,22 @@ function* evaluateRecipe(
         throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
       }, isAbsent),
     );
-    const scene = summarizeScene(outputs, { tree });
-    const summary = [scene, formatWarnings(warnings)].filter(Boolean).join("\n\n");
+    const timings = opts.trace
+      ? {
+          validateMs: validatedAt - startedAt,
+          stepsMs: stepsDoneAt - validatedAt,
+          outputsMs: outputsDoneAt - stepsDoneAt,
+          checksMs: now() - outputsDoneAt,
+        }
+      : undefined;
 
     const dispose = () => {
       for (const s of owned) s.dispose();
     };
+    // The scene part is made when read: most callers (the MCP server, components, the param
+    // check's variants) never do. The warnings as they are now (cheap)
+    const warningText = formatWarnings(warnings);
+    let summary: string | undefined;
 
     return {
       params,
@@ -1717,8 +1788,12 @@ function* evaluateRecipe(
       tree,
       warnings,
       ...(trace ? { stepTrace: trace } : {}),
+      ...(timings ? { timings } : {}),
       skipped,
-      summary,
+      get summary(): string {
+        summary ??= [summarizeScene(outputs, { tree }), warningText].filter(Boolean).join("\n\n");
+        return summary;
+      },
       cacheStats,
       dispose,
       [Symbol.dispose]: dispose,

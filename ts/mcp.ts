@@ -1255,8 +1255,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 paramOverrides,
                 assets: stepAssets,
                 base: res,
-                // A cached build says little about a fresh one (the variants use no cache): the
-                // model's last fresh build does
+                // The variants take the steps no changed param reaches from the cache (read
+                // through: it stays as this build left it) and rebuild the rest
+                cache,
+                // A cached build says little about a variant (it rebuilds every step a changed
+                // param reaches): the model's last fresh build is the safe estimate
                 estimateMs: res.cacheStats.hits > 0 ? freshBuildMs.get(modelId) : buildMs,
               },
               paramCheckBudgetMs,

@@ -42,22 +42,16 @@ export const style = defineOp<StyleStep>({
   noRepeat: "styling twice changes nothing",
   namesBody: (step) => step.name !== undefined,
   build(step, { input }) {
-    let cur = input(step.target).clone();
+    // `withName` and `withColor` copy the body (sharing its measurement and topology): no copy
+    // of its own first, one kernel copy per change
+    const target = input(step.target);
+    if (step.name === undefined && step.color === undefined) return target.clone();
+    const named = step.name !== undefined ? target.withName(step.name) : undefined;
+    if (step.color === undefined) return named as NonNullable<typeof named>;
     try {
-      if (step.name !== undefined) {
-        const next = cur.withName(step.name);
-        cur.dispose();
-        cur = next;
-      }
-      if (step.color !== undefined) {
-        const next = cur.withColor(step.color);
-        cur.dispose();
-        cur = next;
-      }
-      return cur;
-    } catch (err) {
-      cur.dispose();
-      throw err;
+      return (named ?? target).withColor(step.color);
+    } finally {
+      named?.dispose();
     }
   },
 });

@@ -376,10 +376,11 @@ const MCP_TOOLS = [
         paramCheck: {
           oneOf: [
             { type: "boolean" },
+            { type: "string", enum: ["full"] },
             { type: "object", additionalProperties: { type: "number" } },
           ],
           description:
-            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params, with a time budget of 10 s for the variant builds: a variant that would run past it is listed as skipped, the build always comes back; `false` turns it off; `{ \"<param>\": value }` checks those values instead (no budget).",
+            "Builds the recipe again at the ranges' ends (`paramMeta` `min` and `max`, one build each) and with the params without a range +20 % (angles and counts kept), and reports what breaks there: the build fails, an `expect` with param expressions or a check between parts (`checks`) no longer holds, outputs that now overlap, outputs that no longer line up or stay put while the rest changed (a plain number where an expression belongs). One line when all is well. Default on for recipes with numeric params, with a time budget of 10 s for the variant builds, so a build stays fast: a variant that would run past it is not built and listed as not checked. `\"full\"` builds every variant without a time limit (for a slow model: once the design stands); `false` turns it off; `{ \"<param>\": value }` checks those values instead (no time limit).",
         },
         preview: {
           ...PREVIEW_OPTIONS_SCHEMA,
@@ -854,9 +855,9 @@ function runParamCheck(
       : undefined;
   if (!values && !hasNumericParams(recipe)) return undefined;
   try {
-    // The default check has a time budget (the build must come back before a host's timeout);
-    // values the agent asks for are checked whatever they take
-    const result = checkParams(recipe, { ...opts, values, ...(values ? {} : { budgetMs }) });
+    // The default check has a time budget (a build stays fast); "full" and values the agent asks
+    // for are checked whatever they take
+    const result = checkParams(recipe, { ...opts, values, ...(values || option === "full" ? {} : { budgetMs }) });
     return result ? { text: result.summary, issues: result.issues.length } : undefined;
   } catch (err) {
     return { text: `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`, issues: 0 };

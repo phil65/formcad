@@ -73,8 +73,21 @@ describe("param check time budget", () => {
     const result = checkParams(recipe, { budgetMs: 100, estimateMs: 500 });
     expect(result?.variants).toEqual([]);
     expect(result?.skipped.map((v) => v.name)).toEqual(["at min", "at max"]);
-    expect(result?.summary).toContain("not run");
-    expect(result?.summary).toContain("skipped (over the param check's time budget of 0.1 s): at min, at max");
+    expect(result?.summary).toContain("Param check: not run (");
+    expect(result?.summary).toContain('not checked: at min, at max. Check them once the design stands: `paramCheck: "full"`');
+  });
+
+  test('MCP paramCheck "full" runs every variant past the budget', async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    const handler = createMcpHandler({ paramCheckBudgetMs: 1 });
+    const text = async (paramCheck: unknown) => {
+      const res = await handler.callTool("build_recipe", { recipe, paramCheck });
+      return res.content.map((c) => ("text" in c ? c.text : "")).join("\n");
+    };
+    expect(await text(true)).toContain("not checked: at min, at max");
+    const full = await text("full");
+    expect(full).toContain("Param check (at min, at max): ok");
+    expect(full).not.toContain("not checked");
   });
 
   test("within the budget everything runs, nothing is skipped", () => {

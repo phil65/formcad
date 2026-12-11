@@ -421,15 +421,18 @@ const shapeOf = (s: Solid): OutputShape => {
   return { name: s.name, bounds: m.bounds, volume: m.volume };
 };
 
-function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: number): string {
+function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: number, buildMs = 0): string {
   const keptNote = result.kept.length > 0 ? `; kept ${result.kept.join(", ")}` : "";
   const names = result.variants.map((v) => v.name).join(", ");
+  const seconds = (ms: number) => `${fmt(Math.max(1, Math.round(ms / 1000)))} s`;
+  const fullMs = buildMs * (result.variants.length + result.skipped.length);
   const skippedLine =
     result.skipped.length > 0
-      ? `  skipped (over the param check's time budget of ${fmt((budgetMs ?? 0) / 1000)} s): ${result.skipped.map((v) => v.name).join(", ")}; \`paramCheck: { "<param>": value }\` checks one variant`
+      ? `  not checked: ${result.skipped.map((v) => v.name).join(", ")}. Check them once the design stands: \`paramCheck: "full"\` builds every variant without a time limit${buildMs > 0 ? ` (about ${seconds(fullMs)})` : ""}; \`paramCheck: { "<param>": value }\` checks one`
       : undefined;
   if (result.variants.length === 0) {
-    return [`Param check: not run, one build takes longer than its time budget`, ...(skippedLine ? [skippedLine] : [])].join("\n");
+    const took = buildMs > 0 ? `one build takes about ${seconds(buildMs)}, ` : "";
+    return [`Param check: not run (${took}over its time budget of ${seconds(budgetMs ?? 0)} in a build)`, ...(skippedLine ? [skippedLine] : [])].join("\n");
   }
   if (result.issues.length === 0) {
     return [`Param check (${names}${keptNote}): ok`, ...(skippedLine ? [skippedLine] : [])].join("\n");
@@ -540,7 +543,7 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
       variants.push({ name, values, issues });
     }
     const result = { variants, kept, issues: variants.flatMap((v) => v.issues), skipped };
-    return { ...result, summary: formatSummary(result, options.budgetMs) };
+    return { ...result, summary: formatSummary(result, options.budgetMs, longest) };
   } finally {
     ownBase?.dispose();
   }

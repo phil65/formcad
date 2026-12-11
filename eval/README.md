@@ -76,7 +76,7 @@ The grader (no LLM, `inventProfile` and `invent.grade` in `tasks.ts`) checks the
 | at least 2 `checks`; none missed | gate |
 | no other build warning (`step`, `params`) | gate |
 | at least 4 params with a range at least 20 % of the value wide (a 0/1 toggle counts) | gate |
-| the param check (`checkParams`, every variant: at min, at max, other params +20 %) has no issue in each variant | gate |
+| the param check (`checkParams`, every variant: at min, at max, other params +20 %) has no issue in each variant; an `unchanged` issue is left out when the outline proves that no param the variant changed reaches that body (a formcad false positive, see the 0.27 runs) | gate |
 | at least 20 steps, 10 distinct ops, 5 op families (`formcad/ops`) | breadth |
 | at least 2 of components (`use`), `attach`, `group`, `when`, `repeat` | breadth |
 
@@ -173,6 +173,11 @@ time) across runs only where the difference is clear.
 | --- | --- | --- |
 | `haiku-suite2-dev` | 0.10.1 (39b847f) + suite 2 | The one test run of the multi-turn runner: bracket-edit only, before its turn 2 asked for the rounded gusset edges (151/151 then; 155/167 regraded, as it was never asked) |
 | `haiku-suite2` | 0.10.1 (39b847f) + suite 2 | Haiku on the five tasks |
+| `haiku-invent-1` | 0.27.0 + `invent` | Haiku, `invent` only, before the debrief turn existed |
+| `haiku-0.27` | 0.27.0 + `invent`, debrief | Haiku on the five tasks and `invent` |
+| `haiku-invent-2`, `-3` | 0.27.0 + `invent`, debrief | Haiku, `invent` again (`-3` with the server time per call, `ms`) |
+| `sonnet-0.27` | 0.27.0 + `invent`, debrief | Sonnet on case-edit, trolley and `invent` |
+| `sonnet-invent-2` | 0.27.0 + `invent`, debrief | Sonnet, `invent` again |
 
 ### Haiku on suite 2 (`haiku-suite2`)
 
@@ -219,6 +224,259 @@ Open: to separate runs, the next tasks need what Haiku has not yet had to do: lo
 sessions (five or more turns, where an early shortcut has to be undone later), requests that
 change an earlier feature's meaning rather than add one, edits on imported STEP bodies, and
 several runs per task (pass rates instead of n = 1).
+
+### Suite 2 and `invent` on formcad 0.27 (`haiku-0.27`, `haiku-invent-*`, `sonnet-0.27`, `sonnet-invent-2`)
+
+Since `haiku-suite2` (0.10.1) formcad got, among others: the param check over `paramMeta` ranges
+with a 10 s time budget, groups and assemblies, components (`use`), anchors (`attach`), `checks`
+between parts (clearance, touching, apart, minWall), `when` / `repeat` with comparisons and
+`if()`, the trace diff after a patch, `inspect_model` (faces and edges with ready selectors, wall
+thickness, printability on request), `translate.offset` (was `by`), builds that check only the
+geometry (`Geometry: ok`), exploded views and `paramsSchema`. The suite-2 references, migrated
+to `offset` before, pass unchanged on 0.27 (`check-reference.ts`: every task, start recipes
+built and failing, suite 1 too); no grader needed a change for the API. All runs below have the
+debrief turn except `haiku-invent-1` (recorded before it existed); `invent` numbers are graded
+with the final grader (`haiku-invent-2` was 12/16 when recorded, `haiku-invent-3` 12/16; 13/16
+and 14/16 regraded: provable `unchanged` false positives, see the friction log). `haiku-invent-3`
+ran while `sonnet-invent-2` was running (the only overlap); all other runs ran alone.
+
+#### Suite 2, Haiku: `haiku-suite2` (0.10.1) → `haiku-0.27`
+
+| Task | Checks | Builds (failed) | Tokens | Time | Checks 0.10.1 | Builds 0.10.1 | Tokens 0.10.1 | Time 0.10.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| case-edit | 235/235 | 6 (0) | 403,426 | 132 s | 235/235 | 9 (2) | 566,133 | 155 s |
+| bracket-edit | 167/167 | 3 (0) | 277,125 | 99 s | 167/167 | 5 (1) | 359,336 | 91 s |
+| pin-lid-edit | 193/193 | 3 (0) | 197,601 | 34 s | 193/193 | 3 (0) | 250,142 | 47 s |
+| trolley | 177/177 | 1 (0) | 98,207 | 74 s | 177/177 | 2 (0) | 181,732 | 121 s |
+| sliding-lid | 128/128 | 1 (0) | 85,417 | 51 s | 128/128 | 1 (0) | 72,784 | 39 s |
+| **total** | **5/5, 900/900** | **14 (0)** | **1,061,776** | **390 s** | 5/5, 900/900 | 20 (3) | 1,430,127 | 452 s |
+
+Still 5/5 at n = 1, with fewer builds and no failed one. The param check did the work in
+case-edit again: at +20 % the boss-foot fillet selector `atZ: 2` matched no edge and the notch and
+lip cutters at plain coordinates removed nothing; each was fixed in the next build. In
+bracket-edit the gusset went in with plain corner points (`[5, 5]`, `[30, 5]`, `[5, 30]`) and a
+plain `expect`, and the param check said ok (as in 0.10.1: at +20 % the gusset only sinks into
+the thicker walls); turn 3 made Haiku rewrite it with expressions. The trace diff after a patch
+(`Changed by this patch`) is in 9 of the 12 logged edit builds (the log cuts a reply at 6000
+characters); no agent named it as the reason for a fix. Groups: only pin-lid-edit (kept the start
+model's); no components in any suite task.
+
+#### Suite 2, Sonnet (`sonnet-0.27`: case-edit and trolley)
+
+| Task | Checks | Builds (failed) | Tool calls | Tokens | Time |
+| --- | --- | --- | --- | --- | --- |
+| case-edit | 235/235 | 6 (1) | 6 | 239,514 | 131 s |
+| trolley | 177/177 | 1 (0) | 3 | 96,539 | 58 s |
+
+Sonnet read no manual in case-edit (it guessed `slot`, `box.origin` and an `and` selector, all
+right); its one failed build was the `roundedRect` with the radius half the short side, as Haiku's
+in 0.10.1 (the hint names `slot`). In turn 2 its first lip cutter cut only part of the lip (the
+trace: `lipNotched removes 25.2 mm³`, 47.3 after the fix) with no warning; Sonnet caught it by
+comparing the removed volume with its own estimate. The trolley went in one build with every
+Y-axis part extruded on a custom plane (no `cylinder` + `rotate`), no groups, no components.
+
+#### `invent`
+
+| Run | Model | Design (parts) | Checks | Builds (failed) | Tool errors | Tool calls | Tokens | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `haiku-invent-1` | Haiku | bayonet cap with a radial plunger pin (3) | 15/16 | 3 (0) | 1 read_manual | 15 | 708,965 | 265 s |
+| `haiku-0.27` | Haiku | cable-reel dispenser: base with post and ribs, revolved spool, retainer cap (3) | 14/16 | 3 (0) | 2 read_manual | 10 | 390,961 | 171 s |
+| `haiku-invent-2` | Haiku | hinged box: base with knuckles, lid group (plate, lip), hinge pin (4 bodies) | 13/16 | 18 (0) | - | 24 | 2,241,490 | 748 s |
+| `sonnet-0.27` | Sonnet | twist-top dispenser jar: jar and cap with `screwSweep` threads, metering disc, knob, M3 screw (5) | 14/16 | 17 (1) | 1 build_recipe | 23 | 1,832,351 | 1144 s |
+| `haiku-invent-3` | Haiku | crank-and-slider dial: base with a 608 bearing seat and rails, bearing (`part`), slotted slider, dial with shaft and crank pin (4, one group) | 14/16 | 7 (3) | 3 build_recipe, 1 read_manual | 12 | 888,067 | 343 s |
+| `sonnet-invent-2` | Sonnet | pill dispenser: base cup with a `screwSweep` thread and centre post, dial with N pill pockets and hex stem, screw-on lid with knurl and engraved "RX", fluted knob (4) | **15/16** | 18 (0) | 1 read_manual | 23 | 1,705,301 | 1497 s |
+
+Breadth profile of the final recipes:
+
+| Run | Steps | Ops | Families | Expects | Checks (kinds) | Ranged params | Structure features |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `haiku-invent-1` | 31 | 12 | 7 | 4 | 5 (clearance, apart, minWall) | 5 | none |
+| `haiku-0.27` | 17 | 12 | 8 | 4 | 6 (clearance, minWall) | 7 | none |
+| `haiku-invent-2` | 44 | 10 | 8 | 3 | 8 (clearance, touching, minWall) | 11 | group |
+| `sonnet-0.27` | 51 | 12 | 8 | 4 | 10 (touching, clearance, apart, minWall) | 9 | components (1, a flute cutter) |
+| `haiku-invent-3` | 29 | 11 | 8 | 4 | 7 (touching, clearance, minWall) | 6 | group |
+| `sonnet-invent-2` | 49 | 11 | 9 | 7 | 11 (touching, clearance, minWall) | 12 | components (2: pill pocket, flute) |
+
+**0/6 pass.** No run reached two of the five structure features (components, attach, group,
+when, repeat): the one check every run missed, and the only one `sonnet-invent-2` and
+`haiku-invent-1` missed. `haiku-0.27` also stayed under 20 steps. Every run built, had
+`Geometry: ok`, at least three parts, its own `expect`s and `checks` holding at the given values
+and at least four real ranges. Where the param check failed it was over the whole range, with a
+real cause twice: `sonnet-0.27`'s knob and screw overlap by 1.52 mm³ at "other params +20 %" (the
+agent never saw it: the param check was skipped or off in all 16 of its builds), and
+`haiku-invent-3`'s `shaftD` (left without a range) grows from 8 to 9.6 mm in the +20 % variant,
+inside a 608 bearing's 8 mm bore (`touching` check and overlap 154.82 mm³): the bore of a bought
+bearing is no parameter. `haiku-invent-2` failed on a coincidental alignment and a clearance the
+kernel could not measure (see the friction log). `sonnet-invent-2` (a four-part pill dispenser
+with threads, two components, eleven checks, twelve ranges) holds over every variant of the
+grader's param check, which no build of its own had run.
+
+**Which new features the agents used.** All `invent` runs wrote `expect`, `checks` and
+`paramMeta` (the prompt names `paramMeta` and asks for both others in words; every agent asked
+for the `check` / `checkPair` sections among its first manual reads). `minWall` checks were in
+every design and found real defects twice (a countersink thinning a 4 mm plate to 1.94 mm in
+`haiku-0.27`; a 0.6 mm spigot ring and flute fins in `sonnet-0.27`). `inspect_model` `thickness`
+was used to look at a `minWall` miss (`haiku-invent-2`, `sonnet-0.27`), `printability` once (`haiku-invent-1`), faces and
+edges with `near` in the edit tasks. Explicit `paramCheck: { ... }` values were the agents' answer
+to the time budget (`haiku-invent-2`: 13 builds with them); Sonnet built the range corners with
+`paramOverrides` and `paramCheck: false` instead. Groups in two Haiku designs (`haiku-invent-2`,
+`-3`), components in both Sonnet designs (cutters: flutes, pill pockets), a standard `part` in two
+Haiku designs (a 608 bearing in `haiku-invent-3`), `screwSweep` threads in both Sonnet designs.
+**Not used at all: `attach`/anchors, `when`, `repeat`**, although five of six `invent` agents read
+`placement.md` (components, anchors) or `recipes.md` (`when`/`repeat`) whole, `sonnet-invent-2`
+read the `anchor` and `attach` sections and asked for a `when` section. `CAD_AGENT_GUIDE` (the
+system prompt) mentions groups and components, not `checks`, `paramMeta`, anchors, `when` or
+`repeat`.
+
+**Effort.** `invent` costs Haiku 3 to 7 builds when its first design holds and 18 when it chases
+param check noise (`haiku-invent-2`); Sonnet builds bigger designs (about 50 steps with threads)
+in 17 to 18 builds, 1.7 to 1.8M tokens and 19 to 25 minutes, most of it hand-run range corners.
+
+#### Friction log (from the tool calls; ranked by cost to the agents)
+
+1. **The param check's 10 s budget turns it off for `invent`-sized designs** (by design, but it
+   removes the safety net exactly where it is needed). On this shared machine the designs build
+   slowly (`haiku-invent-3`, the run that logs server time: 35.2 s for the 29-step first build with
+   its preview, 7.5 to 19.6 s later; the reference, 28 steps, took 23 s for one build here), so
+   `build_recipe` answered `Param check: not run, one build takes longer than its time budget`
+   for most `invent` builds (`haiku-0.27` #8, every default param check of `sonnet-0.27` and
+   `sonnet-invent-2`) or ran "at min" only (`haiku-invent-2`, `haiku-invent-3`). The agents then
+   ran the corners by hand (`paramCheck: {...}` or `paramOverrides`) and none ran "other params
+   +20 %": the knob/screw overlap in `sonnet-0.27` and the shaft in `haiku-invent-3` are what that hid.
+   The skip line does say how to run one variant.
+2. **`compare_variants` ignores the recipe's `expect` and `checks`** (bug). It reports the old FDM
+   printability analysis per variant (`printable: false`, overhang warnings), not
+   `RecipeResult.warnings`. Repro: a box `base` and a cylinder `post` at `origin [20, 15, "5 +
+   gap"]` with `checks: [{ touching: [post, base] }]` and `expect.min [16, 11, 5]`;
+   `compare_variants` with `{ gap: 1 }` and `{ gap: 0 }` gives `printable: true, warnings: []` for
+   both, although at `gap 1` the touching check and the `expect` miss. `haiku-invent-1` used it to
+   "check five corners" and reported "none failed a check" (true here by luck: its final recipe
+   holds at those values). It also still runs the printability analysis that 0.26 took out of
+   `build_recipe`.
+3. **`patches` can't change `checks`, `paramMeta` or `components`** (gap). The patch kinds are
+   `setParams`, `upsertStep`, `removeStep`, `setOutputs`, `setName`. Every check or range edit
+   resent the whole recipe (`haiku-invent-1`, `haiku-invent-2`: "Replaced the stored model ...";
+   `sonnet-0.27` three times for ~50 steps), and `sonnet-0.27` #9 failed with `Unknown component
+   "flute"; the recipe defines no components` when it added a `use` by patch.
+4. **The param check's `unchanged` and `relation` heuristics give false positives** (bug). (a)
+   `unchanged` flags every output a changed param doesn't reach: with `paramCheck: { lipD: 3 }`
+   `haiku-invent-2` got `"Base": unchanged when params change: check for a plain number` for Base,
+   Lid plate and Hinge pin; in the default "other params +20 %" variant the same happens to a part
+   that follows only ranged params (its hinge pin). Repro: two boxes, `one` sized by `a`, `two` by
+   `b`; `checkParams(recipe, { values: { a: 12 } })` reports `"two": unchanged`. The `invent` grader
+   now leaves such an issue out when the outline proves that no changed param reaches the body
+   (its step or a group step moving it); that also covers `haiku-invent-3`'s 608 bearing, a
+   standard part that follows no param, flagged at min and at max. (b)
+   `relation` flags coincidences: `"Lid plate" z centre and "Hinge pin" z max were equal (31.5)` at
+   the defaults (`H - kr + H + lt = 2 (H + pr)` by chance), different at the ends; `haiku-invent-2`
+   saw it in 8 builds and could not find the plain number it asks for, because there is none.
+5. **A clearance check the kernel can't measure** (kernel limitation, surfaced): `haiku-invent-2`'s
+   final recipe with `paramOverrides { L: 120 }`: `check clearance "lipStyled"/"base" (lip fit):
+   could not be measured: [GEOMETRY_ERROR] intersect: not supported yet: SmFace handle of a
+   surface's face` (a rounded-rectangle lip ring notched by a cylinder, inside a shelled rounded box
+   with hinge knuckles). The same message as the 0.10.1 diff bug; here it is a check that can't be
+   kept, so the design "fails" its range for a kernel reason. In `sonnet-0.27`'s case-edit,
+   `diff: true` still can't compare the case (`"Case": could not compare (the kernel's booleans
+   failed on this part)`): the 0.11 fix made it graceful, the diff of the part that changed is
+   still empty.
+6. **`read_manual` section names agents guess don't exist** (doc gap): `outputs` (three times),
+   `expect` (the section is `stepExpect`), `when` (it lives in `recipes.md`). The error lists the
+   sections but no did-you-mean to `stepExpect` or to the `recipes.md` headings, and no agent used
+   `find`. `get_recipe_schema` returns 152,318 characters (`haiku-invent-1` called it once and
+   called it "too big to use").
+7. **`part` refuses the common step fields `expect`, `when` and `repeat`** (bug). `haiku-invent-3`
+   #6: `$.steps[23].expect: \`expect\` is not used by part kind "bearing" (it reads: designation,
+   mode, clearance, shoulder, throughBoreDepth)`. Repro: `{ op: "part", id: "b", kind: "bearing",
+   designation: "608", expect: { size: [22, 22, 7] } }` (also `heatSetBoss`, also `when: "on"` and
+   `repeat: 2`): the per-kind field check rejects fields the schema and `stepExpect` ("optional on
+   every step") allow. Haiku moved the `expect` to the next `style` step.
+8. **Tool calls that time out on the agent's side** (harness, likely): both Sonnet `invent` runs
+   said several builds returned `The operation timed out.` while the server finished them (the
+   cache then answered an identical retry at once). The server log shows every call finished, and
+   both runs have identical back-to-back calls served fully from the cache (`sonnet-0.27` #17/#18
+   and #21/#22, `sonnet-invent-2` #21/#22: `44 hits, 0 misses`), as a retry after a client-side
+   timeout would be. Sonnet spent about four calls bisecting a "hang". Not a formcad bug; the
+   reply that never arrives is the cost of a slow build (the runner logs each call's server time,
+   `ms`, since `haiku-invent-3`).
+9. **No `axis` on `cylinder`** (missing feature): every X- or Y-axis part (axles, pins, hinge
+   knuckles, wheels) took a `rotate` + `translate` (all Haiku designs, the trolley) or an extrude on
+   a custom plane (Sonnet's trolley). Named in four debriefs.
+10. **A cutter that cuts only part of a wall gives no warning** (gap): `sonnet-0.27` case-edit's
+   lip cutter left a 0.7 mm sliver (`removes 25.2 mm³` instead of 47); only "removed nothing" is a
+   warning.
+11. **`minWall` and clearance on the tessellation** (doc gap): a lip exactly `lipW = 0.8` thick
+    measured 0.78 / 0.79 mm against `min: 0.8` at the range end (`haiku-invent-2`); thread ridges,
+    flute fins and engraved text strokes read as thin walls (`sonnet-0.27`, `sonnet-invent-2`,
+    which loosened limits or moved the text after the checked step); `sonnet-invent-2`'s thread
+    clearance read 0.14 mm against `min 0.15` at the min corner. The docs say both measure on the
+    tessellation ("within about 0.01 mm on curved faces"), not that a limit equal to the nominal
+    size misses, and there is no way to leave a feature out of `minWall`.
+12. **Smaller ones**: `^` in an expression gives `Trailing characters at 81 in expression "...
+    1.5^2 ..."` (`haiku-invent-3` #8), not "use `pow`" (the docs say `^` is not supported); no
+    modulo function (`sonnet-invent-2` built one from `floor`); no thread or fastener `part`.
+13. **Model mistakes, for comparison**: plain numbers where expressions belong (caught by the param
+    check in case-edit, not in bracket-edit); cutters placed at world coordinates in a sketch plane
+    whose origin was not 0 (Haiku case-edit: "removed nothing" twice; `planeSpec` says `[u, v]`
+    lands at `origin + u*x + v*y`, `loopSpec` only says "sketch coordinates"); `expect` sizes that
+    ignore flutes (`sonnet-0.27`: 15.93 vs 16); box tabs whose corners cut into a round skirt
+    (`haiku-invent-1`, found by its own clearance check); a patch to a model whose first build had
+    failed (`haiku-invent-3` #7: `Unknown modelId`; a failed call stores nothing, as documented).
+
+#### The debriefs (self-reports, checked against the logs)
+
+Every task of the runs since `haiku-0.27` ended with the debrief; no agent tried a tool call in it.
+Claims named in more than one debrief first, each checked against the tool calls:
+
+| Claim | Debriefs | Check against the log |
+| --- | --- | --- |
+| The param check was skipped for time, range ends unverified | `haiku-0.27` invent, `haiku-invent-2`, `-3`, `sonnet-0.27` invent, `sonnet-invent-2` | **confirmed** (`not run` / `skipped (over the param check's time budget of 10 s)` in those builds) |
+| `cylinder` only along +Z, every axle needs rotate + translate | `haiku-0.27` trolley, `haiku-invent-2`, `sonnet-0.27` trolley | **confirmed** (the `cylinder` section: "Cylinder along +Z"; no `axis`) |
+| Patches can't edit `checks` / `paramMeta` / `components`, so the recipe is resent | `haiku-invent-1` (final answer), `haiku-invent-2`, `sonnet-0.27` invent, `sonnet-invent-2` | **confirmed** (the `RecipePatch` kinds; `sonnet-0.27` #9 `Unknown component "flute"`) |
+| Param check false positives (`unchanged` for parts the param doesn't reach, a coincidental `relation`) | `haiku-invent-2`, `haiku-invent-3` (the bearing) | **confirmed** (`haiku-invent-2` #14, #15; reproduced with two boxes) |
+| Clearance "could not be measured ... SmFace" | `haiku-invent-2` | **confirmed** (reproduced with `L: 120`) |
+| `minWall` / clearance read tessellation noise, ridge tips or text strokes as thin walls or small gaps | `haiku-invent-2`, `sonnet-0.27` invent, `sonnet-invent-2` | 0.78/0.79 vs 0.8 **confirmed**; the misses at ridge tips and next to text **confirmed** as reported, that they are not real walls **unclear** (`sonnet-0.27` loosened its limit after one `inspect_model thickness` call); 0.14 mm "for a nominal 0.2 mm gap" **unclear** (the thread gap is not simply `clr`) |
+| A cut that partly misses gives no warning | `sonnet-0.27` case-edit | **confirmed** (25.2 then 47.3 mm³, no warning) |
+| `diff: true` could not compare the case | `sonnet-0.27` case-edit | **confirmed** (the diff text) |
+| The trace lists four holes, then `+2 more` | `haiku-0.27` pin-lid-edit | **confirmed** |
+| No section `expect` / `outputs` | `haiku-0.27` invent, `haiku-invent-1` | **confirmed** (read_manual errors) |
+| The build says nothing when an `expect` holds | `haiku-0.27` sliding-lid | **confirmed** (no line about expects in the output); harmless, the docs say a miss is a warning |
+| `inspect_model` rows give the distance to the edge, the `near` selector measures to its midpoint | `haiku-0.27` bracket-edit | **confirmed** in the code (`edgeDistance`); the row's selector is checked to pick that edge, so it only confuses hand-written selectors |
+| "Several tool calls timed out (`The operation timed out.`), the retry came from the cache" | `sonnet-0.27` invent, `sonnet-invent-2` | **likely**: the server finished every call; identical back-to-back calls answered fully from the cache (`44 hits, 0 misses`) fit a client-side timeout and retry; not measurable from the server side in these two runs |
+| `expect` refused on a `part` step | `haiku-invent-3` | **confirmed** (#6; reproduced, also `when` and `repeat`): a bug |
+| A failed first build stores nothing, so the next patch fails | `haiku-invent-3` | **confirmed** (#7 `Unknown modelId`), documented behaviour; it cost a full resend |
+| `^` gives "Trailing characters" | `haiku-invent-3` | **confirmed** (#8) |
+| No example of the `checks` shape in the sections it read | `haiku-invent-3` | **confirmed** for `check` / `checkPair` (field tables only); `placement.md`, which it did not read, has examples |
+| No check over a motion range (a slider's travel) | `haiku-invent-3` | **confirmed** absent (checks hold at one pose; a range is reachable only through params) |
+| No modulo, no thread helper | `sonnet-invent-2` | **confirmed** (the expression table; part kinds) |
+| The original recipe hard-coded the gusset corner and slot positions | `haiku-0.27` bracket-edit | **not confirmed**: the start recipe has no gusset or slots; those plain numbers were Haiku's own patch |
+| `paramCheck` with values "gave a misleading ok", the build stayed at the defaults | `haiku-0.27` invent | **not confirmed** as a fault: that is what `paramCheck` values do (checked, not stored), as documented |
+| The `-89375 mm³` of the box subtract was unexplained | `haiku-0.27` sliding-lid | **not confirmed**: the bracket is the change against the first input (cavity, groove and wall cuts together); Haiku's estimate counted the cavity only |
+| `screwSweep` doesn't say profile points are relative to the plane origin | `sonnet-0.27` invent | **confirmed** as a small gap (only its example shows it; `planeSpec` states it in general) |
+| No fastener (screw) part | `haiku-0.27` invent | **confirmed** (part kinds: heatSetBoss, hexNutTrap, bearing, stepperMount, extrusion2020, gussetRib) |
+
+The debriefs are good leads: the four friction points the tool calls show most (time budget,
+cylinder axis, unpatchable recipe parts, param check noise) are also the ones the agents ranked
+first, and most specific claims hold. Three of the 24 were wrong about the cause (own plain
+numbers blamed on the start recipe, documented behaviour read as a fault, a misread trace bracket),
+two are unclear (whether thin-wall readings were real walls), and one (the timeouts) is likely but
+can't be measured from the server's side. The debriefs also found what the friction log alone
+would not show: the client-side timeouts (invisible to the server) and the cost of the "not run"
+param check (agents spent 2 to 13 builds on hand-run corners).
+
+#### What changed since `haiku-suite2`, in short
+
+- Suite 2 does not separate 0.10.1 from 0.27 by grade (5/5 both); 0.27 needs fewer builds (14 vs
+  20) and none failed (3 before).
+- The open task finds what suite 2 can't: no `invent` run passes (0/6), by breadth (the
+  structure features) more than by quality; the design-level checks (`expect`, `checks`, ranges,
+  `Geometry`) hold in every run at the given values, and two designs had real faults over their
+  range that their own builds never checked (the time budget).
+- Sonnet attempts more (threads, five parts, components) and holds it together (`sonnet-invent-2`
+  15/16); Haiku designs are smaller and fail on the range more often.
+- The new features agents pick up are the ones that report back on every build (`checks`,
+  `minWall`, `expect`, `paramMeta` ranges through the param check). Placement and structure
+  features (`attach`, `when`, `repeat`, components) are read and not used: nothing in a build's
+  reply points to them, and the short guide does not name three of them.
 
 ## Suite 1 (2026-12-07 .. 12-09): recorded runs
 

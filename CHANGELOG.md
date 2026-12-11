@@ -4,6 +4,16 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-11
+
+### Changed
+
+- Internal: every recipe operation is defined in one module under `ts/ops/` (its schema, rules, step type, catalog entry and executor); `recipe.ts`, `schema.ts` and `formcad/ops` read that registry. No change in behaviour: the schema, validation messages and cache keys are identical (a body cached by 0.28.0 still hits).
+
+### Added
+
+- The step types are exported (`BoxStep`, `ChamferStep`, ..., `UseStep`), and `StepSchema` from `formcad/schema`.
+
 ## [0.28.0] - 2026-12-11
 
 ### Changed

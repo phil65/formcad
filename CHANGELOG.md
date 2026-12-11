@@ -25,6 +25,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- The param check no longer calls a part "unchanged" when a feature moved inside it: a through slot at another height keeps the box and the volume, so the centroid is compared too (seen in the eval: a latch channel moved by `chZ0`).
 - `minWall`, `wallThickness` and the printability check no longer count the tip of a tapering feature as a wall (gear tooth tips, thread crests, fins between flutes: the material ends just past the thin spot), nor a speck between two tiny faces (a neck between engraved letters). A sharp edge (two faces meeting at under 20°, as where a hole nearly breaks out of a surface) still counts and says so: `(F9; a sharp edge, F9 and F12 meet at 14°)`. `wallThicknessAt` tells `tip` and `speck`; `WallThickness` has `angleDeg` and `edge`.
 - Clearance is the exact distance between the two meshes, triangle to triangle: it was measured from mesh vertices, so two flat faces with no corner over each other read too large (a 0.3 mm gap between crossed bars read 10 mm, 0.42 mm for a 0.3 mm gap in the eval).
 - MCP tool arguments sent as text are read as what they stand for: Claude Code sends a `boolean | "full"` field as `"false"`, sometimes JSON-quoted (`"\"full\""`); formcad took those for neither, so `paramCheck: "full"` asked that way ran with the time budget (seen in the eval). A string a field doesn't take becomes its JSON value when that fits the field.

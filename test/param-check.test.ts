@@ -73,6 +73,21 @@ describe("checkParams", () => {
     expect(res.summary).toContain('"b": unchanged when params change');
   });
 
+  test("a slot that moves inside a part is a change (same box, same volume)", () => {
+    // The eval's housing: a through slot at height `z`, its box and volume the same at any `z`
+    const recipe: CadRecipe = {
+      params: { L: 40, z: 4 },
+      steps: [
+        { op: "box", id: "block", size: [30, 20, 20] },
+        { op: "box", id: "slot", size: [40, 4, 3], origin: [-5, 8, "z"] },
+        { op: "subtract", id: "housing", target: "block", tool: "slot" },
+        { op: "box", id: "bar", size: ["L", 4, 4], origin: [0, 40, 0] },
+      ],
+      outputs: ["housing", "bar"],
+    };
+    expect(checkParams(recipe)!.issues).toEqual([]);
+  });
+
   test("an output no changed param reaches is not `unchanged` (outline per body)", () => {
     const recipe: CadRecipe = {
       params: { a: 10, b: 10 },

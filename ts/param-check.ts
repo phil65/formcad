@@ -22,7 +22,7 @@ import {
   runRecipe,
 } from "./recipe.js";
 import type { Solid } from "./solid.js";
-import type { BoundsInfo, MeshData } from "./types.js";
+import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 
 /** How much the default variant scales every numeric parameter. */
 const DEFAULT_FACTOR = 1.2;
@@ -302,6 +302,8 @@ interface OutputShape {
   name: string;
   bounds: BoundsInfo;
   volume: number;
+  /** Tells a feature that moved inside the part (a slot, a pocket) from none: same box, same volume. */
+  centroid: Vec3;
 }
 
 const AXES = ["x", "y", "z"] as const;
@@ -415,13 +417,15 @@ function sameShape(a: OutputShape, b: OutputShape): boolean {
   const near = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
   return (
     near(a.volume, b.volume) &&
-    [0, 1, 2].every((i) => near(a.bounds.min[i], b.bounds.min[i]) && near(a.bounds.max[i], b.bounds.max[i]))
+    [0, 1, 2].every(
+      (i) => near(a.bounds.min[i], b.bounds.min[i]) && near(a.bounds.max[i], b.bounds.max[i]) && near(a.centroid[i], b.centroid[i]),
+    )
   );
 }
 
 const shapeOf = (s: Solid): OutputShape => {
   const m = s.measure();
-  return { name: s.name, bounds: m.bounds, volume: m.volume };
+  return { name: s.name, bounds: m.bounds, volume: m.volume, centroid: m.centroid };
 };
 
 function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: number, buildMs = 0): string {

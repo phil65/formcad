@@ -1,0 +1,85 @@
+{
+  "label": "haiku-invent-0.28",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.28.0",
+  "results": [
+    {
+      "id": "invent",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Design something complex of your own choosing: several parts, ranges, checks",
+      "pass": false,
+      "checksPassed": 14,
+      "checksTotal": 15,
+      "failedChecks": [
+        {
+          "name": "at least 2 of components, attach, group, when, repeat",
+          "detail": "none"
+        }
+      ],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 3
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "toolErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[checks,ranges,when,components,anchors,shell,group,stack,align,cylinder,box,subtract,union]",
+        "[patternCircular,rotate,translate,hole,fillet,cylinder,expect,text]"
+      ],
+      "paramChecks": [
+        "1 issue",
+        "2 issues",
+        "ok"
+      ],
+      "promptTokens": 315019,
+      "completionTokens": 36961,
+      "costUsd": null,
+      "seconds": 228.3,
+      "debrief": "1. **Friction, ranked:**\n   - **Clearance checks read corner gaps, not face gaps.** `build_recipe` reported `check clearance \"latch\"/\"housing\": 0.42 mm, wanted 0.25 .. 0.35` for a true 0.3 mm gap. The param check then showed 0.71 mm against a true 0.5 mm at max. The long 96 mm latch faces tessellate coarsely, so the diagonal is reported. The manual says the error is \"a few hundredths\", which was wrong by 0.12 to 0.21 mm here.\n   - **Expectation missed by the knurl.** `build_recipe` reported `expected size 24 x 56.3 x 24, got 23.92 x 56.3 x 23.92` for the rotor. Grooves cut at 0° and 90° took the extreme points off the bounding box. The message gave no hint about the cause.\n   - **False thin-wall warning.** `minWall \"housing\"` reported `thinnest wall 0.42 mm at [-0.19, 1.63, 39.67] (F39)`. That point is inside the engraved \"LOCK\" letters, not a structural wall.\n   - **False \"unchanged\" warning from the param check.** `housing: unchanged when params change: check for a plain number that should be an expression` came from the knob and flange thickness, which the housing doesn't depend on. The message doesn't say which params were varied together.\n\n2. **Workarounds:**\n   - Gave the latch clearance a max of `gap + 0.25` and said so in the label.\n   - Scoped the wall check to `housingDrilled`, the step before the text.\n   - Offset the groove pattern by half a pitch with a `rotate` step before the `patternCircular`.\n   - Gave `knobT` and `flT` ranges so the param check had nothing to flag.\n   - Turned the plain `chZ0` into an expression of the bore position, so the channel follows the bore.\n\n3. **Not found in the manual:**\n   - How clearance is measured, and when a tessellated gap is exact versus overstated. I needed that before choosing a limit.\n   - How the param check groups \"other params\" and when its \"unchanged\" warning applies.\n   - A horizontal cylinder example (axis along Y or X). I worked out the −90° rotate sign from the `rotate` text.\n   - An example of a shaft turning in a bore with `anchors` or `attach`. I placed everything by numbers and never tested anchors.\n\n4. **Most useful missing feature:** a clearance check that measures the exact B-Rep distance between solids, or that reports where the minimum sits. Failing that, a `measurements`-style gap check for `checks`, so I could verify a fit with exact numbers before writing a limit.\n\n5. **What I'd do differently:**\n   - Measure the fit first with `measurements` on the face pairs, then set the clearance limits from those exact numbers instead of tessellated ones.\n   - Put `minWall` on the step before any engraving from the start.\n   - Give every user-facing param a range before the first param check, so its groupings mean something.\n   - Check bounding-box expectations against the cut geometry, not the solid before cuts.\n   - Try `attach` for the shaft-in-bore placement rather than computing the offsets by hand.",
+      "profile": {
+        "steps": 22,
+        "ops": 10,
+        "opList": [
+          "box",
+          "cylinder",
+          "fillet",
+          "hole",
+          "patternCircular",
+          "rotate",
+          "subtract",
+          "text",
+          "translate",
+          "union"
+        ],
+        "families": [
+          "boolean",
+          "feature",
+          "part",
+          "pattern",
+          "primitive",
+          "transform"
+        ],
+        "components": 0,
+        "anchors": 0,
+        "checks": 4,
+        "checkKinds": [
+          "clearance",
+          "apart",
+          "minWall"
+        ],
+        "expects": 3,
+        "params": 18,
+        "ranged": 12,
+        "structure": []
+      }
+    }
+  ]
+}

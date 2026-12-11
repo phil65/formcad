@@ -478,6 +478,48 @@ param check (agents spent 2 to 13 builds on hand-run corners).
   features (`attach`, `when`, `repeat`, components) are read and not used: nothing in a build's
   reply points to them, and the short guide does not name three of them.
 
+### On formcad 0.28.1 (`haiku-0.28`, `opus-invent-1`, `sonnet-invent-0.28`, `haiku-invent-0.28`)
+
+Run one after another on 2026-12-11, with the debrief.
+
+| Run | Model | Result | Time | Builds | Structure features | `invent` design |
+| --- | --- | --- | --- | --- | --- | --- |
+| `haiku-0.28` | Haiku | suite 2 5/5; `invent` 14/15 | 591 s | 19 + 2 | components | rotary part with anchors read, not used |
+| `opus-invent-1` | Opus | **`invent` 16/16 (the first pass)**, stopped by the 1800 s limit | 1963 s | 26 (3 invalid) | components, attach, group, when, repeat | planetary gearbox: ring-gear housing, sun with input shaft, 3 planets (group), carrier, optional flange; 33 steps, 30 params |
+| `sonnet-invent-0.28` | Sonnet | `invent` 14/16 | 383 s (0.27: 1144–1497 s) | 5 | components | hinged lockbox with a knurled dial |
+| `haiku-invent-0.28` | Haiku | `invent` 14/15 | 228 s | 3 | none | rotary latch |
+
+- **Patches instead of whole recipes:** Sonnet patched (`upsertStep`), Opus and Haiku used the new
+  `setChecks`, `setParamMeta`, `setComponents`; Sonnet's `invent` took a quarter of its 0.27 time.
+- **Structure features:** only Opus used `attach`, `when` and `repeat`, the short guide's new
+  lines notwithstanding; Haiku read the anchors section and placed by numbers.
+- **`paramCheck: "full"`** was asked for by Sonnet and Haiku. Claude Code sent it as `"\"full\""`
+  (Sonnet) and booleans as `"false"` (`paramCheck`, `trace`): formcad took those for neither, so
+  Sonnet's full check ran with the time budget ("not run") and a real fault stayed unseen (the hinge
+  pin grows 10 % in the +20 % variant against its plain-number `expect`). Fixed after the runs:
+  string arguments are read as their JSON value when that fits the field.
+- **Build time is the limit for big designs:** Opus' gearbox took 67 s per build at the given values
+  and up to 304 s at the range ends; many calls came back as the client's "The operation timed
+  out." and were repeated from the cache. 1407 s of its 1963 s were tool time.
+
+Debrief points, checked against the logs (confirmed unless marked):
+
+1. **Client timeouts against build time** (Opus): confirmed; the full param check of the gearbox
+   (an estimated 200–838 s) can't finish inside a tool call.
+2. **No time per step in the trace** (Opus): confirmed (the trace shows time only for a step that
+   got over twice as slow).
+3. **`expect` can't leave out an axis** (`min: [null, null, 5]`, Opus): confirmed, a validation error.
+4. **`minWall` reports what is no wall:** a fillet meeting a cylinder tangentially (0.01 mm), slits
+   inside engraved letters, gear tooth tips (Opus, Haiku; as thread ridges in `sonnet-0.27`).
+5. **`upsertStep` can't move a step** (Opus): confirmed; removing a step that outputs or checks
+   name needs `setOutputs`/`setChecks` first.
+6. **Clearance overstated on coarse flat faces** (Haiku: 0.42 mm for a 0.3 mm gap): likely; the
+   distance runs from sampled mesh vertices to triangles, so two offset flat faces measure from a
+   corner. Not reproduced yet.
+7. **`plane` of an `extrude` lives in `profile`** and the `extrude` example doesn't show it (Sonnet).
+8. **"unchanged" for a part the varied params don't reach** (Haiku, `housing`): unclear; the 0.28
+   rule should leave it out. To check.
+
 ## Suite 1 (2026-12-07 .. 12-09): recorded runs
 
 The first suite: six tasks built from an empty model (`plate`, `enclosure`, `box-lid`, `bracket`,

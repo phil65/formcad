@@ -1,0 +1,126 @@
+{
+  "label": "opus-invent-1",
+  "agent": "acp:claude-agent-acp:opus",
+  "model": "opus",
+  "formcad": "0.28.0",
+  "results": [
+    {
+      "id": "invent",
+      "agent": "acp:claude-agent-acp:opus",
+      "manualTool": "server",
+      "title": "Design something complex of your own choosing: several parts, ranges, checks",
+      "pass": true,
+      "checksPassed": 16,
+      "checksTotal": 16,
+      "failedChecks": [],
+      "stopped": "timeout",
+      "userTurns": 1,
+      "usesGroups": true,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 5,
+        "build_recipe": 26,
+        "inspect_model": 1
+      },
+      "builds": 26,
+      "buildErrors": {
+        "VALIDATION_ERROR": 3
+      },
+      "toolErrors": {
+        "build_recipe": 3
+      },
+      "firstBuildOk": true,
+      "manualReads": [
+        "SKILL.md",
+        "[checks,components,anchors,attach,use,patternCircular,repeat,when,paramMeta,expect,loopSpec,profileSpec,extrude,revolve,group,outputs]",
+        "[hole,boss,text,chamfer,fillet,stack,align,rotate,translate,anchor,component]",
+        "[holeFit,metricSize,planeSpec]",
+        "[cylinder,patternCircular,union,subtract]"
+      ],
+      "paramChecks": [
+        "ok",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run",
+        "not run"
+      ],
+      "promptTokens": 3262291,
+      "completionTokens": 65627,
+      "costUsd": null,
+      "seconds": 1962.7,
+      "debrief": "## Debrief\n\n**Where things stand:** the user stopped me while I was testing the crowded layout (small sun, largest planets: zsT=12, zp=27), so that case is unverified. The new planet-to-planet clearance check has only run at one variant. The built-in param check never ran. The last successful build used overrides (m=1, zsT=16, zp=13), not the default values. The default build passed every check before the ring-tooth and text changes, but I didn't rebuild it after them.\n\n### 1. What got in the way most, ranked\n1. **MCP timeout against build time.** One build took 67 s at default values and 279 s at the range maximum. Many `build_recipe` calls returned only `The operation timed out.`; I had to call again and get the result from the cache. The param check said `not run (one build takes about 67 s, over its time budget of 10 s)` and suggested `paramCheck: \"full\"` (about 200–838 s), which can't finish inside the MCP timeout. The ranges could never be checked in one call.\n2. **No per-step timing.** The trace shows time only when a step \"got over twice as slow\". A `use` step is one line, so I couldn't tell whether the gear booleans, the ring subtract or the clearance/minWall checks cost the time. I had to rebuild the gear steps flat in a separate test model to time them.\n3. **`expect` can't leave an axis out.** `$.steps[14].expect.min[1]: Expected number, or string; got null` (the same for `size`). A gear's x/y bounding box depends on how it's turned, but its z position is exact. I had to drop those checks.\n4. **minWall flags that weren't real walls.**\n   - 0.01 mm on a cylinder where it meets a fillet tangentially (\"leaving at 13.9°\").\n   - Narrow slits inside the block-letter \"G\" of engraved text.\n   - Ring tooth tips at small modules.\n   \n   None of them said which kind of feature they were; I found out with `inspect_model thickness`.\n5. **Patch ordering.** `upsertStep` keeps a step where it is, so moving `ringCut` after `flangeHoles` gave `references unknown body \"flangeHoles\"`. Removing steps that outputs or checks referred to meant first clearing outputs and checks with `setOutputs`/`setChecks`, then putting them back.\n\n### 2. Workarounds\n- **Timeouts:** called again to read the cached result; checked range ends by hand with `paramOverrides` variants instead of the param check.\n- **Speed:** cut each involute flank from 6 to 4 points, and drilled the housing holes before the 51-tooth ring cut.\n- **Planet placement:** `repeat` isn't allowed on placements, so I made the carrier a component with `pin` anchors and placed one planet three times with `attach` + `spin` (the mesh phase angle per planet).\n- **Component nesting:** a component can't `use` another, so the housing stayed in the main recipe and couldn't carry anchors; I seated the lid with `stack` instead.\n- **Text:** changed the label from \"PG3\" to \"PL3\" to get rid of the slit in the \"G\"; swapped the lid fillet for a chamfer.\n\n### 3. Not found in the manual\n- Why a build is slow, and how fast the booleans and checks are on bodies with many faces.\n- A gear or involute op, or any way to build a polygon from a repeated point list. Each flank point is its own derived param.\n- How minWall treats text, and the minimum gap between strokes inside a glyph.\n- Whether `$i` is allowed in a repeated `use`'s `params` (I gave up on that approach before finding out).\n\n### 4. What would have saved the most steps\n- A param check that runs in the background and can be polled, or one variant per call that returns its result.\n- A `gear` (involute) part or profile.\n- Per-step and per-check timings in the trace.\n- `null` meaning \"don't check this axis\" in `expect`.\n- Checks inside components.\n\n### 5. Next time\n- Time a single heavy feature (the ring gear) before building the whole assembly around it.\n- Keep low tooth counts or a coarse-gear switch for the range checks.\n- Pick label glyphs without slits from the start.\n- Insert steps in their final order instead of moving them around with patches.",
+      "profile": {
+        "steps": 49,
+        "ops": 18,
+        "opList": [
+          "attach",
+          "boss",
+          "box",
+          "chamfer",
+          "cylinder",
+          "extrude",
+          "fillet",
+          "group",
+          "hole",
+          "patternCircular",
+          "rotate",
+          "stack",
+          "style",
+          "subtract",
+          "text",
+          "translate",
+          "union",
+          "use"
+        ],
+        "families": [
+          "boolean",
+          "feature",
+          "group",
+          "part",
+          "pattern",
+          "placement",
+          "presentation",
+          "primitive",
+          "profile",
+          "transform"
+        ],
+        "components": 2,
+        "anchors": 2,
+        "checks": 12,
+        "checkKinds": [
+          "touching",
+          "clearance",
+          "minWall"
+        ],
+        "expects": 6,
+        "params": 37,
+        "ranged": 7,
+        "structure": [
+          "components",
+          "attach",
+          "group",
+          "when",
+          "repeat"
+        ]
+      }
+    }
+  ]
+}

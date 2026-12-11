@@ -1,0 +1,271 @@
+{
+  "label": "haiku-0.28",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.28.0",
+  "results": [
+    {
+      "id": "case-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit a case and its lid: USB opening, boss fillets, cable notch, new size",
+      "pass": true,
+      "checksPassed": 235,
+      "checksTotal": 235,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "build_recipe": 8,
+        "read_manual": 2,
+        "inspect_model": 1
+      },
+      "builds": 8,
+      "buildErrors": {
+        "VALIDATION_ERROR": 2
+      },
+      "toolErrors": {
+        "build_recipe": 2
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "[loopSpec]",
+        "[box,translate,fillet]"
+      ],
+      "paramChecks": [
+        "1 issue",
+        "ok",
+        "1 issue",
+        "1 issue",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 437790,
+      "completionTokens": 15468,
+      "costUsd": null,
+      "seconds": 125.2,
+      "debrief": "1. **Biggest friction, ranked:**\n   - The `paramCheck` at +20 % kept failing on positions I had typed as fixed numbers. The USB cutter at x = 37 gave \"removed nothing: the tool does not overlap the body\". The boss-fillet selector (`atZ: 2`) gave \"selector matched 0 edges\". The lid notch gave the same \"removed nothing\" message on `lipCut`.\n   - The first USB cut was rejected at validation: \"roundedRect 9.5 x 3.5: radius 1.75 must be … for a full round end use `slot`\".\n   - My own patch was rejected because I had removed `bossHoles` while `usbOpening` still targeted it: \"references unknown body 'bossHoles'\".\n   - The diff output said \"Case: could not compare (the kernel's booleans failed on this part)\" on every build. Its image was blank on the last one. It was unclear whether that was a real kernel problem or a diff-only limitation.\n\n2. **Workarounds:**\n   - Switched the USB profile to the `slot` loop kind, which the error pointed to.\n   - Replaced the fixed positions with expressions over `length`, `width`, `height`, `wall` and `lip`, and reran `paramCheck` until it passed.\n   - Used a `\"wall\"` expression inside the fillet's `atZ` selector.\n   - Used `box` with `center` and an `origin` expression instead of a separate translate.\n   - Removed the bad `removeStep` from the patch and re-sent it without that step.\n\n3. **Looked for and didn't find:** nothing in the manual was missing. The `loopSpec` section had the `slot` answer; I had to read it after the validation error rather than before. I read `translate` and did not use it.\n\n4. **Would have saved the most steps:** a lint on the stored recipe that flags literal numbers equal to a parameter's default (for example `2`, `28`, `50`) used in positions, sizes or selectors. Most of my extra iterations were fixed numbers that the +20 % check caught one at a time. A way to see the failing variant's geometry directly, instead of only the one-line reason, would also have helped with the \"removed nothing\" cases.\n\n5. **Next time:**\n   - Write every position, size and selector as an expression from the first build.\n   - Pick the `slot` or `circle` loop kind for full-round profiles from the start.\n   - Run `validate_recipe` before a patch that removes or rewires steps.\n   - Run `paramCheck: \"full\"` once the design stands, not as the last step.\n   - Check the diff's \"could not compare\" message once before relying on the diff output."
+    },
+    {
+      "id": "bracket-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit an L-bracket: a rib in the filleted bend, holes to slots, rounded rib edges, new size and hole rule",
+      "pass": true,
+      "checksPassed": 167,
+      "checksTotal": 167,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 2,
+        "build_recipe": 4,
+        "inspect_model": 1
+      },
+      "builds": 4,
+      "buildErrors": {
+        "VALIDATION_ERROR": 1
+      },
+      "toolErrors": {
+        "build_recipe": 1
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "[extrude,planeSpec,profileSpec]",
+        "[loopSpec,pocket,faceSelector]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 280676,
+      "completionTokens": 12967,
+      "costUsd": null,
+      "seconds": 70.9,
+      "debrief": "1. **Friction, ranked:**\n   - **Slot orientation (`read_manual` on `loopSpec`):** the `slot` loop only runs along sketch u, and nothing rotates it. A vertical slot on the upright therefore had no direct form in `hole` or `pocket`.\n   - **My own `removeStep` (`build_recipe` patch):** it returned `Step \"ribbed\" references unknown body \"topCorners\"`. The message was clear, but the mistake was mine.\n   - **Parameter wording:** \"50 wide\" could mean the X or Y dimension. Nothing in the tools flagged this, so I had to pick one.\n\n2. **Workarounds:** I sketched each slot on a custom plane whose u axis is Z and extruded it through the wall as a cutter. I unioned the two cutters and used one `subtract`. For the rib I applied a fillet selector built from a normal and a length filter, after checking the face's normal with `inspect_model`.\n\n3. **Not found in the manual:** nothing for slot orientation in `hole` or `pocket`, or any rotation on a slot loop. I did not read the `subtract` or `union` sections. I guessed `tool` and `bodies`, and the build accepted both, but I did not confirm the fields in the manual.\n\n4. **Would have saved the most steps:** a `slot` option on `hole` or `pocket` with an orientation (vertical or angle) and an optional `through` depth. That would have replaced the cutter, union and subtract chain.\n\n5. **Next time:** read the `subtract` and `union` sections before writing steps, and use a custom-plane cutter for any slot from the start. I would also avoid `removeStep` unless I have checked the step's dependents first."
+    },
+    {
+      "id": "pin-lid-edit",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Edit a base with a pinned lid (groups, instances): six pins, a grip pocket, new size",
+      "pass": true,
+      "checksPassed": 193,
+      "checksTotal": 193,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 3,
+      "usesGroups": true,
+      "llmCalls": null,
+      "toolCalls": {
+        "build_recipe": 3,
+        "read_manual": 1
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "toolErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[pocket,loopSpec]"
+      ],
+      "paramChecks": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 205950,
+      "completionTokens": 3629,
+      "costUsd": null,
+      "seconds": 35.2,
+      "debrief": "1. **Friction, ranked:**\n   - The diff output for moved pins reported \"+62.8 / -62.8 mm³\" per pin, and the diff image colored them green and red. The pins only moved, so the report read as if they had changed shape. The diff also listed the base as \"+20925 / -125\" with no explanation of why the base changed in a way that wasn't a rescale. I had to reason it out from the trace.\n   - Inserting the pocket after `plate` with `upsertStep` and `afterStepId` didn't rewire anything. The `lidPlate` style step still pointed at `plate`, so the pocket did nothing until I noticed and patched `lidPlate` to target `gripped`. The manual warns about this, but the build did not flag that the pocket's output was unused. The build reported success either way.\n   - The `patternLinear` step size (`L/2 - inset`) was not stated anywhere I could see. I inferred from the trace that copy i sits at i × step. That was right, but I had to check it.\n\n2. **Workarounds:** For the middle pins I changed the pattern to count 3 instead of adding a second cylinder, and I checked the placement in the trace. For the pocket I read the `pocket` and `loopSpec` manual sections first, then used `roundedRect`. For the rewiring I patched the style step by hand, then checked the trace's \"changed\" list to confirm the downstream volumes.\n\n3. **Not found, or hard to find:** Nothing was missing from the manual. I did not reread the `patternLinear` section to confirm copy spacing, and the trace answered it.\n\n4. **Would have saved the most steps:** A warning when a step's output is never consumed. An option on `upsertStep` that rewires the next step, or flags the orphan. A diff that reports \"moved\" for bodies that only translated, instead of removed and added volume.\n\n5. **Next time:** I would add `expect` clauses on the pocket and the pin pattern, so a wrong size shows up on the build instead of in the trace. I would also check the output tree after each `upsertStep` that inserts a step, not only at the end."
+    },
+    {
+      "id": "trolley",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "A trolley of eleven parts: deck with axle carriers, two axles, four wheels with tyres",
+      "pass": true,
+      "checksPassed": 177,
+      "checksTotal": 177,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "toolErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,cylinder,translate,rotate,subtract,union,outputs,style,extrude,fillet]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 88717,
+      "completionTokens": 16696,
+      "costUsd": null,
+      "seconds": 76,
+      "debrief": "1. **Ranked friction:** very little. The only real issue was that I put an `expect` block on a `subtract` step without reading its section. The build reported no problem, but I can't confirm the check actually ran. The rotate-direction reasoning (which way a -90° X rotation sends local +Z) was done by hand. The per-body bounds in the trace confirmed it, so it cost nothing extra.\n\n2. **Workarounds:** I built wheels and tyres along Z and rotated them onto Y, then translated copies to the four positions. I used a shared bore body translated twice instead of separate cylinders. Each output needed its own `style` step to get the part name, so the recipe is longer than it needs to be.\n\n3. **Not found:** I didn't look for anything I couldn't find. I didn't read the `expect` or `trace` sections before using them.\n\n4. **Would have saved most steps:** a way to give several outputs the same name and colour in one place, instead of one `style` step per body. Four wheels and four tyres each needed their own step.\n\n5. **Next time:** read the `expect` section before writing it on a `subtract`. Otherwise I'd keep the same approach: build at the origin, rotate once, translate copies, and check the trace bounds against the plan."
+    },
+    {
+      "id": "sliding-lid",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Pencil box with a sliding lid in grooves and a finger notch",
+      "pass": true,
+      "checksPassed": 128,
+      "checksTotal": 128,
+      "failedChecks": [],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 1
+      },
+      "builds": 1,
+      "buildErrors": {},
+      "toolErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[box,subtract,union,shell,cylinder,outputs,checks]"
+      ],
+      "paramChecks": [
+        "ok"
+      ],
+      "promptTokens": 83274,
+      "completionTokens": 9876,
+      "costUsd": null,
+      "seconds": 45.4,
+      "debrief": "1. **Ranked friction:** Very little. The one build call succeeded on the first try. The closest thing to friction was `read_manual`, which returned about 10k tokens for seven sections. I only needed `box`, `subtract` and `shell`, and the `checks` and `outputs` text was long for what I used. The four-view preview's FRONT panel shows only a flat rectangle, so it told me little about the groove.\n\n2. **Workarounds:** I put the derived dimensions (groove top and bottom, inner half-sizes, lid origin) into `params` as expressions, so the recipe reads in design terms. I checked the lid-to-box gap with a `clearance` check instead of trusting my hand arithmetic. I confirmed the finger-notch volume from the build output (201 mm³ removed matches a 16 mm half circle through 2 mm).\n\n3. **Not found / not needed:** Nothing I searched for was missing. I did not check how `shell` treats a face selector given as a plain string such as `\"top\"`. The build accepted it, so that was an assumption that happened to hold.\n\n4. **What would have saved steps:** A way to request only the operations I name, instead of every section in one call. Otherwise nothing stood out.\n\n5. **Next time:** I would read only `box`, `subtract` and `shell` from the start, and rely on the `checks` block for the fit rather than a separate clearance calculation. I would also not treat the front preview as evidence that the groove is correct; I would look at a section plane through the groove instead."
+    },
+    {
+      "id": "invent",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Design something complex of your own choosing: several parts, ranges, checks",
+      "pass": false,
+      "checksPassed": 14,
+      "checksTotal": 15,
+      "failedChecks": [
+        {
+          "name": "at least 2 of components, attach, group, when, repeat",
+          "detail": "components"
+        }
+      ],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 1,
+        "build_recipe": 2
+      },
+      "builds": 2,
+      "buildErrors": {},
+      "toolErrors": {},
+      "firstBuildOk": true,
+      "manualReads": [
+        "[checks,paramMeta,ranges,components,anchors,attach,part,pocket,boss,hole,extrude,group,expect]"
+      ],
+      "paramChecks": [
+        "1 issue",
+        "ok"
+      ],
+      "promptTokens": 217865,
+      "completionTokens": 48752,
+      "costUsd": null,
+      "seconds": 238.2,
+      "debrief": "**1. Friction, ranked**\n\n- **Thinnest wall at the minimum parameters.** The param check reported `check minWall \"base\": thinnest wall 1.01 mm at [-19.31, -14.5, 5]`. The location was useful, but the cause was my mismatch of outer and cavity corner radii. Nothing in the tool or docs warned me about that combination up front.\n- **Checks name whole steps only.** A `clearance` check between a knuckle and the base gave 0 because the lid plate touches the base rim. The checks docs say this, but there is no way to name a sub-feature. I could only measure gaps between intermediate step bodies.\n- **Expectation mismatch on the lid union.** `expected min corner [-30, -20, 20], got [-30, -20, 15]`. The message was clear and correct. The error was mine: I forgot the lower half of the knuckle hangs below the rim.\n- **`box` origin with `center: [true, true, false]`.** No error, but I had to infer that `origin` sets the bottom-centre. That wasn't clear from what I read.\n\n**2. Workarounds**\n\n- Made the outer fillet radius `wall + 1` and gave the cavity a vertical fillet of 1 mm, so the corner walls are concentric.\n- Split the knuckles into their own steps so the axial gaps could be checked with `clearance`.\n- Used `rotate` to lay each cylinder along X, because the cylinder op only does Z-axis cylinders as far as I know.\n- Put the pin on with `translate` instead of `attach`/anchors.\n- Chose a plain M3 hole, not a countersink, on the 2 mm floor. I predicted the thin lip from the geometry myself. The build did not warn about it.\n\n**3. Not found or not read**\n\n- I did not read the `box`, `cylinder`, `fillet`, `rotate`, `union`, `subtract`, `translate`, `chamfer` or `style` sections. I guessed their field names and the builds accepted them.\n- No section on clearance checks for parts that touch or swing, or on checking motion through a hinge range.\n- No note on thin floors around countersunk holes, which is where a wall check would catch them.\n\n**4. What would have saved the most steps**\n\n- Naming a face or a feature region as a check target, so a clearance can be measured between a knuckle and the base groove without splitting the parts.\n- A motion check: sweep one part through an angle and report clearance to its neighbours.\n- A cylinder option for the axis direction, so no `rotate` is needed for hinge barrels.\n\n**5. What I'd do differently**\n\n- Read the primitive and fillet sections before the first build, not after.\n- Work out the expected bounding box including overhangs (knuckles hang outside the box) before writing `expect`.\n- Run the param check at the minimum wall with the corner fillet already concentric, instead of fixing it after the first failure.\n- Check the hinge's swept clearance by hand, since the tools only check static gaps.",
+      "profile": {
+        "steps": 27,
+        "ops": 10,
+        "opList": [
+          "box",
+          "cylinder",
+          "fillet",
+          "hole",
+          "rotate",
+          "style",
+          "subtract",
+          "translate",
+          "union",
+          "use"
+        ],
+        "families": [
+          "boolean",
+          "feature",
+          "group",
+          "presentation",
+          "primitive",
+          "transform"
+        ],
+        "components": 1,
+        "anchors": 0,
+        "checks": 7,
+        "checkKinds": [
+          "touching",
+          "clearance",
+          "minWall"
+        ],
+        "expects": 3,
+        "params": 9,
+        "ranged": 9,
+        "structure": [
+          "components"
+        ]
+      }
+    }
+  ]
+}

@@ -6,17 +6,48 @@
  * @module
  * @internal
  */
+import { intersect, subtract, union } from "./booleans.js";
 import { chamfer } from "./chamfer.js";
 import type { OpDef } from "./define.js";
+import { extrude } from "./extrude.js";
+import { loft } from "./loft.js";
 import { box, cone, cylinder, sphere, torus } from "./primitives.js";
-import { translate } from "./transforms.js";
+import { revolve } from "./revolve.js";
+import { screwSweep } from "./screw-sweep.js";
+import { sweep } from "./sweep.js";
+import { mirror, rotate, scale, translate } from "./transforms.js";
 
+export type { IntersectStep, SubtractStep, UnionStep } from "./booleans.js";
 export type { ChamferStep } from "./chamfer.js";
+export type { ExtrudeStep } from "./extrude.js";
+export type { LoftStep } from "./loft.js";
 export type { BoxStep, ConeStep, CylinderStep, SphereStep, TorusStep } from "./primitives.js";
-export type { TranslateStep } from "./transforms.js";
+export type { RevolveStep } from "./revolve.js";
+export type { ScrewSweepStep } from "./screw-sweep.js";
+export type { SweepStep } from "./sweep.js";
+export type { MirrorStep, RotateStep, ScaleStep, TranslateStep } from "./transforms.js";
 
 /** Every op, in the order of the operation reference (`OP_CATALOG`, `formcad/ops`). */
-export const OP_LIST = [box, cylinder, cone, sphere, torus, chamfer, translate] as const;
+export const OP_LIST = [
+  box,
+  cylinder,
+  cone,
+  sphere,
+  torus,
+  extrude,
+  revolve,
+  sweep,
+  loft,
+  screwSweep,
+  union,
+  subtract,
+  intersect,
+  chamfer,
+  translate,
+  rotate,
+  scale,
+  mirror,
+] as const;
 
 type Defs = (typeof OP_LIST)[number];
 

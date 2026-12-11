@@ -99,6 +99,7 @@ export interface Kernel {
   moveAsm: typeof assembly.moveAsm;
   mirrorAsm: typeof assembly.mirrorAsm;
   measureAsm: typeof assembly.measureAsm;
+  RIGID_IDENTITY: typeof assembly.RIGID_IDENTITY;
 }
 
 /** What an executor gets while it builds one body of a step. */
@@ -190,6 +191,8 @@ export interface OpDef<S extends AnyStep = AnyStep> {
   namesBody?(step: S): boolean;
   /** Whether it carries a cutter on unchanged in kind (a move, a pattern, a union of cutters). */
   carriesCutter?: boolean;
+  /** Warnings (their starts) it drops when its body is only ever a cutter (`union`'s separate solids). */
+  quietAsCutter?: readonly string[];
   /** Whether it reads `id` as a cutter (`subtract`'s `tool`). */
   cutsWith?(step: S, id: string): boolean;
   /** Its selector fields with what they select, for the hint of a selector that matched nothing. */

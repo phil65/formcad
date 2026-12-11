@@ -56,9 +56,15 @@ import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal 
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
 import { opDef } from "./ops/index.js";
 import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
+import type { IntersectStep, SubtractStep, UnionStep } from "./ops/booleans.js";
 import type { ChamferStep } from "./ops/chamfer.js";
+import type { ExtrudeStep } from "./ops/extrude.js";
+import type { LoftStep } from "./ops/loft.js";
 import type { BoxStep, ConeStep, CylinderStep, SphereStep, TorusStep } from "./ops/primitives.js";
-import type { TranslateStep } from "./ops/transforms.js";
+import type { RevolveStep } from "./ops/revolve.js";
+import type { ScrewSweepStep } from "./ops/screw-sweep.js";
+import type { SweepStep } from "./ops/sweep.js";
+import type { MirrorStep, RotateStep, ScaleStep, TranslateStep } from "./ops/transforms.js";
 import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
@@ -87,11 +93,9 @@ import {
   type NumExpr,
   type RecipeLoopSpec,
   type RecipePlaneSpec,
-  type RecipeProfileSpec,
   type RepeatCopies,
   resolveLoop,
   resolvePlane,
-  resolveProfile,
   round2,
   type StepExpect,
   unit,
@@ -99,7 +103,7 @@ import {
   type Vec3Expr,
   type WithStepCommon,
 } from "./ops/values.js";
-import type { BoundsInfo, Curve3Spec, PlaneSpec, Rgb, SweepOptions, Vec2, Vec3 } from "./types.js";
+import type { BoundsInfo, Rgb, Vec2, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
 export type {
@@ -233,60 +237,6 @@ function pocketProbePoint(tool: Solid, frame: { origin: Vec3; x: Vec3; y: Vec3; 
   return undefined;
 }
 
-const NAMED_PLANE_NORMALS: Record<string, Vec3> = {
-  XY: [0, 0, 1],
-  TOP: [0, 0, 1],
-  XZ: [0, 1, 0],
-  FRONT: [0, 1, 0],
-  YZ: [1, 0, 0],
-  RIGHT: [1, 0, 0],
-};
-
-/**
- * A `translate` sweep keeps the profile's orientation, so where the path runs along the
- * profile's plane the solid has no thickness: refuse that with the reason instead of the
- * kernel's "not a closed solid".
- */
-function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): void {
-  const n =
-    typeof plane === "string"
-      ? NAMED_PLANE_NORMALS[plane]
-      : ([
-          plane.x[1] * plane.y[2] - plane.x[2] * plane.y[1],
-          plane.x[2] * plane.y[0] - plane.x[0] * plane.y[2],
-          plane.x[0] * plane.y[1] - plane.x[1] * plane.y[0],
-        ] as Vec3);
-  if (!n) return;
-  const tangents: Vec3[] = [];
-  for (const piece of path) {
-    if (piece.kind === "line") {
-      tangents.push([piece.end[0] - piece.start[0], piece.end[1] - piece.start[1], piece.end[2] - piece.start[2]]);
-    } else if (piece.kind === "arc") {
-      const a = unit(piece.axis);
-      const r = unit(piece.reference);
-      const b: Vec3 = [a[1] * r[2] - a[2] * r[1], a[2] * r[0] - a[0] * r[2], a[0] * r[1] - a[1] * r[0]];
-      for (let k = 1; k < 16; k++) {
-        const t = piece.start + ((piece.end - piece.start) * k) / 16;
-        const c = Math.cos(t);
-        const si = Math.sin(t);
-        tangents.push([-si * r[0] + c * b[0], -si * r[1] + c * b[1], -si * r[2] + c * b[2]]);
-      }
-    }
-  }
-  // Only a stretch running inside the plane (the interior of a piece, not an end that just
-  // touches it): the kernel builds shallow and end-tangent cases, and says so when it can't
-  for (const t of tangents) {
-    const len = Math.hypot(t[0], t[1], t[2]);
-    const nl = Math.hypot(n[0], n[1], n[2]);
-    if (len > 0 && Math.abs((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) / (len * nl)) < 1e-6) {
-      throw new GeometryError(
-        "sweep: with frame \"translate\" the path runs along the profile's plane (the profile keeps its orientation, so the solid has no thickness there)",
-        { op: "sweep", hint: "Use frame \"follow\" (the default): the profile turns with the path." },
-      );
-    }
-  }
-}
-
 /**
  * The kernel the op executors call (`OpDef.build`): they import it as a type only. Made on first
  * use: `solid.ts` and this module import each other.
@@ -311,17 +261,11 @@ const kernel = (): Kernel => (kernelFns ??= {
   moveAsm,
   mirrorAsm,
   measureAsm,
+  RIGID_IDENTITY,
 });
-
-/** The start of `union`'s warning for bodies that stay apart. */
-const NOT_ALL_TOUCH = "the bodies do not all touch";
 
 /** Ops that carry a cutter on unchanged in kind: what reads one of them is what the cutter is for. */
 const CUTTER_CARRIERS: ReadonlySet<string> = new Set([
-  "union",
-  "rotate",
-  "mirror",
-  "scale",
   "patternLinear",
   "patternCircular",
 ]);
@@ -343,10 +287,11 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
     const id = steps[i].id;
     const read = readers.get(id) ?? [];
     if (out.has(id) || read.length === 0) continue;
-    const asCutter = (r: RecipeStep) =>
-      r.op === "subtract"
-        ? r.target !== id && (Array.isArray(r.tool) ? r.tool : [r.tool]).includes(id)
-        : (opDef(r.op)?.carriesCutter === true || CUTTER_CARRIERS.has(r.op)) && cutters.has(r.id);
+    const asCutter = (r: RecipeStep) => {
+      const def = opDef(r.op);
+      if (def?.cutsWith) return def.cutsWith(r, id);
+      return (def?.carriesCutter === true || CUTTER_CARRIERS.has(r.op)) && cutters.has(r.id);
+    };
     if (read.every(asCutter)) cutters.add(id);
   }
   return cutters;
@@ -360,13 +305,6 @@ function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => S
   const def = opDef(step.op);
   if (def) return def.check?.(step, result, get) ?? [];
   switch (step.op) {
-    case "subtract": {
-      const before = get(step.target).measure().volume;
-      if (Math.abs(before - result.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
-        return ["removed nothing: the tool does not overlap the body (check its position and size)"];
-      }
-      return [];
-    }
     case "pocket": {
       const before = get(step.target).measure().volume;
       if (Math.abs(before - result.measure().volume) <= VOLUME_EPS * Math.max(1, before)) {
@@ -378,27 +316,6 @@ function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => S
       const before = get(step.target).measure().solidCount;
       if (result.measure().solidCount > before) {
         return ["the boss does not touch the body: check the profile's position on the face"];
-      }
-      return [];
-    }
-    case "union": {
-      const most = Math.max(...step.bodies.map((id) => get(id).measure().solidCount));
-      const count = result.measure().solidCount;
-      if (count > most) {
-        return [
-          `${NOT_ALL_TOUCH}: the result is ${count} separate solids. Let each added body overlap by about 0.5 mm (a line or point contact does not join)`,
-        ];
-      }
-      return [];
-    }
-    case "mirror": {
-      if (!step.keepOriginal) return [];
-      const original = get(step.target).measure().solidCount;
-      const count = result.measure().solidCount;
-      if (count > original) {
-        return [
-          `the original and its mirror image do not touch: the result is ${count} separate solids (move the mirror plane onto the body's face)`,
-        ];
       }
       return [];
     }
@@ -470,46 +387,20 @@ export type RecipeStep =
   | ConeStep
   | SphereStep
   | TorusStep
+  | ExtrudeStep
+  | RevolveStep
+  | SweepStep
+  | LoftStep
+  | ScrewSweepStep
+  | UnionStep
+  | SubtractStep
+  | IntersectStep
   | ChamferStep
   | TranslateStep
+  | RotateStep
+  | ScaleStep
+  | MirrorStep
   | WithStepCommon<
-  | ({
-      op: "extrude";
-      id: string;
-      profile: RecipeProfileSpec;
-      /** Required unless `options` gives `start` and `end`. */
-      distance?: NumExpr;
-      options?: { start?: NumExpr; end?: NumExpr; symmetric?: boolean; draftDeg?: NumExpr };
-    } & RepeatCopies)
-  | ({
-      op: "revolve";
-      id: string;
-      profile: RecipeProfileSpec;
-      axis: Vec3Expr;
-      angleDeg?: NumExpr;
-      origin?: Vec3Expr;
-    } & RepeatCopies)
-  | ({
-      op: "sweep";
-      id: string;
-      profile: RecipeProfileSpec;
-      path: Curve3Spec[];
-      options?: SweepOptions;
-    } & RepeatCopies)
-  | ({ op: "loft"; id: string; sections: RecipeProfileSpec[]; degree?: number } & RepeatCopies)
-  | ({
-      op: "screwSweep";
-      id: string;
-      profile: RecipeProfileSpec;
-      pitch: NumExpr;
-      turns: NumExpr;
-      origin?: Vec3Expr;
-      axis?: Vec3Expr;
-      tolerance?: number;
-    } & RepeatCopies)
-  | { op: "union"; id: string; bodies: string[] }
-  | { op: "subtract"; id: string; target: string; tool: string | string[] }
-  | { op: "intersect"; id: string; a: string; b: string }
   | {
       op: "fillet";
       id: string;
@@ -573,9 +464,6 @@ export type RecipeStep =
       neutralNormal?: Vec3Expr;
       pull?: Vec3Expr;
     }
-  | { op: "rotate"; id: string; target: string; axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr }
-  | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
-  | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr; keepOriginal?: boolean }
   | {
       op: "align";
       id: string;
@@ -1230,14 +1118,8 @@ export function stepDependencies(step: RecipeStep): string[] {
     return def.effect === "makes" ? [] : [(step as { target: string }).target];
   }
   switch (step.op) {
-    case "union":
-      return step.bodies;
     case "group":
       return step.members;
-    case "subtract":
-      return [step.target, ...(Array.isArray(step.tool) ? step.tool : [step.tool])];
-    case "intersect":
-      return [step.a, step.b];
     case "align":
       return [step.target, step.to];
     case "stack":
@@ -1255,9 +1137,6 @@ export function stepDependencies(step: RecipeStep): string[] {
     case "offsetFaces":
     case "offsetSolid":
     case "draft":
-    case "rotate":
-    case "scale":
-    case "mirror":
     case "patternLinear":
     case "patternCircular":
     case "style":
@@ -1897,7 +1776,8 @@ function* evaluateRecipe(
     setSelectorNotes(undefined); // the step's selectors are resolved
     warnings.push(...inner);
     // Not cached this way: the same union may be a part in another recipe
-    if (cutterOnly.has(step.id)) stepWarnings = stepWarnings.filter((m) => !m.startsWith(NOT_ALL_TOUCH));
+    const quiet = opDef(step.op)?.quietAsCutter;
+    if (quiet && cutterOnly.has(step.id)) stepWarnings = stepWarnings.filter((m) => !quiet.some((q) => m.startsWith(q)));
     // Checked on every build, not cached: changing `expect` does not rebuild the body
     for (const message of stepWarnings) {
       warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });
@@ -2091,12 +1971,6 @@ function* evaluateRecipe(
       children: copies.map((c, i) => ({ ...(i === 0 ? g : (moveAsm(g, c.m, c.fn, own) as AsmGroup)), instance: i + 1 })),
     });
     switch (step.op) {
-      case "rotate": {
-        const axis = evalVec3(step.axis, params);
-        const deg = evalNumber(step.angleDeg, params);
-        const origin = step.origin ? evalVec3(step.origin, params) : ([0, 0, 0] as Vec3);
-        return moved(rotationRigid(axis, deg, origin), (s) => s.rotate(axis, deg, origin));
-      }
       case "align":
         return shifted(alignOffset(measureAsm(g).bounds, boundsOf(step.to, step.id), alignOptions(step, params)));
       case "stack":
@@ -2110,24 +1984,6 @@ function* evaluateRecipe(
             }),
           ),
         );
-      case "mirror": {
-        const normal = evalVec3(step.normal, params);
-        const origin = step.origin ? evalVec3(step.origin, params) : undefined;
-        // A reflection is no placement: the mirrored bodies are new definitions
-        const image = mirrorAsm(g, (s) => s.mirror(normal, origin), own, () => `mirror:${step.id}:${mirrorDefinitions++}`, {
-          normal,
-          origin,
-        }) as AsmGroup;
-        if (!step.keepOriginal) return { ...image, id: step.id };
-        return {
-          kind: "group",
-          id: step.id,
-          name: g.name,
-          definition: `group:${step.id}`,
-          placement: RIGID_IDENTITY,
-          children: [g, { ...image, name: `${g.name} (mirror)` }],
-        };
-      }
       case "patternLinear":
       case "patternCircular":
         return pattern(patternCopies(step, params));
@@ -2145,100 +2001,6 @@ function* evaluateRecipe(
     if (def?.build) return def.build(step, bodyContext(step, p, input));
     let result: Solid;
     switch (step.op) {
-      case "extrude": {
-        const o = step.options ?? {};
-        const start = o.start !== undefined ? evalNumber(o.start, p) : undefined;
-        const end = o.end !== undefined ? evalNumber(o.end, p) : undefined;
-        if (step.distance === undefined && (start === undefined || end === undefined)) {
-          throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
-        }
-        result = Solid.extrude(
-          resolveProfile(step.profile, p),
-          step.distance !== undefined ? evalNumber(step.distance, p) : (end as number) - (start as number),
-          {
-            start,
-            end,
-            symmetric: o.symmetric,
-            draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, p) : undefined,
-          },
-        );
-        break;
-      }
-      case "revolve": {
-        result = Solid.revolve(
-          resolveProfile(step.profile, p),
-          evalVec3(step.axis, p),
-          step.angleDeg !== undefined ? evalNumber(step.angleDeg, p) : 360,
-          step.origin ? evalVec3(step.origin, p) : undefined,
-        );
-        break;
-      }
-      case "sweep": {
-        const profile = resolveProfile(step.profile, p);
-        if (step.options?.frame === "translate") checkTranslateSweep(profile.plane ?? "XY", step.path);
-        try {
-          result = Solid.sweep(profile, step.path, step.options);
-        } catch (err) {
-          // The kernel says what failed; say what to change
-          const frame = step.options?.frame ?? "follow";
-          const hint =
-            frame === "upright"
-              ? "frame \"upright\" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame \"follow\"."
-              : frame === "translate"
-                ? "frame \"translate\" keeps the profile's orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame \"follow\"."
-                : "With frame \"follow\": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile's plane must cross the path, not contain its direction.";
-          if (err instanceof GeometryError) {
-            throw new GeometryError(err.message, { op: "sweep", hint: err.hint ?? hint });
-          }
-          throw err;
-        }
-        break;
-      }
-      case "loft": {
-        result = Solid.loft(
-          step.sections.map((s) => resolveProfile(s, p)),
-          step.degree,
-        );
-        break;
-      }
-      case "screwSweep": {
-        result = Solid.screwSweep(
-          resolveProfile(step.profile, p),
-          evalNumber(step.pitch, p),
-          evalNumber(step.turns, p),
-          {
-            origin: step.origin ? evalVec3(step.origin, p) : undefined,
-            axis: step.axis ? evalVec3(step.axis, p) : undefined,
-            tolerance: step.tolerance,
-          },
-        );
-        break;
-      }
-      case "union": {
-        result = Solid.unionAll(step.bodies.map((id) => input(id)));
-        break;
-      }
-      case "subtract": {
-        const target = input(step.target);
-        const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
-        let acc = target.clone();
-        try {
-          for (const tid of tools) {
-            const next = acc.subtract(input(tid));
-            acc.dispose();
-            acc = next;
-          }
-          result = acc;
-        } catch (err) {
-          acc.dispose();
-          throw err;
-        }
-        break;
-      }
-      case "intersect": {
-        result = input(step.a).intersect(input(step.b));
-        break;
-      }
       case "fillet": {
         const target = input(step.target);
         const edges = resolveEdgeSpec(target.topology(), step.edges, p, target).resolve();
@@ -2456,38 +2218,6 @@ function* evaluateRecipe(
           neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, p) : undefined,
           pull: step.pull ? evalVec3(step.pull, p) : undefined,
         });
-        break;
-      }
-      case "rotate": {
-        result = input(step.target).rotate(
-          evalVec3(step.axis, p),
-          evalNumber(step.angleDeg, p),
-          step.origin ? evalVec3(step.origin, p) : undefined,
-        );
-        break;
-      }
-      case "scale": {
-        result = input(step.target).scale(
-          evalNumber(step.factor, p),
-          step.center ? evalVec3(step.center, p) : undefined,
-        );
-        break;
-      }
-      case "mirror": {
-        const original = input(step.target);
-        const image = original.mirror(
-          evalVec3(step.normal, p),
-          step.origin ? evalVec3(step.origin, p) : undefined,
-        );
-        if (step.keepOriginal) {
-          try {
-            result = original.union(image);
-          } finally {
-            image.dispose();
-          }
-        } else {
-          result = image;
-        }
         break;
       }
       case "align": {
@@ -2724,27 +2454,29 @@ function* evaluateRecipe(
       if (target !== undefined && !absent.has(target)) return { kind: "pass", target, reason: ownSkip };
       return { kind: "absent", reason: ownSkip, cause: `step "${step.id}", ${ownSkip}` };
     }
-    const needed = [target, ...(step.op === "intersect" ? [step.a, step.b] : [])];
-    if (step.op === "align") needed.push(step.to);
-    if (step.op === "stack") needed.push(step.on);
-    if (step.op === "attach") needed.push(parseAnchorRef(step.to)?.part);
+    // What it reads must be there; a list of inputs (`union` bodies) only loses the absent ones
+    const def = opDef(step.op);
+    const needed: (string | undefined)[] = [target];
+    if (def) {
+      if (!def.dropAbsent) needed.push(...stepDependencies(step));
+    } else {
+      if (step.op === "align") needed.push(step.to);
+      if (step.op === "stack") needed.push(step.on);
+      if (step.op === "attach") needed.push(parseAnchorRef(step.to)?.part);
+    }
     for (const id of needed) {
       const cause = id !== undefined ? absent.get(id) : undefined;
       if (cause !== undefined) return { kind: "absent", reason: `"${id}" is absent (${cause})`, cause };
     }
+    const dropped = def?.dropAbsent?.(step, absent);
+    if (dropped) return dropped as Plan;
     const present = (ids: readonly string[]) => ids.filter((id) => !absent.has(id));
     const firstCause = (ids: readonly string[]) => absent.get(ids.find((id) => absent.has(id)) as string) as string;
-    if (step.op === "union" || step.op === "group") {
-      const list = step.op === "union" ? step.bodies : step.members;
+    if (step.op === "group") {
+      const list = step.members;
       const left = present(list);
-      if (left.length === 0) return { kind: "absent", reason: `all its ${step.op === "union" ? "bodies" : "members"} are absent (${firstCause(list)})`, cause: firstCause(list) };
-      if (left.length < list.length) return { kind: "build", step: step.op === "union" ? { ...step, bodies: left } : { ...step, members: left } };
-    }
-    if (step.op === "subtract") {
-      const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
-      const left = present(tools);
-      if (left.length === 0) return { kind: "pass", target: step.target, reason: `its tools are absent (${firstCause(tools)})` };
-      if (left.length < tools.length) return { kind: "build", step: { ...step, tool: left } };
+      if (left.length === 0) return { kind: "absent", reason: `all its members are absent (${firstCause(list)})`, cause: firstCause(list) };
+      if (left.length < list.length) return { kind: "build", step: { ...step, members: left } };
     }
     return { kind: "build", step, count };
   };

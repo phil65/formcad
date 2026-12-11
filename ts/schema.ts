@@ -987,256 +987,14 @@ export const CAD_RECIPE_SCHEMA = {
         OP_DEFS.cone.schema,
         OP_DEFS.sphere.schema,
         OP_DEFS.torus.schema,
-        {
-          type: "object",
-          required: ["op", "id", "profile"],
-          additionalProperties: false,
-          description:
-            "Extrudes a 2D profile along its plane normal into a prism (plates, brackets from a side profile, bosses, cutters).",
-          examples: [
-            {
-              op: "extrude",
-              id: "plate",
-              profile: {
-                outer: { kind: "roundedRect", width: 40, height: 30, radius: 4 },
-                holes: [{ kind: "circle", radius: 3 }],
-              },
-              distance: 5,
-            },
-          ],
-          properties: {
-            op: { const: "extrude", description: "Extrusion." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            profile: { $ref: "#/definitions/profileSpec", description: "The region to extrude." },
-            distance: {
-              $ref: "#/definitions/numExpr",
-              description:
-                "Length along the plane normal, mm; negative extrudes the other way (not with `draftDeg`). Required unless `options` gives `start` and `end` (then leave it out).",
-            },
-            options: { $ref: "#/definitions/extrudeOptions", description: "Symmetric, explicit range or draft." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "profile", "axis"],
-          additionalProperties: false,
-          description:
-            "Revolves a 2D profile around an axis lying in its plane (knobs, pulleys, bottles, washers). The profile may touch the axis but must not cross it.",
-          examples: [
-            {
-              op: "revolve",
-              id: "washer",
-              profile: {
-                plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
-                outer: { kind: "rect", width: 4, height: 2, center: [6, 1] },
-              },
-              axis: [0, 0, 1],
-            },
-          ],
-          properties: {
-            op: { const: "revolve", description: "Revolution." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            profile: {
-              $ref: "#/definitions/profileSpec",
-              description:
-                "The region to revolve, on a plane that contains the axis (e.g. `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }` for the Z axis).",
-            },
-            axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction; the rotation is counter-clockwise about it." },
-            angleDeg: {
-              $ref: "#/definitions/numExpr",
-              default: 360,
-              description: "Sweep angle in degrees.",
-            },
-            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "profile", "path"],
-          additionalProperties: false,
-          description:
-            "Sweeps a 2D profile along a 3D path of lines, arcs and NURBS (pipes, handles, rails). Put the profile at the path's start, across the path.",
-          examples: [
-            {
-              op: "sweep",
-              id: "rod",
-              profile: { outer: { kind: "circle", radius: 2 } },
-              path: [{ kind: "line", start: [0, 0, 0], end: [0, 0, 30] }],
-            },
-          ],
-          properties: {
-            op: { const: "sweep", description: "Sweep." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            profile: {
-              $ref: "#/definitions/profileSpec",
-              description: "The cross-section; its plane must not contain the path's start direction.",
-            },
-            path: {
-              type: "array",
-              minItems: 1,
-              items: { $ref: "#/definitions/curve3Spec" },
-              description:
-                "Connected pieces (each starts where the previous ends), plain numbers only. Corners between pieces must be tangent (a sharp corner fails): join straight pieces with arcs.",
-            },
-            options: { $ref: "#/definitions/sweepOptions", description: "Profile orientation." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "sections"],
-          additionalProperties: false,
-          description:
-            "Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels).",
-          examples: [
-            {
-              op: "loft",
-              id: "taper",
-              sections: [
-                { outer: { kind: "circle", radius: 10 } },
-                { plane: { origin: [0, 0, 20], x: [1, 0, 0], y: [0, 1, 0] }, outer: { kind: "circle", radius: 5 } },
-              ],
-            },
-          ],
-          properties: {
-            op: { const: "loft", description: "Loft." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            sections: {
-              type: "array",
-              minItems: 2,
-              items: { $ref: "#/definitions/profileSpec" },
-              description:
-                "Cross-sections in order, each on its own plane (sections on one plane fail: `cannot cap a planar loft`). Holes are allowed if every section has them.",
-            },
-            degree: {
-              type: "integer",
-              minimum: 1,
-              maximum: 3,
-              default: 3,
-              description:
-                "Interpolation degree between sections: 1 = straight (ruled) segments, 2-3 = smooth; at most sections - 1 takes effect. Plain number.",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "profile", "pitch", "turns"],
-          additionalProperties: false,
-          description:
-            "Sweeps a 2D profile along a helix around an axis (threads, springs, coils, augers). Positive pitch climbs along the axis and turns counter-clockwise about it (right-handed).",
-          examples: [
-            {
-              op: "screwSweep",
-              id: "spring",
-              profile: {
-                plane: { origin: [8, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
-                outer: { kind: "circle", radius: 1 },
-              },
-              pitch: 4,
-              turns: 3,
-            },
-          ],
-          properties: {
-            op: { const: "screwSweep", description: "Helical sweep." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            profile: {
-              $ref: "#/definitions/profileSpec",
-              description:
-                "The cross-section on a plane that contains the axis, entirely on one side of it (an edge on the axis is allowed). For a Z axis: `{ origin: [r, 0, z0], x: [1, 0, 0], y: [0, 0, 1] }`.",
-            },
-            pitch: {
-              $ref: "#/definitions/numExpr",
-              description:
-                "Axial advance per turn, mm; negative goes the other way along the axis. Keep the profile's axial size below the pitch or the coils overlap.",
-            },
-            turns: { $ref: "#/definitions/numExpr", description: "Number of turns (fractions allowed)." },
-            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the helix axis." },
-            axis: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Helix axis direction." },
-            tolerance: {
-              type: "number",
-              description: "Fitting tolerance of the helical surfaces, mm (plain number; kernel default when omitted).",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "bodies"],
-          additionalProperties: false,
-          description:
-            "Boolean union of bodies, left to right. Bodies that share volume or a face area merge; bodies that are apart or touch only along a line or point stay separate solids in one body (`solids: 2` in the summary): overlap them (e.g. by 0.5 mm) to join.",
-          examples: [{ op: "union", id: "merged", bodies: ["base", "tool"] }],
-          properties: {
-            op: { const: "union", description: "Union." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            bodies: {
-              type: "array",
-              minItems: 1,
-              items: { type: "string", minLength: 1 },
-              description: "Ids of the bodies to join. The result keeps the first body's colour, and its name if that was given on purpose (`style`, a part, text).",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "target", "tool"],
-          additionalProperties: false,
-          description:
-            "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`removed nothing`).",
-          examples: [{ op: "subtract", id: "drilled", target: "base", tool: "tool" }],
-          properties: {
-            op: { const: "subtract", description: "Subtraction." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: TARGET_REF,
-            tool: {
-              oneOf: [
-                { type: "string", minLength: 1 },
-                { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
-              ],
-              description: "Id, or list of ids, of the cutter bodies; subtracted one after another.",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "a", "b"],
-          additionalProperties: false,
-          description: "Boolean intersection: keeps the volume common to both bodies. No overlap is an error.",
-          examples: [{ op: "intersect", id: "common", a: "base", b: "tool" }],
-          properties: {
-            op: { const: "intersect", description: "Intersection." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            a: { type: "string", minLength: 1, description: "Id of the first body (its colour, and a name given on purpose, carry over)." },
-            b: { type: "string", minLength: 1, description: "Id of the second body." },
-          },
-        },
+        OP_DEFS.extrude.schema,
+        OP_DEFS.revolve.schema,
+        OP_DEFS.sweep.schema,
+        OP_DEFS.loft.schema,
+        OP_DEFS.screwSweep.schema,
+        OP_DEFS.union.schema,
+        OP_DEFS.subtract.schema,
+        OP_DEFS.intersect.schema,
         {
           type: "object",
           required: ["op", "id", "target", "edges", "radius"],
@@ -1528,67 +1286,9 @@ export const CAD_RECIPE_SCHEMA = {
           },
         },
         OP_DEFS.translate.schema,
-        {
-          type: "object",
-          required: ["op", "id", "target", "axis", "angleDeg"],
-          additionalProperties: false,
-          description: "Rotates a body or a group about an axis through `origin` (right-hand rule: counter-clockwise seen from the axis tip).",
-          examples: [{ op: "rotate", id: "turned", target: "base", axis: [0, 0, 1], angleDeg: 45 }],
-          properties: {
-            op: { const: "rotate", description: "Rotation." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: PLACED_REF,
-            axis: { $ref: "#/definitions/vec3Expr", description: "Axis direction (non-zero)." },
-            angleDeg: { $ref: "#/definitions/numExpr", description: "Angle in degrees." },
-            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "target", "factor"],
-          additionalProperties: false,
-          description: "Scales a body uniformly about a centre point.",
-          examples: [{ op: "scale", id: "half", target: "base", factor: 0.5 }],
-          properties: {
-            op: { const: "scale", description: "Uniform scale." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: TARGET_REF,
-            factor: { $ref: "#/definitions/numExpr", description: "Scale factor, > 0." },
-            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Fixed point of the scaling." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "target", "normal"],
-          additionalProperties: false,
-          description:
-            "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image.",
-          examples: [
-            { op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] },
-            { op: "mirror", id: "bothHalves", target: "base", normal: [1, 0, 0], origin: [20, 0, 0], keepOriginal: true },
-          ],
-          properties: {
-            op: { const: "mirror", description: "Mirror." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: PLACED_REF,
-            normal: { $ref: "#/definitions/vec3Expr", description: "Normal of the mirror plane." },
-            origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the mirror plane." },
-            keepOriginal: {
-              type: "boolean",
-              default: false,
-              description: "`true` = the result is the original and its mirror image joined (they should touch or overlap).",
-            },
-          },
-        },
+        OP_DEFS.rotate.schema,
+        OP_DEFS.scale.schema,
+        OP_DEFS.mirror.schema,
         {
           type: "object",
           required: ["op", "id", "target", "to"],
@@ -2414,26 +2114,8 @@ export function stepReferences(step: Record<string, unknown>): string[] {
   const op = step.op;
   const def = opDef(op);
   if (def) return def.refs ? def.refs(step) : targetRef(step);
-  if (op === "union" && Array.isArray(step.bodies)) {
-    return step.bodies.filter((x): x is string => typeof x === "string");
-  }
   if (op === "group" && Array.isArray(step.members)) {
     return step.members.filter((x): x is string => typeof x === "string");
-  }
-  if (op === "subtract") {
-    const refs: string[] = [];
-    if (typeof step.target === "string") refs.push(step.target);
-    if (typeof step.tool === "string") refs.push(step.tool);
-    else if (Array.isArray(step.tool)) {
-      refs.push(...step.tool.filter((x): x is string => typeof x === "string"));
-    }
-    return refs;
-  }
-  if (op === "intersect") {
-    const refs: string[] = [];
-    if (typeof step.a === "string") refs.push(step.a);
-    if (typeof step.b === "string") refs.push(step.b);
-    return refs;
   }
   if (op === "align") {
     const refs: string[] = [];
@@ -2486,8 +2168,6 @@ const PART_MODES: Readonly<Record<string, readonly string[]>> = {
  */
 function fieldRules(step: Record<string, unknown>, path: string): RecipeValidationIssue[] {
   const issues: RecipeValidationIssue[] = [];
-  const has = (o: unknown, k: string) =>
-    o !== null && typeof o === "object" && (o as Record<string, unknown>)[k] !== undefined;
   if (step.op === "part" && typeof step.kind === "string" && PART_FIELDS[step.kind]) {
     // The keys every step has (`when`, `repeat`, `separate`, `expect`) are not the kind's to refuse
     const allowed = new Set(["op", "id", "kind", ...STEP_KEYS, ...PART_FIELDS[step.kind]]);
@@ -2505,20 +2185,6 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
         path: `${path}.mode`,
         message: `Part kind "${step.kind}" has ${modes ? `modes ${modes.map((m) => `"${m}"`).join(", ")}` : "no mode"}, got ${JSON.stringify(step.mode)}`,
       });
-    }
-  }
-  if (step.op === "extrude") {
-    const o = (step.options && typeof step.options === "object" ? step.options : {}) as Record<string, unknown>;
-    if (has(o, "start") !== has(o, "end")) {
-      issues.push({ path: `${path}.options`, message: "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)" });
-    }
-    if (step.distance === undefined && !(has(o, "start") && has(o, "end"))) {
-      issues.push({ path: `${path}.distance`, message: "Give `distance`, or `options.start` and `options.end`" });
-    }
-    // The defaults (draftDeg 0, symmetric false) are no conflict
-    const drafted = o.draftDeg !== undefined && o.draftDeg !== 0;
-    if (drafted && (o.symmetric === true || has(o, "start") || has(o, "end"))) {
-      issues.push({ path: `${path}.options.draftDeg`, message: "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then `translate`" });
     }
   }
   if (step.op === "hole") {
@@ -2565,14 +2231,8 @@ const RENAMED_FIELDS: Readonly<Record<string, Readonly<Record<string, { to: stri
  */
 const NO_REPEAT: Readonly<Record<string, string>> = {
   group: "a group collects what exists: repeat its members, or pattern the group",
-  union: "joining the same bodies again changes nothing: repeat the bodies, a repeated step joins its copies itself",
-  intersect: "intersecting the same bodies again changes nothing",
-  subtract: "its tools are ids: repeat the tool (its copies join into one cutter), then subtract once",
   style: "styling twice changes nothing",
   importStep: "the same file again would sit on itself",
-  rotate: "a placement repeated is one placement: give the sum",
-  scale: "a placement repeated is one placement: give the product",
-  mirror: "mirroring again undoes it: use `keepOriginal` or a pattern",
   align: "aligning again changes nothing",
   stack: "stacking again changes nothing",
   attach: "attaching again changes nothing: repeat the `use`, then attach each part",

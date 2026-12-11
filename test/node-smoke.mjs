@@ -160,7 +160,7 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
     assert.equal(liveSolidCount(), beforeCount);
   });
 
-  test("CLI commands (schema, validate, build, inspect) work end-to-end under Node.js", async () => {
+  test("CLI commands (schema, validate, build, inspect, diff, tools) work end-to-end under Node.js", async () => {
     const schemaOut = execFileSync(process.execPath, [CLI, "schema"], { encoding: "utf8" });
     const parsed = JSON.parse(schemaOut);
     assert.equal(parsed.$id, CAD_RECIPE_SCHEMA.$id);
@@ -186,37 +186,50 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
       const valOut = execFileSync(process.execPath, [CLI, "validate", recipePath], {
         encoding: "utf8",
       });
-      assert.ok(valOut.includes("Valid FormCAD recipe"));
+      assert.ok(valOut.includes('"valid": true'));
 
       const buildOut = execFileSync(
         process.execPath,
         [CLI, "build", recipePath, "-o", stepPath, "--param", "w=30"],
         { encoding: "utf8" },
       );
-      assert.ok(buildOut.includes("Wrote"));
+      assert.ok(buildOut.includes("Geometry: ok"));
+      assert.ok(buildOut.includes(`exports: [{"path":${JSON.stringify(stepPath)}`));
       const stepText = await fs.readFile(stepPath, "utf8");
       assert.ok(stepText.includes("MANIFOLD_SOLID_BREP"));
 
-      const inspectOut = execFileSync(process.execPath, [CLI, "inspect", stepPath, "--json"], {
+      const inspectOut = execFileSync(process.execPath, [CLI, "inspect", stepPath], { encoding: "utf8" });
+      assert.ok(inspectOut.includes("30 × 15 × 8 mm"));
+      assert.ok(inspectOut.includes("Geometry: ok"));
+
+      const facesOut = execFileSync(process.execPath, [CLI, "inspect", recipePath, "--facing", "top"], {
         encoding: "utf8",
       });
-      const report = JSON.parse(inspectOut);
-      assert.equal(report.length, 1);
-      assert.equal(report[0].check.valid, true);
-      assert.equal(report[0].printability.printable, true);
-      assert.ok(Math.abs(report[0].measure.bounds.size[0] - 30) < 0.1);
+      assert.ok(facesOut.includes("Faces (facing top): 1 match"));
+
       const diffPngPath = path.join(tmpDir, "diff.png");
       const diffOut = execFileSync(
         process.execPath,
-        [CLI, "diff", recipePath, recipePath, "--after-param", "w=30", "--layout", "single", "-o", diffPngPath, "--json"],
+        [CLI, "diff", recipePath, recipePath, "--after-param", "w=30", "--layout", "single", "-o", diffPngPath],
         { encoding: "utf8" },
       );
-      const diffMetrics = JSON.parse(diffOut);
+      const diffMetrics = JSON.parse(diffOut.trim().split("\n").at(-1));
       assert.equal(diffMetrics.identical, false);
       assert.ok(diffMetrics.addedVolumeMm3 > 500);
       const diffPng = await fs.readFile(diffPngPath);
       assert.equal(diffPng[0], 137);
       assert.equal(diffPng[1], 80);
+
+      // A failing expect: the report on stdout, exit status 1
+      const flawedPath = path.join(tmpDir, "flawed.json");
+      await fs.writeFile(flawedPath, JSON.stringify({ steps: [{ op: "box", id: "b", size: [10, 10, 10], expect: { volume: 1 } }] }));
+      assert.throws(
+        () => execFileSync(process.execPath, [CLI, "build", flawedPath], { encoding: "utf8", stdio: "pipe" }),
+        (err) => err.status === 1 && err.stdout.includes("Expectations not met"),
+      );
+
+      const toolsOut = execFileSync(process.execPath, [CLI, "tools"], { encoding: "utf8" });
+      assert.ok(toolsOut.includes("inspect_model"));
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

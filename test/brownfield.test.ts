@@ -267,13 +267,9 @@ describe("MCP & CLI brownfield STEP workflows", () => {
         path.resolve("ts/cli.ts"),
         "inspect",
         stepPath,
-        "--json",
       ]);
       expect(cliInspect.exitCode).toBe(0);
-      const inspected = JSON.parse(cliInspect.stdout.toString("utf8")) as {
-        referenceFeatures: { mountingHoles: unknown[] };
-      }[];
-      expect(inspected[0].referenceFeatures.mountingHoles).toHaveLength(4);
+      expect(cliInspect.stdout.toString("utf8")).toContain("Mounting holes / bores (4)");
 
       const cliBuild = Bun.spawnSync([
         process.execPath,

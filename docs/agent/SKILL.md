@@ -1,6 +1,6 @@
 ---
 name: formcad
-description: Use when designing a 3D part (bracket, enclosure, knob, mount, adapter, fixture) as a FormCAD recipe, editing a *.cad.json file, or driving formcad's CLI (formcad build, inspect, validate) or MCP tools (build_recipe, render_preview_png, compare_variants, export_model). Covers the recipe language, a plan-build-verify workflow, and complete references for every operation, profile, selector, standard part and error message.
+description: Use when designing a 3D part (bracket, enclosure, knob, mount, adapter, fixture) as a FormCAD recipe, editing a *.cad.json file, or driving formcad's CLI (formcad build, inspect, diff, call) or MCP tools (build_recipe, render_preview_png, compare_variants, export_model). Covers the recipe language, a plan-build-verify workflow, and complete references for every operation, profile, selector, standard part and error message.
 ---
 
 # FormCAD
@@ -44,26 +44,31 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 
 ### CLI
 
-Node 20+ (`npx formcad ...`) or Bun (`bunx formcad ...`):
+Node 20+ (`npx formcad ...`) or Bun (`bunx formcad ...`). Each command runs the MCP tools below in one process and prints what they say, in the same words:
 
 ```sh
-formcad validate part.cad.json              # schema + references, no geometry; exit 1 on errors
-formcad outline part.cad.json               # one line per param and step: line, reads, uses, read by (no build)
-formcad outline part.cad.json --focus holes # what a step (or param) depends on and every step and output it changes
-formcad op fillet                           # one operation's fields, types, defaults and example (not all of operations.md)
-formcad op --find "round edges"            # the operations and value types that match
-formcad build part.cad.json                 # build, print the summary
-formcad build part.cad.json --param w=80    # override declared params (repeatable)
-formcad build part.cad.json -o part.step    # also .3mf .stl .glb .svg (4-view drawing) .png (4-view preview) .apng (turntable)
-formcad diff a.cad.json b.cad.json -o diff.png # exact B-Rep diff (green=added, red=removed, ghost=unchanged); supports --before-param/--after-param/--json
-formcad inspect part.cad.json               # summary + printability analysis (on request in MCP: inspect_model printability)
-formcad inspect part.cad.json --json        # every face and edge with centres, normals, axes (for selectors)
-formcad inspect model.step                  # the same for a STEP file
+formcad validate part.cad.json              # validate_recipe: schema + references, no geometry
+formcad validate part.cad.json --outline    # one line per param and step: line, reads, uses, read by
+formcad validate part.cad.json --focus holes # what a step (or param) depends on and every step and output it changes
+formcad manual fillet                       # read_manual: one operation's fields, defaults and example (or a tool's parameters)
+formcad manual --find "round edges"         # the operations and value types that match
+formcad build part.cad.json                 # build_recipe: summary, step trace, Geometry, param check
+formcad build part.cad.json -p w=80         # override declared params (repeatable)
+formcad build part.cad.json -o part.step    # also .3mf .stl .glb .svg (drawing) .png (preview) .apng (turntable)
+formcad build part.cad.json -o iso.png --view iso   # one camera; --layout four-view|six-view for a sheet
+formcad inspect part.cad.json --near 10,0,5 # inspect_model: faces and edges nearest a point, each with a selector
+formcad inspect part.cad.json --body base --facing top   # also --kind, --at-z, --radius, --limit, --faces, --edges
+formcad inspect part.cad.json --thickness   # the thinnest wall (--thickness x,y,z: the wall there); --printability
+formcad inspect model.step                  # inspect_step: holes, bosses, faces, geometry check
+formcad diff a.cad.json b.cad.json -o diff.png  # diff_models (green=added, red=removed); a side may be a .step
+formcad compare part.cad.json --variant thin:t=2 --variant thick:t=4 -o sheet.png   # compare_variants
+formcad call build_recipe '{"recipe":"@part.cad.json","drawing":true}'  # any tool, any arguments
+formcad tools                               # the tools, one line each
 formcad schema > cad-recipe.schema.json     # the JSON Schema, with descriptions (editors validate with it)
 formcad mcp                                 # stdio MCP server
 ```
 
-`.stl` needs exactly one output body; `.svg` draws the first output only.
+`build` exits with 1 when the build fails, on a geometry problem, an `expect` or `checks` entry that doesn't hold, or param check issues (usable in CI); the CLI's param check has no time limit. `.stl` needs exactly one output body; `.svg` draws the first output only.
 
 ### MCP server (`formcad mcp`)
 
@@ -74,10 +79,10 @@ formcad mcp                                 # stdio MCP server
 | `inspect_model` | A stored model's faces and edges, to pick one for a selector: `modelId`, `near: [x, y, z]` (nearest first, with the distance), `kind` (`plane`, `cylinder`, `line`, `circle`, ...), `facing` (`"+z"`, `"front"` or a vector), `atZ`, `radius`, `faces` / `edges`, `body` (an output's name or a step id), `limit` (default 20). Each row has a selector to copy (`{ "near": [...] }`, checked to pick that one alone). `thickness: { "at": [x, y, z] }` measures the wall at the surface point nearest that point instead, `thickness: {}` the thinnest wall of each body; `printability: {}` (or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`) a 3D-printing check: bed contact and fit, overhangs, the thinnest wall, mass, a verdict per body. Builds never print it: only when the part is meant to be printed |
 | `render_preview_png` | A shaded image: `layout` (`four-view` by default, `six-view`, `single`), `view` (`iso`, `back`, `top`, ... or `{ azimuthDeg, elevationDeg }`; **only with `layout: "single"`**, the sheets ignore it), `labelFaces` (prints F0, F1 ... on faces), `highlightOverhangs`, `sectionPlane` (a cut-away), `turntable` + `outputPath` for an APNG |
 | `compare_variants` | Several param sets in one call (`variants: [{ label, params }]`): volume, mass, printability, a side-by-side image |
-| `diff_models` | Exact B-Rep visual & volumetric diff (green = added, red = removed, ghosted gray = unchanged) for a stored `modelId` vs its previous revision, candidate `patches`, param overrides, or two explicit recipes |
+| `diff_models` | Exact B-Rep visual & volumetric diff (green = added, red = removed, ghosted gray = unchanged) for a stored `modelId` vs its previous revision, candidate `patches`, param overrides, two explicit recipes, or a recipe against a STEP file (`beforeStep` / `afterStep`) |
 | `validate_recipe` | Schema check without a build; `outline: true` adds one line per param and step (what each reads, uses and is read by), `focus: "holes"` what that step or param depends on and changes (before changing or deleting it in a large recipe). Takes `recipe` or a stored `modelId` |
 | `get_recipe_schema` | The JSON Schema with all descriptions (large; the references cover the same) |
-| `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, or an existing STEP file (`inspect_step` extracts mounting holes/bosses/faces and registers the STEP as a named asset for `{ op: "importStep", asset }`) |
+| `render_drawing_svg`, `export_model`, `inspect_step` | Drawing, a file on disk, or an existing STEP file (`inspect_step` extracts mounting holes/bosses/faces, checks the geometry, `printability: {}` on request, and registers the STEP as a named asset for `{ op: "importStep", asset }`) |
 
 Iterating with a `modelId`: send the `recipe` once (`build_recipe` stores it under the `modelId` you give, else under the recipe's `name`, and says which):
 
@@ -118,7 +123,7 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
 
 ## Reading errors
 
-The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the message only and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: the hint says which edge heights, radii and planar faces the body has), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
+The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the same and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: the hint says which edge heights, radii and planar faces the body has), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
 
 **Warnings** come with a successful build, at the end of the summary (`step "cut" (subtract): removed nothing ...`): the step built, but most likely not as meant. Fix them like errors.
 

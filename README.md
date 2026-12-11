@@ -35,7 +35,7 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 - **Headless shaded 3D PNG & turntable APNG renderer (`formcad/render`):** zero-browser, zero-GPU Z-buffered software rasterizer generating shaded single/4-view/6-view PNG contact sheets, B-Rep face-ID labels (`F0`, `F1`…), overhang heatmaps, cutaway `sectionPlane` renders, side-by-side variant sheets, and 360° animated APNGs.
 - **Built-in multi-op MCP server (`formcad mcp`):** zero-dependency stdio MCP server with stateful `modelId` + incremental `patches`, inline shaded PNG image previews, `compare_variants` parameter sweeps, `inspect_model` (a stored model's faces and edges, filtered, each with a selector to copy), `render_preview_png`, `render_drawing_svg`, `export_model`, and `inspect_step` — combine build + DFM + preview + measurements + multi-file exports in a single tool call.
 - **Agent manual & prompts:** a complete agent manual in [`docs/agent/`](docs/agent/SKILL.md) (an Agent Skill: workflow plus references for every operation, profile, selector, standard part and error, with worked examples that the test suite builds), exported as `formcad/agent-docs`; the short `CAD_MODELING_GUIDE` (how to write recipes, for any system prompt), `CAD_MCP_WORKFLOW_GUIDE` (how to use the MCP tools) and `CAD_AGENT_GUIDE` (both; the MCP server's instructions).
-- **CLI** (`formcad build | inspect | validate | outline | mcp | schema`) for headless builds (`step|3mf|stl|glb|svg`), schema validation, a recipe's outline and what a change reaches, parameter overrides, MCP hosting, and CI pipelines.
+- **CLI** (`formcad build | inspect | diff | compare | validate | manual | call | tools | mcp | schema`): a thin layer over the MCP tools, so it has every one of their features in the same words: headless builds and exports (`step|3mf|stl|glb|svg|png|apng`), the geometry check and param check with an exit status for CI, faces and edges by point or filter, wall thickness, diffs against recipes or STEP files, and any tool with any arguments through `formcad call`.
 
 ## Quick Start
 
@@ -96,16 +96,22 @@ res.dispose();
 
 ### CLI
 
+Each command runs the MCP server's tools in one process and prints what they say (`formcad --help` lists them all):
+
 ```sh
-formcad validate part.cad.json
-formcad outline part.cad.json --focus wall   # what a step or param reaches, no build
-formcad op fillet                            # one operation from the manual (--find "round edges")
-formcad build part.cad.json -o part.step --param size=80
-formcad build part.cad.json -o drawing.svg
-formcad inspect part.step --json
-formcad mcp                                 # start stdio MCP server for AI agents
+formcad validate part.cad.json --focus wall          # validate_recipe: what a step or param reaches, no build
+formcad manual fillet                                # read_manual: one operation (--find "round edges")
+formcad build part.cad.json -o part.step -p size=80  # build_recipe: summary, trace, Geometry, param check
+formcad build part.cad.json -o drawing.svg -o iso.png --view iso
+formcad inspect part.cad.json --near 10,0,5          # inspect_model: faces and edges nearest a point, with selectors
+formcad inspect part.step                            # inspect_step: holes, bosses, faces, geometry check
+formcad diff old.step part.cad.json -o diff.png      # diff_models: green = added, red = removed
+formcad call build_recipe '{"recipe":"@part.cad.json","measurements":[{"faceA":0,"faceB":1}]}'
+formcad mcp                                          # start stdio MCP server for AI agents
 formcad schema > cad-recipe.schema.json
 ```
+
+`formcad build` exits with 1 when the build fails, on a geometry problem, an `expect` or `checks` entry that doesn't hold, or param check issues.
 
 ### Agent manual
 

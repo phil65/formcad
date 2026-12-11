@@ -78,7 +78,7 @@ What expressions support (and nothing else):
 - Division by zero, an unknown name or a non-finite result is a `VALIDATION_ERROR` that names the expression.
 - Counts (`patternLinear` `count`, `patternCircular` `count`) are rounded to whole numbers.
 - **Plain numbers only** (no expressions): selector `tol`, the whole `sweep` `path` and `options`, `loft` `degree`, `screwSweep` `tolerance`, edge/face index lists and RGB colour arrays. Compute those yourself.
-- Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params that use it are re-evaluated from the new value. An override of an undeclared name is an error in the CLI.
+- Overriding parameters at build time (`formcad build --param w=80`, MCP `paramOverrides`) replaces the value; params that use it are re-evaluated from the new value. An override of an undeclared name is an error (with did-you-mean).
 
 Make every dimension that should follow a size a parameter or an expression; a plain number never follows a parameter.
 

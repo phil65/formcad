@@ -1,308 +1,562 @@
 #!/usr/bin/env node
+/**
+ * formcad's command line. Each command runs the MCP server's tools in this process
+ * (`createMcpHandler().callTool`) and prints what they say, so the CLI and `formcad mcp` offer
+ * the same features in the same words. Commands map flags to tool arguments; `formcad call`
+ * reaches every tool and argument directly.
+ */
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  analyzeAssembly,
-  assertValidRecipe,
-  CAD_RECIPE_SCHEMA,
-  collectRecipeAssets,
-  diffSolids,
-  formatRecipeOutline,
-  importStep,
-  init,
-  inspectReference,
-  outlineRecipe,
-  type RenderViewName,
-  renderSolidDiffPng,
-  runRecipe,
-  type Solid,
-  summarizeScene,
-  validateRecipe,
-} from "./index.js";
-import type { OutputNode } from "./assembly.js";
-import { encodeExportFile, exportByteLength } from "./export-file.js";
-import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
-import { startMcpStdioServer } from "./mcp.js";
+import { createMcpHandler, type McpProblem, type McpToolResult, startMcpStdioServer } from "./mcp.js";
+import { collectRecipeAssets, type CadRecipe } from "./recipe.js";
+import { CAD_RECIPE_SCHEMA } from "./schema.js";
 
-function usage(): string {
-  return [
-    "Usage:",
-    "  formcad build <recipe.json> [-o <out.step|3mf|stl|glb|svg|png|apng>] [--param k=v] [--inspect]",
-    "  formcad diff <before.json|step> <after.json|step> [-o <diff.png>] [--before-param k=v] [--after-param k=v] [--layout single|four-view|six-view] [--view iso|front|top|...] [--json]",
-    "  formcad inspect <recipe.json|model.step> [--param k=v] [--json]",
-    "  formcad validate <recipe.json>",
-    "  formcad outline <recipe.json> [--focus <step id|param>] [--json]",
-    "  formcad op <name...>            one operation or value type of the manual (fillet, loopSpec)",
-    "  formcad op --find <words>       the sections that match, e.g. --find \"round edges\"",
-    "  formcad mcp",
-    "  formcad schema",
-  ].join("\n");
+const USAGE = `formcad: parametric B-Rep CAD from JSON recipes. Each command runs the tools of formcad's
+MCP server in this process and prints what they say (\`formcad mcp\` serves the same tools).
+
+Usage:
+  formcad build <recipe.json> [-p k=v]... [-o <file>]...                    build_recipe
+      -o .step .stp .3mf .stl .glb   export (build_recipe \`exports\`)
+      -o .png .apng                  render_preview_png (--view, --layout, --label-faces; .apng: turntable)
+      -o .svg                        render_drawing_svg (four-view sheet, or --view front|top|...)
+      --no-trace                     leave out the step trace
+      --no-param-check               leave out the param check (default: every range end, no time limit)
+      --param-check k=v              check these values instead (repeatable)
+  formcad inspect <recipe.json> [-p k=v]... [query]                         build_recipe, then inspect_model
+      default: faces and edges, each with a selector to copy into a step
+      --body <output|step id>  --faces  --edges  --near x,y,z  --kind <kind>  --facing <+z|top|x,y,z>
+      --at-z <z>  --radius <r>  --limit <n>  --thickness [x,y,z]  --printability  --material <name>
+  formcad inspect <model.step> [--printability] [--material <name>] [--no-topology] [-o <preview.png>]
+                                                                            inspect_step
+  formcad diff <before> <after> [-o <diff.png>]                             diff_models
+      each side a recipe or a STEP file; -p k=v (both sides), --before-param k=v, --after-param k=v
+  formcad compare <recipe.json> --variant <label>:k=v[,k=v]... [-o <sheet.png>]   compare_variants
+  formcad validate <recipe.json> [--outline] [--focus <step id|param>]      validate_recipe
+  formcad manual [<section|tool>...] [--find <words>] [--file <name>] [--example <name>]...
+                                                                            read_manual
+  formcad tools                                                             the tools, one line each
+  formcad call <tool> <json|@args.json> [<tool> <json|@args.json>]... [-o <image.png>]
+      any tool with any arguments, in order and in one session (later calls see the models
+      earlier ones built); a recipe argument may be a file: "recipe": "@part.json"
+  formcad schema                                                            the recipe JSON Schema
+  formcad mcp                                                               the MCP server on stdio
+
+PNG views: --view iso|iso-back|front|back|right|left|top|bottom|<azimuth>,<elevation> (one camera),
+           --layout single|four-view|six-view (default four-view).
+
+Exit status 1 when a tool fails (an invalid recipe, a step that fails, a file it can't read or
+write), and when a build or a check reports a problem: a geometry problem (\`Geometry:\` lists it),
+a step's \`expect\` or a recipe \`checks\` entry that doesn't hold, issues of the param check. That is
+build, inspect of a STEP file and call (build_recipe, export_model, inspect_step); inspect of a
+recipe fails only when the build does. Otherwise 0.`;
+
+/** Flags that take a value. */
+const VALUE_FLAGS = new Set([
+  "-o",
+  "-p",
+  "--before-param",
+  "--after-param",
+  "--view",
+  "--layout",
+  "--param-check",
+  "--body",
+  "--near",
+  "--kind",
+  "--facing",
+  "--at-z",
+  "--radius",
+  "--limit",
+  "--material",
+  "--variant",
+  "--focus",
+  "--find",
+  "--file",
+  "--example",
+]);
+/** The long spelling of a short flag. */
+const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o" };
+
+/** Each command's flags (`--thickness` takes an optional point). */
+const COMMAND_FLAGS: Record<string, readonly string[]> = {
+  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check"],
+  inspect: [
+    "-p",
+    "-o",
+    "--view",
+    "--layout",
+    "--body",
+    "--faces",
+    "--edges",
+    "--near",
+    "--kind",
+    "--facing",
+    "--at-z",
+    "--radius",
+    "--limit",
+    "--thickness",
+    "--printability",
+    "--material",
+    "--no-topology",
+  ],
+  diff: ["-p", "--before-param", "--after-param", "-o", "--view", "--layout"],
+  compare: ["--variant", "-o"],
+  validate: ["--outline", "--focus"],
+  manual: ["--find", "--file", "--example"],
+  call: ["-o"],
+  tools: [],
+};
+
+interface Parsed {
+  positional: string[];
+  flags: Map<string, string[]>;
 }
 
-function parseParamPair(pair: string, flagName: string): [string, number] {
-  const eq = pair.indexOf("=");
-  if (eq <= 0) throw new Error(`Invalid ${flagName} "${pair}" (expected key=value)`);
-  const k = pair.slice(0, eq);
-  const v = Number(pair.slice(eq + 1));
-  if (!Number.isFinite(v)) throw new Error(`Invalid numeric value for ${flagName} ${k}`);
-  return [k, v];
-}
+/** A coordinate triple `x,y,z`. */
+const POINT = /^-?[\d.]+(e-?\d+)?,-?[\d.]+(e-?\d+)?,-?[\d.]+(e-?\d+)?$/i;
 
-function parseFlags(args: string[]) {
+function parseArgs(cmd: string, args: readonly string[]): Parsed {
+  const allowed = COMMAND_FLAGS[cmd] ?? [];
   const positional: string[] = [];
-  const params: Record<string, number> = {};
-  const beforeParams: Record<string, number> = {};
-  const afterParams: Record<string, number> = {};
-  let outPath: string | undefined;
-  let layout: "single" | "four-view" | "six-view" | undefined;
-  let view: RenderViewName | undefined;
-  let inspect = false;
-  let asJson = false;
-  let focus: string | undefined;
-
+  const flags = new Map<string, string[]>();
+  const add = (flag: string, value: string) => flags.set(flag, [...(flags.get(flag) ?? []), value]);
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "-o" || a === "--out") {
-      outPath = args[++i];
-    } else if (a === "--param" || a === "-p") {
-      const [k, v] = parseParamPair(args[++i] ?? "", "--param");
-      params[k] = v;
-    } else if (a === "--before-param") {
-      const [k, v] = parseParamPair(args[++i] ?? "", "--before-param");
-      beforeParams[k] = v;
-    } else if (a === "--after-param") {
-      const [k, v] = parseParamPair(args[++i] ?? "", "--after-param");
-      afterParams[k] = v;
-    } else if (a === "--layout") {
-      const val = args[++i];
-      if (val !== "single" && val !== "four-view" && val !== "six-view") {
-        throw new Error(`Invalid --layout "${val}" (expected single, four-view, or six-view)`);
-      }
-      layout = val;
-    } else if (a === "--view") {
-      view = args[++i] as RenderViewName;
-    } else if (a === "--inspect") {
-      inspect = true;
-    } else if (a === "--focus") {
-      focus = args[++i];
-      if (!focus) throw new Error("--focus needs a step id or a param name");
-    } else if (a === "--json") {
-      asJson = true;
-    } else if (a === "-h" || a === "--help") {
-      console.log(usage());
+    const raw = args[i];
+    if (raw === "-h" || raw === "--help") {
+      console.log(USAGE);
       process.exit(0);
+    }
+    if (!raw.startsWith("-") || raw === "-" || /^-\d/.test(raw)) {
+      positional.push(raw);
+      continue;
+    }
+    const flag = LONG_FLAGS[raw] ?? raw;
+    if (!allowed.includes(flag)) {
+      throw new Error(
+        `Unknown option ${raw} for \`formcad ${cmd}\`${allowed.length ? ` (options: ${allowed.join(", ")})` : " (it takes none)"}`,
+      );
+    }
+    if (flag === "--thickness") {
+      // `--thickness` alone: the thinnest wall; `--thickness x,y,z`: the wall at that point
+      add(flag, POINT.test(args[i + 1] ?? "") ? args[++i] : "");
+    } else if (VALUE_FLAGS.has(flag)) {
+      const value = args[++i];
+      if (value === undefined) throw new Error(`${raw} needs a value`);
+      add(flag, value);
     } else {
-      positional.push(a);
+      add(flag, "");
     }
   }
-  return { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson, focus };
+  return { positional, flags };
 }
 
-async function loadInput(filePath: string, params: Record<string, number>) {
-  const text = await fs.readFile(filePath, "utf8");
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".step" || ext === ".stp") {
-    if (Object.keys(params).length > 0) {
-      throw new Error("--param only applies to recipes, not STEP files");
-    }
-    const solids = importStep(text);
-    return {
-      isStep: true,
-      solids,
-      summary: summarizeScene(solids),
-      dispose: () => {
-        for (const s of solids) s.dispose();
-      },
-    };
+const one = (p: Parsed, flag: string): string | undefined => p.flags.get(flag)?.at(-1);
+const has = (p: Parsed, flag: string): boolean => p.flags.has(flag);
+
+function num(value: string, flag: string): number {
+  const n = Number(value);
+  if (value.trim() === "" || !Number.isFinite(n)) throw new Error(`${flag} needs a number (got "${value}")`);
+  return n;
+}
+
+function point(value: string, flag: string): [number, number, number] {
+  if (!POINT.test(value)) throw new Error(`${flag} needs a point x,y,z (got "${value}")`);
+  const [x, y, z] = value.split(",").map(Number);
+  return [x, y, z];
+}
+
+/** `k=v` pairs of a repeatable flag, as an object (`undefined` when none). */
+function params(p: Parsed, flag: string): Record<string, number> | undefined {
+  const pairs = p.flags.get(flag);
+  if (!pairs) return undefined;
+  const out: Record<string, number> = {};
+  for (const pair of pairs) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) throw new Error(`${flag} needs key=value (got "${pair}")`);
+    out[pair.slice(0, eq)] = num(pair.slice(eq + 1), `${flag} ${pair.slice(0, eq)}`);
   }
-  const raw: unknown = JSON.parse(text);
-  assertValidRecipe(raw);
-  const declared = Object.keys(raw.params ?? {});
-  const unknown = Object.keys(params).filter((k) => !declared.includes(k));
-  if (unknown.length > 0) {
+  return out;
+}
+
+/** `--view` and `--layout` as the render tools' `view` and `layout` (a view alone: one camera). */
+function viewArgs(p: Parsed): Record<string, unknown> {
+  const view = one(p, "--view");
+  const layout = one(p, "--layout");
+  const out: Record<string, unknown> = {};
+  if (view !== undefined) {
+    const az = /^(-?[\d.]+),(-?[\d.]+)$/.exec(view);
+    out.view = az ? { azimuthDeg: Number(az[1]), elevationDeg: Number(az[2]) } : view;
+  }
+  if (layout !== undefined) out.layout = layout;
+  else if (view !== undefined) out.layout = "single";
+  return out;
+}
+
+const isStepFile = (file: string) => /\.(step|stp)$/i.test(file);
+
+/** The id a recipe file's model is stored under: its name without `.json` (and `.cad`). */
+const modelIdOf = (file: string) => path.basename(file).replace(/\.json$/i, "").replace(/\.cad$/i, "") || "model";
+
+type Handler = ReturnType<typeof createMcpHandler>;
+
+/**
+ * A recipe file as a JSON object; the STEP files its `importStep` steps name are read from
+ * next to it and registered with the handler (what the MCP server reads from its working dir).
+ */
+async function loadRecipe(handler: Handler, file: string): Promise<CadRecipe> {
+  const text = await fs.readFile(file, "utf8");
+  let recipe: CadRecipe;
+  try {
+    recipe = JSON.parse(text) as CadRecipe;
+  } catch (err) {
+    throw new Error(`${file}: not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  let assets: string[] = [];
+  try {
+    assets = collectRecipeAssets(recipe);
+  } catch {
+    // Not a recipe's shape: the tool says what is wrong with it
+  }
+  const baseDir = path.dirname(path.resolve(file));
+  for (const asset of assets) {
+    const resolved = path.isAbsolute(asset) ? asset : path.resolve(baseDir, asset);
+    try {
+      handler.setAsset(asset, await fs.readFile(resolved, "utf8"));
+    } catch {
+      // Not there: the build names the missing asset
+    }
+  }
+  return recipe;
+}
+
+/** Tool arguments from the command line: JSON text, or `@file.json`. */
+async function jsonArgs(text: string): Promise<Record<string, unknown>> {
+  const source = text.startsWith("@") ? await fs.readFile(text.slice(1), "utf8") : text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch (err) {
+    throw new Error(`Tool arguments ${text.startsWith("@") ? `in ${text.slice(1)} ` : ""}are not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Tool arguments must be a JSON object (got ${text.slice(0, 40)})`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+const PROBLEM_TEXT: Record<McpProblem, string> = {
+  geometry: "a geometry problem",
+  expect: "an expect that doesn't hold",
+  check: "a check that doesn't hold",
+  paramCheck: "param check issues",
+};
+
+/** Runs tools and prints what they say; remembers what makes the exit status 1. */
+class Session {
+  readonly handler: Handler = createMcpHandler({ paramCheckBudgetMs: Infinity, modelHints: false });
+  readonly problems = new Set<McpProblem>();
+  private images: Uint8Array[] = [];
+
+  /**
+   * Calls a tool and prints its text (an error to stderr, and the process exits 1). Its images
+   * are kept for `writeImages`.
+   */
+  async call(name: string, args: Record<string, unknown>, opts: { print?: boolean } = {}): Promise<McpToolResult> {
+    const result = await this.handler.callTool(name, args);
+    const texts = result.content.flatMap((b) => (b.type === "text" ? [b.text] : []));
+    if (result.isError) {
+      console.error(texts.join("\n"));
+      process.exit(1);
+    }
+    if (opts.print !== false && texts.length > 0) console.log(texts.join("\n\n"));
+    for (const b of result.content) {
+      if (b.type === "image") this.images.push(Buffer.from(b.data, "base64"));
+    }
+    for (const p of result.problems ?? []) this.problems.add(p);
+    return result;
+  }
+
+  /** Writes the images the tools returned: the first to `out`, the next to `out-2.png`, ... */
+  async writeImages(out: string | undefined): Promise<void> {
+    if (this.images.length === 0) return;
+    if (out === undefined) {
+      console.log(`(${this.images.length} image${this.images.length === 1 ? "" : "s"} not saved: -o <file.png> saves them)`);
+      return;
+    }
+    const ext = path.extname(out);
+    for (const [i, png] of this.images.entries()) {
+      const file = i === 0 ? out : `${out.slice(0, out.length - ext.length)}-${i + 1}${ext}`;
+      await fs.writeFile(file, png);
+      console.log(`Wrote ${file} (${png.byteLength} bytes)`);
+    }
+  }
+
+  /** Ends the process: status 1 when a tool reported a problem. */
+  finish(): void {
+    this.handler.dispose();
+    if (this.problems.size > 0) {
+      console.error(`formcad: exit status 1: ${[...this.problems].map((p) => PROBLEM_TEXT[p]).join(", ")}`);
+      process.exit(1);
+    }
+  }
+}
+
+function needInput(p: Parsed, cmd: string, count = 1): string[] {
+  if (p.positional.length !== count) {
     throw new Error(
-      `Unknown --param ${unknown.join(", ")} (recipe parameters: ${declared.join(", ") || "none"})`,
+      `\`formcad ${cmd}\` takes ${count === 1 ? "one file" : `${count} files`} (got ${p.positional.length})\n\n${USAGE}`,
     );
   }
-  const assetNames = collectRecipeAssets(raw);
-  const assets: Record<string, string> = {};
-  if (assetNames.length > 0) {
-    const baseDir = path.dirname(path.resolve(filePath));
-    for (const asset of assetNames) {
-      const resolved = path.isAbsolute(asset) ? asset : path.resolve(baseDir, asset);
-      assets[asset] = await fs.readFile(resolved, "utf8");
+  return p.positional;
+}
+
+const EXPORT_EXTS = new Set([".step", ".stp", ".3mf", ".stl", ".glb"]);
+const IMAGE_EXTS = new Set([".png", ".apng"]);
+
+async function build(p: Parsed): Promise<void> {
+  const [file] = needInput(p, "build");
+  const outs = p.flags.get("-o") ?? [];
+  for (const out of outs) {
+    const ext = path.extname(out).toLowerCase();
+    if (!EXPORT_EXTS.has(ext) && !IMAGE_EXTS.has(ext) && ext !== ".svg") {
+      throw new Error(`-o ${out}: formcad writes .step .stp .3mf .stl .glb .png .apng .svg`);
     }
   }
-  const res = runRecipe(raw, { paramOverrides: params, assets, validate: false });
-  return {
-    isStep: false,
-    solids: res.outputs,
-    tree: res.tree as OutputNode[] | undefined,
-    summary: res.summary,
-    dispose: () => res.dispose(),
+  const s = new Session();
+  const modelId = modelIdOf(file);
+  const paramOverrides = params(p, "-p");
+  const exports = outs.filter((o) => EXPORT_EXTS.has(path.extname(o).toLowerCase()));
+  await s.call("build_recipe", {
+    modelId,
+    recipe: await loadRecipe(s.handler, file),
+    ...(paramOverrides ? { paramOverrides } : {}),
+    ...(has(p, "--no-trace") ? { trace: false } : {}),
+    ...(has(p, "--no-param-check") ? { paramCheck: false } : {}),
+    ...(has(p, "--param-check") ? { paramCheck: params(p, "--param-check") } : {}),
+    ...(exports.length > 0 ? { exports: exports.map((o) => ({ path: o })) } : {}),
+  });
+  for (const out of outs) {
+    const ext = path.extname(out).toLowerCase();
+    if (IMAGE_EXTS.has(ext)) {
+      await s.call("render_preview_png", {
+        modelId,
+        ...(paramOverrides ? { paramOverrides } : {}),
+        ...viewArgs(p),
+        ...(has(p, "--label-faces") ? { labelFaces: true } : {}),
+        outputPath: out,
+      });
+    } else if (ext === ".svg") {
+      // A drawing is the four-view sheet or one orthographic view (no six-view)
+      const view = one(p, "--view");
+      const res = await s.call(
+        "render_drawing_svg",
+        { modelId, ...(paramOverrides ? { paramOverrides } : {}), ...(view ? { view } : {}) },
+        { print: false },
+      );
+      const svg = res.content.find((b) => b.type === "text")?.text ?? "";
+      await fs.writeFile(out, svg);
+      console.log(`Wrote ${out} (${Buffer.byteLength(svg)} bytes)`);
+    }
+  }
+  s.finish();
+}
+
+async function inspect(p: Parsed): Promise<void> {
+  const [file] = needInput(p, "inspect");
+  const printability = has(p, "--printability") || has(p, "--material")
+    ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
+    : undefined;
+  const s = new Session();
+  if (isStepFile(file)) {
+    const recipeOnly = ["-p", "--body", "--faces", "--edges", "--near", "--kind", "--facing", "--at-z", "--radius", "--limit", "--thickness"];
+    const given = recipeOnly.filter((f) => has(p, f));
+    if (given.length > 0) {
+      throw new Error(
+        `${given.join(", ")}: for a recipe. To ask about a STEP file's faces, import it in a recipe (\`{ "op": "importStep", "id": "part", "asset": "${path.basename(file)}" }\`) and inspect that with --body part.`,
+      );
+    }
+    const out = one(p, "-o");
+    await s.call("inspect_step", {
+      stepPath: file,
+      ...(has(p, "--no-topology") ? { includeTopology: false } : {}),
+      ...(printability ? { printability } : {}),
+      ...(out ? { preview: viewArgs(p) } : {}),
+    });
+    await s.writeImages(out);
+    s.finish();
+    return;
+  }
+  for (const f of ["-o", "--view", "--layout", "--no-topology"]) {
+    if (has(p, f)) throw new Error(`${f}: for a STEP file; a recipe's pictures come from \`formcad build -o\``);
+  }
+  const modelId = modelIdOf(file);
+  const paramOverrides = params(p, "-p");
+  // The build is only the way to the model: its report is `formcad build`'s
+  await s.call(
+    "build_recipe",
+    {
+      modelId,
+      recipe: await loadRecipe(s.handler, file),
+      ...(paramOverrides ? { paramOverrides } : {}),
+      trace: false,
+      paramCheck: false,
+    },
+    { print: false },
+  );
+  s.problems.clear();
+  const facing = one(p, "--facing");
+  const thickness = one(p, "--thickness");
+  await s.call("inspect_model", {
+    modelId,
+    ...(one(p, "--body") ? { body: one(p, "--body") } : {}),
+    ...(has(p, "--faces") ? { faces: true } : {}),
+    ...(has(p, "--edges") ? { edges: true } : {}),
+    ...(one(p, "--near") ? { near: point(one(p, "--near") as string, "--near") } : {}),
+    ...(one(p, "--kind") ? { kind: one(p, "--kind") } : {}),
+    ...(facing ? { facing: POINT.test(facing) ? point(facing, "--facing") : facing } : {}),
+    ...(one(p, "--at-z") ? { atZ: num(one(p, "--at-z") as string, "--at-z") } : {}),
+    ...(one(p, "--radius") ? { radius: num(one(p, "--radius") as string, "--radius") } : {}),
+    ...(one(p, "--limit") ? { limit: num(one(p, "--limit") as string, "--limit") } : {}),
+    ...(thickness !== undefined ? { thickness: thickness ? { at: point(thickness, "--thickness") } : {} } : {}),
+    ...(printability ? { printability } : {}),
+  });
+  s.finish();
+}
+
+async function diff(p: Parsed): Promise<void> {
+  const [before, after] = needInput(p, "diff", 2);
+  const s = new Session();
+  const both = params(p, "-p");
+  const side = async (file: string, key: "before" | "after", own: Record<string, number> | undefined) => {
+    if (isStepFile(file)) {
+      if (own) throw new Error(`--${key}-param: the ${key} side is a STEP file, not a recipe`);
+      return { [`${key}Step`]: file };
+    }
+    const overrides = both || own ? { ...both, ...own } : undefined;
+    return {
+      [`${key}Recipe`]: await loadRecipe(s.handler, file),
+      ...(overrides ? { [`${key}ParamOverrides`]: overrides } : {}),
+    };
   };
+  const out = one(p, "-o");
+  await s.call("diff_models", {
+    ...(await side(before, "before", params(p, "--before-param"))),
+    ...(await side(after, "after", params(p, "--after-param"))),
+    ...viewArgs(p),
+    preview: false,
+    ...(out ? { outputPath: out } : {}),
+  });
+  s.finish();
 }
 
-async function writeExport(
-  solids: readonly Solid[],
-  outPath: string,
-  tree?: readonly OutputNode[],
-): Promise<number> {
-  const data = encodeExportFile(solids, outPath, { tree });
-  await fs.writeFile(outPath, data);
-  return exportByteLength(data);
+async function compare(p: Parsed): Promise<void> {
+  const [file] = needInput(p, "compare");
+  const specs = p.flags.get("--variant");
+  if (!specs) throw new Error("`formcad compare` needs --variant <label>:k=v[,k=v] (one per variant)");
+  const variants = specs.map((spec) => {
+    const colon = spec.indexOf(":");
+    if (colon <= 0) throw new Error(`--variant needs <label>:k=v[,k=v] (got "${spec}")`);
+    const pairs = spec.slice(colon + 1).split(",").filter(Boolean);
+    const values = params({ positional: [], flags: new Map([["--variant", pairs]]) }, "--variant") ?? {};
+    return { label: spec.slice(0, colon), params: values };
+  });
+  const s = new Session();
+  const out = one(p, "-o");
+  await s.call("compare_variants", {
+    recipe: await loadRecipe(s.handler, file),
+    variants,
+    preview: out !== undefined,
+  });
+  await s.writeImages(out);
+  s.finish();
 }
 
-async function main() {
+async function validate(p: Parsed): Promise<void> {
+  const [file] = needInput(p, "validate");
+  const s = new Session();
+  await s.call("validate_recipe", {
+    recipe: await loadRecipe(s.handler, file),
+    ...(has(p, "--outline") ? { outline: true } : {}),
+    ...(one(p, "--focus") ? { focus: one(p, "--focus") } : {}),
+  });
+  s.finish();
+}
+
+async function manual(p: Parsed): Promise<void> {
+  const s = new Session();
+  await s.call("read_manual", {
+    ...(p.positional.length > 0 ? { sections: p.positional } : {}),
+    ...(one(p, "--find") ? { find: one(p, "--find") } : {}),
+    ...(one(p, "--file") ? { file: one(p, "--file") } : {}),
+    ...(p.flags.get("--example") ? { examples: p.flags.get("--example") } : {}),
+  });
+  s.finish();
+}
+
+function tools(): void {
+  const { tools: list } = createMcpHandler();
+  const width = Math.max(...list.map((t) => t.name.length));
+  for (const t of list) {
+    // The first sentence ("e.g." is not an end), at most about 100 characters
+    let line = /^.*?(?<!\be\.g|\bi\.e)\.(?=\s|$)/.exec(t.description)?.[0] ?? t.description;
+    line = line.replace(/\.$/, "");
+    if (line.length > 100) line = `${line.slice(0, line.lastIndexOf(" ", 100))} ...`;
+    console.log(`${t.name.padEnd(width)}  ${line}`);
+  }
+  console.log("\nA tool's parameters: `formcad manual <tool>`. Run one: `formcad call <tool> '<json args>'`.");
+}
+
+/** Recipe arguments given as `"@part.json"`: the file's recipe (and its STEP assets). */
+const RECIPE_KEYS = ["recipe", "beforeRecipe", "afterRecipe"];
+
+async function call(p: Parsed): Promise<void> {
+  const pairs = p.positional;
+  if (pairs.length === 0 || pairs.length % 2 !== 0) {
+    throw new Error(`\`formcad call\` takes pairs of <tool> <json args|@args.json> (\`formcad tools\` lists the tools)`);
+  }
+  const s = new Session();
+  for (let i = 0; i < pairs.length; i += 2) {
+    const args = await jsonArgs(pairs[i + 1]);
+    for (const key of RECIPE_KEYS) {
+      const v = args[key];
+      if (typeof v === "string" && v.startsWith("@")) args[key] = await loadRecipe(s.handler, v.slice(1));
+    }
+    if (pairs.length > 2) console.log(`${i > 0 ? "\n" : ""}== ${pairs[i]}`);
+    await s.call(pairs[i], args);
+  }
+  await s.writeImages(one(p, "-o"));
+  s.finish();
+}
+
+async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
   if (!cmd || cmd === "-h" || cmd === "--help") {
-    console.log(usage());
+    console.log(USAGE);
     return;
   }
   if (cmd === "schema") {
     console.log(JSON.stringify(CAD_RECIPE_SCHEMA, null, 2));
     return;
   }
-
   if (cmd === "mcp") {
     await startMcpStdioServer();
     return;
   }
-
-  if (cmd === "op") {
-    // The manual by section, without the engine: before init() and the file arguments
-    if (rest[0] === "--find") {
-      const found = findManualSections(rest.slice(1).join(" "));
-      if (found.length === 0) throw new Error(`No section matches. Sections: ${manualSectionNames().join(", ")}`);
-      for (const m of found) console.log(`${m.name}: ${m.summary}`);
-      return;
-    }
-    if (rest.length === 0) {
-      console.log(manualSectionNames().join("\n"));
-      return;
-    }
-    for (const name of rest) {
-      const section = manualSection(name);
-      if (section === undefined) {
-        const s = suggestManualSection(name);
-        throw new Error(`Unknown section "${name}"${s ? ` (did you mean "${s}"?)` : ""}; \`formcad op\` lists them`);
-      }
-      console.log(`${section}\n`);
-    }
-    return;
-  }
-
-  const { positional, params, beforeParams, afterParams, outPath, layout, view, inspect, asJson, focus } =
-    parseFlags(rest);
-  const inputPath = positional[0];
-  if (!inputPath) {
-    throw new Error(`Missing input file.\n${usage()}`);
-  }
-
-  if (cmd === "validate") {
-    const text = await fs.readFile(inputPath, "utf8");
-    const result = validateRecipe(JSON.parse(text));
-    if (!result.valid) {
-      for (const issue of result.errors) {
-        console.error(`${issue.path}: ${issue.message}`);
-      }
-      process.exit(1);
-    }
-    console.log(`Valid FormCAD recipe: ${inputPath}`);
-    return;
-  }
-
-  if (cmd === "outline") {
-    const text = await fs.readFile(inputPath, "utf8");
-    const outline = outlineRecipe(JSON.parse(text), { source: text, focus });
-    console.log(asJson ? JSON.stringify(outline, null, 2) : formatRecipeOutline(outline));
-    return;
-  }
-
-  await init();
-
-  if (cmd === "diff") {
-    const afterPath = positional[1];
-    if (!afterPath) {
-      throw new Error(`formcad diff requires two inputs: <before> <after>\n${usage()}`);
-    }
-    const beforeLoaded = await loadInput(inputPath, { ...params, ...beforeParams });
-    try {
-      const afterLoaded = await loadInput(afterPath, { ...params, ...afterParams });
-      try {
-        const diff = diffSolids(beforeLoaded.solids, afterLoaded.solids);
-        try {
-          if (outPath) {
-            const png = renderSolidDiffPng(diff, { layout, view });
-            await fs.writeFile(outPath, png);
-            if (!asJson) {
-              console.log(`Wrote ${outPath} (${png.byteLength} bytes)`);
-            }
-          }
-          if (asJson) {
-            const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = diff;
-            console.log(JSON.stringify(metrics, null, 2));
-          } else {
-            console.log(diff.summary);
-          }
-        } finally {
-          diff.dispose();
-        }
-      } finally {
-        afterLoaded.dispose();
-      }
-    } finally {
-      beforeLoaded.dispose();
-    }
-    return;
-  }
-
-  const loaded = await loadInput(inputPath, params);
-  try {
-    if (cmd === "inspect") {
-      const analysis = analyzeAssembly(loaded.solids, { tree: loaded.tree });
-      const ref = loaded.isStep ? inspectReference(loaded.solids) : undefined;
-      if (asJson) {
-        const report = loaded.solids.map((s, idx) => ({
-          name: s.name,
-          measure: s.measure(),
-          check: s.check("geometry"),
-          printability: analysis.bodies[idx],
-          ...(ref ? { referenceFeatures: ref.bodies[idx] } : {}),
-          topology: s.topology(),
-        }));
-        console.log(JSON.stringify(report, null, 2));
-      } else {
-        console.log(
-          ref
-            ? `${loaded.summary}\n\n${ref.summary}\n\n${analysis.summary}`
-            : `${loaded.summary}\n\n${analysis.summary}`,
-        );
-      }
-      return;
-    }
-
-    if (cmd === "build") {
-      if (outPath) {
-        const bytes = await writeExport(loaded.solids, outPath, loaded.tree);
-        console.log(`Wrote ${outPath} (${bytes} bytes, ${loaded.solids.length} body)`);
-      }
-      if (inspect || !outPath) {
-        console.log(loaded.summary);
-      }
-      return;
-    }
-
-    throw new Error(`Unknown command "${cmd}".\n${usage()}`);
-  } finally {
-    loaded.dispose();
-  }
+  const commands: Record<string, (p: Parsed) => Promise<void> | void> = {
+    build,
+    inspect,
+    diff,
+    compare,
+    validate,
+    manual,
+    tools,
+    call,
+  };
+  const run = commands[cmd];
+  if (!run) throw new Error(`Unknown command "${cmd}"\n\n${USAGE}`);
+  await run(parseArgs(cmd, rest));
 }
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : String(err));
-  // What to do about it (a kernel remedy, a selector's candidates), where the error says
-  const hint = (err as { hint?: unknown }).hint;
-  if (typeof hint === "string" && hint) console.error(`hint: ${hint}`);
   process.exit(1);
 });

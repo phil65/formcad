@@ -323,7 +323,7 @@ describe("MCP diff_models and build_recipe diff integration", () => {
 });
 
 describe("CLI formcad diff", () => {
-  test("diffs a recipe with --after-param, emits JSON metrics, and writes PNG", async () => {
+  test("diffs a recipe with --after-param, prints the metrics, and writes PNG", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-diff-cli-"));
     try {
       const recipePath = path.join(tmpDir, "box.json");
@@ -350,10 +350,10 @@ describe("CLI formcad diff", () => {
         "single",
         "-o",
         pngPath,
-        "--json",
       ]);
       expect(proc.exitCode).toBe(0);
-      const parsed = JSON.parse(proc.stdout.toString("utf8")) as {
+      // diff_models' text: the summary, then the metrics as JSON on the last line
+      const parsed = JSON.parse(proc.stdout.toString("utf8").trim().split("\n").at(-1) ?? "") as {
         identical: boolean;
         addedVolumeMm3: number;
         removedVolumeMm3: number;

@@ -4,6 +4,24 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The CLI is a thin layer over the MCP tools: each command runs them in one process (`createMcpHandler().callTool`) and prints what they say, so it has every MCP feature in the same words and the two can't drift apart. `formcad build` is `build_recipe` (the step trace, `Geometry:`, the param check, here without a time limit; `-o` through `exports`, `render_preview_png` and `render_drawing_svg`, `--view` / `--layout` for every PNG); `formcad inspect <recipe>` is `build_recipe` then `inspect_model` with its filters as flags (`--near x,y,z`, `--kind`, `--facing`, `--at-z`, `--radius`, `--limit`, `--body`, `--faces`, `--edges`, `--thickness [x,y,z]`, `--printability`, `--material`); `formcad inspect <model.step>` is `inspect_step`; `formcad diff` is `diff_models` (a side may be a STEP file); new `formcad compare` (`compare_variants`), `formcad tools` (the tools, one line each) and `formcad call <tool> <json|@args.json> ...` (any tools with any arguments, in order, in one session; `"recipe": "@part.json"` reads a recipe file).
+- CLI exit status: 1 when the build fails, on a geometry problem, an `expect` or a `checks` entry that doesn't hold, or param check issues (`formcad: exit status 1: ...` on stderr says which): usable in CI.
+- CLI renames, no aliases: `formcad outline` is `formcad validate --outline` / `--focus`; `formcad op` is `formcad manual` (`--find`, `--file`, `--example`); `--json` is gone (`diff` prints the metrics as JSON on its last line); `build --inspect` is gone (the report is always printed); `inspect` prints no printability unless `--printability`.
+- MCP `inspect_step` checks the geometry (`Geometry: ok` or the problems) instead of the 3D-printing analysis, which it gives on request: `printability: {}` (or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`), as `inspect_model`.
+- MCP `diff_models` prints its metrics as one line of JSON, without the summary a second time.
+- MCP `read_manual` without arguments lists the files, sections, tools and examples it can read.
+
+### Added
+
+- MCP `diff_models` `beforeStep` / `afterStep`: a STEP file as either side (e.g. the original part against the recipe that rebuilds it).
+- `createMcpHandler()` gives `callTool(name, args)` (a tool in process, with `problems`: `geometry`, `expect`, `check`, `paramCheck`, what a call reported though it succeeded) and `tools`; options `paramCheckBudgetMs` and `modelHints` (off: no hints on going on with the stored model). Types `McpToolResult`, `McpContentBlock`, `McpProblem`, `McpToolInfo`.
+
+### Fixed
+
+- MCP `paramOverrides` (and `beforeParamOverrides`, `afterParamOverrides`, a variant's `params`) with a name the recipe doesn't declare is an error with did-you-mean, not a silent new param.
+
 ## [0.27.0] - 2026-12-10
 
 ### Added

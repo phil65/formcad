@@ -27,7 +27,7 @@ function splitFileName(filePath: string): { base: string; ext: string } {
  * (`.step`/`.stp`, `.3mf`, `.stl`, `.glb`, `.svg`, `.png`, `.apng`).
  * With `tree` (a recipe result's `tree`, for `solids` = its `outputs`) STEP, 3MF and GLB keep
  * the groups (see `exportStepTree`, `export3mfTree`, `exportGlbTree`).
- * Shared by the CLI and the MCP server; writing the bytes is up to the caller.
+ * Used by the MCP tools (and so the CLI); writing the bytes is up to the caller.
  */
 export function encodeExportFile(
   solids: readonly Solid[],

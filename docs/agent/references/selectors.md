@@ -133,7 +133,7 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
      E15 circle r=2 around [-10, 5, 5] axis [0, 0, -1]: { "and": [{ "radius": 2 }, { "near": [-12, 5, 5] }] }
    ```
 
-   Each row ends with a selector to copy: a `near` point checked to pick that face or edge alone (a face's point lies on the face), with the radius for round ones. `facing: "+z"` lists planar faces by their normal, `near` sorts by distance. Outside MCP, `formcad inspect part.json --json` gives every face and edge with start, end, centre and axis.
+   Each row ends with a selector to copy: a `near` point checked to pick that face or edge alone (a face's point lies on the face), with the radius for round ones. `facing: "+z"` lists planar faces by their normal, `near` sorts by distance. Outside MCP, `formcad inspect part.json` takes the same filters as flags (`--near 10,5,5 --kind circle --at-z 5 --body holes`).
    With `thickness` it measures walls instead: `{ "at": [x, y, z] }` the wall at the surface point nearest that point, straight inward to the other side (`{}`: the thinnest wall of each body). Beside the hole at [10, 5], towards the plate's side:
 
    ```json inspect_model

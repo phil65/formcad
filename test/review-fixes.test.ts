@@ -115,7 +115,7 @@ describe("follow-up hardening", () => {
     const run = (...args: string[]) => Bun.spawnSync(["bun", "ts/cli.ts", "build", file, ...args]);
     const bad = run("--param", "wq=50");
     expect(bad.exitCode).toBe(1);
-    expect(bad.stderr.toString()).toContain("Unknown --param wq (recipe parameters: w)");
+    expect(bad.stderr.toString()).toContain('Unknown param "wq" (did you mean "w"?) in `paramOverrides` (recipe parameters: w)');
     expect(run("--param", "w=50").exitCode).toBe(0);
     await import("node:fs/promises").then((fs) => fs.rm(file));
   });

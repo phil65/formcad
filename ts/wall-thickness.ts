@@ -12,11 +12,12 @@
  * longer than the rib is wide: a ray of length L leaving at θ to the far face's normal counts
  * as L·cos θ / cos(θ/2), the width across the rib's middle (L for parallel faces).
  *
- * A wedge that ends in free space close by is the tip of a tapering feature, not a wall: a gear
- * tooth's tip, a thread's crest, a spike of material between engraved letters. From the middle
- * of the measured width, towards where the faces close in, the material ends within twice the
- * distance to the wedge's apex: such a hit doesn't count (`TIP_MIN_ANGLE_DEG` and wider). A rib
- * that narrows into more material (a hub) goes on and counts.
+ * A wedge that ends before its faces meet is the tip of a tapering feature, not a wall: a gear
+ * tooth's tip, a thread's crest, a spike of material between engraved letters. Along the
+ * bisector towards where the faces close in, the material ends before the apex through one of
+ * them or a face touching both (the tip land): such a hit doesn't count (`TIP_MIN_ANGLE_DEG`
+ * and wider). A rib that narrows into more material (a cup wall, a hub) counts. A bevelled
+ * edge (a flange tapering to a 0.5 mm land) is the same shape as a tooth tip and is skipped too.
  *
  * Nor is a speck: a thin spot between two faces that are each smaller than a square twice the
  * thickness on a side and than a square 1/50 of the body's size on a side (a neck of material
@@ -41,8 +42,9 @@ export interface WallThickness {
   /** The angle between the inward ray and the normal of the face it left through, degrees. */
   angleDeg: number;
   /**
-   * A sharp edge: `face` and `toFace` are one face or touch, at under `ADJACENT_ANGLE_DEG` (a
-   * blade, thin up to its edge; a hole that nearly breaks out of a surface makes one).
+   * A sharp edge: `face` and `toFace` are two faces that touch and close in where they meet, at
+   * under `ADJACENT_ANGLE_DEG` (a blade, thin up to its edge; a hole that nearly breaks out of a
+   * surface makes one).
    */
   edge: boolean;
 }
@@ -363,24 +365,63 @@ function isSpeck(index: MeshIndex, t: number, hit: number, width: number): boole
 }
 
 /**
- * Whether a wall measured from `p` on triangle `t` (inward normal `normal`, or the triangle's)
- * across to `hit`, `dist` long, is the tip of a tapering feature: faces at `TIP_MIN_ANGLE_DEG` or
- * more that don't touch, and from the middle of the ray, towards where they close in, the
- * material ends within twice the distance to the wedge's apex (see the module comment).
+ * Where a wedge measured from `p` on triangle `t` (outward normal `normal`, or the triangle's)
+ * across to `hit`, `dist` long, closes: from the point of the ray as far from both faces' planes,
+ * a probe along their bisector towards where they meet. Returns how far along the probe the
+ * material ends (`at`) and where the planes meet (`apex`), and through which face, or
+ * `undefined` for parallel faces or a probe that leaves nowhere before the apex.
  */
-function isTip(index: MeshIndex, t: number, hit: number, p: Vec3, dist: number, cos: number, normal?: Vec3): boolean {
-  if (cos > COS_TIP || index.touching(index.faceIds[t], index.faceIds[hit])) return false;
+function wedgeEnd(
+  index: MeshIndex,
+  t: number,
+  hit: number,
+  p: Vec3,
+  dist: number,
+  cos: number,
+  normal?: Vec3,
+): { at: number; apex: number; face: number } | undefined {
   const n = index.n;
   const [ax, ay, az] = normal ?? [n[t * 3], n[t * 3 + 1], n[t * 3 + 2]];
   // The outward normals of the two sides add up to the direction the wedge narrows towards
   const ux = ax + n[hit * 3], uy = ay + n[hit * 3 + 1], uz = az + n[hit * 3 + 2];
   const len = Math.hypot(ux, uy, uz);
-  if (len < 1e-9) return false;
-  const half = Math.acos(Math.min(1, cos)) / 2;
-  // From the middle of the measured width the apex is (dist / 2) / tan(half) away, about
-  const reach = dist / Math.tan(half);
-  const [h] = index.raycast(p[0] - ax * dist / 2, p[1] - ay * dist / 2, p[2] - az * dist / 2, ux / len, uy / len, uz / len, reach, -1);
-  return h >= 0;
+  // |a + b| = 2 sin(θ/2): the rate at which the probe nears each plane
+  const sinHalf = len / 2;
+  if (sinHalf < 1e-3) return undefined;
+  // On the ray, `s` from `p` is as far from both planes: s = dist · cos θ / (1 + cos θ)
+  const s = (dist * Math.max(0, cos)) / (1 + Math.max(0, cos));
+  const apex = s / sinHalf;
+  const [h, at] = index.raycast(p[0] - ax * s, p[1] - ay * s, p[2] - az * s, ux / len, uy / len, uz / len, apex * 1.05 + 1e-6, -1);
+  return h < 0 ? undefined : { at, apex, face: index.faceIds[h] };
+}
+
+/**
+ * Whether a wall measured from `p` on triangle `t` across to `hit` is the tip of a tapering
+ * feature: faces at `TIP_MIN_ANGLE_DEG` or more that don't touch, and towards where they close
+ * in the material ends before they meet, through one of them or a face that touches both (a
+ * tooth's tip land, a thread's crest). A rib that narrows into more material (a cup wall, a hub)
+ * ends elsewhere, if at all, and counts.
+ */
+function isTip(index: MeshIndex, t: number, hit: number, p: Vec3, dist: number, cos: number, normal?: Vec3): boolean {
+  const fa = index.faceIds[t];
+  const fb = index.faceIds[hit];
+  if (cos > COS_TIP || index.touching(fa, fb)) return false;
+  const end = wedgeEnd(index, t, hit, p, dist, cos, normal);
+  return end !== undefined && (end.face === fa || end.face === fb || (index.touching(end.face, fa) && index.touching(end.face, fb)));
+}
+
+/**
+ * Whether a wall from triangle `t` to `hit` is a blade: two different faces that touch, at an
+ * angle, closing in where they meet (a hole that nearly breaks out of a surface). Not the two
+ * halves of a cylinder's or sphere's face across its diameter: their planes, tilted only by the
+ * facets, would meet far outside the part.
+ */
+function isEdge(index: MeshIndex, t: number, hit: number, p: Vec3, dist: number, cos: number, normal?: Vec3): boolean {
+  const fa = index.faceIds[t];
+  const fb = index.faceIds[hit];
+  if (fa === fb || !index.touching(fa, fb) || cos < COS_ADJACENT) return false;
+  const end = wedgeEnd(index, t, hit, p, dist, cos, normal);
+  return end !== undefined && (end.face === fa || end.face === fb) && end.at >= 0.5 * end.apex;
 }
 
 /**
@@ -446,7 +487,7 @@ export function wallThickness(mesh: MeshData, options: WallThicknessOptions = {}
     face: index.faceIds[t],
     toFace: index.faceIds[hit],
     angleDeg: angleOf(cos),
-    edge: index.touching(index.faceIds[t], index.faceIds[hit]),
+    edge: isEdge(index, t, hit, p, dist, cos),
   };
 }
 
@@ -489,8 +530,9 @@ export function wallThicknessAt(mesh: MeshData, point: Vec3): WallThicknessAt | 
   const normal: Vec3 = len > 1e-9 ? [mean[0] / len, mean[1] / len, mean[2] / len] : [n[tri * 3], n[tri * 3 + 1], n[tri * 3 + 2]];
   const r = castInward(index, tri, near[0], near[1], near[2], Number.POSITIVE_INFINITY, normal);
   if (!r) return undefined;
-  const tip = isWall(index, tri, r.hit, r.cos) && isTip(index, tri, r.hit, near, r.dist, r.cos, normal);
-  const speck = isSpeck(index, tri, r.hit, r.width);
+  const wall = isWall(index, tri, r.hit, r.cos);
+  const tip = wall && isTip(index, tri, r.hit, near, r.dist, r.cos, normal);
+  const speck = wall && isSpeck(index, tri, r.hit, r.width);
   return {
     thicknessMm: r.width,
     at: near,
@@ -498,9 +540,9 @@ export function wallThicknessAt(mesh: MeshData, point: Vec3): WallThicknessAt | 
     face: index.faceIds[tri],
     toFace: index.faceIds[r.hit],
     angleDeg: angleOf(r.cos),
-    edge: index.touching(index.faceIds[tri], index.faceIds[r.hit]) && r.cos >= COS_ADJACENT,
+    edge: wall && isEdge(index, tri, r.hit, near, r.dist, r.cos, normal),
     distanceMm: Math.sqrt(bestSq),
-    wall: isWall(index, tri, r.hit, r.cos) && !tip && !speck,
+    wall: wall && !tip && !speck,
     tip,
     speck,
   };

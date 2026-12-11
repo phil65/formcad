@@ -219,6 +219,18 @@ describe("Agent guide split", () => {
     return line!;
   }
 
+  test("the structure features each have a line that says when to use them", () => {
+    expect(bullet("- A sub-part used several times")).toContain("op: 'use'");
+    const attach = bullet("- Parts that connect at a point");
+    expect(attach).toContain("anchors: {");
+    expect(attach).toContain("op: 'attach'");
+    const optional = bullet("- An optional feature");
+    expect(optional).toContain("when: 'withLid'");
+    expect(optional).toContain("repeat: 'ribs'");
+    const checks = bullet("- How parts sit together");
+    for (const word of ["clearance", "touching", "apart", "minWall", "paramMeta"]) expect(checks).toContain(word);
+  });
+
   test("every op, op key and part kind the modelling guide names exists in the recipe schema", () => {
     const schema = JSON.stringify(CAD_RECIPE_SCHEMA);
     const steps = stepSchemas();

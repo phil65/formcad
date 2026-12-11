@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { evalNumber, validateRecipe } from "../ts/index.js";
+import { evalNumber, resolveParams, validateRecipe } from "../ts/index.js";
 import { suggestName } from "../ts/suggest.js";
 
 const messages = (recipe: unknown) => validateRecipe(recipe).errors.map((e) => `${e.path}: ${e.message}`);
@@ -62,5 +62,15 @@ describe("expression messages", () => {
     );
     expect(() => evalNumber("sqr(4)", {})).toThrow('Unknown function "sqr" in expression "sqr(4)" (did you mean "sqrt"?)');
     expect(() => evalNumber("foo + 1", {})).toThrow(/Unknown parameter "foo" in expression "foo \+ 1"$/);
+  });
+
+  test("operators of other languages say what to write; mod", () => {
+    expect(() => evalNumber("r * 1.5^2", { r: 2 })).toThrow('"^" is not an operator in expression "r * 1.5^2": write pow(a, b)');
+    expect(() => evalNumber("(2 ** 3)", {})).toThrow('"**" is not an operator in expression "(2 ** 3)": write pow(a, b)');
+    expect(() => evalNumber("i % 2", { i: 3 })).toThrow('"%" is not an operator in expression "i % 2": write mod(a, b)');
+    expect(evalNumber("mod(7, 3)", {})).toBe(1);
+    expect(evalNumber("mod(-1, 4)", {})).toBe(3);
+    expect(evalNumber("mod(5.5, 2)", {})).toBe(1.5);
+    expect(() => resolveParams({ a: 2, b: "a^2" })).toThrow("write pow(a, b)");
   });
 });

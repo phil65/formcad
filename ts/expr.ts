@@ -28,7 +28,16 @@ const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
   atand: (x) => (Math.atan(x) * 180) / Math.PI,
   atan2d: (y, x) => (Math.atan2(y, x) * 180) / Math.PI,
   clamp: (x, lo, hi) => Math.min(Math.max(x, lo), hi),
+  // The remainder with the sign of `b` (floored): mod(-1, 4) = 3, so `mod($i, 2)` alternates
+  mod: (a, b) => a - b * Math.floor(a / b),
 };
+
+/** Operators of other languages, with what to write instead. */
+const FOREIGN_OPS: readonly [string, string][] = [
+  ["**", "pow(a, b)"],
+  ["^", "pow(a, b)"],
+  ["%", "mod(a, b)"],
+];
 
 const MATH_CONSTS: Record<string, number> = {
   PI: Math.PI,
@@ -125,10 +134,16 @@ function parse(expr: string): Parsed {
       a = { k: "bin", op: ch, a, b: parseTerm() };
     }
   };
+  /** An operator the language doesn't have (`^`, `**`, `%`) at `pos`: an error saying what to write. */
+  const foreignOp = () => {
+    const found = FOREIGN_OPS.find(([op]) => src.startsWith(op, pos));
+    if (found) fail(`"${found[0]}" is not an operator in expression "${expr}": write ${found[1]}`);
+  };
   const parseTerm = (): Node => {
     let a = parseUnary();
     for (;;) {
       skipWs();
+      foreignOp();
       const ch = src[pos];
       if (ch !== "*" && ch !== "/") return a;
       pos++;

@@ -62,9 +62,9 @@ What expressions support (and nothing else):
 | --- | --- |
 | numbers `12`, `0.5`, `.5`, `1e-3` | `^` or `**` (use `pow(a, b)`) |
 | `+ - * /`, unary `-`/`+`, parentheses | units (`"10 mm"`, `"30 deg"`) |
-| `abs min max clamp(x, lo, hi) sqrt pow floor ceil round` | implicit multiplication (`"2w"`: write `"2 * w"`) |
+| `abs min max clamp(x, lo, hi) sqrt pow floor ceil round`, `mod(a, b)` (the remainder with the sign of `b`: `mod($i, 2)` alternates 0, 1) | implicit multiplication (`"2w"`: write `"2 * w"`) |
 | `sind cosd tand asind acosd atand atan2d(y, x)`, in **degrees** | `sin cos tan` are in radians: `sin(30)` is sin of 30 rad |
-| `sin cos tan`, in radians; constants `PI`, `TAU`, `E` | `log`, `%` |
+| `sin cos tan`, in radians; constants `PI`, `TAU`, `E` | `log`, `%` (use `mod(a, b)`) |
 | comparisons `< <= > >= == !=`: 1 when true, 0 when false | chained comparisons (`a < b < c`: write `a < b and b < c`) |
 | `and`, `or`, `not`: 0 is false, anything else true; they give 1 or 0 | `&&`, `\|\|`, `!` |
 | `if(cond, a, b)`: `a` when `cond` is true, else `b` | `?:` |

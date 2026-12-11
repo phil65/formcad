@@ -49,8 +49,9 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | --- | --- |
 | `Unknown parameter "widht" in expression "widht / 2" (did you mean "width"?)` | Not in `params`, a typo or a case mismatch (the order of `params` does not matter) |
 | `Parameter cycle: a -> b -> a` | Params that depend on each other in a circle |
-| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) and if(cond, a, b) exist |
-| `Trailing characters at 3 in expression "10 mm"` | Units, `^`, implicit multiplication (`2w`) or another unsupported token |
+| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, mod, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) and if(cond, a, b) exist |
+| `Trailing characters at 3 in expression "10 mm"` | Units, implicit multiplication (`2w`) or another unsupported token |
+| `"^" is not an operator in expression "r^2": write pow(a, b)` | `^` and `**` are `pow(a, b)`, `%` is `mod(a, b)` |
 | `Division by zero in expression "w / n"` | A divisor param is 0 (`"if(n > 0, w / n, 0)"` guards it) |
 | `"$i" in expression ... is only defined in a step with \`repeat\`` | `$i`, `$n`, `$t` exist only in a step with `repeat`, and not in its `when`, `repeat` or `expect` |
 | `Nothing to output: "lid" is absent (step "lid", when: withLid = 0)` | Every output was switched off by a `when` (or a `repeat` below 1): output a step that is always built as well |

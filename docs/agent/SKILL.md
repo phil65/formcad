@@ -133,7 +133,7 @@ The message names the step and the operation (`Step "rounded" (fillet): ...`). T
 | --- | --- |
 | "The build succeeded, so it's right" | Read the Warnings, and compare size, volume and `solids` with the plan: a selector that picks the wrong existing edge raises nothing. |
 | "I'll draw the side profile on `XZ`" | `XZ` maps sketch v to -Z. Use `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }`. |
-| "`sin(30)`" | `sin` is in radians: use `sind(30)` (also `cosd`, `tand`, `atan2d`). No `^`, no units. |
+| "`sin(30)`" | `sin` is in radians: use `sind(30)` (also `cosd`, `tand`, `atan2d`). No `^` (`pow(a, b)`), no `%` (`mod(a, b)`), no units. |
 | "Fillet everything at the end" | Outside fillets before `shell`, fillets before holes. After a fillet, `vertical`/`lines` also catch its tangent seam lines (`no blend (Smooth)`): add `"sharp"` (`{ "and": ["sharp", ...] }`). |
 | "Union the boss, it touches the plate" | Embed it 0.5 mm (`stack` `offset: -0.5`). Line contact gives `solids: 2`. |
 | "The hole is at the top of the part" | Drill on a `face` (`"face": "top", "at": [[u, v]]`): it goes into the material by itself. A through hole also drills every wall behind: give `depth` in hollow parts. |

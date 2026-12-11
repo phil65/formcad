@@ -1,0 +1,99 @@
+{
+  "label": "haiku-invent-1",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.27.0",
+  "results": [
+    {
+      "id": "invent",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Design something complex of your own choosing: several parts, ranges, checks",
+      "pass": false,
+      "checksPassed": 15,
+      "checksTotal": 16,
+      "failedChecks": [
+        {
+          "name": "at least 2 of components, attach, group, when, repeat",
+          "detail": "none"
+        }
+      ],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": false,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 9,
+        "get_recipe_schema": 1,
+        "build_recipe": 3,
+        "compare_variants": 1,
+        "inspect_model": 1
+      },
+      "builds": 3,
+      "buildErrors": {},
+      "toolErrors": {
+        "read_manual": 1
+      },
+      "firstBuildOk": true,
+      "manualReads": [
+        "[cylinder,extrude,subtract,union,patternCircular,paramMeta,checkPair,check,group,style,fillet,shell,align,stack,hole,pocket]",
+        "errors-and-traps.md",
+        "[rotate,translate,box,stepExpect,patternLinear,text,style,outputs]",
+        "placement.md",
+        "[rotate,translate,box,stepExpect,text,patternLinear]",
+        "recipes.md",
+        "[checkPair,check]",
+        "example [enclosure with lid]",
+        "[intersect]"
+      ],
+      "paramChecks": [
+        "2 issues",
+        "ok",
+        "ok"
+      ],
+      "promptTokens": 666026,
+      "completionTokens": 42939,
+      "costUsd": null,
+      "seconds": 264.8,
+      "profile": {
+        "steps": 31,
+        "ops": 12,
+        "opList": [
+          "box",
+          "cylinder",
+          "fillet",
+          "intersect",
+          "patternCircular",
+          "rotate",
+          "shell",
+          "style",
+          "subtract",
+          "text",
+          "translate",
+          "union"
+        ],
+        "families": [
+          "boolean",
+          "feature",
+          "part",
+          "pattern",
+          "presentation",
+          "primitive",
+          "transform"
+        ],
+        "components": 0,
+        "anchors": 0,
+        "checks": 5,
+        "checkKinds": [
+          "clearance",
+          "apart",
+          "minWall"
+        ],
+        "expects": 4,
+        "params": 17,
+        "ranged": 5,
+        "structure": []
+      }
+    }
+  ]
+}

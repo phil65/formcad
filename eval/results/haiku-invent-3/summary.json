@@ -1,0 +1,111 @@
+{
+  "label": "haiku-invent-3",
+  "agent": "acp:claude-agent-acp:haiku",
+  "model": "haiku",
+  "formcad": "0.27.0",
+  "results": [
+    {
+      "id": "invent",
+      "agent": "acp:claude-agent-acp:haiku",
+      "manualTool": "server",
+      "title": "Design something complex of your own choosing: several parts, ranges, checks",
+      "pass": false,
+      "checksPassed": 12,
+      "checksTotal": 16,
+      "failedChecks": [
+        {
+          "name": "param check at min: no issues",
+          "detail": "unchanged: \"Bearing 608\": unchanged when params change: check for a plain number that should be an expression"
+        },
+        {
+          "name": "param check at max: no issues",
+          "detail": "unchanged: \"Bearing 608\": unchanged when params change: check for a plain number that should be an expression"
+        },
+        {
+          "name": "param check other params +20%: no issues",
+          "detail": "check: check touching \"rotorBody\"/\"bearingBody\" (shaft seated in bearing bore): overlap 154.82 mm³, wanted touching without overlap; overlap: \"Bearing 608\" and \"Dial\" overlap by 154.82 mm³ (apart at the given values); unchanged: \"Bearing 608\": unchanged when params change: check for a plain number that should be an expression"
+        },
+        {
+          "name": "at least 2 of components, attach, group, when, repeat",
+          "detail": "group"
+        }
+      ],
+      "stopped": "done",
+      "userTurns": 1,
+      "usesGroups": true,
+      "llmCalls": null,
+      "toolCalls": {
+        "read_manual": 5,
+        "build_recipe": 7
+      },
+      "builds": 7,
+      "buildErrors": {
+        "VALIDATION_ERROR": 3
+      },
+      "toolErrors": {
+        "read_manual": 1,
+        "build_recipe": 3
+      },
+      "firstBuildOk": false,
+      "manualReads": [
+        "SKILL.md",
+        "[paramMeta,group,checkPair,check,stepExpect,part,hole,pocket,boss,patternCircular]",
+        "errors-and-traps.md",
+        "[box,cylinder,translate,union,subtract,fillet,style,outputs]",
+        "[box,cylinder,translate,union,subtract,fillet,style,vec3Expr]"
+      ],
+      "paramChecks": [
+        "1 issue",
+        "1 issue",
+        "off",
+        "off"
+      ],
+      "promptTokens": 836890,
+      "completionTokens": 51177,
+      "costUsd": null,
+      "seconds": 342.5,
+      "debrief": "1. Friction, ranked:\n- **Failed first build stores nothing.** The `patches` call for `dial-lock` returned `Unknown modelId \"dial-lock\"` after the `expect` error, so I had to resend the whole recipe. Each fix to a long recipe cost a full retype.\n- **`expect` on a `part` step.** `Invalid recipe (1 issue): $.steps[23].expect: expect is not used by part kind \"bearing\"`. I moved it to the following style step.\n- **`^` in an expression.** `Trailing characters at 81 in expression \"...1.5^2...\"`. I rewrote it as `2.25`.\n- **Param check on a fixed part.** `\"Bearing 608\": unchanged when params change`. This is a false positive for an intentionally fixed part, and it appeared at every corner.\n- **Param check budget.** The default check ran only the minimum corner in its 10 s budget (`at max, other params +20%` skipped). I had to run the maximum corner myself with `paramCheck: {...}`.\n- **Minimum wall.** `thinnest wall 0.92 mm at [29.19, -28.18, 1.07] (F25), wanted >= 1.5`. Only a build and a fix revealed a counterbore too close to the corner.\n- **Height expectation.** `expected size 66 x 58.2 x 11, got 66 x 58.2 x 19`. I had forgotten that the rails stand above the base.\n\n2. Workarounds:\n- Resent the full recipe in place of a patch after the failed call.\n- Moved `expect` from the `part` step to its `style` step.\n- Used `2.25` in place of `1.5^2`.\n- Moved the corner holes inward by 6 mm and corrected the base height expectation, using `upsertStep` patches.\n- Ran the max corner and min corner through `paramOverrides` / `paramCheck` values.\n- Left the bearing's param-check note in the report as a known false positive.\n\n3. Looked for and not found:\n- A `read_manual` section named `outputs`. Requesting it returned \"Unknown section(s): outputs\", and the valid list did not include it.\n- A concrete example of the `checks` field: the shape of `checkPair` (two ids as an array, or an object) and the top-level placement of `checks`. I guessed an array and it was accepted, but the manual only describes the fields in prose.\n- A statement of which step types accept `expect`. The validator's message answered it, but the manual did not.\n- A way to check a moving part across its travel range. The `check` family only tests a single pose, so my slider-to-shaft gap at full throw was never tested.\n\n4. What would have saved the most steps:\n- Patch-on-failure: a failed `build_recipe` that keeps the last good model, or a `recipe` that stores the model even when a check fails.\n- A param-check that can skip a fixed part (or a per-body opt-out) so that intentionally constant bodies do not show up as warnings.\n- A sweep check: test a clearance over a range of one parameter or a motion angle, not only at the assembled pose.\n- A full param check within budget, or a way to choose which corners to run.\n\n5. What I would do differently:\n- Read the `checks`/`checkPair` and `expect` rules for each step type before the first build, instead of inferring them from errors.\n- Use the validator (`validate_recipe`) on the full recipe before the first build, to catch the `expect` and `^` mistakes without a build.\n- Put the `expect` numbers for the base on its final height (including rails) from the start, instead of correcting them after the build.\n- Check the wall around each hole against the outer corner in the plan, not after the minWall check fails.\n- Test the travel range of the slider (its maximum throw against the shaft) explicitly, since the assembled-pose checks cannot show it.",
+      "profile": {
+        "steps": 29,
+        "ops": 11,
+        "opList": [
+          "box",
+          "cylinder",
+          "fillet",
+          "group",
+          "hole",
+          "part",
+          "patternCircular",
+          "style",
+          "subtract",
+          "translate",
+          "union"
+        ],
+        "families": [
+          "boolean",
+          "feature",
+          "group",
+          "part",
+          "pattern",
+          "presentation",
+          "primitive",
+          "transform"
+        ],
+        "components": 0,
+        "anchors": 0,
+        "checks": 7,
+        "checkKinds": [
+          "touching",
+          "clearance",
+          "minWall"
+        ],
+        "expects": 4,
+        "params": 22,
+        "ranged": 6,
+        "structure": [
+          "group"
+        ]
+      }
+    }
+  ]
+}

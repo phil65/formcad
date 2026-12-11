@@ -534,60 +534,149 @@ function collectSamplePoints(mesh: MeshData, maxPoints = 1200): Float32Array {
   return Float32Array.from(pts);
 }
 
-function minPointsToMeshDistSq(points: Float32Array, mesh: MeshData, initBestSq: number): number {
+/** A BVH over a mesh's triangles: node boxes, and per node two children or a range of `order`. */
+interface TriBvh {
+  order: Int32Array;
+  box: Float64Array;
+  left: Int32Array;
+  start: Int32Array;
+  count: Int32Array;
+}
+
+const BVH_LEAF = 4;
+
+function buildTriBvh(mesh: MeshData): TriBvh {
   const pos = mesh.positions;
   const idx = mesh.indices;
   const tris = mesh.triangleCount;
-  // Precompute per-triangle AABBs for fast early rejection
-  const triMinX = new Float32Array(tris);
-  const triMinY = new Float32Array(tris);
-  const triMinZ = new Float32Array(tris);
-  const triMaxX = new Float32Array(tris);
-  const triMaxY = new Float32Array(tris);
-  const triMaxZ = new Float32Array(tris);
+  const tmin = new Float64Array(tris * 3);
+  const tmax = new Float64Array(tris * 3);
+  const centre = new Float64Array(tris * 3);
   for (let t = 0; t < tris; t++) {
-    const i0 = idx[t * 3] * 3;
-    const i1 = idx[t * 3 + 1] * 3;
-    const i2 = idx[t * 3 + 2] * 3;
-    triMinX[t] = Math.min(pos[i0], pos[i1], pos[i2]);
-    triMinY[t] = Math.min(pos[i0 + 1], pos[i1 + 1], pos[i2 + 1]);
-    triMinZ[t] = Math.min(pos[i0 + 2], pos[i1 + 2], pos[i2 + 2]);
-    triMaxX[t] = Math.max(pos[i0], pos[i1], pos[i2]);
-    triMaxY[t] = Math.max(pos[i0 + 1], pos[i1 + 1], pos[i2 + 1]);
-    triMaxZ[t] = Math.max(pos[i0 + 2], pos[i1 + 2], pos[i2 + 2]);
+    for (let a = 0; a < 3; a++) {
+      const v0 = pos[idx[t * 3] * 3 + a];
+      const v1 = pos[idx[t * 3 + 1] * 3 + a];
+      const v2 = pos[idx[t * 3 + 2] * 3 + a];
+      tmin[t * 3 + a] = Math.min(v0, v1, v2);
+      tmax[t * 3 + a] = Math.max(v0, v1, v2);
+      centre[t * 3 + a] = (v0 + v1 + v2) / 3;
+    }
   }
+  const maxNodes = 2 * tris + 1;
+  const bvh: TriBvh = {
+    order: new Int32Array(tris),
+    box: new Float64Array(maxNodes * 6),
+    left: new Int32Array(maxNodes).fill(-1),
+    start: new Int32Array(maxNodes),
+    count: new Int32Array(maxNodes),
+  };
+  for (let t = 0; t < tris; t++) bvh.order[t] = t;
+  let nodes = 0;
+  const newNode = (start: number, count: number) => {
+    bvh.start[nodes] = start;
+    bvh.count[nodes] = count;
+    return nodes++;
+  };
+  const stack = [newNode(0, tris)];
+  while (stack.length > 0) {
+    const node = stack.pop() as number;
+    const start = bvh.start[node];
+    const count = bvh.count[node];
+    const b = node * 6;
+    bvh.box[b] = bvh.box[b + 1] = bvh.box[b + 2] = Infinity;
+    bvh.box[b + 3] = bvh.box[b + 4] = bvh.box[b + 5] = -Infinity;
+    const cmin = [Infinity, Infinity, Infinity];
+    const cmax = [-Infinity, -Infinity, -Infinity];
+    for (let i = start; i < start + count; i++) {
+      const t = bvh.order[i];
+      for (let a = 0; a < 3; a++) {
+        bvh.box[b + a] = Math.min(bvh.box[b + a], tmin[t * 3 + a]);
+        bvh.box[b + 3 + a] = Math.max(bvh.box[b + 3 + a], tmax[t * 3 + a]);
+        cmin[a] = Math.min(cmin[a], centre[t * 3 + a]);
+        cmax[a] = Math.max(cmax[a], centre[t * 3 + a]);
+      }
+    }
+    if (count <= BVH_LEAF) continue;
+    // Split at the middle of the centres' longest axis; all on one side: split by count
+    const axis = cmax[0] - cmin[0] >= cmax[1] - cmin[1] && cmax[0] - cmin[0] >= cmax[2] - cmin[2] ? 0 : cmax[1] - cmin[1] >= cmax[2] - cmin[2] ? 1 : 2;
+    const mid = (cmin[axis] + cmax[axis]) / 2;
+    let i = start;
+    let j = start + count - 1;
+    while (i <= j) {
+      if (centre[bvh.order[i] * 3 + axis] < mid) i++;
+      else {
+        const tmp = bvh.order[i];
+        bvh.order[i] = bvh.order[j];
+        bvh.order[j--] = tmp;
+      }
+    }
+    let leftCount = i - start;
+    if (leftCount === 0 || leftCount === count) leftCount = count >> 1;
+    const l = newNode(start, leftCount);
+    newNode(start + leftCount, count - leftCount);
+    bvh.left[node] = l;
+    stack.push(l, l + 1);
+  }
+  return bvh;
+}
 
+function boxDistSq(box: Float64Array, b: number, px: number, py: number, pz: number): number {
+  const dx = px < box[b] ? box[b] - px : px > box[b + 3] ? px - box[b + 3] : 0;
+  const dy = py < box[b + 1] ? box[b + 1] - py : py > box[b + 4] ? py - box[b + 4] : 0;
+  const dz = pz < box[b + 2] ? box[b + 2] - pz : pz > box[b + 5] ? pz - box[b + 5] : 0;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function minPointsToMeshDistSq(points: Float32Array, mesh: MeshData, initBestSq: number): number {
+  const pos = mesh.positions;
+  const idx = mesh.indices;
+  if (mesh.triangleCount === 0) return initBestSq;
+  const bvh = buildTriBvh(mesh);
   let bestSq = initBestSq;
+  const stack: number[] = [];
   for (let p = 0; p < points.length; p += 3) {
     const px = points[p];
     const py = points[p + 1];
     const pz = points[p + 2];
-    for (let t = 0; t < tris; t++) {
-      const dx = px < triMinX[t] ? triMinX[t] - px : px > triMaxX[t] ? px - triMaxX[t] : 0;
-      const dy = py < triMinY[t] ? triMinY[t] - py : py > triMaxY[t] ? py - triMaxY[t] : 0;
-      const dz = pz < triMinZ[t] ? triMinZ[t] - pz : pz > triMaxZ[t] ? pz - triMaxZ[t] : 0;
-      if (dx * dx + dy * dy + dz * dz >= bestSq) continue;
-
-      const i0 = idx[t * 3] * 3;
-      const i1 = idx[t * 3 + 1] * 3;
-      const i2 = idx[t * 3 + 2] * 3;
-      const dSq = pointToTriDistSq(
-        px,
-        py,
-        pz,
-        pos[i0],
-        pos[i0 + 1],
-        pos[i0 + 2],
-        pos[i1],
-        pos[i1 + 1],
-        pos[i1 + 2],
-        pos[i2],
-        pos[i2 + 1],
-        pos[i2 + 2],
-      );
-      if (dSq < bestSq) {
-        bestSq = dSq;
-        if (bestSq <= 1e-8) return 0;
+    if (boxDistSq(bvh.box, 0, px, py, pz) >= bestSq) continue;
+    stack.length = 0;
+    stack.push(0);
+    while (stack.length > 0) {
+      const node = stack.pop() as number;
+      if (boxDistSq(bvh.box, node * 6, px, py, pz) >= bestSq) continue;
+      const l = bvh.left[node];
+      if (l >= 0) {
+        // The nearer child last, so it is searched first
+        const dl = boxDistSq(bvh.box, l * 6, px, py, pz);
+        const dr = boxDistSq(bvh.box, (l + 1) * 6, px, py, pz);
+        if (dl < dr) stack.push(l + 1, l);
+        else stack.push(l, l + 1);
+        continue;
+      }
+      const end = bvh.start[node] + bvh.count[node];
+      for (let k = bvh.start[node]; k < end; k++) {
+        const t = bvh.order[k];
+        const i0 = idx[t * 3] * 3;
+        const i1 = idx[t * 3 + 1] * 3;
+        const i2 = idx[t * 3 + 2] * 3;
+        const dSq = pointToTriDistSq(
+          px,
+          py,
+          pz,
+          pos[i0],
+          pos[i0 + 1],
+          pos[i0 + 2],
+          pos[i1],
+          pos[i1 + 1],
+          pos[i1 + 2],
+          pos[i2],
+          pos[i2 + 1],
+          pos[i2 + 2],
+        );
+        if (dSq < bestSq) {
+          bestSq = dSq;
+          if (bestSq <= 1e-8) return 0;
+        }
       }
     }
   }

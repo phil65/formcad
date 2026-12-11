@@ -2,6 +2,7 @@ import { GeometryError, ValidationError } from "./errors.js";
 import { METRIC_HOLES } from "./holes.js";
 import { type OutputNode, treeBodies, treeBodyLabels } from "./assembly.js";
 import type { Solid } from "./solid.js";
+import { isClosed, meshDistance, somePieceInside } from "./mesh-distance.js";
 import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 import { type WallThickness, wallThickness } from "./wall-thickness.js";
 
@@ -449,253 +450,14 @@ export function wallText(w: WallThickness): string {
   return `${fmtMm(w.thicknessMm)} mm at [${w.at.map(fmtMm).join(", ")}] (F${w.face})`;
 }
 
-function pointToTriDistSq(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-  cx: number,
-  cy: number,
-  cz: number,
-): number {
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
-  const acx = cx - ax, acy = cy - ay, acz = cz - az;
-  const apx = px - ax, apy = py - ay, apz = pz - az;
-  const d1 = abx * apx + aby * apy + abz * apz;
-  const d2 = acx * apx + acy * apy + acz * apz;
-  if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
-
-  const bpx = px - bx, bpy = py - by, bpz = pz - bz;
-  const d3 = abx * bpx + aby * bpy + abz * bpz;
-  const d4 = acx * bpx + acy * bpy + acz * bpz;
-  if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
-
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    const dx = px - (ax + v * abx);
-    const dy = py - (ay + v * aby);
-    const dz = pz - (az + v * abz);
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const cpx = px - cx, cpy = py - cy, cpz = pz - cz;
-  const d5 = abx * cpx + aby * cpy + abz * cpz;
-  const d6 = acx * cpx + acy * cpy + acz * cpz;
-  if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
-
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    const dx = px - (ax + w * acx);
-    const dy = py - (ay + w * acy);
-    const dz = pz - (az + w * acz);
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    const dx = px - (bx + w * (cx - bx));
-    const dy = py - (by + w * (cy - by));
-    const dz = pz - (bz + w * (cz - bz));
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom;
-  const w = vc * denom;
-  const dx = px - (ax + abx * v + acx * w);
-  const dy = py - (ay + aby * v + acy * w);
-  const dz = pz - (az + abz * v + acz * w);
-  return dx * dx + dy * dy + dz * dz;
-}
-
-function collectSamplePoints(mesh: MeshData, maxPoints = 1200): Float32Array {
-  const seen = new Set<string>();
-  const pts: number[] = [];
-  const pos = mesh.positions;
-  const vertCount = Math.floor(pos.length / 3);
-  const stride = Math.max(1, Math.floor(vertCount / maxPoints));
-  for (let i = 0; i < vertCount; i += stride) {
-    const x = pos[i * 3];
-    const y = pos[i * 3 + 1];
-    const z = pos[i * 3 + 2];
-    const key = `${Math.round(x * 1e3)},${Math.round(y * 1e3)},${Math.round(z * 1e3)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    pts.push(x, y, z);
-  }
-  return Float32Array.from(pts);
-}
-
-/** A BVH over a mesh's triangles: node boxes, and per node two children or a range of `order`. */
-interface TriBvh {
-  order: Int32Array;
-  box: Float64Array;
-  left: Int32Array;
-  start: Int32Array;
-  count: Int32Array;
-}
-
-const BVH_LEAF = 4;
-
-function buildTriBvh(mesh: MeshData): TriBvh {
-  const pos = mesh.positions;
-  const idx = mesh.indices;
-  const tris = mesh.triangleCount;
-  const tmin = new Float64Array(tris * 3);
-  const tmax = new Float64Array(tris * 3);
-  const centre = new Float64Array(tris * 3);
-  for (let t = 0; t < tris; t++) {
-    for (let a = 0; a < 3; a++) {
-      const v0 = pos[idx[t * 3] * 3 + a];
-      const v1 = pos[idx[t * 3 + 1] * 3 + a];
-      const v2 = pos[idx[t * 3 + 2] * 3 + a];
-      tmin[t * 3 + a] = Math.min(v0, v1, v2);
-      tmax[t * 3 + a] = Math.max(v0, v1, v2);
-      centre[t * 3 + a] = (v0 + v1 + v2) / 3;
-    }
-  }
-  const maxNodes = 2 * tris + 1;
-  const bvh: TriBvh = {
-    order: new Int32Array(tris),
-    box: new Float64Array(maxNodes * 6),
-    left: new Int32Array(maxNodes).fill(-1),
-    start: new Int32Array(maxNodes),
-    count: new Int32Array(maxNodes),
-  };
-  for (let t = 0; t < tris; t++) bvh.order[t] = t;
-  let nodes = 0;
-  const newNode = (start: number, count: number) => {
-    bvh.start[nodes] = start;
-    bvh.count[nodes] = count;
-    return nodes++;
-  };
-  const stack = [newNode(0, tris)];
-  while (stack.length > 0) {
-    const node = stack.pop() as number;
-    const start = bvh.start[node];
-    const count = bvh.count[node];
-    const b = node * 6;
-    bvh.box[b] = bvh.box[b + 1] = bvh.box[b + 2] = Infinity;
-    bvh.box[b + 3] = bvh.box[b + 4] = bvh.box[b + 5] = -Infinity;
-    const cmin = [Infinity, Infinity, Infinity];
-    const cmax = [-Infinity, -Infinity, -Infinity];
-    for (let i = start; i < start + count; i++) {
-      const t = bvh.order[i];
-      for (let a = 0; a < 3; a++) {
-        bvh.box[b + a] = Math.min(bvh.box[b + a], tmin[t * 3 + a]);
-        bvh.box[b + 3 + a] = Math.max(bvh.box[b + 3 + a], tmax[t * 3 + a]);
-        cmin[a] = Math.min(cmin[a], centre[t * 3 + a]);
-        cmax[a] = Math.max(cmax[a], centre[t * 3 + a]);
-      }
-    }
-    if (count <= BVH_LEAF) continue;
-    // Split at the middle of the centres' longest axis; all on one side: split by count
-    const axis = cmax[0] - cmin[0] >= cmax[1] - cmin[1] && cmax[0] - cmin[0] >= cmax[2] - cmin[2] ? 0 : cmax[1] - cmin[1] >= cmax[2] - cmin[2] ? 1 : 2;
-    const mid = (cmin[axis] + cmax[axis]) / 2;
-    let i = start;
-    let j = start + count - 1;
-    while (i <= j) {
-      if (centre[bvh.order[i] * 3 + axis] < mid) i++;
-      else {
-        const tmp = bvh.order[i];
-        bvh.order[i] = bvh.order[j];
-        bvh.order[j--] = tmp;
-      }
-    }
-    let leftCount = i - start;
-    if (leftCount === 0 || leftCount === count) leftCount = count >> 1;
-    const l = newNode(start, leftCount);
-    newNode(start + leftCount, count - leftCount);
-    bvh.left[node] = l;
-    stack.push(l, l + 1);
-  }
-  return bvh;
-}
-
-function boxDistSq(box: Float64Array, b: number, px: number, py: number, pz: number): number {
-  const dx = px < box[b] ? box[b] - px : px > box[b + 3] ? px - box[b + 3] : 0;
-  const dy = py < box[b + 1] ? box[b + 1] - py : py > box[b + 4] ? py - box[b + 4] : 0;
-  const dz = pz < box[b + 2] ? box[b + 2] - pz : pz > box[b + 5] ? pz - box[b + 5] : 0;
-  return dx * dx + dy * dy + dz * dz;
-}
-
-function minPointsToMeshDistSq(points: Float32Array, mesh: MeshData, initBestSq: number): number {
-  const pos = mesh.positions;
-  const idx = mesh.indices;
-  if (mesh.triangleCount === 0) return initBestSq;
-  const bvh = buildTriBvh(mesh);
-  let bestSq = initBestSq;
-  const stack: number[] = [];
-  for (let p = 0; p < points.length; p += 3) {
-    const px = points[p];
-    const py = points[p + 1];
-    const pz = points[p + 2];
-    if (boxDistSq(bvh.box, 0, px, py, pz) >= bestSq) continue;
-    stack.length = 0;
-    stack.push(0);
-    while (stack.length > 0) {
-      const node = stack.pop() as number;
-      if (boxDistSq(bvh.box, node * 6, px, py, pz) >= bestSq) continue;
-      const l = bvh.left[node];
-      if (l >= 0) {
-        // The nearer child last, so it is searched first
-        const dl = boxDistSq(bvh.box, l * 6, px, py, pz);
-        const dr = boxDistSq(bvh.box, (l + 1) * 6, px, py, pz);
-        if (dl < dr) stack.push(l + 1, l);
-        else stack.push(l, l + 1);
-        continue;
-      }
-      const end = bvh.start[node] + bvh.count[node];
-      for (let k = bvh.start[node]; k < end; k++) {
-        const t = bvh.order[k];
-        const i0 = idx[t * 3] * 3;
-        const i1 = idx[t * 3 + 1] * 3;
-        const i2 = idx[t * 3 + 2] * 3;
-        const dSq = pointToTriDistSq(
-          px,
-          py,
-          pz,
-          pos[i0],
-          pos[i0 + 1],
-          pos[i0 + 2],
-          pos[i1],
-          pos[i1 + 1],
-          pos[i1 + 2],
-          pos[i2],
-          pos[i2 + 1],
-          pos[i2 + 2],
-        );
-        if (dSq < bestSq) {
-          bestSq = dSq;
-          if (bestSq <= 1e-8) return 0;
-        }
-      }
-    }
-  }
-  return bestSq;
-}
-
 /**
- * The smallest distance between two meshes' surfaces, mm (0 when they touch): from each mesh's
- * sample points to the other's triangles, so within the tessellation's chord tolerance.
+ * The smallest distance between two meshes' surfaces, mm (0 when they touch): triangle to
+ * triangle, so exact for the meshes (within the tessellation's chord tolerance of the bodies).
  * @internal
  */
 export function minMeshSurfaceDistance(meshA: MeshData, meshB: MeshData): number {
-  const ptsA = collectSamplePoints(meshA);
-  const ptsB = collectSamplePoints(meshB);
-  let bestSq = minPointsToMeshDistSq(ptsA, meshB, Infinity);
-  if (bestSq > 1e-8) {
-    bestSq = minPointsToMeshDistSq(ptsB, meshA, bestSq);
-  }
-  return Number.isFinite(bestSq) ? Math.sqrt(Math.max(0, bestSq)) : 0;
+  const d = meshDistance(meshA, meshB);
+  return Number.isFinite(d) ? d : 0;
 }
 
 /**
@@ -724,16 +486,75 @@ export function surfaceDistance(a: Solid, b: Solid, mesh: (s: Solid) => MeshData
   return a._pair(b, "surfaceDistance", () => minMeshSurfaceDistance(mesh(a), mesh(b)));
 }
 
+/**
+ * The chord tolerance of a body's default tessellation, mm, as the kernel picks it: 1/1000 of its
+ * box diagonal, at least 1 µm.
+ */
+function defaultChord(s: Solid): number {
+  const { min, max } = s.measure().bounds;
+  const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  return diag > 1e-6 ? Math.max(diag * 1e-3, 1e-3) : 0.01;
+}
+
+/** Slack on top of the two chord tolerances before a mesh gap counts as clearly apart, mm. */
+const APART_SLACK = 0.01;
+
+/**
+ * Whether two bodies are clearly apart, from their default tessellations (`mesh`: where the
+ * caller keeps them) alone: closed meshes whose gap is larger than both chord tolerances and
+ * `APART_SLACK` together (so the true surfaces can't meet), neither inside the other. `false`
+ * when unsure: the kernel decides then. Computed once per pair of geometries.
+ * @internal
+ */
+export function clearlyApart(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = (s) => s.tessellate()): boolean {
+  return a._pair(b, "clearlyApart", () => {
+    try {
+      const ma = mesh(a);
+      const mb = mesh(b);
+      if (!isClosed(ma) || !isClosed(mb)) return false;
+      if (surfaceDistance(a, b, mesh) <= defaultChord(a) + defaultChord(b) + APART_SLACK) return false;
+      return somePieceInside(ma, mb) === false && somePieceInside(mb, ma) === false;
+    } catch (err) {
+      // A body that can't be meshed: the kernel decides
+      if (err instanceof GeometryError) return false;
+      throw err;
+    }
+  });
+}
+
+/**
+ * `intersectionVolume`, but 0 without the kernel for bodies `clearlyApart` (the boolean of two
+ * bodies that don't meet costs seconds and finds nothing).
+ * @internal
+ */
+export function sharedVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = (s) => s.tessellate()): number {
+  return clearlyApart(a, b, mesh) ? 0 : intersectionVolume(a, b);
+}
+
+/** A memo of default tessellations for `sharedVolume` and `surfaceDistance` within one call. */
+export function meshMemo(): (s: Solid) => MeshData {
+  const meshes = new Map<Solid, MeshData>();
+  return (s) => {
+    let m = meshes.get(s);
+    if (!m) {
+      m = s.tessellate();
+      meshes.set(s, m);
+    }
+    return m;
+  };
+}
+
 /** How far past `maxOverhangDeg` a face may lean before it counts: a face at the limit prints. */
 const OVERHANG_TOLERANCE_DEG = 0.5;
 
 /**
  * The volume two bodies with touching or overlapping boxes share, mm³, as `checkInterference`
  * counts it: 0 below 1e-4 mm³ (contact noise) or when the kernel can't intersect them.
+ * @internal
  */
-function interferenceVolume(a: Solid, b: Solid): number {
+export function interferenceVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = meshMemo()): number {
   try {
-    const vol = intersectionVolume(a, b);
+    const vol = sharedVolume(a, b, mesh);
     return vol > 1e-4 ? vol : 0;
   } catch (err) {
     if (!(err instanceof GeometryError)) throw err;
@@ -751,6 +572,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
   const bb = b.measure().bounds;
   const nameA = a.name || "BodyA";
   const nameB = b.name || "BodyB";
+  const mesh = meshMemo();
 
   const gx = Math.max(0, ba.min[0] - bb.max[0], bb.min[0] - ba.max[0]);
   const gy = Math.max(0, ba.min[1] - bb.max[1], bb.min[1] - ba.max[1]);
@@ -758,7 +580,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
   const bboxGapMm = Math.hypot(gx, gy, gz);
 
   if (bboxGapMm > 1e-6) {
-    const minClearanceMm = Math.max(bboxGapMm, surfaceDistance(a, b));
+    const minClearanceMm = Math.max(bboxGapMm, surfaceDistance(a, b, mesh));
     return {
       a: nameA,
       b: nameB,
@@ -770,7 +592,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
     };
   }
 
-  const interferenceVolumeMm3 = interferenceVolume(a, b);
+  const interferenceVolumeMm3 = interferenceVolume(a, b, mesh);
   const intersects = interferenceVolumeMm3 > 0;
 
   if (intersects) {
@@ -785,7 +607,7 @@ export function checkInterference(a: Solid, b: Solid): InterferenceReport {
     };
   }
 
-  const minClearanceMm = surfaceDistance(a, b);
+  const minClearanceMm = surfaceDistance(a, b, mesh);
   const isClear = minClearanceMm >= 0.02;
   return {
     a: nameA,
@@ -825,6 +647,7 @@ export function checkGeometry(solids: readonly Solid[], options: { tree?: readon
     if (!health.valid) warnings.push(`"${nameOf(i)}": the B-Rep check reported ${health.failures} failure(s)`);
     if (m.solidCount > 1) warnings.push(`"${nameOf(i)}" is ${m.solidCount} separate solids in one body`);
   });
+  const mesh = meshMemo();
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
       const a = solids[i].measure().bounds;
@@ -834,7 +657,7 @@ export function checkGeometry(solids: readonly Solid[], options: { tree?: readon
       // Only whether they intersect, not `checkInterference`'s clearance (a mesh distance for
       // every pair that doesn't); remembered per pair of geometries, so a rebuild checks only
       // the pairs with a changed body
-      const volume = interferenceVolume(solids[i], solids[j]);
+      const volume = interferenceVolume(solids[i], solids[j], mesh);
       if (volume > 0) {
         warnings.push(`"${nameOf(i)}" and "${nameOf(j)}" intersect by ${volume.toFixed(2)} mm³`);
       }

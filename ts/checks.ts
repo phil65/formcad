@@ -5,7 +5,7 @@
  * what they can (a lower bound on the real gap), so parts far apart cost no mesh distance and
  * no boolean.
  */
-import { intersectionVolume, surfaceDistance, wallText } from "./analyze.js";
+import { sharedVolume, surfaceDistance, wallText } from "./analyze.js";
 import { FormCadError, GeometryError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
 import type { RecipeCheck } from "./recipe.js";
@@ -87,8 +87,8 @@ function meshOf(meshes: CheckMeshes, s: Solid): MeshData {
 
 /**
  * What a check measured, as much as it needed. Intersections and mesh distances are remembered
- * per pair of geometries (`intersectionVolume`, `surfaceDistance`): a rebuild re-measures only
- * the pairs with a changed body.
+ * per pair of geometries (`sharedVolume`, `surfaceDistance`): a rebuild re-measures only the
+ * pairs with a changed body. Pairs whose meshes are clearly apart skip the kernel's boolean.
  */
 class Measure {
   readonly pairs: Pair[];
@@ -113,7 +113,7 @@ class Measure {
     for (const p of pairs) {
       if (!p.overlapping) continue;
       try {
-        sum += intersectionVolume(p.a, p.b);
+        sum += sharedVolume(p.a, p.b, (s) => meshOf(this.#meshes, s));
       } catch (err) {
         // Bodies that only meet (or whose boxes overlap, not they) share nothing
         if (err instanceof GeometryError && /empty solid/.test(err.message)) continue;

@@ -10,6 +10,7 @@ import {
   type RecipeComponent,
   type RecipeStep,
   runRecipe,
+  Solid,
   validateRecipe,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
@@ -116,6 +117,50 @@ describe("each kind", () => {
       checks: [{ clearance: ["pin", "frame"], min: 0.2, max: 0.2 }, { apart: ["pin", "frame"] }],
     };
     expect(checkMessages(recipe)).toEqual([]);
+  });
+
+  test("clearance between flat faces with no corner over the other face reads the true gap", () => {
+    // Two bars crossed 0.3 apart: each face is two triangles, no vertex above the other bar
+    const recipe: CadRecipe = {
+      steps: [
+        { op: "box", id: "a", size: [30, 10, 10], origin: [-15, -5, 0] },
+        { op: "box", id: "b", size: [10, 30, 10], origin: [-5, -15, 10.3] },
+      ],
+      outputs: ["a", "b"],
+      checks: [{ clearance: ["a", "b"], max: 0.2 }],
+    };
+    expect(checkMessages(recipe)).toEqual(['clearance "a"/"b": 0.3 mm, wanted <= 0.2']);
+  });
+
+  test("pairs clearly apart on their meshes skip the kernel's boolean; a body inside another doesn't", () => {
+    const intersect = Solid.prototype.intersect;
+    let calls = 0;
+    Solid.prototype.intersect = function (this: Solid, other: Solid) {
+      calls++;
+      return intersect.call(this, other);
+    };
+    try {
+      const nested = (size: number): CadRecipe => ({
+        params: { size },
+        steps: [
+          { op: "box", id: "outer", size: [20, 20, 20], center: true },
+          { op: "box", id: "inner", size: ["size", "size", "size"], center: true },
+          { op: "box", id: "hole", size: [16, 16, 16], center: true },
+          { op: "subtract", id: "shell", target: "outer", tool: "hole" },
+        ],
+        outputs: ["shell", "inner"],
+        checks: [{ apart: ["inner", "outer"] }, { apart: ["inner", "shell"] }, { clearance: ["inner", "shell"], min: 0.5 }],
+      });
+      // In the solid block: an overlap the meshes alone can't see, the kernel measures it
+      expect(checkMessages(nested(4))).toEqual(['apart "inner"/"outer": overlap 64 mm³, wanted apart']);
+      // In the hollow shell's cavity, 6 mm from its walls: apart, without the kernel
+      calls = 0;
+      using res = runRecipe({ ...nested(4), checks: [{ apart: ["inner", "shell"] }, { clearance: ["inner", "shell"], min: 0.5 }] });
+      expect(res.warnings.filter((w) => w.kind === "check")).toEqual([]);
+      expect(calls).toBe(0);
+    } finally {
+      Solid.prototype.intersect = intersect;
+    }
   });
 
   test("touching: holds, apart, overlapping", () => {

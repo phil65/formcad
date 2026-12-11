@@ -7,8 +7,8 @@
  * without rebuilding by hand.
  */
 import type { OutputNode } from "./assembly.js";
-import { intersectionVolume } from "./analyze.js";
-import { FormCadError, GeometryError, ValidationError } from "./errors.js";
+import { interferenceVolume, meshMemo } from "./analyze.js";
+import { FormCadError, ValidationError } from "./errors.js";
 import { expressionNames } from "./expr.js";
 import { focusOf, outlineRecipe, type RecipeOutline } from "./outline.js";
 import {
@@ -22,7 +22,7 @@ import {
   runRecipe,
 } from "./recipe.js";
 import type { Solid } from "./solid.js";
-import type { BoundsInfo } from "./types.js";
+import type { BoundsInfo, MeshData } from "./types.js";
 
 /** How much the default variant scales every numeric parameter. */
 const DEFAULT_FACTOR = 1.2;
@@ -288,19 +288,14 @@ function boxesOverlap(a: BoundsInfo, b: BoundsInfo): boolean {
 }
 
 /**
- * The volume two bodies share (0 when their boxes are apart or the kernel can't intersect them).
+ * The volume two bodies share (0 when their boxes are apart, their meshes clearly apart, or the
+ * kernel can't intersect them).
  * Remembered per pair of geometries: the base build's pairs are intersected once for all
  * variants, and a variant's bodies taken from the cache share the base's answers.
  */
-function overlapVolume(a: Solid, b: Solid): number {
+function overlapVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData): number {
   if (!boxesOverlap(a.measure().bounds, b.measure().bounds)) return 0;
-  try {
-    const v = intersectionVolume(a, b);
-    return v > 1e-4 ? v : 0;
-  } catch (err) {
-    if (err instanceof GeometryError) return 0;
-    throw err;
-  }
+  return interferenceVolume(a, b, mesh);
 }
 
 interface OutputShape {
@@ -668,10 +663,11 @@ function checkVariant(
       issues.push({ kind: "outputs", message: `${res.outputs.length} outputs instead of ${base.outputs.length}` });
       return issues;
     }
+    const mesh = meshMemo();
     for (let i = 0; i < varOut.length; i++) {
       for (let j = i + 1; j < varOut.length; j++) {
-        const v = overlapVolume(varOut[i], varOut[j]);
-        if (v > 0 && overlapVolume(baseOut[i], baseOut[j]) === 0) {
+        const v = overlapVolume(varOut[i], varOut[j], mesh);
+        if (v > 0 && overlapVolume(baseOut[i], baseOut[j], mesh) === 0) {
           issues.push({
             kind: "overlap",
             message: `"${varOut[i].name}" and "${varOut[j].name}" overlap by ${fmt(v)} mm³ (apart at the given values)`,

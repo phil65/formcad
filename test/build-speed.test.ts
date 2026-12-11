@@ -220,23 +220,24 @@ describe("checkGeometry", () => {
     const tessellate = spyOn(Solid.prototype, "tessellate");
     try {
       const report = checkGeometry(first.outputs, { tree: first.tree });
-      // tube/pin is the only pair whose boxes overlap; apart, it needs no clearance (no mesh)
-      expect(intersect).toHaveBeenCalledTimes(1);
-      expect(tessellate).toHaveBeenCalledTimes(0);
+      // tube/pin is the only pair whose boxes overlap; their meshes are clearly apart: no boolean
+      expect(intersect).toHaveBeenCalledTimes(0);
+      expect(tessellate).toHaveBeenCalledTimes(2);
       const health = first.outputs.map((s) => s.check("geometry"));
 
       // The same build again: every body from the cache, nothing checked again
       using again = runRecipe(recipe, { cache });
-      intersect.mockClear();
+      tessellate.mockClear();
       expect(checkGeometry(again.outputs, { tree: again.tree })).toEqual(report);
-      expect(intersect).toHaveBeenCalledTimes(0);
+      expect(tessellate).toHaveBeenCalledTimes(0);
       again.outputs.forEach((s, i) => expect(s.check("geometry")).toBe(health[i]));
 
       // The pin changes: it and its pair are checked again, the tube and the plate are not
       using changed = runRecipe(recipe, { paramOverrides: { r: 4 }, cache });
-      intersect.mockClear();
+      tessellate.mockClear();
       expect(checkGeometry(changed.outputs, { tree: changed.tree }).summary).toBe(coldSummary);
-      expect(intersect).toHaveBeenCalledTimes(1);
+      expect(tessellate).toHaveBeenCalledTimes(2);
+      expect(intersect).toHaveBeenCalledTimes(0);
       expect(changed.outputs[0].check("geometry")).toBe(health[0]);
       expect(changed.outputs[1].check("geometry")).not.toBe(health[1]);
       expect(changed.outputs[2].check("geometry")).toBe(health[2]);

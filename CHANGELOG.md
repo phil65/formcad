@@ -11,6 +11,7 @@ All notable changes to **FormCAD** are documented in this file.
 - `checkGeometry` only asks whether two outputs intersect: no clearance mesh distance for pairs that don't. Bodies taken from the cache keep their check, and pairs of them their answer, so a rebuild after a patch checks only the changed bodies and the pairs with them.
 - A build's `checks` mesh a body once for all of them; intersections and gaps between bodies from the cache are not measured again.
 - The param check's variants take the steps no changed param reaches from the model's cache (`checkParams` option `cache`; MCP `build_recipe` passes its cache), read through `RecipeCache.readThrough(cache)`: nothing is added to the cache, evicted or reordered.
+- Checks, `checkGeometry`, `checkInterference` and the param check's overlap test skip the kernel's boolean for two bodies whose meshes are clearly apart: closed meshes, a gap larger than both meshes' chord tolerances (1/1000 of each body's box diagonal) plus 0.01 mm, neither inside the other. Anything closer goes to the kernel as before. A pair that doesn't touch cost about 3 s in the boolean; the pill dispenser's checks took 9.4 s, now 3.9 s.
 
 ### Added
 
@@ -19,6 +20,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- Clearance is the exact distance between the two meshes, triangle to triangle: it was measured from mesh vertices, so two flat faces with no corner over each other read too large (a 0.3 mm gap between crossed bars read 10 mm, 0.42 mm for a 0.3 mm gap in the eval).
 - MCP tool arguments sent as text are read as what they stand for: Claude Code sends a `boolean | "full"` field as `"false"`, sometimes JSON-quoted (`"\"full\""`); formcad took those for neither, so `paramCheck: "full"` asked that way ran with the time budget (seen in the eval). A string a field doesn't take becomes its JSON value when that fits the field.
 - The mesh distance (clearance checks, `checkInterference`) searches a BVH of the triangles instead of every triangle per point: the same result, much faster on dense meshes.
 

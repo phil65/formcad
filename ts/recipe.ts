@@ -19,8 +19,6 @@ import {
   type NemaSize,
   stepperMountPlate,
 } from "./parts.js";
-import { buildFilletedPolygonSegments } from "./path2d.js";
-import { type AxisName, checkTopologyIndices, EdgeQuery, FaceQuery } from "./selectors.js";
 import { releaseFromScopes } from "./scope.js";
 import {
   type AsmAnchor,
@@ -56,6 +54,11 @@ import {
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, parseAnchorRef, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
+import { opDef } from "./ops/index.js";
+import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
+import type { ChamferStep } from "./ops/chamfer.js";
+import type { BoxStep, ConeStep, CylinderStep, SphereStep, TorusStep } from "./ops/primitives.js";
+import type { TranslateStep } from "./ops/transforms.js";
 import { checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
@@ -67,83 +70,53 @@ import {
   repeatCount,
   resolveParams,
 } from "./expr.js";
-import { edgeDistance } from "./edge-distance.js";
-import { planeFromOriginNormal } from "./workplane.js";
-import type {
-  BoundsInfo,
-  Curve3Spec,
-  EdgeInfo,
-  ExtrudeOptions,
-  FaceInfo,
-  LoopSpec,
-  NamedPlane,
-  PlaneSpec,
-  ProfileSpec,
-  Rgb,
-  SweepOptions,
-  TopologyInfo,
-  Vec2,
-  Vec3,
-} from "./types.js";
+import {
+  describeNearMisses,
+  describeTopology,
+  faceFrame,
+  onFrame,
+  resolveEdgeSpec,
+  resolveFaceSpec,
+  setSelectorNotes,
+} from "./ops/select.js";
+import {
+  type EdgeSelectorSpec,
+  evalVec2,
+  evalVec3,
+  type FaceSelectorSpec,
+  type NumExpr,
+  type RecipeLoopSpec,
+  type RecipePlaneSpec,
+  type RecipeProfileSpec,
+  type RepeatCopies,
+  resolveLoop,
+  resolvePlane,
+  resolveProfile,
+  round2,
+  type StepExpect,
+  unit,
+  type Vec2Expr,
+  type Vec3Expr,
+  type WithStepCommon,
+} from "./ops/values.js";
+import type { BoundsInfo, Curve3Spec, PlaneSpec, Rgb, SweepOptions, Vec2, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
-
-// -----------------------------------------------------------------------------
-// Recipe numbers (the evaluator is in expr.ts)
-// -----------------------------------------------------------------------------
-
-/**
- * A number in a recipe: a plain number or an expression over the recipe's parameters
- * (`"width / 2 - wall"`), with `+ - * /`, parentheses, `PI`, functions such as `min`, `max`,
- * `abs`, `sqrt`, `round`, `clamp` and the degree trigonometry `sind`, `cosd`, `atan2d`;
- * comparisons (`<`, `==`, ...: 1 or 0), `and`, `or`, `not` and `if(cond, a, b)`.
- */
-export type NumExpr = number | string;
-/** A 2D point of `NumExpr`s. */
-export type Vec2Expr = readonly [NumExpr, NumExpr];
-/** A 3D point of `NumExpr`s. */
-export type Vec3Expr = readonly [NumExpr, NumExpr, NumExpr];
-
-/**
- * The 2D frame on a planar face: its origin is the world origin projected onto the face's plane,
- * u points right and v up as seen from outside (on a top face u = +X, v = +Y; on the front face,
- * normal -Y, u = +X, v = +Z), the normal points out of the material.
- */
-function faceFrame(
-  target: Solid,
-  spec: FaceSelectorSpec,
-  params: Record<string, number>,
-  op: string,
-): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
-  const topo = target.topology();
-  const faces = resolveFaceSpec(topo, spec, params, target).resolve().map((i) => topo.faces[i]);
-  if (faces.length === 0) {
-    throw new TopologySelectorError("face", `${op}: face selector matched 0 faces`, { op });
-  }
-  const curved = faces.find((f) => f.kind !== "plane" || !f.normal);
-  if (curved) {
-    throw new TopologySelectorError("face", `${op}: face F${curved.index} (${curved.kind}) is not planar`, {
-      op,
-      hint: "Features on a face need a flat face (top, bottom, a side wall); narrow the selector to it.",
-    });
-  }
-  const planar = faces;
-  const first = planar[0];
-  if (!first.normal) throw new TopologySelectorError("face", `${op}: face F${first.index} has no normal`, { op });
-  const n = first.normal;
-  const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const offset = dot(first.center, n);
-  const other = planar.find((f) => f.normal && (dot(f.normal, n) < 1 - 1e-6 || Math.abs(dot(f.center, n) - offset) > 1e-3));
-  if (other) {
-    throw new TopologySelectorError(
-      "face",
-      `${op}: the face selector matched faces on different planes (F${first.index} and F${other.index})`,
-      { op, hint: "Pick one plane, e.g. `{ near: [x, y, z] }` or `{ and: [\"top\", ...] }`." },
-    );
-  }
-  const frame = planeFromOriginNormal([n[0] * offset, n[1] * offset, n[2] * offset], n);
-  return { origin: frame.origin, x: frame.x, y: frame.y, normal: frame.normal };
-}
+export type {
+  EdgeSelectorSpec,
+  FaceSelectorSpec,
+  NumExpr,
+  RecipeLoopSpec,
+  RecipePathPointSpec,
+  RecipePlaneSpec,
+  RecipeProfileSpec,
+  RecipeStepCommon,
+  RepeatCopies,
+  StepExpect,
+  Vec2Expr,
+  Vec3Expr,
+  WithStepCommon,
+} from "./ops/values.js";
 
 /**
  * Whether material lies just inside the entry of a hole, on its rim (eight points at 90 % of its
@@ -260,134 +233,6 @@ function pocketProbePoint(tool: Solid, frame: { origin: Vec3; x: Vec3; y: Vec3; 
   return undefined;
 }
 
-/** The world point of `[u, v]` on a face frame. */
-function onFrame(frame: { origin: Vec3; x: Vec3; y: Vec3 }, [u, v]: Vec2): Vec3 {
-  return [
-    frame.origin[0] + u * frame.x[0] + v * frame.y[0],
-    frame.origin[1] + u * frame.x[1] + v * frame.y[1],
-    frame.origin[2] + u * frame.x[2] + v * frame.y[2],
-  ];
-}
-
-/** What a body has, in a line or two, for the hint of a selector that matched nothing. */
-function describeTopology(topo: TopologyInfo, entity: "edge" | "face"): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  const distinct = (values: number[], max: number) => {
-    const out = [...new Set(values.map(r))].sort((a, b) => a - b);
-    return out.length > max ? `${out.slice(0, max).join(", ")}, ...` : out.join(", ");
-  };
-  if (entity === "edge") {
-    const flatZ = topo.edges
-      .filter((e) => Math.abs(e.start[2] - e.end[2]) < 1e-3 && Math.abs(e.midpoint[2] - e.start[2]) < 1e-3)
-      .map((e) => e.start[2]);
-    const radii = topo.edges.filter((e) => e.radius !== undefined).map((e) => e.radius as number);
-    const lines = topo.edges.filter((e) => e.kind === "line").length;
-    return `The body has ${topo.edges.length} edges (${lines} straight, ${radii.length} circles/arcs); flat edges at z = ${distinct(flatZ, 10) || "-"}; radii ${distinct(radii, 8) || "-"}.`;
-  }
-  const flat = topo.faces.filter((f) => f.kind === "plane" && f.normal);
-  const planar = flat
-    .slice(0, 12)
-    .map((f) => `F${f.index} n=[${(f.normal as number[]).map(r).join(",")}] at [${f.center.map(r).join(",")}]`);
-  const curved = topo.faces.length - flat.length;
-  return `The body has ${topo.faces.length} faces; planar: ${planar.join("; ")}${flat.length > 12 ? "; ..." : ""}${curved ? `; ${curved} curved` : ""}.`;
-}
-
-/** A face in a line: `F11 (plane, n=[0,1,0])`, `F4 (cylinder r=3)`. */
-function describeFace(f: FaceInfo): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  if (f.kind === "plane" && f.normal) return `F${f.index} (plane, n=[${f.normal.map(r).join(",")}])`;
-  return `F${f.index} (${f.kind}${f.radius !== undefined ? ` r=${r(f.radius)}` : ""})`;
-}
-
-/** An edge in a line: `E4 (line, mid=[0,12,5])`, `E9 (circle r=3)`. */
-function describeEdge(e: EdgeInfo): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return `E${e.index} (${e.kind}${e.radius !== undefined ? ` r=${r(e.radius)}` : ""}, mid=[${e.midpoint.map(r).join(",")}])`;
-}
-
-/**
- * For a selector that matched nothing: what each `near` in it came closest to, so the next try
- * can aim (`nearest face: F11 (plane, n=[0,1,0]) at 2 mm from [0, 24, 6] (maxDistance 1)`).
- * A `near` inside an `and` that came out empty also names the nearest one the other parts match.
- */
-function describeNearMisses(
-  target: Solid,
-  spec: unknown,
-  entity: "edge" | "face",
-  params: Record<string, number>,
-): string[] {
-  const topo = target.topology();
-  const r = (v: number) => Math.round(v * 100) / 100;
-  const fmtP = (p: Vec3) => `[${p.map(r).join(", ")}]`;
-  const notes: string[] = [];
-  const resolve = (kind: "edge" | "face", sub: unknown): number[] =>
-    kind === "edge"
-      ? resolveEdgeSpec(topo, sub as EdgeSelectorSpec, params, target).resolve()
-      : resolveFaceSpec(topo, sub as FaceSelectorSpec, params, target).resolve();
-  /** The nearest of `among` (indices) to `p`: its description and distance. */
-  const nearest = (kind: "edge" | "face", p: Vec3, among: readonly number[]) => {
-    let best: { what: string; d: number } | undefined;
-    const faces = new FaceQuery(topo.faces, topo.faces, () => target.faceSurfaces());
-    for (const i of among) {
-      const d =
-        kind === "edge" ? dist3v(topo.edges[i].midpoint, p) : faces.distanceTo(topo.faces[i], p);
-      if (!best || d < best.d) best = { what: kind === "edge" ? describeEdge(topo.edges[i]) : describeFace(topo.faces[i]), d };
-    }
-    return best;
-  };
-  const visit = (kind: "edge" | "face", sub: unknown): void => {
-    if (typeof sub !== "object" || sub === null || Array.isArray(sub)) return;
-    const o = sub as Record<string, unknown>;
-    if ("of" in o) return visit("face", o.of);
-    if ("not" in o) return visit(kind, o.not);
-    if ("or" in o && Array.isArray(o.or)) {
-      for (const x of o.or) visit(kind, x);
-      return;
-    }
-    if ("and" in o && Array.isArray(o.and)) {
-      const parts = o.and as unknown[];
-      const empty = resolve(kind, sub).length === 0;
-      parts.forEach((part, i) => {
-        if (empty && typeof part === "object" && part !== null && "near" in part) {
-          const p = evalVec3((part as { near: Vec3Expr }).near, params);
-          const own = resolve(kind, part);
-          const rest = parts.filter((_, j) => j !== i);
-          const others = rest.length === 0 ? [] : resolve(kind, { and: rest });
-          const alt = nearest(kind, p, others);
-          const ownBest = nearest(kind, p, own);
-          const what = ownBest ? `picks ${ownBest.what}` : "matches nothing";
-          if (!ownBest) visit(kind, part); // its own nearest, with its maxDistance
-          notes.push(
-            alt
-              ? `\`near\` ${fmtP(p)} ${what}, which the other \`and\` selectors exclude (each part of an \`and\` selects from the whole body); the nearest ${kind} they match: ${alt.what} at ${r(alt.d)} mm.`
-              : `\`near\` ${fmtP(p)} ${what}, and the other \`and\` selectors match no ${kind} at all.`,
-          );
-        } else visit(kind, part);
-      });
-      return;
-    }
-    if ("near" in o && o.maxDistance !== undefined && resolve(kind, sub).length === 0) {
-      const p = evalVec3(o.near as Vec3Expr, params);
-      const all = kind === "edge" ? topo.edges.map((e) => e.index) : topo.faces.map((f) => f.index);
-      const best = nearest(kind, p, all);
-      if (best) {
-        notes.push(
-          `nearest ${kind}: ${best.what} at ${r(best.d)} mm from ${fmtP(p)} (maxDistance ${r(evalNumber(o.maxDistance as NumExpr, params))}).`,
-        );
-      }
-    }
-  };
-  try {
-    visit(entity, spec);
-  } catch {
-    // A selector that cannot even be evaluated has its own error; no notes then
-    return [];
-  }
-  return notes;
-}
-
-const dist3v = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
 const NAMED_PLANE_NORMALS: Record<string, Vec3> = {
   XY: [0, 0, 1],
   TOP: [0, 0, 1],
@@ -442,13 +287,38 @@ function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): voi
   }
 }
 
+/**
+ * The kernel the op executors call (`OpDef.build`): they import it as a type only. Made on first
+ * use: `solid.ts` and this module import each other.
+ */
+let kernelFns: Kernel | undefined;
+const kernel = (): Kernel => (kernelFns ??= {
+  Solid,
+  importStep,
+  alignOffset,
+  stackAlignOptions,
+  heatSetBoss,
+  hexNutTrap,
+  bearing,
+  stepperMountPlate,
+  extrusion2020,
+  gussetRib,
+  engraveText,
+  translationRigid,
+  rotationRigid,
+  applyRigid,
+  attachRigid,
+  moveAsm,
+  mirrorAsm,
+  measureAsm,
+});
+
 /** The start of `union`'s warning for bodies that stay apart. */
 const NOT_ALL_TOUCH = "the bodies do not all touch";
 
 /** Ops that carry a cutter on unchanged in kind: what reads one of them is what the cutter is for. */
 const CUTTER_CARRIERS: ReadonlySet<string> = new Set([
   "union",
-  "translate",
   "rotate",
   "mirror",
   "scale",
@@ -476,7 +346,7 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
     const asCutter = (r: RecipeStep) =>
       r.op === "subtract"
         ? r.target !== id && (Array.isArray(r.tool) ? r.tool : [r.tool]).includes(id)
-        : CUTTER_CARRIERS.has(r.op) && cutters.has(r.id);
+        : (opDef(r.op)?.carriesCutter === true || CUTTER_CARRIERS.has(r.op)) && cutters.has(r.id);
     if (read.every(asCutter)) cutters.add(id);
   }
   return cutters;
@@ -485,15 +355,10 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
 /** A volume change below this fraction counts as none (a cut that removed nothing). */
 const VOLUME_EPS = 1e-6;
 
-const round2 = (v: number) => Math.round(v * 100) / 100;
-
-function unit(v: Vec3): Vec3 {
-  const l = Math.hypot(v[0], v[1], v[2]) || 1;
-  return [v[0] / l, v[1] / l, v[2] / l];
-}
-
 /** Warnings for a built step whose result is most likely not what the recipe means. */
 function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => Solid): string[] {
+  const def = opDef(step.op);
+  if (def) return def.check?.(step, result, get) ?? [];
   switch (step.op) {
     case "subtract": {
       const before = get(step.target).measure().volume;
@@ -598,375 +463,16 @@ function checkExpect(expect: StepExpect, m: Measured, params: Record<string, num
   return out;
 }
 
-function evalVec2(v: Vec2Expr, p: Record<string, number>): Vec2 {
-  return [evalNumber(v[0], p), evalNumber(v[1], p)];
-}
-
-function evalVec3(v: Vec3Expr, p: Record<string, number>): Vec3 {
-  return [evalNumber(v[0], p), evalNumber(v[1], p), evalNumber(v[2], p)];
-}
-
-// -----------------------------------------------------------------------------
-// Declarative Selector Specs
-// -----------------------------------------------------------------------------
-
-/**
- * An edge selector in a recipe (`fillet`, `chamfer`): a keyword, edge indices or an object
- * filter, combinable with `and`, `or` and `not`. The declarative twin of `EdgeQuery`; see
- * `docs/agent/references/selectors.md` for every form.
- */
-export type EdgeSelectorSpec =
-  | "all"
-  | "vertical"
-  | "horizontal"
-  | "top"
-  | "bottom"
-  | "lines"
-  | "circles"
-  | "sharp"
-  | number[]
-  | { axis: AxisName }
-  | { perp: AxisName }
-  | { max: AxisName }
-  | { min: AxisName }
-  | { atZ: NumExpr; tol?: number }
-  | { atX: NumExpr; tol?: number }
-  | { atY: NumExpr; tol?: number }
-  | { longerThan: NumExpr }
-  | { shorterThan: NumExpr }
-  | { of: FaceSelectorSpec }
-  | { radius: NumExpr; tol?: number }
-  | { near: Vec3Expr; maxDistance?: NumExpr }
-  | { within: [Vec3Expr, Vec3Expr] }
-  | { and: EdgeSelectorSpec[] }
-  | { or: EdgeSelectorSpec[] }
-  | { not: EdgeSelectorSpec };
-
-/**
- * A face selector in a recipe (`shell`, `workplane`, `draft`, ...), the declarative twin of
- * `FaceQuery`.
- */
-export type FaceSelectorSpec =
-  | "all"
-  | "top"
-  | "bottom"
-  | "front"
-  | "back"
-  | "left"
-  | "right"
-  | "planar"
-  | "cylindrical"
-  | "largest"
-  | "smallest"
-  | number[]
-  | { normal: Vec3Expr; tol?: number }
-  | { max: AxisName }
-  | { min: AxisName }
-  | { atZ: NumExpr; tol?: number }
-  | { radius: NumExpr; tol?: number }
-  | { near: Vec3Expr; maxDistance?: NumExpr }
-  | { and: FaceSelectorSpec[] }
-  | { or: FaceSelectorSpec[] }
-  | { not: FaceSelectorSpec };
-
-/**
- * Notes from selector resolution for the step being built: set to the step's warnings while it
- * runs (`evaluateRecipe`), undefined otherwise. A build is synchronous within a step, so builds
- * that interleave (async callers) never see each other's.
- */
-let selectorNotes: string[] | undefined;
-
-const fmtPoint = (p: readonly number[]) => `[${p.map((v) => Math.round(v * 100) / 100).join(", ")}]`;
-
-/** A body's largest extent, from its edges' points (no measuring). */
-function topoExtent(topo: TopologyInfo): number {
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (const e of topo.edges) {
-    for (const q of [e.start, e.midpoint, e.end]) {
-      for (let i = 0; i < 3; i++) {
-        lo[i] = Math.min(lo[i], q[i]);
-        hi[i] = Math.max(hi[i], q[i]);
-      }
-    }
-  }
-  return Math.max(0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-}
-
-/**
- * A `near` without `maxDistance` takes the nearest edge or face however far it is: a point off by
- * a sign or a wrong size still selects something. Noted when the pick is farther from the point
- * than 5 % of the body's size (at least 1 mm).
- */
-function noteFarPick(kind: "edge" | "face", p: Vec3, picked: number, d: number, topo: TopologyInfo, what: string): void {
-  if (!selectorNotes) return;
-  const limit = Math.max(1, 0.05 * topoExtent(topo));
-  if (!(d > limit)) return;
-  selectorNotes.push(
-    `\`near\` ${fmtPoint(p)} picked ${kind === "edge" ? "E" : "F"}${picked} (${what}), ${Math.round(d * 100) / 100} mm away: is the point right? (\`maxDistance\` makes a far pick an error)`,
-  );
-}
-
-function resolveEdgeSpec(
-  topo: TopologyInfo,
-  spec: EdgeSelectorSpec,
-  params: Record<string, number>,
-  solid?: Solid,
-): EdgeQuery {
-  const all = new EdgeQuery(topo.edges);
-  if (Array.isArray(spec)) {
-    checkTopologyIndices("edge", spec, topo.edges.length);
-    return all.indices(...spec);
-  }
-  if (typeof spec === "string") {
-    switch (spec) {
-      case "all":
-        return all;
-      case "vertical":
-        return all.vertical();
-      case "horizontal":
-        return all.horizontal();
-      case "top":
-        return all.top();
-      case "bottom":
-        return all.bottom();
-      case "lines":
-        return all.lines();
-      case "circles":
-        return all.circles();
-      case "sharp": {
-        // Edges whose faces meet at an angle: the ones a fillet or chamfer can round
-        if (!solid) {
-          throw new ValidationError('The "sharp" edge selector needs a body', { op: "selector" });
-        }
-        const smooth = solid.smoothEdges();
-        return all.indices(
-          ...topo.edges.filter((e, i) => smooth[i] === false && e.faces.length === 2).map((e) => e.index),
-        );
-      }
-    }
-  }
-  if (typeof spec !== "object" || spec === null) {
-    throw new ValidationError(`Invalid edge selector: ${JSON.stringify(spec)}`, { op: "selector" });
-  }
-  if ("axis" in spec) return all.parallel(spec.axis);
-  if ("perp" in spec) return all.perpendicular(spec.perp);
-  if ("max" in spec) return all.max(spec.max);
-  if ("min" in spec) return all.min(spec.min);
-  if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
-  if ("atX" in spec) return all.atX(evalNumber(spec.atX, params), spec.tol);
-  if ("atY" in spec) return all.atY(evalNumber(spec.atY, params), spec.tol);
-  if ("longerThan" in spec) return all.longerThan(evalNumber(spec.longerThan, params));
-  if ("shorterThan" in spec) return all.shorterThan(evalNumber(spec.shorterThan, params));
-  if ("of" in spec) {
-    // The edges bounding the selected faces
-    const faces = resolveFaceSpec(topo, spec.of, params, solid).resolve();
-    const edges = new Set(faces.flatMap((f) => topo.faces[f]?.edges ?? []));
-    return all.indices(...[...edges].sort((a, b) => a - b));
-  }
-  if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
-  if ("near" in spec) {
-    const p = evalVec3(spec.near, params);
-    if (spec.maxDistance !== undefined) return all.near(p, evalNumber(spec.maxDistance, params));
-    const picked = all.near(p);
-    const [i] = picked.resolve();
-    const e = i !== undefined ? topo.edges[i] : undefined;
-    if (e) noteFarPick("edge", p, i, edgeDistance(e, p), topo, e.kind);
-    return picked;
-  }
-  if ("within" in spec) {
-    return all.within(evalVec3(spec.within[0], params), evalVec3(spec.within[1], params));
-  }
-  if ("and" in spec) {
-    return spec.and.reduce<EdgeQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.and(resolveEdgeSpec(topo, sub, params, solid)),
-      all,
-    );
-  }
-  if ("or" in spec) {
-    return spec.or.reduce<EdgeQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.or(resolveEdgeSpec(topo, sub, params, solid)),
-      new EdgeQuery(topo.edges, []),
-    );
-  }
-  if ("not" in spec) return resolveEdgeSpec(topo, spec.not, params, solid).not();
-  throw new ValidationError(`Invalid edge selector: ${JSON.stringify(spec)}`, { op: "selector" });
-}
-
-function resolveFaceSpec(
-  topo: TopologyInfo,
-  spec: FaceSelectorSpec,
-  params: Record<string, number>,
-  solid?: Solid,
-): FaceQuery {
-  const all = new FaceQuery(topo.faces, topo.faces, solid ? () => solid.faceSurfaces() : undefined);
-  if (Array.isArray(spec)) {
-    checkTopologyIndices("face", spec, topo.faces.length);
-    return all.indices(...spec);
-  }
-  if (typeof spec === "string") {
-    switch (spec) {
-      case "all":
-        return all;
-      case "top":
-        return all.top();
-      case "bottom":
-        return all.bottom();
-      case "front":
-        return all.front();
-      case "back":
-        return all.back();
-      case "left":
-        return all.left();
-      case "right":
-        return all.right();
-      case "planar":
-        return all.planar();
-      case "cylindrical":
-        return all.cylindrical();
-      case "largest":
-        return all.largest();
-      case "smallest":
-        return all.smallest();
-    }
-  }
-  if (typeof spec !== "object" || spec === null) {
-    throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
-  }
-  if ("normal" in spec) return all.normal(evalVec3(spec.normal, params), spec.tol);
-  if ("max" in spec) return all.max(spec.max);
-  if ("min" in spec) return all.min(spec.min);
-  if ("atZ" in spec) return all.atZ(evalNumber(spec.atZ, params), spec.tol);
-  if ("radius" in spec) return all.radius(evalNumber(spec.radius, params), spec.tol);
-  if ("near" in spec) {
-    const p = evalVec3(spec.near, params);
-    if (spec.maxDistance !== undefined) return all.near(p, evalNumber(spec.maxDistance, params));
-    const picked = all.near(p);
-    const [i] = picked.resolve();
-    const f = i !== undefined ? topo.faces[i] : undefined;
-    if (f) noteFarPick("face", p, i, all.distanceTo(f, p), topo, f.kind);
-    return picked;
-  }
-  if ("and" in spec) {
-    return spec.and.reduce<FaceQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.and(resolveFaceSpec(topo, sub, params, solid)),
-      all,
-    );
-  }
-  if ("or" in spec) {
-    return spec.or.reduce<FaceQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.or(resolveFaceSpec(topo, sub, params, solid)),
-      all.where(() => false),
-    );
-  }
-  if ("not" in spec) return resolveFaceSpec(topo, spec.not, params, solid).not();
-  throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
-}
-
-// -----------------------------------------------------------------------------
-// Recipe Schema & Runner
-// -----------------------------------------------------------------------------
-
-/** A corner of a recipe `path` loop: a point, or a point with its own fillet radius. */
-export type RecipePathPointSpec = Vec2Expr | { at: Vec2Expr; fillet?: NumExpr };
-
-/** A 2D loop in a recipe: `LoopSpec` with `NumExpr` numbers, plus `path` (corners with fillets). */
-export type RecipeLoopSpec =
-  | { kind: "rect"; width: NumExpr; height: NumExpr; center?: Vec2Expr }
-  | { kind: "roundedRect"; width: NumExpr; height: NumExpr; radius: NumExpr; center?: Vec2Expr }
-  | { kind: "circle"; radius: NumExpr; center?: Vec2Expr }
-  | { kind: "slot"; length: NumExpr; width: NumExpr; center?: Vec2Expr }
-  | { kind: "polygon"; points: Vec2Expr[] }
-  | { kind: "path"; points: RecipePathPointSpec[]; fillet?: NumExpr };
-
-/** A sketch plane in a recipe: a `NamedPlane` or a custom frame with `NumExpr` entries. */
-export type RecipePlaneSpec =
-  | NamedPlane
-  | {
-      origin: Vec3Expr;
-      x: Vec3Expr;
-      y: Vec3Expr;
-    };
-
-/** A planar profile in a recipe (`ProfileSpec` with `NumExpr` numbers). */
-export interface RecipeProfileSpec {
-  plane?: RecipePlaneSpec;
-  outer: RecipeLoopSpec;
-  holes?: RecipeLoopSpec[];
-}
-
-/** What a step's body should measure (`expect` on any step); a mismatch is a build warning. */
-export interface StepExpect {
-  /** Bounding box size, mm (each within 0.05 mm). */
-  size?: Vec3Expr;
-  /** Bounding box min corner, mm (each within 0.05 mm). */
-  min?: Vec3Expr;
-  /** Volume, mm³: a number (within 5 %) or `{ approx, tol }` (`tol` in mm³ or `"10%"`). */
-  volume?: NumExpr | { approx: NumExpr; tol?: number | string };
-  /** Number of separate solids. */
-  solids?: number;
-}
-
-/** Fields every step has besides its operation's own. */
-export interface RecipeStepCommon {
-  /** What the step's body should measure; checked on every build. */
-  expect?: StepExpect;
-  /**
-   * Build the step only when this is true (not 0). Skipped, a step with a `target` passes it
-   * through under its own id; one that makes a body is absent (it drops out of lists, and a step
-   * that needs it is absent too).
-   */
-  when?: NumExpr;
-  /**
-   * Run the step this many times (rounded down, at most 128), with `$i`, `$n` and `$t` in its
-   * expressions: copies of a body, or a change applied again to its own result.
-   */
-  repeat?: NumExpr;
-}
-
-/** The field of the steps whose `repeat` makes copies of a body. */
-export interface RepeatCopies {
-  /** With `repeat`: keep the copies as separate parts (a group of instances) instead of joining them. */
-  separate?: boolean;
-}
-
-/** Adds the common fields to each operation's step type, as one plain object type per op. */
-export type WithStepCommon<S> = S extends unknown
-  ? { [K in keyof (S & RecipeStepCommon)]: (S & RecipeStepCommon)[K] }
-  : never;
-
 /** One operation of a recipe; `op` names it. */
-export type RecipeStep = WithStepCommon<
-  | ({
-      op: "box";
-      id: string;
-      size: Vec3Expr;
-      origin?: Vec3Expr;
-      center?: boolean | readonly [boolean, boolean, boolean];
-    } & RepeatCopies)
-  | ({
-      op: "cylinder";
-      id: string;
-      radius: NumExpr;
-      height: NumExpr;
-      origin?: Vec3Expr;
-      center?: boolean;
-    } & RepeatCopies)
-  | ({
-      op: "cone";
-      id: string;
-      baseRadius: NumExpr;
-      topRadius: NumExpr;
-      height: NumExpr;
-      origin?: Vec3Expr;
-      center?: boolean;
-    } & RepeatCopies)
-  | ({ op: "sphere"; id: string; radius: NumExpr; center?: Vec3Expr } & RepeatCopies)
-  | ({ op: "torus"; id: string; majorRadius: NumExpr; minorRadius: NumExpr; center?: Vec3Expr } & RepeatCopies)
+export type RecipeStep =
+  | BoxStep
+  | CylinderStep
+  | ConeStep
+  | SphereStep
+  | TorusStep
+  | ChamferStep
+  | TranslateStep
+  | WithStepCommon<
   | ({
       op: "extrude";
       id: string;
@@ -1010,17 +516,6 @@ export type RecipeStep = WithStepCommon<
       target: string;
       edges: EdgeSelectorSpec;
       radius: NumExpr;
-      followTangent?: boolean;
-    }
-  | {
-      op: "chamfer";
-      id: string;
-      target: string;
-      edges: EdgeSelectorSpec;
-      distance: NumExpr;
-      distance2?: NumExpr;
-      angleDeg?: NumExpr;
-      alongFaces?: FaceSelectorSpec;
       followTangent?: boolean;
     }
   | {
@@ -1078,7 +573,6 @@ export type RecipeStep = WithStepCommon<
       neutralNormal?: Vec3Expr;
       pull?: Vec3Expr;
     }
-  | { op: "translate"; id: string; target: string; offset: Vec3Expr }
   | { op: "rotate"; id: string; target: string; axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr }
   | { op: "scale"; id: string; target: string; factor: NumExpr; center?: Vec3Expr }
   | { op: "mirror"; id: string; target: string; normal: Vec3Expr; origin?: Vec3Expr; keepOriginal?: boolean }
@@ -1730,6 +1224,11 @@ const PART_CACHES = new WeakMap<RecipeCache, PartCache>();
  * make a body from nothing (primitives, profiles, parts, imports).
  */
 export function stepDependencies(step: RecipeStep): string[] {
+  const def = opDef(step.op);
+  if (def) {
+    if (def.refs) return def.refs(step as unknown as Record<string, unknown>);
+    return def.effect === "makes" ? [] : [(step as { target: string }).target];
+  }
   switch (step.op) {
     case "union":
       return step.bodies;
@@ -1748,7 +1247,6 @@ export function stepDependencies(step: RecipeStep): string[] {
       return to ? [step.target, to.part] : [step.target];
     }
     case "fillet":
-    case "chamfer":
     case "split":
     case "hole":
     case "boss":
@@ -1757,7 +1255,6 @@ export function stepDependencies(step: RecipeStep): string[] {
     case "offsetFaces":
     case "offsetSolid":
     case "draft":
-    case "translate":
     case "rotate":
     case "scale":
     case "mirror":
@@ -1882,92 +1379,6 @@ function digestKey(text: string): string {
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
   };
   return `${cyrb53(0)}${cyrb53(0x9e3779b9)}`;
-}
-
-function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec {
-  switch (spec.kind) {
-    case "rect":
-      return {
-        kind: "rect",
-        width: evalNumber(spec.width, p),
-        height: evalNumber(spec.height, p),
-        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
-      };
-    case "roundedRect": {
-      const width = evalNumber(spec.width, p);
-      const height = evalNumber(spec.height, p);
-      const radius = evalNumber(spec.radius, p);
-      // The kernel would shrink a radius that does not fit: say so instead
-      if (radius < 0 || radius >= Math.min(width, height) / 2) {
-        throw new ValidationError(
-          `roundedRect ${width} x ${height}: radius ${radius} must be >= 0 and below half the shorter side (${Math.min(width, height) / 2})`,
-          { op: "profile", hint: "For a full round end use the `slot` loop; else a smaller radius." },
-        );
-      }
-      return {
-        kind: "roundedRect",
-        width,
-        height,
-        radius,
-        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
-      };
-    }
-    case "circle":
-      return {
-        kind: "circle",
-        radius: evalNumber(spec.radius, p),
-        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
-      };
-    case "slot":
-      return {
-        kind: "slot",
-        length: evalNumber(spec.length, p),
-        width: evalNumber(spec.width, p),
-        center: spec.center ? evalVec2(spec.center, p) : [0, 0],
-      };
-    case "polygon":
-      return {
-        kind: "polygon",
-        points: spec.points.map((pt) => evalVec2(pt, p)),
-      };
-    case "path": {
-      const defaultRadius = spec.fillet !== undefined ? evalNumber(spec.fillet, p) : 0;
-      const pts = spec.points.map((pt) => {
-        if (Array.isArray(pt)) {
-          const [x, y] = evalVec2(pt as Vec2Expr, p);
-          return { x, y };
-        }
-        const obj = pt as { at: Vec2Expr; fillet?: NumExpr };
-        const [x, y] = evalVec2(obj.at, p);
-        return {
-          x,
-          y,
-          fillet: obj.fillet !== undefined ? evalNumber(obj.fillet, p) : undefined,
-        };
-      });
-      return {
-        kind: "segments",
-        segments: buildFilletedPolygonSegments(pts, defaultRadius),
-      };
-    }
-  }
-}
-
-function resolvePlane(plane: RecipePlaneSpec | undefined, p: Record<string, number>): PlaneSpec {
-  if (!plane || typeof plane === "string") return plane ?? "XY";
-  return {
-    origin: evalVec3(plane.origin, p),
-    x: evalVec3(plane.x, p),
-    y: evalVec3(plane.y, p),
-  };
-}
-
-function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): ProfileSpec {
-  return {
-    plane: resolvePlane(spec.plane, p),
-    outer: resolveLoop(spec.outer, p),
-    holes: spec.holes?.map((h) => resolveLoop(h, p)),
-  };
 }
 
 /** What a group can be used for: said when a body operation is given one. */
@@ -2451,6 +1862,7 @@ function* evaluateRecipe(
   const noteName = (step: RecipeStep) => {
     const first = stepDependencies(step)[0];
     namedOnPurpose[step.id] =
+      opDef(step.op)?.namesBody?.(step) === true ||
       (step.op === "style" && step.name !== undefined) ||
       step.op === "part" ||
       step.op === "text" ||
@@ -2482,7 +1894,7 @@ function* evaluateRecipe(
     bodies?: number,
     inner: readonly RecipeWarning[] = [],
   ) => {
-    selectorNotes = undefined; // the step's selectors are resolved
+    setSelectorNotes(undefined); // the step's selectors are resolved
     warnings.push(...inner);
     // Not cached this way: the same union may be a part in another recipe
     if (cutterOnly.has(step.id)) stepWarnings = stepWarnings.filter((m) => !m.startsWith(NOT_ALL_TOUCH));
@@ -2569,12 +1981,45 @@ function* evaluateRecipe(
   };
   let mirrorDefinitions = 0;
 
+  /** What a group executor gets (`OpDef.buildGroup`). */
+  const groupContext = (step: RecipeStep): GroupContext => ({
+    p: params,
+    groups,
+    isGroup,
+    isBody: (id) => Object.hasOwn(solids, id),
+    bodyLeaf: (id) => bodyLeaf(id, step.id),
+    own,
+    warn: (message) => {
+      stepWarnings.push(message);
+    },
+    boundsOf: (id) => boundsOf(id, step.id),
+    mirrorDefinition: () => `mirror:${step.id}:${mirrorDefinitions++}`,
+    k: kernel(),
+  });
+  /** What a body executor gets (`OpDef.build`). */
+  const bodyContext = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): BuildContext => ({
+    p,
+    input,
+    warn: (message) => {
+      stepWarnings.push(message);
+    },
+    drilled: (holes) => {
+      stepHoles = [...(stepHoles ?? []), ...holes];
+    },
+    boundsOf: (id) => boundsOf(id, step.id),
+    patternBase: (id) => patternBase(id, step.id),
+    assets: opts.assets,
+    k: kernel(),
+  });
+
   /**
    * The group a step makes: a `group` step, or a placement or pattern step whose target is a
    * group. `undefined` for every other step (it makes a body). Groups only move bodies, so they
    * are not cached; their bodies come from the cache.
    */
   const buildGroupStep = (step: RecipeStep): AsmGroup | undefined => {
+    const def = opDef(step.op);
+    if (def) return def.buildGroup?.(step, groupContext(step));
     if (step.op === "group") {
       return {
         kind: "group",
@@ -2646,8 +2091,6 @@ function* evaluateRecipe(
       children: copies.map((c, i) => ({ ...(i === 0 ? g : (moveAsm(g, c.m, c.fn, own) as AsmGroup)), instance: i + 1 })),
     });
     switch (step.op) {
-      case "translate":
-        return shifted(evalVec3(step.offset, params));
       case "rotate": {
         const axis = evalVec3(step.axis, params);
         const deg = evalNumber(step.angleDeg, params);
@@ -2698,54 +2141,10 @@ function* evaluateRecipe(
    * among them), reading its inputs through `input` (a repeated change reads its own result).
    */
   const buildBody = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): Solid => {
+    const def = opDef(step.op);
+    if (def?.build) return def.build(step, bodyContext(step, p, input));
     let result: Solid;
     switch (step.op) {
-      case "box": {
-        const [dx, dy, dz] = evalVec3(step.size, p);
-        result = Solid.box(dx, dy, dz, {
-          center: step.center,
-          origin: step.origin ? evalVec3(step.origin, p) : undefined,
-        });
-        break;
-      }
-      case "cylinder": {
-        result = Solid.cylinder(
-          evalNumber(step.radius, p),
-          evalNumber(step.height, p),
-          {
-            center: step.center,
-            origin: step.origin ? evalVec3(step.origin, p) : undefined,
-          },
-        );
-        break;
-      }
-      case "cone": {
-        result = Solid.cone(
-          evalNumber(step.baseRadius, p),
-          evalNumber(step.topRadius, p),
-          evalNumber(step.height, p),
-          {
-            center: step.center,
-            origin: step.origin ? evalVec3(step.origin, p) : undefined,
-          },
-        );
-        break;
-      }
-      case "sphere": {
-        result = Solid.sphere(
-          evalNumber(step.radius, p),
-          step.center ? evalVec3(step.center, p) : undefined,
-        );
-        break;
-      }
-      case "torus": {
-        result = Solid.torus(
-          evalNumber(step.majorRadius, p),
-          evalNumber(step.minorRadius, p),
-          step.center ? evalVec3(step.center, p) : undefined,
-        );
-        break;
-      }
       case "extrude": {
         const o = step.options ?? {};
         const start = o.start !== undefined ? evalNumber(o.start, p) : undefined;
@@ -2846,32 +2245,6 @@ function* evaluateRecipe(
         result = target.fillet(edges, evalNumber(step.radius, p), {
           followTangent: step.followTangent,
         });
-        break;
-      }
-      case "chamfer": {
-        const target = input(step.target);
-        const topo = target.topology();
-        const edges = resolveEdgeSpec(topo, step.edges, p, target).resolve();
-        const d1 = evalNumber(step.distance, p);
-        if (step.distance2 !== undefined || step.angleDeg !== undefined) {
-          const alongFaces =
-            step.alongFaces !== undefined
-              ? resolveFaceSpec(topo, step.alongFaces, p, target).resolve()
-              : undefined;
-          result = target.chamferAsymmetric(
-            edges,
-            d1,
-            step.angleDeg !== undefined
-              ? evalNumber(step.angleDeg, p)
-              : evalNumber(step.distance2!, p),
-            {
-              mode: step.angleDeg !== undefined ? "angle" : "distance",
-              alongFaces,
-            },
-          );
-        } else {
-          result = target.chamfer(edges, d1, { followTangent: step.followTangent });
-        }
         break;
       }
       case "split": {
@@ -3083,11 +2456,6 @@ function* evaluateRecipe(
           neutralNormal: step.neutralNormal ? evalVec3(step.neutralNormal, p) : undefined,
           pull: step.pull ? evalVec3(step.pull, p) : undefined,
         });
-        break;
-      }
-      case "translate": {
-        const [dx, dy, dz] = evalVec3(step.offset, p);
-        result = input(step.target).translate(dx, dy, dz);
         break;
       }
       case "rotate": {
@@ -3308,6 +2676,8 @@ function* evaluateRecipe(
         }
         break;
       }
+      default:
+        throw new Error(`unreachable: op "${step.op}" has a definition`);
     }
     return result;
   };
@@ -3383,7 +2753,7 @@ function* evaluateRecipe(
 
   /** Records a skipped step: in `skipped` and, without its warnings or `expect`, in the trace. */
   const finishSkipped = (step: RecipeStep, reason: string, passed: boolean, started: number) => {
-    selectorNotes = undefined;
+    setSelectorNotes(undefined);
     skipped.push({ id: step.id, reason, absent: !passed });
     if (!trace) return;
     const m = passed ? measureOf(step.id) : undefined;
@@ -3577,7 +2947,7 @@ function* evaluateRecipe(
       stepWarnings = [];
       stepHoles = undefined;
       stepCount = undefined;
-      selectorNotes = stepWarnings;
+      setSelectorNotes(stepWarnings);
       noteName(step);
       const started = trace ? now() : 0;
       try {
@@ -3678,7 +3048,8 @@ function* evaluateRecipe(
           if (target && !target.isDisposed) {
             const what = describeTopology(target.topology(), err.entity);
             const fields = step as Partial<Record<"edges" | "face" | "faces" | "openFaces" | "alongFaces", unknown>>;
-            const near = [
+            const selectors = opDef(step.op)?.selectors;
+            const near = selectors ? selectors.flatMap(([field, entity]) => describeNearMisses(target, (step as unknown as Record<string, unknown>)[field], entity, params)) : [
               ...describeNearMisses(target, fields.edges, "edge", params),
               ...[fields.face, fields.faces, fields.openFaces, fields.alongFaces].flatMap((f) =>
                 describeNearMisses(target, f, "face", params),

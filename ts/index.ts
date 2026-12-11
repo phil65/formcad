@@ -202,6 +202,15 @@ export {
   type WithStepCommon,
   type Vec3Expr,
 } from "./recipe.js";
+export type {
+  BoxStep,
+  ChamferStep,
+  ConeStep,
+  CylinderStep,
+  SphereStep,
+  TorusStep,
+  TranslateStep,
+} from "./ops/index.js";
 export {
   encodeApngRgb,
   encodePngRgb,

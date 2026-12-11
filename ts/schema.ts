@@ -8,58 +8,15 @@ import { ValidationError } from "./errors.js";
 import { didYouMean, suggestName } from "./suggest.js";
 import { expressionNames, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import { opsWithEffect } from "./ops.js";
+import { PLACED_REF, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN, TARGET_REF, targetRef } from "./ops/define.js";
+import { OP_DEFS, opDef } from "./ops/index.js";
 import type { CadRecipe } from "./recipe.js";
 
 export { type ParamJsonSchema, type ParamsJsonSchema, paramsSchema, type ParamsSchemaOptions } from "./params-schema.js";
+export type { StepSchema } from "./ops/define.js";
 
 /** Current `CadRecipe` schema version. */
 export const CAD_RECIPE_SCHEMA_VERSION = 1 as const;
-
-// Shared field schemas: every operation repeats them, with the same meaning everywhere.
-const STEP_ID = {
-  type: "string",
-  minLength: 1,
-  description:
-    "Unique name of the body (or group) this step creates. Later steps refer to it (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`) and `outputs` lists it. Case-sensitive; a duplicate id is a validation error.",
-} as const;
-
-const STEP_EXPECT = {
-  $ref: "#/definitions/stepExpect",
-  description: "What this step's body should measure; a mismatch is a build warning.",
-} as const;
-
-const STEP_WHEN = {
-  $ref: "#/definitions/numExpr",
-  description:
-    "Build this step only when the expression is true (not 0): `\"withLid\"`, `\"len > 80 and holes\"`. When false the step is skipped: one that changes a body (it has a `target`) passes the target through unchanged under this id; one that makes a body is absent, and drops out of `union` and `group` members, `subtract` tools, `outputs` and `checks`. A step that needs an absent one (as `target`, `to`, `on`, `a` or `b`) is absent too.",
-} as const;
-
-const STEP_REPEAT = {
-  $ref: "#/definitions/numExpr",
-  description:
-    "Run the step this many times (rounded down, at most 128; below 1 it is skipped as by `when`), with `$i` (the copy, from 0), `$n` (the count) and `$t` (`$i / ($n - 1)`, 0 .. 1; 0 for one copy) in its expressions. A step that makes a body makes `$n` copies, joined into one body (`separate: true` keeps them apart); a step that changes a body is applied `$n` times in a row, each time to the result before. For copies that differ (ribs that grow along a length); uniform copies are a pattern. Not on `group`, `union`, `intersect`, `subtract`, `style`, `importStep`, placements and patterns.",
-} as const;
-
-const STEP_SEPARATE = {
-  type: "boolean",
-  description:
-    "With `repeat`: `true` keeps the copies as separate parts, a group of instances (`ribs[1]`, `ribs[2]`, ...), instead of joining them into one body. A repeated `use` keeps its parts apart (a group of parts, each with its anchors) unless `false`.",
-} as const;
-
-const TARGET_REF = {
-  type: "string",
-  minLength: 1,
-  description:
-    "Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`.",
-} as const;
-
-/** `target` of the steps that also move or repeat a group (translate, rotate, mirror, align, stack, patterns). */
-const PLACED_REF = {
-  type: "string",
-  minLength: 1,
-  description:
-    "Id of an earlier body or group. A group moves as one: all its members, and the result is the moved group under this step's `id`. The earlier body or group stays unchanged and usable.",
-} as const;
 
 /**
  * Example steps in the schema refer to these two bodies (see
@@ -1025,128 +982,11 @@ export const CAD_RECIPE_SCHEMA = {
       description:
         "One operation; `op` names it. Every step creates exactly one body named `id`, except `group` and `use` steps, a placement or pattern of a group and a pattern with `separate: true`: they create a group.",
       oneOf: [
-        {
-          type: "object",
-          required: ["op", "id", "size"],
-          additionalProperties: false,
-          description: "Axis-aligned box. Without `center` its corner sits at `origin` and it extends towards +X, +Y, +Z.",
-          examples: [{ op: "box", id: "block", size: [40, 30, 10], center: [true, true, false] }],
-          properties: {
-            op: { const: "box", description: "Box primitive." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            size: { $ref: "#/definitions/vec3Expr", description: "`[dx, dy, dz]`, each > 0, mm." },
-            origin: {
-              $ref: "#/definitions/vec3Expr",
-              default: [0, 0, 0],
-              description: "The min corner; on a centred axis the centre coordinate instead.",
-            },
-            center: {
-              oneOf: [
-                { type: "boolean" },
-                { type: "array", minItems: 3, maxItems: 3, items: { type: "boolean" } },
-              ],
-              default: false,
-              description:
-                "Centre the box on `origin`: `true` on all axes, or per axis `[cx, cy, cz]`. `[true, true, false]` = centred in XY, standing on `origin`'s Z (the usual base plate).",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "radius", "height"],
-          additionalProperties: false,
-          description: "Cylinder along +Z.",
-          examples: [{ op: "cylinder", id: "pin", radius: 4, height: 20 }],
-          properties: {
-            op: { const: "cylinder", description: "Cylinder primitive." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            radius: { $ref: "#/definitions/numExpr", description: "Radius (not diameter), > 0, mm." },
-            height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
-            origin: {
-              $ref: "#/definitions/vec3Expr",
-              default: [0, 0, 0],
-              description: "Centre of the bottom circle (of the mid section with `center: true`).",
-            },
-            center: {
-              type: "boolean",
-              default: false,
-              description: "Centre along Z on `origin` (else the bottom sits at `origin`).",
-            },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "baseRadius", "topRadius", "height"],
-          additionalProperties: false,
-          description: "Cone or frustum along +Z.",
-          examples: [{ op: "cone", id: "tip", baseRadius: 6, topRadius: 2, height: 10 }],
-          properties: {
-            op: { const: "cone", description: "Cone primitive." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            baseRadius: {
-              $ref: "#/definitions/numExpr",
-              description: "Bottom radius, >= 0, mm (0 = pointed at the bottom; not both radii 0).",
-            },
-            topRadius: { $ref: "#/definitions/numExpr", description: "Top radius, >= 0, mm (0 = pointed)." },
-            height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
-            origin: {
-              $ref: "#/definitions/vec3Expr",
-              default: [0, 0, 0],
-              description: "Centre of the bottom circle (of the mid section with `center: true`).",
-            },
-            center: { type: "boolean", default: false, description: "Centre along Z on `origin`." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "radius"],
-          additionalProperties: false,
-          description: "Sphere.",
-          examples: [{ op: "sphere", id: "ball", radius: 5, center: [0, 0, 5] }],
-          properties: {
-            op: { const: "sphere", description: "Sphere primitive." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            radius: { $ref: "#/definitions/numExpr", description: "Radius, > 0, mm." },
-            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
-          },
-        },
-        {
-          type: "object",
-          required: ["op", "id", "majorRadius", "minorRadius"],
-          additionalProperties: false,
-          description: "Torus (ring) lying in the XY plane around a Z axis.",
-          examples: [{ op: "torus", id: "ring", majorRadius: 10, minorRadius: 2 }],
-          properties: {
-            op: { const: "torus", description: "Torus primitive." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            separate: STEP_SEPARATE,
-            expect: STEP_EXPECT,
-            majorRadius: {
-              $ref: "#/definitions/numExpr",
-              description: "Distance from the centre to the tube centre, mm (> minorRadius).",
-            },
-            minorRadius: { $ref: "#/definitions/numExpr", description: "Tube radius, mm." },
-            center: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "Centre point." },
-          },
-        },
+        OP_DEFS.box.schema,
+        OP_DEFS.cylinder.schema,
+        OP_DEFS.cone.schema,
+        OP_DEFS.sphere.schema,
+        OP_DEFS.torus.schema,
         {
           type: "object",
           required: ["op", "id", "profile"],
@@ -1422,45 +1262,7 @@ export const CAD_RECIPE_SCHEMA = {
             },
           },
         },
-        {
-          type: "object",
-          required: ["op", "id", "target", "edges", "distance"],
-          additionalProperties: false,
-          description:
-            "Bevels the selected edges: equal legs (`distance`), two legs (`distance2`) or leg and angle (`angleDeg`).",
-          examples: [{ op: "chamfer", id: "eased", target: "base", edges: "top", distance: 1 }],
-          properties: {
-            op: { const: "chamfer", description: "Edge chamfer." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: TARGET_REF,
-            edges: { $ref: "#/definitions/edgeSelector", description: "Edges to bevel." },
-            distance: {
-              $ref: "#/definitions/numExpr",
-              description: "Leg length, > 0, mm; with `alongFaces`, the leg on that face.",
-            },
-            distance2: {
-              $ref: "#/definitions/numExpr",
-              description: "Second leg, mm (asymmetric chamfer). Ignored when `angleDeg` is given.",
-            },
-            angleDeg: {
-              $ref: "#/definitions/numExpr",
-              description: "Bevel angle in degrees, measured from the `alongFaces` face (asymmetric chamfer).",
-            },
-            alongFaces: {
-              $ref: "#/definitions/faceSelector",
-              description:
-                "For asymmetric chamfers: the face(s) `distance` is measured on; every selected edge must border one of them. Required with `distance2` or `angleDeg` (an error without it). Ignored for equal legs.",
-            },
-            followTangent: {
-              type: "boolean",
-              default: false,
-              description: "Also bevel tangentially continuing edges (equal-leg chamfers only).",
-            },
-          },
-        },
+        OP_DEFS.chamfer.schema,
         {
           type: "object",
           required: ["op", "id", "target", "origin", "normal", "keep"],
@@ -1725,22 +1527,7 @@ export const CAD_RECIPE_SCHEMA = {
             pull: { $ref: "#/definitions/vec3Expr", default: [0, 0, 1], description: "Mould pull direction." },
           },
         },
-        {
-          type: "object",
-          required: ["op", "id", "target", "offset"],
-          additionalProperties: false,
-          description: "Moves a body, or a group with all its members.",
-          examples: [{ op: "translate", id: "raised", target: "base", offset: [0, 0, 10] }],
-          properties: {
-            op: { const: "translate", description: "Translation." },
-            id: STEP_ID,
-            when: STEP_WHEN,
-            repeat: STEP_REPEAT,
-            expect: STEP_EXPECT,
-            target: PLACED_REF,
-            offset: { $ref: "#/definitions/vec3Expr", description: "The vector to move by, `[dx, dy, dz]`, mm." },
-          },
-        },
+        OP_DEFS.translate.schema,
         {
           type: "object",
           required: ["op", "id", "target", "axis", "angleDeg"],
@@ -2579,7 +2366,7 @@ function validateNode(
     }
     // A field an op used to have: one issue naming the new field, not "missing" plus "unknown"
     const op = node.properties?.op?.const;
-    const renamed = typeof op === "string" ? RENAMED_FIELDS[op] : undefined;
+    const renamed = typeof op === "string" ? (opDef(op)?.renamed ?? RENAMED_FIELDS[op]) : undefined;
     for (const [oldKey, r] of Object.entries(renamed ?? {})) {
       if (obj[oldKey] === undefined || node.properties?.[oldKey]) continue;
       out.push({ path: `${path}.${oldKey}`, message: `${op}: \`${oldKey}\` was renamed to \`${r.to}\` (${r.what})` });
@@ -2625,6 +2412,8 @@ export function parseAnchorRef(to: string): { part: string; anchor: string; inst
 /** The ids of the steps a step reads (`target`, `bodies`, `tool`, `a`, `b`, `to`, `on`, `members`; an `attach` reads the part in `to`); tolerates malformed steps. */
 export function stepReferences(step: Record<string, unknown>): string[] {
   const op = step.op;
+  const def = opDef(op);
+  if (def) return def.refs ? def.refs(step) : targetRef(step);
   if (op === "union" && Array.isArray(step.bodies)) {
     return step.bodies.filter((x): x is string => typeof x === "string");
   }
@@ -2755,15 +2544,6 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
   if (step.op === "patternCircular" && step.angleDeg !== undefined && step.endAngleDeg !== undefined) {
     issues.push({ path: `${path}.endAngleDeg`, message: "Give `angleDeg` or `endAngleDeg`, not both" });
   }
-  if (step.op === "chamfer") {
-    const asymmetric = step.distance2 !== undefined || step.angleDeg !== undefined;
-    if (asymmetric && step.alongFaces === undefined) {
-      issues.push({ path: `${path}.alongFaces`, message: "An asymmetric chamfer (`distance2` or `angleDeg`) needs `alongFaces`: the face that takes `distance` (without it the legs land on either side)" });
-    }
-    if (asymmetric && step.followTangent === true) {
-      issues.push({ path: `${path}.followTangent`, message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)" });
-    }
-  }
   if (step.op === "importStep") {
     if (step.asset === undefined && step.stepText === undefined) {
       issues.push({ path, message: "`importStep` needs `asset` (a named STEP asset) or inline `stepText`" });
@@ -2772,13 +2552,12 @@ function fieldRules(step: Record<string, unknown>, path: string): RecipeValidati
       issues.push({ path: `${path}.combine`, message: "`combine: true` merges all bodies; leave out `bodyIndex` and `bodyName`" });
     }
   }
+  issues.push(...(opDef(step.op)?.rules?.(step, path) ?? []));
   return issues;
 }
 
 /** Fields an op had under another name, by op: the new name and what it holds. */
-const RENAMED_FIELDS: Readonly<Record<string, Readonly<Record<string, { to: string; what: string }>>>> = {
-  translate: { by: { to: "offset", what: "the vector to move by" } },
-};
+const RENAMED_FIELDS: Readonly<Record<string, Readonly<Record<string, { to: string; what: string }>>>> = {};
 
 /**
  * Ops that take no `repeat`, with the reason: their fields can't differ from copy to copy, or
@@ -2791,7 +2570,6 @@ const NO_REPEAT: Readonly<Record<string, string>> = {
   subtract: "its tools are ids: repeat the tool (its copies join into one cutter), then subtract once",
   style: "styling twice changes nothing",
   importStep: "the same file again would sit on itself",
-  translate: "a placement repeated is one placement: give the sum",
   rotate: "a placement repeated is one placement: give the sum",
   scale: "a placement repeated is one placement: give the product",
   mirror: "mirroring again undoes it: use `keepOriginal` or a pattern",
@@ -2807,10 +2585,12 @@ const NO_REPEAT: Readonly<Record<string, string>> = {
  * the ops that make a body (`OpEffect` "makes") and take a `repeat`.
  * @internal
  */
-export const COPY_OPS: ReadonlySet<string> = new Set(opsWithEffect("makes").filter((op) => !Object.hasOwn(NO_REPEAT, op)));
+export const COPY_OPS: ReadonlySet<string> = new Set(opsWithEffect("makes").filter((op) => repeatRefusal(op) === undefined));
 
 /** Why an op takes no `repeat`, or undefined when it takes one. @internal */
 export function repeatRefusal(op: string): string | undefined {
+  const def = opDef(op);
+  if (def) return def.noRepeat;
   return Object.hasOwn(NO_REPEAT, op) ? NO_REPEAT[op] : undefined;
 }
 
@@ -2864,8 +2644,9 @@ function controlRules(step: Record<string, unknown>, path: string): RecipeValida
   const id = String(step.id ?? "?");
   const op = String(step.op);
   const repeated = step.repeat !== undefined;
-  if (repeated && Object.hasOwn(NO_REPEAT, op)) {
-    issues.push({ path: `${path}.repeat`, message: `Step "${id}" (${op}) takes no \`repeat\`: ${NO_REPEAT[op]}` });
+  const refusal = repeatRefusal(op);
+  if (repeated && refusal !== undefined) {
+    issues.push({ path: `${path}.repeat`, message: `Step "${id}" (${op}) takes no \`repeat\`: ${refusal}` });
   }
   if (typeof step.repeat === "number" && step.repeat > REPEAT_MAX) {
     issues.push({ path: `${path}.repeat`, message: `Step "${id}": repeat ${step.repeat} is above the cap of ${REPEAT_MAX}` });

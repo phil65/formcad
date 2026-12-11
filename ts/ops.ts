@@ -5,6 +5,8 @@
  *
  * @module formcad/ops
  */
+import type { OpDef } from "./ops/define.js";
+import { OP_DEFS } from "./ops/index.js";
 import type { RecipeStep } from "./recipe.js";
 
 /** An operation of the recipe language (`RecipeStep["op"]`). */
@@ -78,16 +80,21 @@ export interface OpInfo {
   delta: boolean;
 }
 
+/** An op's catalog entry, from its definition. */
+function catalogEntry(def: OpDef): OpInfo {
+  return { family: def.family, effect: def.effect, label: def.label, delta: def.delta };
+}
+
 /**
  * Every operation of the recipe language, in the order of the operation reference. Typed by
  * `RecipeStep["op"]`, so an op added to the recipe types fails the typecheck until it is here.
  */
 export const OP_CATALOG: Readonly<Record<OpName, OpInfo>> = {
-  box: { family: "primitive", effect: "makes", label: "Box", delta: false },
-  cylinder: { family: "primitive", effect: "makes", label: "Cylinder", delta: false },
-  cone: { family: "primitive", effect: "makes", label: "Cone", delta: false },
-  sphere: { family: "primitive", effect: "makes", label: "Sphere", delta: false },
-  torus: { family: "primitive", effect: "makes", label: "Torus", delta: false },
+  box: catalogEntry(OP_DEFS.box),
+  cylinder: catalogEntry(OP_DEFS.cylinder),
+  cone: catalogEntry(OP_DEFS.cone),
+  sphere: catalogEntry(OP_DEFS.sphere),
+  torus: catalogEntry(OP_DEFS.torus),
   extrude: { family: "profile", effect: "makes", label: "Extrude", delta: false },
   revolve: { family: "profile", effect: "makes", label: "Revolve", delta: false },
   sweep: { family: "profile", effect: "makes", label: "Sweep", delta: false },
@@ -97,7 +104,7 @@ export const OP_CATALOG: Readonly<Record<OpName, OpInfo>> = {
   subtract: { family: "boolean", effect: "changes", label: "Subtract", delta: true },
   intersect: { family: "boolean", effect: "makes", label: "Intersect", delta: true },
   fillet: { family: "feature", effect: "changes", label: "Fillet", delta: true },
-  chamfer: { family: "feature", effect: "changes", label: "Chamfer", delta: true },
+  chamfer: catalogEntry(OP_DEFS.chamfer),
   hole: { family: "feature", effect: "changes", label: "Hole", delta: true },
   boss: { family: "feature", effect: "changes", label: "Boss", delta: true },
   pocket: { family: "feature", effect: "changes", label: "Pocket", delta: true },
@@ -106,7 +113,7 @@ export const OP_CATALOG: Readonly<Record<OpName, OpInfo>> = {
   offsetFaces: { family: "feature", effect: "changes", label: "Offset faces", delta: true },
   offsetSolid: { family: "feature", effect: "changes", label: "Offset solid", delta: true },
   draft: { family: "feature", effect: "changes", label: "Draft", delta: true },
-  translate: { family: "transform", effect: "moves", label: "Translate", delta: false },
+  translate: catalogEntry(OP_DEFS.translate),
   rotate: { family: "transform", effect: "moves", label: "Rotate", delta: false },
   // A non-rigid transform: the shape (and volume) changes, but the result is a new placement of
   // the whole body, not added or removed material, so no delta

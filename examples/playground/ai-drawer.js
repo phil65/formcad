@@ -160,7 +160,7 @@ const STARTER_PROMPTS = [
   {
     label: "Compare 3 wall variants",
     prompt:
-      "Inspect the active recipe and run compare_variants across 3 thickness/size variants with preview: true so we can compare volume, bounding box, and printability side by side.",
+      "Inspect the active recipe and run compare_variants across 3 thickness/size variants with preview: true so we can compare size, volume and whether its expect and checks hold side by side.",
   },
 ];
 

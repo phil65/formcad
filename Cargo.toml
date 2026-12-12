@@ -28,10 +28,12 @@ lto = "thin"
 debug = false
 strip = "symbols"
 
-# WASM builds prioritize compact download & compile size while staying CI-memory-safe.
+# WASM builds: opt-level 3 builds the eval's reference parts 2.8x faster than "z" (21.6 s ->
+# 7.6 s, bit-identical meshes) for ~4.5 MB more Brotli (8.8 -> 13.3 MB); "s" was 2.1x, simd128
+# and wasm-opt -O3 no faster (2026-12-12). Fat LTO peaked at 16.8 GB, too much for CI runners.
 [profile.wasm-release]
 inherits = "release"
-opt-level = "z"
+opt-level = 3
 lto = "thin"
 panic = "abort"
 strip = "symbols"

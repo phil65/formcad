@@ -20,8 +20,8 @@ Printability is a query on request (`inspect_model` `printability`), builds chec
   stay subpath-only.
 - **Prebuilt native packages** per platform (`@formcad/native-linux-x64`, ...) from a CI matrix,
   so Node/Bun get the native speedup on `npm install`.
-- **WASM size vs. speed:** `twiggy` / `cargo-bloat`, feature-gate unused solidcore parts,
-  `opt-level` "s" vs. "z".
+- **WASM size:** `twiggy` / `cargo-bloat`, feature-gate unused solidcore parts (the build is
+  `opt-level = 3` for speed since 2026-12-12; see `Cargo.toml`).
 - **Eval:** more tasks (brownfield STEP mounts, lofts/sweeps, multi-turn edits), several runs per
   task (pass@k).
 - **`.csg` import** (OpenSCAD), only if asked for.

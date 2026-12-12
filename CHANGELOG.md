@@ -6,6 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
+- The WASM kernel is built for speed (`opt-level = 3` instead of `"z"`): builds and tessellation are 2-3x faster (the eval's reference parts 21.6 s -> 7.6 s), with bit-identical meshes. The download grows from ~8.8 to ~13.3 MB Brotli (~11.8 to ~19.6 MB gzip).
 - The `extrude` reference says where its plane goes (`profile.plane`, its normal `x` × `y`) and shows a side profile drawn in XZ.
 - `removeStep` drops the checks that name the step, as it already dropped it from `outputs` (they had to be cleared with `setChecks` first).
 - Faster builds, the same results. A body's copies (`clone`, `withName`, `withColor`) share what is known about its geometry: its measurement, topology, B-Rep check (`check()`, now computed once per level and frozen) and its intersection and clearance with another body. The recipe cache keeps a copy of every step's body, so a rebuild measures and checks only what changed. A `style` step no longer measures its body again (it used to cost as much as measuring the whole part), nor do the outputs named by their id.

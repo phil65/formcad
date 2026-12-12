@@ -134,7 +134,7 @@ Each entry is `{ name, path, title, description, markdown }` (`path` is the file
 
 ### Bundlers (Vite, Next.js) & Custom WASM Hosting
 
-`formcad` ships a single self-contained npm package (`dist/` + `pkg/formcad_bg.wasm`, ~8.8 MB Brotli / ~11.8 MB gzip) with zero runtime dependencies and `"sideEffects": false`.
+`formcad` ships a single self-contained npm package (`dist/` + `pkg/formcad_bg.wasm`, ~13.3 MB Brotli / ~19.6 MB gzip) with zero runtime dependencies and `"sideEffects": false`.
 
 - **Node.js 20+ & Bun:** `await init()` loads `formcad_bg.wasm` from disk automatically.
 - **Vite:**

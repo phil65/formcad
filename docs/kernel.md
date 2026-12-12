@@ -5,7 +5,9 @@ B-rep kernel (Apache-2.0, a port of NVIDIA's SMLib from USD BRep), compiled into
 formcad's bridge (`src/lib.rs`). The kernel is stateless (body in, body out); the recipe layer (params,
 steps, cache, selectors, warnings) is formcad's own.
 
-Today's WASM build: ~48 MB raw, ~7 MB Brotli (`pkg/formcad_bg.wasm`, release profile, no `wasm-opt`).
+Today's WASM build: ~72 MB raw, ~13 MB Brotli (`pkg/formcad_bg.wasm`, `wasm-release` profile at `opt-level = 3`,
+fast `wasm-opt` passes). Built for speed: `opt-level = "z"` made a file a third the size, but the
+kernel ran 2.8x slower.
 
 ## Known kernel bugs
 

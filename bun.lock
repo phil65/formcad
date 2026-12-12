@@ -6,12 +6,14 @@
       "name": "formcad",
       "devDependencies": {
         "@types/bun": "^1.4.5",
-        "acp-web": "^0.9.0",
+        "acp-web": "^0.11.0",
         "typescript": "^7.0.2",
       },
     },
   },
   "packages": {
+    "@pierre/words": ["@pierre/words@0.3.0", "", { "peerDependencies": { "@pierre/highlights": ">=0.5.1", "react": "^18.3.1 || ^19.0.0", "react-dom": "^18.3.1 || ^19.0.0" }, "optionalPeers": ["@pierre/highlights", "react", "react-dom"] }, "sha512-k38qoYj0eUCr+vGQlXlSer78q5EeG7rSge9b2ADBFvLQ0L+OJH5zAdgdgm1jqkFq2Q6zXUuBkZWB5nQgPy2iUQ=="],
+
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
     "@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
@@ -56,7 +58,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
-    "acp-web": ["acp-web@0.9.0", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"], "bin": { "acp-web": "dist/cli.js" } }, "sha512-dtVkZohVr3ieZw1oxsmWQtFfL8gYn9Semvotd67rfFHaaS9N+AQ8BWWB7CHstTtJhlz7uoBwTNPyEaxSdi7xug=="],
+    "acp-web": ["acp-web@0.11.0", "", { "dependencies": { "@pierre/words": "0.3.0" }, "peerDependencies": { "@pierre/highlights": ">=0.7.0", "react": ">=18" }, "optionalPeers": ["@pierre/highlights", "react"], "bin": { "acp-web": "dist/cli.js" } }, "sha512-d8Lg0EhXmPhwKLwDXhXbI7f6j1d46clpNVy5uP3PWdq0DZOkipwTZ67x+Xvu8zdSJDKljTV10js8LJW5u2aG7w=="],
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 

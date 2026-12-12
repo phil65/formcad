@@ -1,6 +1,6 @@
 {
   "name": "formcad",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "repository": {

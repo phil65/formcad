@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-12
+
 ### Changed
 
 - The WASM kernel is built for speed (`opt-level = 3` instead of `"z"`): builds and tessellation are 2-3x faster (the eval's reference parts 21.6 s -> 7.6 s), with bit-identical meshes. The download grows from ~8.8 to ~13.3 MB Brotli (~11.8 to ~19.6 MB gzip).

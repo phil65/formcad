@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-12
+
 ### Added
 
 - Prebuilt native kernels for Node and Bun: `formcad-linux-x64-gnu`, `formcad-linux-x64-musl`, `formcad-linux-arm64-gnu`, `formcad-linux-arm64-musl` and `formcad-darwin-arm64`, optional dependencies of `formcad` that npm and bun install for the matching platform. `init()` loads the installed one (after `nativePath`, `FORMCAD_NATIVE_PATH` and a local `native/` build); on musl (Alpine) it takes the `-musl` build. The native kernel builds 2-3x faster than the WASM one (the eval's reference parts 13.3 s -> 5.6 s), with the same results. `init({ backend: "wasm" })` or `FORMCAD_BACKEND=wasm` keeps WebAssembly.

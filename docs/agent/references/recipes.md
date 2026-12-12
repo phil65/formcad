@@ -26,6 +26,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
+| `strict` | `true`: every warning fails the build with its code (a cut that changes nothing: `STEP_NO_EFFECT`; bodies that don't touch: `NOT_TOUCHING`; an `expect` or `checks` miss; see [errors-and-traps.md](errors-and-traps.md#strict-mode)). |
 
 Unknown keys are validation errors everywhere (a typo such as `"sizes"` is caught by the validator, not ignored).
 
@@ -253,7 +254,8 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, and its numbers of faces and edges. Compare it with your plan:
 
 - **Size and bounds** as planned. A wrong axis or sign shows here first.
-- **Warnings** at the end of the summary: a cut that removed nothing, a hole drilled away from the body, bodies that do not touch. They built, but are most likely not what you meant: fix them like errors.
+- **Steps that changed nothing** (`STEP_NO_EFFECT`), at the top of the result: a cut, hole, pocket, union, fillet or other feature whose result is its target unchanged. Each comes with a hint (what to check); the step trace marks it `NO EFFECT`. Fix them like errors, or build with `strict: true` to make every warning an error.
+- **Warnings** at the end of the summary: a hole drilled away from the body, bodies that do not touch. They built, but are most likely not what you meant: fix them like errors.
 - **Volume** dropped by every cut.
 - **`solids: 1`** for a part meant to be one piece. `solids: 2` means something does not touch: a boss floating above the floor, a rib beside the wall.
 - **`manifold: yes`.** `no` usually comes with bodies touching along a line or point.
@@ -279,7 +281,7 @@ Steps (size, min corner, volume; in brackets the change against the step's first
 
 - Size and min corner are the step's bounding box: a part built in the wrong place or along the wrong axis shows at the step that put it there.
 - The bracket is the volume change against the step's **first input** (`target`, the first of `bodies`). Steps that make a body from nothing (`box`, `extrude`, `part`) have none.
-- Compare every change with the plan. One 8 mm hole through a 2 mm wall removes about π · 4² · 2 ≈ 100 mm³; `-201` means it went through the far wall too. `(±0)` on a cut means it missed (the build also warns), `(+...)` on a cut means the wrong body was cut.
+- Compare every change with the plan. One 8 mm hole through a 2 mm wall removes about π · 4² · 2 ≈ 100 mm³; `-201` means it went through the far wall too. `(±0) NO EFFECT` on a cut means it missed (the build warns with `STEP_NO_EFFECT` and a hint), `(+...)` on a cut means the wrong body was cut.
 - A `union` adds less than the added body when they overlap (the 0.5 mm embedding). It never adds more.
 - `N solids` appears when a body has more than one: right for a pattern of cutters, wrong for a finished part.
 - A `hole` step lists where its holes went in, in world coordinates (`holes Ø3.4 at [-15, -10, 10], ...`): the volume says a hole was drilled, not where. Check a hole on a face against your plan here: `[u, v]` on a side face is easy to turn the wrong way (`at: [0, 5]` on `front` is x 0, height 5).

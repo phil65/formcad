@@ -636,7 +636,14 @@ function checkVariant(
   try {
     // The steps no changed param reaches have the base build's cache keys: taken from its cache,
     // which the variant leaves as it was
-    res = runRecipe(recipe, { paramOverrides, assets, validate: false, ...(cache ? { cache: RecipeCache.readThrough(cache) } : {}) });
+    // In a strict recipe, a variant at or beyond a range end is no failed build: that is the point
+    res = runRecipe(recipe, {
+      paramOverrides,
+      assets,
+      validate: false,
+      strictSkip: ["PARAM_OUT_OF_RANGE"],
+      ...(cache ? { cache: RecipeCache.readThrough(cache) } : {}),
+    });
   } catch (err) {
     return [{ kind: "error", message: `the build fails: ${oneLineError(err)}` }];
   }

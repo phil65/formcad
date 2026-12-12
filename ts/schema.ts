@@ -118,6 +118,12 @@ export const CAD_RECIPE_SCHEMA = {
       description:
         "Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
     },
+    strict: {
+      type: "boolean",
+      default: false,
+      description:
+        "Make every warning an error with its code: a step that changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body), bodies that don't touch (`NOT_TOUCHING`), a hole drilled away from the body, a step's `expect` or a `checks` entry that doesn't hold, a param outside its range. Default false: they are warnings, since a recipe may mean a step to do nothing at some param values.",
+    },
   },
   definitions: {
     check: {

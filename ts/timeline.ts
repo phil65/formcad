@@ -9,7 +9,7 @@
  */
 import { type OpEffect, type OpFamilyId, opInfo } from "./ops.js";
 import { focusOf, type OutlineComponent, type OutlineParam, type OutlineStep, outlineRecipe } from "./outline.js";
-import type { CadRecipe, StepTraceEntry } from "./recipe.js";
+import type { CadRecipe, StepNoEffect, StepTraceEntry } from "./recipe.js";
 import type { BoundsInfo } from "./types.js";
 
 /** Options of `recipeTimeline()`. */
@@ -58,6 +58,11 @@ export interface TimelineStepBuild {
   bodies?: number;
   /** The step's warnings. */
   warnings: string[];
+  /**
+   * Set when the step should change its target (a boolean or a feature) but changed nothing
+   * (`STEP_NO_EFFECT`): the warning's message and hint. A host marks the row and shows the hint.
+   */
+  noEffect?: StepNoEffect;
   /** For a `hole` step: how many holes it drilled. */
   holes?: number;
   /** For a step with `repeat`: how many copies (or passes) it made. */
@@ -175,6 +180,7 @@ function stepBuild(t: StepTraceEntry): TimelineStepBuild {
     solidCount: t.solidCount,
     ...(t.bodies !== undefined ? { bodies: t.bodies } : {}),
     warnings: t.warnings,
+    ...(t.noEffect ? { noEffect: t.noEffect } : {}),
     ...(t.holes !== undefined ? { holes: t.holes.length } : {}),
     ...(t.repeat !== undefined ? { repeat: t.repeat } : {}),
     ...(t.skipped !== undefined ? { skipped: t.skipped } : {}),

@@ -32,7 +32,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 **Verify** every build against the plan. The build summary lists per output body its size and bounds, volume, `manifold` and `solids`, and how many faces and edges it has (`inspect_model` lists them):
 
 - size and bounds as planned (a wrong axis or sign shows here first);
-- the Warnings at the end of the summary: a cut or hole that removed nothing, a hole drilled away from the body, bodies that do not touch (they built, but are most likely not what you meant);
+- the steps that changed nothing, at the top of the result (`STEP_NO_EFFECT`: a cut or hole that missed, a union whose body lies inside, each with a hint), and the Warnings at the end of the summary: a hole drilled away from the body, bodies that do not touch, each with its code (they built, but are most likely not what you meant; `strict: true` makes every warning an error);
 - the volume dropped by each cut: the trace of a model's first `build_recipe` lists every step with its size, position and the volume it added or removed; after a patch, only the steps whose numbers changed, with what they were (see [recipes.md](references/recipes.md#the-step-trace));
 - the param check at the end of every `build_recipe` result: the model built again at every range's `min` and `max` (params without a range +20 %). A line there is most often a plain number where an expression belongs, a part that stays put while the rest grows (see [recipes.md](references/recipes.md#the-param-check));
 - `solids: 1` and `manifold: yes` for a one-piece part;
@@ -123,9 +123,9 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
 
 ## Reading errors
 
-The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the same and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: the hint says which edge heights, radii and planar faces the body has), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
+The message names the step and the operation (`Step "rounded" (fillet): ...`). The MCP tools put the code in front (`[GEOMETRY_ERROR] ...`) and add `stepId`, `op` and `hint` lines; the CLI prints the same and exits with 1. The codes: `VALIDATION_ERROR` (fix the field or expression), `TOPOLOGY_SELECTOR_ERROR` (a selector found nothing: the hint says which edge heights, radii and planar faces the body has), `GEOMETRY_ERROR` (the kernel could not make the shape: size, order or placement), and in strict mode a warning's code (`STEP_NO_EFFECT`, `NOT_TOUCHING`, `EXPECT_MISS`, ...: the warning failed the build). The messages and their fixes are in [references/errors-and-traps.md](references/errors-and-traps.md). Treat a success with unexpected numbers as an error too.
 
-**Warnings** come with a successful build, at the end of the summary (`step "cut" (subtract): removed nothing ...`): the step built, but most likely not as meant. Fix them like errors.
+**Steps that changed nothing** come first in a successful build's result (`step "cut" (subtract): removed nothing: the tool does not overlap the body [STEP_NO_EFFECT]`, then a `hint:` line): the step built, but left its target as it was. **Warnings** come at the end of the summary: the step built, but most likely not as meant. Fix both like errors.
 
 ## Red flags
 

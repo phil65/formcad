@@ -102,4 +102,9 @@ export const chamfer = defineOp<ChamferStep>({
     }
     return target.chamfer(edges, d1, { followTangent: step.followTangent });
   },
+  noEffect: {
+    says: "changed nothing: the selected edges are not chamfered",
+    hint:
+      "Check that `edges` picks the edges meant (`inspect_model` with `edges: true` lists them, each with a selector to copy) and that `distance` is not about 0.",
+  },
 });

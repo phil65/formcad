@@ -29,6 +29,7 @@ import {
   RecipeCache,
   type RecipePatch,
   type RecipeResult,
+  type RecipeWarning,
   runRecipe,
   type StepTraceEntry,
 } from "./recipe.js";
@@ -100,6 +101,11 @@ export interface McpToolResult {
    * what the CLI exits non-zero for. In-process only: `tools/call` sends `content` and `isError`.
    */
   problems?: McpProblem[];
+  /**
+   * The call's findings as data, next to the text (`build_recipe`: its warnings, each with its
+   * `code` and `hint`). Sent with `tools/call`; `formcad <command> --json` prints it.
+   */
+  structuredContent?: Record<string, unknown>;
 }
 
 /** A tool as `tools/list` gives it: name, description, JSON Schema of its arguments. */
@@ -426,6 +432,11 @@ const MCP_TOOLS = [
           oneOf: [{ type: "boolean" }, { type: "string", enum: ["auto"] }],
           description:
             "The step trace: every step in one line (its body's size, min corner, volume, the volume it added or removed against its first input, and its time; shows which step did not do what the plan says), and on a stored model's next build only the steps whose numbers changed (`Changed by this patch (2 of 14 steps)`, each number with what it was; time only when a step got over twice as slow and took over 1 s). `\"auto\"` (default): the full trace on a model's first build, the changes after that; `true`: the full trace always, plus the changes; `false`: neither.",
+        },
+        strict: {
+          type: "boolean",
+          description:
+            "Make every warning an error with its code (`STEP_NO_EFFECT`: a cut that changes nothing; `NOT_TOUCHING`; `EXPECT_MISS`; `CHECK_MISS`; ...): the build stops at the first. Default: the recipe's `strict` (false).",
         },
         paramCheck: {
           oneOf: [
@@ -857,11 +868,17 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-function contentResult(content: McpContentBlock[], isError = false, problems: McpProblem[] = []): McpToolResult {
+function contentResult(
+  content: McpContentBlock[],
+  isError = false,
+  problems: McpProblem[] = [],
+  structuredContent?: Record<string, unknown>,
+): McpToolResult {
   return {
     content,
     ...(isError ? { isError: true as const } : {}),
     ...(problems.length > 0 ? { problems } : {}),
+    ...(structuredContent ? { structuredContent } : {}),
   };
 }
 
@@ -1198,6 +1215,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             cache,
             validate: false,
             trace: traceMode !== "off",
+            ...(typeof args.strict === "boolean" ? { strict: args.strict } : {}),
           });
           const buildMs = performance.now() - buildStarted;
           if (res.cacheStats.hits === 0) freshBuildMs.set(modelId, buildMs);
@@ -1325,8 +1343,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             );
 
             // The recipe's own numbers and checks that don't hold come first, above everything
-            // (the plan is off: the most telling); then the summaries once, and only what they don't say
-            const own = (w: { kind: string }) => w.kind === "expect" || w.kind === "check";
+            // (the plan is off: the most telling), and the steps that changed nothing (a cut that
+            // missed); then the summaries once, and only what they don't say
+            const own = (w: RecipeWarning) => w.kind === "expect" || w.kind === "check" || w.code === "STEP_NO_EFFECT";
             const misses = res.warnings.filter(own);
             const others = res.warnings.filter((w) => !own(w));
             const problems: McpProblem[] = [
@@ -1397,7 +1416,15 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               }
             }
 
-            return contentResult(blocks, false, problems);
+            return contentResult(blocks, false, problems, {
+              modelId,
+              params: res.params,
+              warnings: res.warnings,
+              problems,
+              ...(res.skipped.length > 0 ? { skipped: res.skipped } : {}),
+              ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
+              ...(exportedFiles.length > 0 ? { exports: exportedFiles } : {}),
+            });
           } finally {
             res.dispose();
           }
@@ -1456,7 +1483,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             }
             const asked = thickness !== undefined || printability !== undefined;
             if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
-            return textResult(`Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${sections.join("\n")}`);
+            // A step that changed nothing is said here too: the faces of a body whose cut missed
+            // are the target's, and an agent inspecting them should know
+            const noEffect = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
+            const text = `Model "${modelId}"${at}, ${body ? `body ${bodies.map((b) => b.label).join(", ")}` : "all outputs"}:\n${sections.join("\n")}`;
+            return contentResult(
+              [{ type: "text", text: noEffect.length > 0 ? `${formatWarnings(noEffect)}\n\n${text}` : text }],
+              false,
+              [],
+              { modelId, warnings: res.warnings },
+            );
           } finally {
             res.dispose();
           }
@@ -1846,7 +1882,10 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           return textResult(`Unknown tool "${name}".`, true);
       }
     } catch (err) {
-      return textResult(formatToolError(err), true);
+      // The error as data too (its code, step and hint), for `--json` and programs
+      return contentResult([{ type: "text", text: formatToolError(err) }], true, [], {
+        error: err instanceof FormCadError ? err.toJSON() : { message: err instanceof Error ? err.message : String(err) },
+      });
     }
   }
 

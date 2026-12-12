@@ -213,7 +213,7 @@ describe("each kind", () => {
 
   test("a check that can't be measured is a warning, never a build failure", () => {
     // Not reachable with healthy bodies; the message form is what matters here
-    expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
+    expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", code: "CHECK_MISS", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
       `Checks not met (the recipe's checks):\n  - check apart "a"/"b": could not be measured: x`,
     );
   });
@@ -344,7 +344,7 @@ describe("param check", () => {
 });
 
 describe("reporting", () => {
-  test("formatWarnings: expect misses, then checks, then the rest", () => {
+  test("formatWarnings: expect misses, then checks, then the steps that changed nothing", () => {
     const recipe: CadRecipe = {
       steps: [
         { op: "box", id: "a", size: [10, 10, 10], expect: { size: [10, 10, 11] } },
@@ -359,7 +359,7 @@ describe("reporting", () => {
     const text = formatWarnings(res.warnings);
     const expectAt = text.indexOf("Expectations not met");
     const checksAt = text.indexOf("Checks not met (the recipe's checks):\n  - check apart \"a\"/\"b\": overlap 100 mm³, wanted apart");
-    const othersAt = text.indexOf("Warnings (built");
+    const othersAt = text.indexOf("Steps that changed nothing");
     expect(expectAt).toBe(0);
     expect(checksAt).toBeGreaterThan(expectAt);
     expect(othersAt).toBeGreaterThan(checksAt);
@@ -367,6 +367,7 @@ describe("reporting", () => {
       stepId: "checks[0]",
       op: "check",
       kind: "check",
+      code: "CHECK_MISS",
       message: 'apart "a"/"b": overlap 100 mm³, wanted apart',
     });
   });

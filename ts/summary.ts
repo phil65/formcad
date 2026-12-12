@@ -138,6 +138,7 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
       const more = t.holes.length > 4 ? ` +${t.holes.length - 4} more` : "";
       parts.push(`holes ${diameters} at ${at}${more}`);
     }
+    if (t.noEffect) parts.push("NO EFFECT");
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}, ${t.cached ? "cached" : fmtSeconds(t.durationMs)}`;
   });

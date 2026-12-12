@@ -16,6 +16,7 @@ import {
   type NativeAddon,
 } from "./backend.js";
 import type { OrthographicView, ProjectedSvg, ProjectSvgOptions } from "./drawing.js";
+import { nativePackageFor } from "./native-packages.js";
 import {
   DisposedSolidError,
   GeometryError,
@@ -136,10 +137,15 @@ async function tryLoadNativeBackend(
     import(/* @vite-ignore */ /* webpackIgnore: true */ nodeUrlSpec),
     import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec),
   ])) as [
-    { createRequire(url: string | URL): (id: string) => unknown },
+    { createRequire(url: string | URL): ((id: string) => unknown) & { resolve(id: string): string } },
     { fileURLToPath(url: string | URL): string },
-    { existsSync(p: string): boolean },
+    {
+      existsSync(p: string): boolean;
+      readFileSync(p: string, encoding: "utf8"): string;
+      readdirSync(p: string): string[];
+    },
   ];
+  const req = mod.createRequire(import.meta.url);
 
   const envPath = process.env?.FORMCAD_NATIVE_PATH?.trim() || undefined;
   const candidates: string[] = [];
@@ -157,12 +163,21 @@ async function tryLoadNativeBackend(
       `${nativeDir}/formcad.node`,
     );
   }
+  // The prebuilt addon npm installed for this platform (an optional dependency)
+  const platformPackage = nativePackageFor(process.platform, process.arch, () => isMusl(fsMod));
+  if (platformPackage) {
+    try {
+      candidates.push(req.resolve(`${platformPackage}/formcad.node`));
+    } catch {
+      // Not installed: optional dependencies skipped (`--no-optional`, `--omit=optional`)
+    }
+  }
 
   const found = candidates.find((p) => fsMod.existsSync(p));
   if (!found) {
     if (required) {
       throw new IoError(
-        `Native formcad addon not found (checked: ${candidates.join(", ")}). Build it with \`bun run build:native\`.`,
+        `Native formcad addon not found (checked: ${candidates.join(", ")}). Install ${platformPackage ?? "a platform package (none is built for this platform)"} or build it with \`bun run build:native\`.`,
         { op: "init" },
       );
     }
@@ -170,7 +185,6 @@ async function tryLoadNativeBackend(
   }
 
   try {
-    const req = mod.createRequire(import.meta.url);
     const addon = req(found) as NativeAddon;
     if (typeof addon?.invoke !== "function" || typeof addon?.tessellate !== "function") {
       throw new Error(`Invalid native addon exports at ${found}`);
@@ -184,6 +198,25 @@ async function tryLoadNativeBackend(
       );
     }
     return null;
+  }
+}
+
+/** Linux with musl (Alpine) rather than glibc: picks between the `-musl` and `-gnu` addons. */
+function isMusl(fs: { readFileSync(p: string, encoding: "utf8"): string; readdirSync(p: string): string[] }): boolean {
+  if (process.platform !== "linux") return false;
+  const report = (process as { report?: { getReport?(): unknown } }).report?.getReport?.() as
+    | { header?: { glibcVersionRuntime?: string } }
+    | undefined;
+  if (report?.header?.glibcVersionRuntime) return false;
+  try {
+    return fs.readFileSync("/usr/bin/ldd", "utf8").includes("musl");
+  } catch {
+    // No ldd: look for musl's dynamic loader
+  }
+  try {
+    return fs.readdirSync("/lib").some((f) => f.startsWith("ld-musl-"));
+  } catch {
+    return false;
   }
 }
 

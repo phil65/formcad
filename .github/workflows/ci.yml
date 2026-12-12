@@ -93,9 +93,71 @@ jobs:
       - name: Run Node.js 20 native test suite
         run: node --test test/node-smoke.mjs
 
+  native:
+    # One prebuilt Node-API addon per platform, each loaded and tested there, packed as the
+    # platform package that formcad installs as an optional dependency (ts/native-packages.ts)
+    needs: build-and-test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: formcad-linux-x64-gnu, runner: ubuntu-latest }
+          - { package: formcad-linux-x64-musl, runner: ubuntu-latest, alpine: true }
+          - { package: formcad-linux-arm64-gnu, runner: ubuntu-24.04-arm }
+          - { package: formcad-linux-arm64-musl, runner: ubuntu-24.04-arm, alpine: true }
+          - { package: formcad-darwin-arm64, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: formcad-build
+
+      - name: Install Rust toolchain
+        if: ${{ !matrix.alpine }}
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !matrix.alpine }}
+        with:
+          key: ${{ matrix.package }}
+
+      - name: Build the addon
+        if: ${{ !matrix.alpine }}
+        run: bash scripts/build-native.sh && cp native/formcad-*.node formcad.node
+      # musl's Rust target links statically by default, which can't make a shared library
+      - name: Build the addon (musl, in Alpine)
+        if: ${{ matrix.alpine }}
+        run: >-
+          docker run --rm -v "$PWD":/w -w /w rust:1-alpine sh -c
+          'apk add --no-cache musl-dev &&
+          RUSTFLAGS="-C target-feature=-crt-static" cargo build --release &&
+          cp target/release/libformcad.so formcad.node'
+
+      - uses: actions/setup-node@v4
+        if: ${{ !matrix.alpine }}
+        with:
+          node-version: 22
+      - name: Test the addon
+        if: ${{ !matrix.alpine }}
+        run: FORMCAD_BACKEND=native FORMCAD_NATIVE_PATH="$PWD/formcad.node" node --test test/node-smoke.mjs
+      - name: Test the addon (Alpine)
+        if: ${{ matrix.alpine }}
+        run: >-
+          docker run --rm -v "$PWD":/w -w /w -e FORMCAD_BACKEND=native -e FORMCAD_NATIVE_PATH=/w/formcad.node
+          node:24-alpine node --test test/node-smoke.mjs
+
+      - uses: oven-sh/setup-bun@v2
+      - name: Pack the platform package
+        run: bun scripts/native-packages.ts pack ${{ matrix.package }} formcad.node "npm-native/${{ matrix.package }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.package }}
+          path: npm-native/
+          retention-days: 1
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-and-test, test-node-20]
+    needs: [build-and-test, test-node-20, native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,12 +167,33 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: formcad-build
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: npm-native
+          merge-multiple: true
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           # npm >= 11.5 for OIDC Trusted Publishing; no registry-url (it would inject a token config)
           node-version: 24
       - name: Check tag matches package version
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      # The platform packages first: formcad names them (exact version) as optional dependencies.
+      # One already there (a re-run after a failed publish) is skipped.
+      - name: Publish the native platform packages (OIDC Trusted Publishing)
+        run: |
+          for dir in npm-native/*/; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published"
+            else
+              npm publish "$dir" --provenance --access public
+            fi
+          done
+      - name: Name the platform packages as optional dependencies
+        run: bun scripts/native-packages.ts sync
       - name: Publish to npm (OIDC Trusted Publishing)
         run: npm publish --provenance --access public
       - name: Pack tarball

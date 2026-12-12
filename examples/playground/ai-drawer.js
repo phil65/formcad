@@ -128,6 +128,8 @@ export function mountAiDrawer({
     storageKey: STORAGE_KEY,
     theme: "dark",
     closable: true,
+    // Code blocks and diffs highlighted with @pierre/highlights, loaded on the first code block.
+    highlight: { langs: ["typescript", "json", "python", "shellscript", "diff"] },
     systemPrompt: CAD_SYSTEM_PROMPT,
     // The formcad WebAssembly kernel loads before the first connect; the tools need it.
     prepare: () => (wasmReady ??= init(new URL("./pkg/formcad_bg.wasm", import.meta.url))),

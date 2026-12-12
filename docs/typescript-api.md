@@ -39,7 +39,11 @@ plate.dispose();
 `init()` takes no arguments in Node, Bun and most bundlers. For a custom WASM location pass a URL
 (`init("/formcad_bg.wasm")`); the [README](https://github.com/phil65/formcad#bundlers-vite-nextjs--custom-wasm-hosting)
 covers Vite and Next.js. In Node and Bun a native Node-API build of the kernel is used when one is
-installed (`init({ backend: "wasm" })` forces WebAssembly).
+installed (`init({ backend: "wasm" })` forces WebAssembly): npm and bun install the prebuilt one
+for Linux (x64, arm64; glibc and musl) and macOS (arm64) as an optional dependency
+(`formcad-linux-x64-gnu`, ...). It builds 2-3x faster than the WASM kernel and gives the same
+results. Unlike WASM, a crash inside it (a stack overflow, running out of memory) ends the
+process, so a server runs it in a worker process it can restart.
 
 ## A first part
 

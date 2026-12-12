@@ -136,7 +136,7 @@ Each entry is `{ name, path, title, description, markdown }` (`path` is the file
 
 `formcad` ships a single self-contained npm package (`dist/` + `pkg/formcad_bg.wasm`, ~13.3 MB Brotli / ~19.6 MB gzip) with zero runtime dependencies and `"sideEffects": false`.
 
-- **Node.js 20+ & Bun:** `await init()` loads `formcad_bg.wasm` from disk automatically.
+- **Node.js 20+ & Bun:** `await init()` loads the native kernel (Linux x64/arm64 with glibc or musl, macOS arm64: an optional dependency such as `formcad-linux-x64-gnu`, 2-3x faster) or else `formcad_bg.wasm` from disk. Skipping optional dependencies (`--omit=optional`) or `init({ backend: "wasm" })` keeps WebAssembly.
 - **Vite:**
   ```ts
   import { init, Solid } from "formcad";

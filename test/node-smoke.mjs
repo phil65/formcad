@@ -7,6 +7,7 @@ import { before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  activeBackend,
   assertValidRecipe,
   BuildCancelledError,
   CAD_RECIPE_SCHEMA,
@@ -42,6 +43,11 @@ before(async () => {
 });
 
 describe("Node.js native ESM runtime & compiled dist/ exports", () => {
+  test("loads the backend FORMCAD_BACKEND asks for (CI tests each native addon this way)", () => {
+    const expected = process.env.FORMCAD_BACKEND;
+    if (expected === "native" || expected === "wasm") assert.equal(activeBackend(), expected);
+  });
+
   test("initializes WASM in Node.js without fetch(file://) and exposes subpath exports", () => {
     assert.equal(isInitialized(), true);
     assert.match(version(), /^\d+\.\d+\.\d+/);

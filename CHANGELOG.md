@@ -12,6 +12,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 - MCP in browser mode (the playground): `build_recipe` with `exports` failed the whole call on `node:fs` and stored nothing. It now builds and stores the model and skips the exports with a `[BROWSER_NO_DISK]` warning (use the playground's Export buttons); `render_preview_png` and `diff_models` skip `outputPath` (and a reference PNG given as a file path) the same way, `diff_models` reads a STEP side from the registered assets first, and `export_model` / `inspect_step` called anyway say why instead of failing on `node:fs`.
 - `checks` (`touching`, `apart`, `clearance`) on a pair the kernel can't intersect (a `part` bearing in its housing: `intersect: not supported yet: SmFace handle of a surface's face`) reported "could not be measured" (a `CHECK_MISS`, an error in strict mode). The overlap is now measured on the tessellation instead (vertical rays over a grid; contact and overlaps thinner than the meshes' deviation count as none), and a miss says so; the build-time overlap warnings and the param check use the same fallback. A pair neither can measure is `can't check this pair: <reason>` with the new code `CHECK_UNMEASURABLE`.
+- The agent guide and the placement reference have a rotation cheat sheet (about X, +90° sends +Z to -Y; about Y, +90° sends +Z to +X; ...), checked against `rotate` by a test. The playground's system prompt says its instructions take precedence over generic process skills of the connected agent (a "brainstorm before building" skill).
 
 ## [0.31.0] - 2026-12-12
 

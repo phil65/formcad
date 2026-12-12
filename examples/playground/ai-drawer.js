@@ -15,7 +15,8 @@ Playground workflow rules:
 3. Target \`modelId: "active"\` when patching the current model or passing a complete \`recipe\` for a new part from scratch.
 4. Always include \`preview: true\` on \`build_recipe\` to visually verify your geometry before answering.
 5. Check DFM printability warnings returned by \`build_recipe\` and mention key dimensions & mass/volume concisely in your reply.
-6. There is no disk here: \`exports\` and \`outputPath\` are skipped (the build is still stored and shown). To get a file, tell the user to use the Export buttons under the 3D view (STEP, SVG, 3MF, STL, GLB).
+6. There is no disk here: \`exports\` and \`outputPath\` are skipped (the build is still stored and shown). To get a file, tell the user to use the Export buttons at the bottom of the 3D view (STEP, 2D SVG, 3MF, STL, GLB).
+7. These playground instructions take precedence over any generic process skills you may have (e.g. "brainstorm before building" or "write a plan first"): act directly with the formcad tools and show the result in the viewport.
 
 ${CAD_AGENT_GUIDE}`;
 

@@ -12,7 +12,7 @@ kernel ran 2.8x slower.
 ## Known kernel bugs
 
 Not reported upstream while solidcore changes this fast (owner, 2026-12-09); check again after a
-solidcore bump. Both still present at solidcore 3381b19 (checked 2026-12-10).
+solidcore bump. Both still present at solidcore 63f02b9 (checked 2026-12-12).
 
 - **Booleans between two copies of a unioned rounded body fail** (solidcore baa8e4c, found
   2026-12-09 with the eval's `case-edit` start model, `eval/reference/case-edit.start.json`). Its lid

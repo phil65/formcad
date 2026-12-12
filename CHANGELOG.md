@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore a7346bd -> 63f02b9 (153 upstream commits, no code changes needed; every golden part unchanged): rounds that built with status 1001 or were refused before (r0.5 on many edges of a plate, three rounds meeting at a corner, a boss's whole base, pocket floors beside a cylinder, tangent chains) and mirror-symmetric rounds that stay symmetric; chamfers beside cone walls, a convex and a concave chamfer meeting at a corner, chamfer width kept across rims onto rounds, many-sided chamfers no longer slowing down quadratically; a box with G2-rounded edges shells to a hollow wall instead of a solid block, thin posts and chamfered cylinders far from the origin shell; tangent torus, sphere and cylinder booleans, cuts with threaded tools, a screw-swept cut 6x faster; a full revolve of an arc ending on the axis; extrude caps with sliver holes; text whose curve handles collapse; four drafted sides meeting in a point; offsets of thread flanks; many STEP import fixes, STEP export 2x faster; true volumes for parts under 1 mm; hidden edges under visible ones in drawings. Booleans now refuse a gap past their inputs' tolerances instead of covering it, and a tapered extrude from a slightly tilted plane follows the plane's normal. Both known kernel bugs (`docs/kernel.md`) are still there.
+
 ## [0.30.0] - 2026-12-12
 
 ### Added

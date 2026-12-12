@@ -8,7 +8,8 @@ export type FormCadErrorCode =
   | "IO_ERROR"
   | "WASM_TRAP"
   | "TIMEOUT"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "STEP_NO_EFFECT";
 
 /** Constructor options of `FormCadError`. */
 export interface FormCadErrorOptions {
@@ -196,6 +197,17 @@ export class BuildCancelledError extends FormCadError {
   }
 }
 
+/**
+ * A step that should change its target changed nothing, in a strict build (`strict: true` in the
+ * recipe, `RunRecipeOptions.strict`, `formcad build --strict`). Without strict mode the same
+ * finding is a warning with the same code (`RecipeWarning.code`). `hint` names the likely causes.
+ */
+export class StepNoEffectError extends FormCadError {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
+    super(message, { ...opts, code: "STEP_NO_EFFECT" });
+  }
+}
+
 /** Starts the last line of a kernel error that says what to do about it (src/core.rs). */
 const REMEDY_MARK = "\n[REMEDY] ";
 
@@ -275,6 +287,7 @@ export function attachStepContext(err: unknown, stepId: string, op: string, labe
   if (base instanceof IoError) return new IoError(msg, opts);
   if (base instanceof WasmTrapError) return new WasmTrapError(msg, opts);
   if (base instanceof GeometryError) return new GeometryError(msg, opts);
+  if (base instanceof StepNoEffectError) return new StepNoEffectError(msg, opts);
   return new FormCadError(msg, { ...opts, code: base.code });
 }
 
@@ -314,6 +327,8 @@ export function deserializeError(payload: SerializedFormCadError | string): Form
       return new BuildTimeoutError(payload.message, opts);
     case "CANCELLED":
       return new BuildCancelledError(payload.message, opts);
+    case "STEP_NO_EFFECT":
+      return new StepNoEffectError(payload.message, opts);
     case "GEOMETRY_ERROR":
     default:
       return new GeometryError(payload.message, opts);

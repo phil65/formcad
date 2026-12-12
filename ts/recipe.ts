@@ -3,6 +3,7 @@ import {
   attachStepContext,
   BuildCancelledError,
   GeometryError,
+  StepNoEffectError,
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
@@ -41,7 +42,7 @@ import { alignOffset, importStep, Solid, stackAlignOptions } from "./solid.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
-import type { BuildContext, GroupContext, Kernel } from "./ops/define.js";
+import { type BuildContext, changedNothing, type GroupContext, type Kernel, NO_EFFECT_DEFAULT, type NoEffectText } from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
 import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
@@ -133,9 +134,46 @@ function cutterOnlySteps(steps: readonly RecipeStep[], outputs: readonly string[
   return cutters;
 }
 
-/** Warnings for a built step whose result is most likely not what the recipe means. */
+/**
+ * What the build says of `step` when it changes nothing, or undefined for a step that may: an op
+ * that changes its first input (`OP_CATALOG` `delta`: the booleans and features) is expected to;
+ * moves, patterns, `style` and the steps that make a body are not.
+ */
+function noEffectText(step: RecipeStep): NoEffectText | undefined {
+  if (!OP_CATALOG[step.op]?.delta) return undefined;
+  const own = opDef(step.op)?.noEffect as NoEffectText | ((s: RecipeStep) => NoEffectText | undefined) | undefined;
+  if (typeof own === "function") return own(step);
+  return own ?? NO_EFFECT_DEFAULT;
+}
+
+/**
+ * Which of the step's warnings say it changed nothing (a repeated step's start `pass 2 of 3: `),
+ * with the hint: the first is the step trace's `noEffect`.
+ */
+function noEffectsIn(step: RecipeStep, messages: readonly string[]): StepNoEffect[] {
+  const text = noEffectText(step);
+  if (!text) return [];
+  return messages
+    .filter((m) => m === text.says || m.endsWith(`: ${text.says}`))
+    .map((message) => ({ message, hint: text.hint }));
+}
+
+/**
+ * Warnings for a built step whose result is most likely not what the recipe means: the op's own
+ * checks, and first, for a step expected to change its first input, whether it changed nothing.
+ */
 function checkStepResult(step: RecipeStep, result: Solid, get: (id: string) => Solid): string[] {
-  return opDef(step.op)?.check?.(step, result, get) ?? [];
+  const own = opDef(step.op)?.check?.(step, result, get) ?? [];
+  const text = noEffectText(step);
+  const first = text ? stepDependencies(step)[0] : undefined;
+  if (!text || first === undefined) return own;
+  let input: Solid;
+  try {
+    input = get(first);
+  } catch {
+    return own; // a group of several bodies: the op itself says what is wrong
+  }
+  return changedNothing(input, result) ? [text.says, ...own] : own;
 }
 
 const SIZE_TOL = 0.05;
@@ -250,6 +288,11 @@ export interface CadRecipe {
   outputs?: string[];
   /** Relations between parts, checked after every build: a miss is a warning (`kind: "check"`). */
   checks?: RecipeCheck[];
+  /**
+   * A step that should change its target but changed nothing (`STEP_NO_EFFECT`) fails the build
+   * instead of warning (`StepNoEffectError`). Default false (`RunRecipeOptions.strict` overrides).
+   */
+  strict?: boolean;
 }
 
 /**
@@ -456,6 +499,25 @@ export interface RecipeWarning {
    * the check's place, `checks[0]`; `op` is `"check"`).
    */
   kind: "expect" | "check" | "step" | "params";
+  /**
+   * What the warning is, for a program to act on: `STEP_NO_EFFECT`, a step that should change
+   * its target (a boolean or a feature: `OP_CATALOG` `delta`) left it unchanged. Absent for the
+   * other warnings.
+   */
+  code?: RecipeWarningCode;
+  /** What to check, for a warning with a `code`. */
+  hint?: string;
+}
+
+/** The `code` of a `RecipeWarning` (`STEP_NO_EFFECT`: a step changed nothing). */
+export type RecipeWarningCode = "STEP_NO_EFFECT";
+
+/** A step that should change its target but changed nothing (`StepTraceEntry.noEffect`). */
+export interface StepNoEffect {
+  /** What the step did not do: `removed nothing: the tool does not overlap the body`. */
+  message: string;
+  /** Its likely causes and what to check. */
+  hint: string;
 }
 
 /** What one step made (`runRecipe(recipe, { trace: true })`): one entry per step, in step order. */
@@ -486,6 +548,11 @@ export interface StepTraceEntry {
   solidCount: number;
   /** The step's warnings (also in `RecipeResult.warnings`). */
   warnings: string[];
+  /**
+   * Set when the step should change its target (a boolean or a feature) but changed nothing: the
+   * `STEP_NO_EFFECT` warning's message and hint (the message is in `warnings` too).
+   */
+  noEffect?: StepNoEffect;
   /**
    * For a `hole` step: where each hole went in, in world coordinates, and its diameter. The
    * volume says a hole was drilled, not where: this shows a hole on the wrong side of a face or
@@ -947,7 +1014,14 @@ function asmFromTree(
 function useWarning(step: UseStep, w: RecipeWarning): RecipeWarning {
   return w.kind === "params"
     ? { stepId: step.id, op: "use", kind: "params", message: `component "${step.component}" (step "${step.id}"): ${w.message}` }
-    : { stepId: step.id, op: "use", kind: w.kind, message: `Step "${w.stepId}" (${w.op}): ${w.message}` };
+    : {
+        stepId: step.id,
+        op: "use",
+        kind: w.kind,
+        message: `Step "${w.stepId}" (${w.op}): ${w.message}`,
+        ...(w.code ? { code: w.code } : {}),
+        ...(w.hint ? { hint: w.hint } : {}),
+      };
 }
 
 /** A component's anchors at its resolved params, in its own frame (where its bodies sit after `use`). */
@@ -989,6 +1063,11 @@ export interface RunRecipeOptions {
    * costs a little; a cached body keeps its measurement, so a warm rebuild measures only what changed.
    */
   trace?: boolean;
+  /**
+   * A step that should change its target but changed nothing (`STEP_NO_EFFECT`) throws
+   * `StepNoEffectError` instead of warning. Default: the recipe's `strict` (false).
+   */
+  strict?: boolean;
 }
 
 /** Options of `runRecipeAsync()`. */
@@ -1016,6 +1095,7 @@ export function runRecipe(
     ("cache" in o && typeof o.cache !== "number") ||
     ("validate" in o && typeof o.validate === "boolean") ||
     ("trace" in o && typeof o.trace === "boolean") ||
+    ("strict" in o && typeof o.strict === "boolean") ||
     ("assets" in o && typeof o.assets !== "number");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
@@ -1039,14 +1119,14 @@ export async function runRecipeAsync(
   recipe: CadRecipe,
   options: RunRecipeAsyncOptions = {},
 ): Promise<RecipeResult> {
-  const { signal, paramOverrides, cache, validate, assets, trace } = options;
+  const { signal, paramOverrides, cache, validate, assets, trace, strict } = options;
   const cancelled = (stepId?: string) =>
     new BuildCancelledError(
       stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
       { op: "runRecipe", stepId, cause: signal?.reason },
     );
   if (signal?.aborted) throw cancelled();
-  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace });
+  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace, strict });
   let next = run.next(); // validates, stops before the first step
   while (!next.done) {
     await yieldToEventLoop();
@@ -1090,7 +1170,8 @@ export function yieldToEventLoop(): Promise<void> {
 /**
  * A build's warnings for its summary: the recipe's own `expect` misses first, in a section of
  * their own (the plan's numbers don't hold: the most telling), then the `checks` between parts
- * that don't hold, then the other warnings.
+ * that don't hold, then the steps that changed nothing (`STEP_NO_EFFECT`, each with its hint),
+ * then the other warnings.
  */
 export function formatWarnings(warnings: readonly RecipeWarning[]): string {
   const line = (w: RecipeWarning) =>
@@ -1098,13 +1179,17 @@ export function formatWarnings(warnings: readonly RecipeWarning[]): string {
       ? `  - params: ${w.message}`
       : w.kind === "check"
         ? `  - check ${w.message}`
-        : `  - step "${w.stepId}" (${w.op}): ${w.message}`;
+        : `  - step "${w.stepId}" (${w.op}): ${w.message}${w.code ? ` [${w.code}]` : ""}${w.hint ? `\n    hint: ${w.hint}` : ""}`;
   const misses = warnings.filter((w) => w.kind === "expect");
   const checks = warnings.filter((w) => w.kind === "check");
-  const others = warnings.filter((w) => w.kind !== "expect" && w.kind !== "check");
+  const noEffect = warnings.filter((w) => w.code === "STEP_NO_EFFECT");
+  const others = warnings.filter((w) => w.kind !== "expect" && w.kind !== "check" && w.code !== "STEP_NO_EFFECT");
   return [
     misses.length ? `Expectations not met (the recipe's own numbers):\n${misses.map(line).join("\n")}` : "",
     checks.length ? `Checks not met (the recipe's checks):\n${checks.map(line).join("\n")}` : "",
+    noEffect.length
+      ? `Steps that changed nothing (STEP_NO_EFFECT: built, but the step left its target as it was; \`strict: true\` makes this an error):\n${noEffect.map(line).join("\n")}`
+      : "",
     others.length ? `Warnings (built, but most likely not what the recipe means):\n${others.map(line).join("\n")}` : "",
   ]
     .filter(Boolean)
@@ -1202,6 +1287,8 @@ function* evaluateRecipe(
   const partCache = cache ? PART_CACHES.get(cache._base ?? cache) : undefined;
 
   const params = resolveParams(recipe.params ?? {}, paramOverrides);
+  /** A step that changes nothing is an error, not a warning. */
+  const strict = opts.strict ?? recipe.strict === true;
   const cutterOnly = cutterOnlySteps(
     recipe.steps,
     recipe.outputs && recipe.outputs.length > 0 ? recipe.outputs : [recipe.steps[recipe.steps.length - 1].id],
@@ -1250,9 +1337,30 @@ function* evaluateRecipe(
     // Not cached this way: the same union may be a part in another recipe
     const quiet = opDef(step.op)?.quietAsCutter;
     if (quiet && cutterOnly.has(step.id)) stepWarnings = stepWarnings.filter((m) => !quiet.some((q) => m.startsWith(q)));
+    // A step that changed nothing: the warning with its code and hint (the hint is the op's,
+    // so a cached body's warnings get it too)
+    const noEffects = noEffectsIn(step, stepWarnings);
+    const noEffect = noEffects[0];
     // Checked on every build, not cached: changing `expect` does not rebuild the body
     for (const message of stepWarnings) {
-      warnings.push({ stepId: step.id, op: step.op, message, kind: "step" });
+      const found = noEffects.find((f) => f.message === message);
+      warnings.push({
+        stepId: step.id,
+        op: step.op,
+        message,
+        kind: "step",
+        ...(found ? { code: "STEP_NO_EFFECT" as const, hint: found.hint } : {}),
+      });
+    }
+    if (strict) {
+      const found = noEffect ?? inner.find((w) => w.code === "STEP_NO_EFFECT");
+      if (found) {
+        throw new StepNoEffectError(`${found.message} (strict: a step that changes nothing is an error)`, {
+          op: step.op,
+          stepId: step.id,
+          hint: found.hint,
+        });
+      }
     }
     if (step.expect) {
       const misses = checkExpect(step.expect, measure(), params);
@@ -1275,6 +1383,7 @@ function* evaluateRecipe(
         bounds: m.bounds,
         solidCount: m.solidCount,
         warnings: [...inner.map((w) => w.message), ...stepWarnings],
+        ...(noEffect ? { noEffect } : {}),
         ...(stepHoles ? { holes: stepHoles } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
         ...(stepCount !== undefined ? { repeat: stepCount } : {}),

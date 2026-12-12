@@ -7,7 +7,7 @@
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
 import type { Vec3 } from "../types.js";
-import { defineOp, removedNothing, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
+import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { faceFrame, onFrame } from "./select.js";
 import { type FaceSelectorSpec, type NumExpr, type RecipeLoopSpec, resolveLoop, round2, type WithStepCommon } from "./values.js";
 import { pocketProbePoint, throughWallsWarning, wallsAlong } from "./walls.js";
@@ -89,6 +89,11 @@ export const boss = defineOp<BossStep>({
     }
     return [];
   },
+  noEffect: {
+    says: "added nothing: the boss lies inside the body",
+    hint:
+      "The extruded profile adds no material: check `face` (it grows out along the face's normal), the profile's `center` and size (u, v are world coordinates projected onto the face) and `height`.",
+  },
 });
 
 export const pocket = defineOp<PocketStep>({
@@ -159,10 +164,9 @@ export const pocket = defineOp<PocketStep>({
       tool.dispose();
     }
   },
-  check(step, result, get) {
-    if (removedNothing(get(step.target), result)) {
-      return ["removed nothing: the profile lies outside the face (u, v are world coordinates projected onto the face)"];
-    }
-    return [];
+  noEffect: {
+    says: "removed nothing: the profile lies outside the face",
+    hint:
+      "The pocket's profile reaches no material: u, v are world coordinates projected onto the face (not measured from its corner). Check `face`, the profile's `center` and size, and `depth`.",
   },
 });

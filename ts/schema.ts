@@ -118,6 +118,12 @@ export const CAD_RECIPE_SCHEMA = {
       description:
         "Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
     },
+    strict: {
+      type: "boolean",
+      default: false,
+      description:
+        "Fail the build at a step that should change its target but changes nothing (a boolean or feature whose result is its input unchanged: a cut that misses, a hole beside the body), with error `STEP_NO_EFFECT`. Default false: such a step is a warning with that code and a hint, since a recipe may mean a step to do nothing at some param values.",
+    },
   },
   definitions: {
     check: {

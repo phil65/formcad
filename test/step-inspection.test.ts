@@ -84,7 +84,7 @@ describe("step trace", () => {
     };
     using res = runRecipe(missed, { trace: true });
     expect(res.stepTrace![2].warnings[0]).toMatch(/removed nothing/);
-    expect(formatStepTrace(res.stepTrace!)).toContain("#2 cut (subtract): 10 x 10 x 10 at [0, 0, 0], 1000 mm³ (±0) [1 warning]");
+    expect(formatStepTrace(res.stepTrace!)).toContain("#2 cut (subtract): 10 x 10 x 10 at [0, 0, 0], 1000 mm³ (±0) NO EFFECT [1 warning]");
   });
 
   test("cache hits are marked and keep their measurement", () => {

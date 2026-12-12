@@ -1,0 +1,364 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { PRESETS } from "../examples/playground/presets.js";
+import { CAD_MODELING_EXAMPLE } from "../ts/agent-guide.js";
+import {
+  type CadRecipe,
+  formatStepTrace,
+  init,
+  liveSolidCount,
+  RecipeCache,
+  type RecipeStep,
+  runRecipe,
+  StepNoEffectError,
+} from "../ts/index.js";
+import { createMcpHandler } from "../ts/mcp.js";
+import { OP_CATALOG } from "../ts/ops.js";
+import { recipeTimeline } from "../ts/timeline.js";
+
+setDefaultTimeout(60_000);
+
+beforeAll(async () => {
+  await init();
+});
+
+/** A 100 x 60 x 20 block, the target of every case. */
+const BLOCK: RecipeStep = { op: "box", id: "block", size: [100, 60, 20] };
+
+/** The `STEP_NO_EFFECT` warnings of a build of `steps` (on the block). */
+function noEffects(steps: RecipeStep[], extra: Partial<CadRecipe> = {}) {
+  using res = runRecipe({ steps: [BLOCK, ...steps], ...extra }, { trace: true });
+  return res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
+}
+
+describe("STEP_NO_EFFECT: a step expected to change its target that changed nothing", () => {
+  test("subtract whose tool misses: removed nothing, with a hint", () => {
+    const found = noEffects([
+      { op: "cylinder", id: "pin", radius: 3, height: 30, origin: [200, 0, -5] },
+      { op: "subtract", id: "cut", target: "block", tool: "pin" },
+    ]);
+    expect(found).toEqual([
+      {
+        stepId: "cut",
+        op: "subtract",
+        kind: "step",
+        code: "STEP_NO_EFFECT",
+        message: "removed nothing: the tool does not overlap the body",
+        hint: expect.stringContaining("position and size"),
+      },
+    ]);
+  });
+
+  test("subtract whose tool only touches a face: removed nothing", () => {
+    const found = noEffects([
+      { op: "box", id: "lid", size: [10, 10, 10], origin: [20, 20, 20] },
+      { op: "subtract", id: "cut", target: "block", tool: "lid" },
+    ]);
+    expect(found.map((w) => w.stepId)).toEqual(["cut"]);
+  });
+
+  test("union whose body lies inside the first: added nothing", () => {
+    const found = noEffects([
+      { op: "cylinder", id: "pin", radius: 3, height: 10, origin: [50, 30, 5] },
+      { op: "union", id: "joined", bodies: ["block", "pin"] },
+    ]);
+    expect(found.map((w) => [w.stepId, w.message])).toEqual([["joined", "added nothing: the other bodies lie inside the first"]]);
+  });
+
+  test("intersect whose b contains all of a: cut away nothing", () => {
+    const found = noEffects([
+      { op: "box", id: "clip", size: [300, 300, 300], center: true },
+      { op: "intersect", id: "trimmed", a: "block", b: "clip" },
+    ]);
+    expect(found.map((w) => w.stepId)).toEqual(["trimmed"]);
+    expect(found[0].message).toStartWith("cut away nothing");
+  });
+
+  test("hole beside the body, and on a face at [u, v] off the face: drilled nothing", () => {
+    const world = noEffects([{ op: "hole", id: "drilled", target: "block", at: [300, 0, 30], diameter: 3 }]);
+    expect(world.map((w) => w.message)).toEqual(["drilled nothing: the holes miss the body"]);
+    expect(world[0].hint).toContain("`direction`");
+    const onFace = noEffects([{ op: "hole", id: "drilled", target: "block", face: "top", at: [300, 0], diameter: 3, depth: 5 }]);
+    expect(onFace.map((w) => w.stepId)).toEqual(["drilled"]);
+  });
+
+  test("pocket whose profile lies outside the face: removed nothing", () => {
+    const found = noEffects([
+      { op: "pocket", id: "recess", target: "block", face: "top", outer: { kind: "circle", radius: 3, center: [300, 0] }, depth: 2 },
+    ]);
+    expect(found.map((w) => w.message)).toEqual(["removed nothing: the profile lies outside the face"]);
+  });
+
+  test("repeated passes: each pass that changed nothing, named", () => {
+    using res = runRecipe(
+      {
+        steps: [
+          BLOCK,
+          { op: "cylinder", id: "pin", radius: 3, height: 30, origin: [200, 0, -5] },
+          { op: "hole", id: "drilled", target: "block", at: [["300 + 10 * $i", 0, 30]], diameter: 3, repeat: 2 },
+        ],
+      },
+      { trace: true },
+    );
+    const found = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
+    expect(found.map((w) => w.message)).toEqual([
+      "pass 1 of 2: drilled nothing: the holes miss the body",
+      "pass 2 of 2: drilled nothing: the holes miss the body",
+    ]);
+  });
+
+  test("a component's step that changed nothing reaches the use step with its code and hint", () => {
+    using res = runRecipe({
+      components: {
+        plate: {
+          steps: [
+            { op: "box", id: "p", size: [20, 20, 4] },
+            { op: "cylinder", id: "pin", radius: 1, height: 10, origin: [50, 0, -2] },
+            { op: "subtract", id: "cut", target: "p", tool: "pin" },
+          ],
+        },
+      },
+      steps: [{ op: "use", id: "a", component: "plate" }],
+    });
+    const found = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ stepId: "a", op: "use", hint: expect.stringContaining("position and size") });
+    expect(found[0].message).toStartWith('Step "cut" (subtract): removed nothing');
+  });
+});
+
+describe("what is not a step that changed nothing", () => {
+  test("ops that may leave the shape as it is: moves, patterns, style, scale, makes", () => {
+    const quiet = noEffects([
+      { op: "translate", id: "stay", target: "block", offset: [0, 0, 0] },
+      { op: "rotate", id: "full", target: "stay", axis: [0, 0, 1], angleDeg: 0 },
+      { op: "scale", id: "same", target: "full", factor: 1 },
+      { op: "patternLinear", id: "one", target: "same", count: 1, step: [10, 0, 0] },
+      { op: "style", id: "named", target: "one", name: "Block", color: "#888888" },
+    ]);
+    expect(quiet).toEqual([]);
+    // The catalog decides: exactly the ops that change their first input in place (`delta`)
+    const checked = Object.entries(OP_CATALOG).filter(([, i]) => i.delta).map(([op]) => op);
+    expect(checked).toEqual(["union", "subtract", "intersect", "fillet", "chamfer", "hole", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"]);
+  });
+
+  test("a union of one body (the others switched off by when) is the body on purpose", () => {
+    const quiet = noEffects(
+      [
+        { op: "cylinder", id: "pin", radius: 3, height: 30, origin: [50, 30, 10], when: "withPin" },
+        { op: "union", id: "joined", bodies: ["block", "pin"] },
+      ],
+      { params: { withPin: 0 } },
+    );
+    expect(quiet).toEqual([]);
+  });
+
+  test("tolerance: a 0.1 mm³ hole in a 120 cm³ block is a change (the old 1e-6-of-volume check missed it)", () => {
+    const quiet = noEffects([
+      { op: "cylinder", id: "pin", radius: 0.25, height: 1, origin: [50, 30, 19.5] },
+      { op: "subtract", id: "cut", target: "block", tool: "pin" },
+    ]);
+    expect(quiet).toEqual([]);
+    using res = runRecipe({ steps: [BLOCK, { op: "cylinder", id: "pin", radius: 0.25, height: 1, origin: [50, 30, 19.5] }, { op: "subtract", id: "cut", target: "block", tool: "pin" }] }, { trace: true });
+    expect(res.warnings).toEqual([]);
+    expect(res.stepTrace?.[2].volumeDelta).toBeCloseTo(-0.0982, 3);
+  });
+
+  test("tolerance: a 0.001 mm chamfer barely changes the volume, but the area and the faces do", () => {
+    using res = runRecipe({ steps: [BLOCK, { op: "chamfer", id: "eased", target: "block", edges: "top", distance: 0.001 }] }, { trace: true });
+    expect(Math.abs(res.stepTrace?.[1].volumeDelta ?? 1)).toBeLessThan(1e-3);
+    expect(res.warnings.filter((w) => w.code === "STEP_NO_EFFECT")).toEqual([]);
+  });
+
+  test("every playground preset and example recipe builds without one", () => {
+    const examples: [string, CadRecipe][] = [
+      ...PRESETS.map((p): [string, CadRecipe] => [`preset ${p.id}`, p.recipe]),
+      ["agent guide example", CAD_MODELING_EXAMPLE as unknown as CadRecipe],
+    ];
+    const found: string[] = [];
+    for (const [name, recipe] of examples) {
+      using res = runRecipe(recipe);
+      for (const w of res.warnings) if (w.code === "STEP_NO_EFFECT") found.push(`${name}: ${w.stepId}`);
+    }
+    expect(found).toEqual([]);
+  });
+});
+
+/** A plate with a hole that misses: x 80 lies beyond the 60 mm plate. */
+const MISSED: CadRecipe = {
+  name: "missed-hole",
+  params: { w: 60, d: 40, t: 6, holeX: 80 },
+  steps: [
+    { op: "box", id: "plate", size: ["w", "d", "t"], center: [true, true, false] },
+    { op: "cylinder", id: "drill", radius: 2.5, height: "t + 2", origin: ["holeX", 0, -1] },
+    { op: "subtract", id: "drilled", target: "plate", tool: "drill" },
+    { op: "fillet", id: "rounded", target: "drilled", edges: "vertical", radius: 4 },
+  ],
+};
+
+describe("where the warning shows", () => {
+  test("the step trace entry, its line, and the timeline row carry it", () => {
+    using res = runRecipe(MISSED, { trace: true });
+    const entry = res.stepTrace?.find((t) => t.id === "drilled");
+    expect(entry?.noEffect).toEqual({ message: "removed nothing: the tool does not overlap the body", hint: expect.any(String) });
+    expect(res.stepTrace?.filter((t) => t.noEffect).map((t) => t.id)).toEqual(["drilled"]);
+    expect(formatStepTrace(res.stepTrace ?? [])).toMatch(/#2 drilled \(subtract\): .*\(±0\) NO EFFECT \[1 warning\]/);
+    const row = recipeTimeline(MISSED, { stepTrace: res.stepTrace }).steps.find((s) => s.id === "drilled");
+    expect(row?.build?.noEffect?.hint).toContain("position and size");
+  });
+
+  test("the summary lists it in its own section with the hint", () => {
+    using res = runRecipe(MISSED);
+    expect(res.summary).toContain("Steps that changed nothing (STEP_NO_EFFECT");
+    expect(res.summary).toContain('step "drilled" (subtract): removed nothing: the tool does not overlap the body [STEP_NO_EFFECT]\n    hint: Check');
+  });
+
+  test("a cache hit reports it again", () => {
+    const cache = new RecipeCache();
+    try {
+      runRecipe(MISSED, { cache }).dispose();
+      using again = runRecipe(MISSED, { cache, trace: true });
+      expect(again.cacheStats.misses).toBe(0);
+      expect(again.warnings.filter((w) => w.code === "STEP_NO_EFFECT").map((w) => w.stepId)).toEqual(["drilled"]);
+      expect(again.stepTrace?.[2].noEffect).toBeDefined();
+    } finally {
+      cache.dispose();
+    }
+  });
+
+  test("MCP build_recipe: at the top of the text, and as data", async () => {
+    const mcp = createMcpHandler();
+    try {
+      const res = await mcp.callTool("build_recipe", { recipe: MISSED, paramCheck: false });
+      expect(res.isError).toBeUndefined();
+      const text = res.content[0].type === "text" ? res.content[0].text : "";
+      expect(text).toStartWith("Steps that changed nothing (STEP_NO_EFFECT");
+      expect(res.problems).toBeUndefined(); // a warning, not a failure
+      const warnings = res.structuredContent?.warnings as { code?: string; stepId: string; hint?: string }[];
+      expect(warnings.map((w) => [w.code, w.stepId])).toEqual([["STEP_NO_EFFECT", "drilled"]]);
+      const inspected = await mcp.callTool("inspect_model", { modelId: "missed-hole", faces: true, limit: 2 });
+      expect(inspected.content[0].type === "text" && inspected.content[0].text).toStartWith("Steps that changed nothing");
+    } finally {
+      mcp.dispose();
+    }
+  });
+});
+
+describe("strict mode", () => {
+  test("recipe strict: true throws StepNoEffectError at the step, with code and hint", () => {
+    const before = liveSolidCount();
+    let err: unknown;
+    try {
+      runRecipe({ ...MISSED, strict: true });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(StepNoEffectError);
+    const e = err as StepNoEffectError;
+    expect(e.code).toBe("STEP_NO_EFFECT");
+    expect(e.stepId).toBe("drilled");
+    expect(e.message).toStartWith('Step "drilled" (subtract): removed nothing');
+    expect(e.hint).toContain("position and size");
+    expect(e.toJSON()).toMatchObject({ code: "STEP_NO_EFFECT", stepId: "drilled" });
+    expect(liveSolidCount()).toBe(before);
+  });
+
+  test("the option overrides the recipe, both ways; a cache hit throws too", () => {
+    expect(() => runRecipe(MISSED, { strict: true })).toThrow(StepNoEffectError);
+    runRecipe({ ...MISSED, strict: true }, { strict: false }).dispose();
+    const cache = new RecipeCache();
+    try {
+      runRecipe(MISSED, { cache }).dispose();
+      expect(() => runRecipe(MISSED, { cache, strict: true })).toThrow(StepNoEffectError);
+    } finally {
+      cache.dispose();
+    }
+  });
+
+  test("a recipe without such a step builds as before in strict mode", () => {
+    runRecipe({ ...MISSED, params: { ...MISSED.params, holeX: 10 }, steps: MISSED.steps.slice(0, 3), strict: true }).dispose();
+  });
+
+  test("a component's step that changed nothing fails the use step", () => {
+    expect(() =>
+      runRecipe({
+        strict: true,
+        components: {
+          plate: {
+            steps: [
+              { op: "box", id: "p", size: [20, 20, 4] },
+              { op: "cylinder", id: "pin", radius: 1, height: 10, origin: [50, 0, -2] },
+              { op: "subtract", id: "cut", target: "p", tool: "pin" },
+            ],
+          },
+        },
+        steps: [{ op: "use", id: "a", component: "plate" }],
+      }),
+    ).toThrow(/Step "a" \(use plate\): Step "cut" \(subtract\): removed nothing/);
+  });
+
+  test("MCP build_recipe strict: an error with the code, as text and data", async () => {
+    const mcp = createMcpHandler();
+    try {
+      const res = await mcp.callTool("build_recipe", { recipe: MISSED, strict: true });
+      expect(res.isError).toBe(true);
+      const text = res.content[0].type === "text" ? res.content[0].text : "";
+      expect(text).toStartWith('[STEP_NO_EFFECT] Step "drilled" (subtract): removed nothing');
+      expect(text).toContain("hint: Check the tool's position");
+      expect(res.structuredContent?.error).toMatchObject({ code: "STEP_NO_EFFECT", stepId: "drilled" });
+    } finally {
+      mcp.dispose();
+    }
+  });
+});
+
+describe("CLI", () => {
+  let dir: string;
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-noeffect-"));
+    await fs.writeFile(path.join(dir, "missed.json"), JSON.stringify(MISSED));
+  });
+  afterAll(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const cli = (...args: string[]) => {
+    const proc = Bun.spawnSync([process.execPath, path.resolve("ts/cli.ts"), ...args], { cwd: dir });
+    return { code: proc.exitCode, out: proc.stdout.toString("utf8"), err: proc.stderr.toString("utf8") };
+  };
+
+  test("build warns at the top and exits 0; --strict fails with the code and hint", () => {
+    const warned = cli("build", "missed.json", "--no-param-check");
+    expect(warned.code).toBe(0);
+    expect(warned.out).toStartWith("Steps that changed nothing (STEP_NO_EFFECT");
+    expect(warned.out).toContain("(±0) NO EFFECT");
+    const strict = cli("build", "missed.json", "--strict");
+    expect(strict.code).toBe(1);
+    expect(strict.err).toContain('[STEP_NO_EFFECT] Step "drilled" (subtract): removed nothing');
+    expect(strict.err).toContain("hint: ");
+  });
+
+  test("build --json: the warnings as data; --strict --json: the error as data", () => {
+    const r = cli("build", "missed.json", "--no-param-check", "--json");
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.out) as { ok: boolean; results: { tool: string; data: { warnings: { code?: string; stepId: string; hint?: string }[] } }[] };
+    expect(out.ok).toBe(true);
+    expect(out.results[0].tool).toBe("build_recipe");
+    expect(out.results[0].data.warnings).toEqual([expect.objectContaining({ code: "STEP_NO_EFFECT", stepId: "drilled", hint: expect.any(String) })]);
+    const failed = cli("build", "missed.json", "--strict", "--json");
+    expect(failed.code).toBe(1);
+    expect(JSON.parse(failed.out)).toMatchObject({ ok: false, tool: "build_recipe", error: { code: "STEP_NO_EFFECT", stepId: "drilled" } });
+  });
+
+  test("inspect shows it above the faces, and as data with --json", () => {
+    const r = cli("inspect", "missed.json", "--faces", "--limit", "2");
+    expect(r.code).toBe(0);
+    expect(r.out).toStartWith("Steps that changed nothing (STEP_NO_EFFECT");
+    const j = JSON.parse(cli("inspect", "missed.json", "--faces", "--limit", "2", "--json").out) as {
+      results: { tool: string; data?: { warnings?: { code?: string }[] } }[];
+    };
+    expect(j.results.map((c) => c.tool)).toEqual(["build_recipe", "inspect_model"]);
+    expect(j.results[1].data?.warnings?.[0].code).toBe("STEP_NO_EFFECT");
+  });
+});

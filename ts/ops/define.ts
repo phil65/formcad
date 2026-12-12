@@ -212,7 +212,28 @@ export interface OpDef<S extends AnyStep = AnyStep> {
   buildGroup?(step: S, ctx: GroupContext): AsmGroup | undefined;
   /** Warnings for a built body that is most likely not what the recipe means. */
   check?(step: S, result: Solid, get: (id: string) => Solid): string[];
+  /**
+   * For an op that changes its first input (`delta`): what the build says when the step changed
+   * nothing (`STEP_NO_EFFECT`). Default: `NO_EFFECT_DEFAULT`. A function returns undefined for a
+   * step that may change nothing (a `union` of one body: `when` switched the others off).
+   */
+  noEffect?: NoEffectText | ((step: S) => NoEffectText | undefined);
 }
+
+/** What the build says of a step that changed nothing (`OpDef.noEffect`, `STEP_NO_EFFECT`). */
+export interface NoEffectText {
+  /** The warning's message: what the step did not do (`removed nothing: the tool does not overlap the body`). */
+  says: string;
+  /** Its likely causes and what to check, for the warning's `hint`. */
+  hint: string;
+}
+
+/** The no-effect text of a feature without its own. */
+export const NO_EFFECT_DEFAULT: NoEffectText = {
+  says: "changed nothing: the result has the volume, surface area, faces and edges of its target",
+  hint:
+    "Check that its selector picks the edges or faces meant (`inspect_model` lists them, each with a selector to copy) and that its sizes are not about 0.",
+};
 
 /** Defines an op; the step type `S` checks the hooks. */
 export function defineOp<S extends AnyStep>(def: OpDef<S>): OpDef<S> {
@@ -239,11 +260,33 @@ export function firstCause(ids: readonly string[], absent: ReadonlyMap<string, s
   return absent.get(ids.find((id) => absent.has(id)) as string) as string;
 }
 
-/** A volume change below this fraction counts as none (a cut that removed nothing). */
-export const VOLUME_EPS = 1e-6;
+/**
+ * The tolerances of `changedNothing`, as fractions of the input's size `D` (its bounding box
+ * diagonal, at least 1 mm): a volume change up to `volume * D³`, an area change up to
+ * `area * D²` and a bounds change up to `length * D` count as none. The kernel's volumes and
+ * areas are exact (a boolean that misses gives the same numbers to the last bit), so these only
+ * absorb float noise: a 0.5 mm hole 1 mm deep in a 100 mm block (0.2 mm³) is a change.
+ */
+export const NO_EFFECT_TOL = { volume: 1e-9, area: 1e-7, length: 1e-6 } as const;
 
-/** Whether a body step removed nothing: its volume is the target's. */
-export function removedNothing(before: Solid, result: Solid): boolean {
-  const v = before.measure().volume;
-  return Math.abs(v - result.measure().volume) <= VOLUME_EPS * Math.max(1, v);
+/**
+ * Whether a step's result is its input unchanged: the same volume, surface area and bounds
+ * (within `NO_EFFECT_TOL` of the input's size) and the same number of faces and edges. The area
+ * and the topology see what the volume alone misses: a 0.01 mm chamfer changes the volume by
+ * 1e-4 mm³, but adds faces and changes the area.
+ */
+export function changedNothing(before: Solid, result: Solid): boolean {
+  const a = before.measure();
+  const b = result.measure();
+  const d = Math.max(1, Math.hypot(...a.bounds.size));
+  const near = (x: number, y: number, tol: number) => Math.abs(x - y) <= tol;
+  return (
+    a.solidCount === b.solidCount &&
+    a.counts.faces === b.counts.faces &&
+    a.counts.edges === b.counts.edges &&
+    near(a.volume, b.volume, NO_EFFECT_TOL.volume * d ** 3) &&
+    near(a.area, b.area, NO_EFFECT_TOL.area * d ** 2) &&
+    a.bounds.min.every((v, i) => near(v, b.bounds.min[i], NO_EFFECT_TOL.length * d)) &&
+    a.bounds.max.every((v, i) => near(v, b.bounds.max[i], NO_EFFECT_TOL.length * d))
+  );
 }

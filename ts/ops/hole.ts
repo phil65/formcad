@@ -10,7 +10,7 @@ import { evalNumber } from "../expr.js";
 import { type HoleFit, METRIC_HOLES, type MetricSize } from "../holes.js";
 import type { RecipeValidationIssue } from "../schema.js";
 import type { Vec3 } from "../types.js";
-import { defineOp, removedNothing, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
+import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { faceFrame, onFrame } from "./select.js";
 import {
   evalVec2,
@@ -247,14 +247,15 @@ export const hole = defineOp<HoleStep>({
           if (walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
         }
       }
-      // One volume check for the whole step (per hole it would cost a measure each)
-      if (removedNothing(target, acc)) {
-        warn("the holes drilled nothing: they miss the body, or `direction` points away from it (default [0, 0, -1], straight down)");
-      }
       return acc;
     } catch (err) {
       acc.dispose();
       throw err;
     }
+  },
+  noEffect: {
+    says: "drilled nothing: the holes miss the body",
+    hint:
+      "Check `at` (with `face`: [u, v] on the face, world coordinates projected onto it; without: world [x, y, z]), `direction` (default [0, 0, -1], straight down: it may point away from the body) and `depth`. The step trace lists where each hole went in.",
   },
 });

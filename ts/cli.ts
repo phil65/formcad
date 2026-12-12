@@ -22,10 +22,13 @@ Usage:
       --no-trace                     leave out the step trace
       --no-param-check               leave out the param check (default: every range end, no time limit)
       --param-check k=v              check these values instead (repeatable)
+      --strict                       a step that changes nothing (STEP_NO_EFFECT) fails the build
+      --json                         print the results as JSON (warnings with code and hint, trace)
   formcad inspect <recipe.json> [-p k=v]... [query]                         build_recipe, then inspect_model
       default: faces and edges, each with a selector to copy into a step
       --body <output|step id>  --faces  --edges  --near x,y,z  --kind <kind>  --facing <+z|top|x,y,z>
       --at-z <z>  --radius <r>  --limit <n>  --thickness [x,y,z]  --printability  --material <name>
+      --strict  --json (as for build)
   formcad inspect <model.step> [--printability] [--material <name>] [--no-topology] [-o <preview.png>]
                                                                             inspect_step
   formcad diff <before> <after> [-o <diff.png>]                             diff_models
@@ -49,7 +52,14 @@ Exit status 1 when a tool fails (an invalid recipe, a step that fails, a file it
 write), and when a build or a check reports a problem: a geometry problem (\`Geometry:\` lists it),
 a step's \`expect\` or a recipe \`checks\` entry that doesn't hold, issues of the param check. That is
 build, compare (in any variant), inspect of a STEP file and call (build_recipe, compare_variants,
-export_model, inspect_step); inspect of a recipe fails only when the build does. Otherwise 0.`;
+export_model, inspect_step); inspect of a recipe fails only when the build does. Otherwise 0.
+A step that changes nothing (STEP_NO_EFFECT: a cut that misses) is a warning; with --strict, or
+\`"strict": true\` in the recipe, the build fails at it.
+
+With --json, build and inspect print one JSON object instead of text: \`ok\`, \`problems\`, and
+\`results\`, one entry per tool call (\`tool\`, \`data\`: its findings, such as \`warnings\` with
+\`code\` and \`hint\`; \`text\`: what it would print). A failure prints \`ok: false\` and
+\`error\` (\`code\`, \`message\`, \`stepId\`, \`hint\`), exit status 1.`;
 
 /** Flags that take a value. */
 const VALUE_FLAGS = new Set([
@@ -79,9 +89,11 @@ const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o" };
 
 /** Each command's flags (`--thickness` takes an optional point). */
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check"],
+  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json"],
   inspect: [
     "-p",
+    "--strict",
+    "--json",
     "-o",
     "--view",
     "--layout",
@@ -251,24 +263,61 @@ const PROBLEM_TEXT: Record<McpProblem, string> = {
   paramCheck: "param check issues",
 };
 
+/** One tool call of a `--json` run. */
+interface JsonCall {
+  tool: string;
+  /** The tool's findings (`structuredContent`). */
+  data?: Record<string, unknown>;
+  /** What the tool would print. */
+  text?: string;
+  /** Files the command wrote from it. */
+  wrote?: string[];
+}
+
 /** Runs tools and prints what they say; remembers what makes the exit status 1. */
 class Session {
   readonly handler: Handler = createMcpHandler({ paramCheckBudgetMs: Infinity, modelHints: false });
   readonly problems = new Set<McpProblem>();
   private images: Uint8Array[] = [];
+  /** With `--json`: the calls so far, printed as one JSON object at the end. */
+  private readonly calls: JsonCall[] | undefined;
+
+  constructor(json = false) {
+    this.calls = json ? [] : undefined;
+  }
+
+  /** Prints a line of text, or (with `--json`) notes a written file on the last call. */
+  note(line: string, wrote?: string): void {
+    if (!this.calls) {
+      console.log(line);
+      return;
+    }
+    const last = this.calls.at(-1);
+    if (last && wrote !== undefined) last.wrote = [...(last.wrote ?? []), wrote];
+  }
 
   /**
    * Calls a tool and prints its text (an error to stderr, and the process exits 1). Its images
-   * are kept for `writeImages`.
+   * are kept for `writeImages`. With `--json` nothing is printed until `finish`.
    */
   async call(name: string, args: Record<string, unknown>, opts: { print?: boolean } = {}): Promise<McpToolResult> {
     const result = await this.handler.callTool(name, args);
     const texts = result.content.flatMap((b) => (b.type === "text" ? [b.text] : []));
-    if (result.isError) {
+    if (this.calls) {
+      if (result.isError) {
+        console.log(JSON.stringify({ ok: false, tool: name, error: result.structuredContent?.error ?? { message: texts.join("\n") }, results: this.calls }, null, 2));
+        process.exit(1);
+      }
+      this.calls.push({
+        tool: name,
+        ...(result.structuredContent ? { data: result.structuredContent } : {}),
+        ...(opts.print !== false && texts.length > 0 ? { text: texts.join("\n\n") } : {}),
+      });
+    } else if (result.isError) {
       console.error(texts.join("\n"));
       process.exit(1);
     }
-    if (opts.print !== false && texts.length > 0) console.log(texts.join("\n\n"));
+    if (!this.calls && opts.print !== false && texts.length > 0) console.log(texts.join("\n\n"));
     for (const b of result.content) {
       if (b.type === "image") this.images.push(Buffer.from(b.data, "base64"));
     }
@@ -280,20 +329,25 @@ class Session {
   async writeImages(out: string | undefined): Promise<void> {
     if (this.images.length === 0) return;
     if (out === undefined) {
-      console.log(`(${this.images.length} image${this.images.length === 1 ? "" : "s"} not saved: -o <file.png> saves them)`);
+      this.note(`(${this.images.length} image${this.images.length === 1 ? "" : "s"} not saved: -o <file.png> saves them)`);
       return;
     }
     const ext = path.extname(out);
     for (const [i, png] of this.images.entries()) {
       const file = i === 0 ? out : `${out.slice(0, out.length - ext.length)}-${i + 1}${ext}`;
       await fs.writeFile(file, png);
-      console.log(`Wrote ${file} (${png.byteLength} bytes)`);
+      this.note(`Wrote ${file} (${png.byteLength} bytes)`, file);
     }
   }
 
-  /** Ends the process: status 1 when a tool reported a problem. */
+  /** Ends the process: status 1 when a tool reported a problem. With `--json`, prints the calls. */
   finish(): void {
     this.handler.dispose();
+    if (this.calls) {
+      console.log(JSON.stringify({ ok: this.problems.size === 0, problems: [...this.problems], results: this.calls }, null, 2));
+      if (this.problems.size > 0) process.exit(1);
+      return;
+    }
     if (this.problems.size > 0) {
       console.error(`formcad: exit status 1: ${[...this.problems].map((p) => PROBLEM_TEXT[p]).join(", ")}`);
       process.exit(1);
@@ -322,7 +376,7 @@ async function build(p: Parsed): Promise<void> {
       throw new Error(`-o ${out}: formcad writes .step .stp .3mf .stl .glb .png .apng .svg`);
     }
   }
-  const s = new Session();
+  const s = new Session(has(p, "--json"));
   const modelId = modelIdOf(file);
   const paramOverrides = params(p, "-p");
   const exports = outs.filter((o) => EXPORT_EXTS.has(path.extname(o).toLowerCase()));
@@ -334,6 +388,7 @@ async function build(p: Parsed): Promise<void> {
     ...(has(p, "--no-param-check") ? { paramCheck: false } : {}),
     ...(has(p, "--param-check") ? { paramCheck: params(p, "--param-check") } : {}),
     ...(exports.length > 0 ? { exports: exports.map((o) => ({ path: o })) } : {}),
+    ...(has(p, "--strict") ? { strict: true } : {}),
   });
   for (const out of outs) {
     const ext = path.extname(out).toLowerCase();
@@ -355,7 +410,7 @@ async function build(p: Parsed): Promise<void> {
       );
       const svg = res.content.find((b) => b.type === "text")?.text ?? "";
       await fs.writeFile(out, svg);
-      console.log(`Wrote ${out} (${Buffer.byteLength(svg)} bytes)`);
+      s.note(`Wrote ${out} (${Buffer.byteLength(svg)} bytes)`, out);
     }
   }
   s.finish();
@@ -366,9 +421,9 @@ async function inspect(p: Parsed): Promise<void> {
   const printability = has(p, "--printability") || has(p, "--material")
     ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
     : undefined;
-  const s = new Session();
+  const s = new Session(has(p, "--json"));
   if (isStepFile(file)) {
-    const recipeOnly = ["-p", "--body", "--faces", "--edges", "--near", "--kind", "--facing", "--at-z", "--radius", "--limit", "--thickness"];
+    const recipeOnly = ["-p", "--strict", "--body", "--faces", "--edges", "--near", "--kind", "--facing", "--at-z", "--radius", "--limit", "--thickness"];
     const given = recipeOnly.filter((f) => has(p, f));
     if (given.length > 0) {
       throw new Error(
@@ -400,6 +455,7 @@ async function inspect(p: Parsed): Promise<void> {
       ...(paramOverrides ? { paramOverrides } : {}),
       trace: false,
       paramCheck: false,
+      ...(has(p, "--strict") ? { strict: true } : {}),
     },
     { print: false },
   );

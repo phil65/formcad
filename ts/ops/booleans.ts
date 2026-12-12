@@ -8,7 +8,6 @@ import {
   defineOp,
   firstCause,
   presentOf,
-  removedNothing,
   STEP_EXPECT,
   STEP_ID,
   STEP_REPEAT,
@@ -75,6 +74,15 @@ export const union = defineOp<UnionStep>({
   build(step, { input, k }) {
     return k.Solid.unionAll(step.bodies.map((id) => input(id)));
   },
+  // One body (the others switched off by `when`) is the body itself, on purpose
+  noEffect: (step) =>
+    step.bodies.length < 2
+      ? undefined
+      : {
+          says: "added nothing: the other bodies lie inside the first",
+          hint:
+            "The bodies after the first add no material: they lie inside it (or are the same body). Check their position and size; to join a body it must reach out of the first one.",
+        },
   check(step, result, get) {
     const most = Math.max(...step.bodies.map((id) => get(id).measure().solidCount));
     const count = result.measure().solidCount;
@@ -98,7 +106,7 @@ export const subtract = defineOp<SubtractStep>({
     required: ["op", "id", "target", "tool"],
     additionalProperties: false,
     description:
-      "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`removed nothing`).",
+      "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`STEP_NO_EFFECT`: `removed nothing`, with a hint), or fails in strict mode.",
     examples: [{ op: "subtract", id: "drilled", target: "base", tool: "tool" }],
     properties: {
       op: { const: "subtract", description: "Subtraction." },
@@ -148,11 +156,10 @@ export const subtract = defineOp<SubtractStep>({
       throw err;
     }
   },
-  check(step, result, get) {
-    if (removedNothing(get(step.target), result)) {
-      return ["removed nothing: the tool does not overlap the body (check its position and size)"];
-    }
-    return [];
+  noEffect: {
+    says: "removed nothing: the tool does not overlap the body",
+    hint:
+      "Check the tool's position and size against the target's (the step trace lists both): its `origin` or `center`, a sign, an axis or a `center` flag that puts it beside the body, a height or depth of about 0. A tool that only touches a face removes nothing: let it pass through by 0.5 mm or more.",
   },
 });
 
@@ -187,5 +194,10 @@ export const intersect = defineOp<IntersectStep>({
   },
   build(step, { input }) {
     return input(step.a).intersect(input(step.b));
+  },
+  noEffect: {
+    says: "cut away nothing: `b` contains all of `a`",
+    hint:
+      "`b` holds all of `a`, so the result is `a` unchanged: check `b`'s position and size, and whether `a` and `b` are the right way round. Fine where the intersect only trims at other param values.",
   },
 });

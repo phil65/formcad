@@ -42,7 +42,14 @@ describe("warnings for what built but is most likely wrong", () => {
       ]),
     );
     expect(res.warnings).toEqual([
-      { stepId: "cut", op: "subtract", message: expect.stringContaining("removed nothing"), kind: "step" },
+      {
+        stepId: "cut",
+        op: "subtract",
+        message: expect.stringContaining("removed nothing"),
+        kind: "step",
+        code: "STEP_NO_EFFECT",
+        hint: expect.stringContaining("position and size"),
+      },
     ]);
     expect(res.summary).toContain('step "cut" (subtract): removed nothing');
   });

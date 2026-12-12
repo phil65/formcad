@@ -167,6 +167,7 @@ describe("callTool problems", () => {
       method: "tools/call",
       params: { name: "build_recipe", arguments: { recipe: flawed, paramCheck: false } },
     });
-    expect(Object.keys(wire?.result as object)).toEqual(["content"]);
+    // `problems` stays in-process; the findings as data go out as `structuredContent`
+    expect(Object.keys(wire?.result as object)).toEqual(["content", "structuredContent"]);
   });
 });

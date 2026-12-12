@@ -292,8 +292,8 @@ export interface CadRecipe {
   /**
    * Every warning fails the build instead (`RecipeWarningError`, with the warning's code): a step
    * that changed nothing (`STEP_NO_EFFECT`), bodies that don't touch, an `expect` or a `checks`
-   * entry that doesn't hold, a param outside its range. Default false (`RunRecipeOptions.strict`
-   * overrides).
+   * entry that doesn't hold, a param outside its range (except in the param check's variants,
+   * which go beyond the ranges on purpose). Default false (`RunRecipeOptions.strict` overrides).
    */
   strict?: boolean;
 }
@@ -1091,6 +1091,11 @@ export interface RunRecipeOptions {
    * instead of being reported (see `CadRecipe.strict`). Default: the recipe's `strict` (false).
    */
   strict?: boolean;
+  /**
+   * Warning codes that stay warnings in a strict build. The param check passes
+   * `PARAM_OUT_OF_RANGE` for its variants: it builds at and beyond the range ends on purpose.
+   */
+  strictSkip?: readonly RecipeWarningCode[];
 }
 
 /** Options of `runRecipeAsync()`. */
@@ -1119,6 +1124,7 @@ export function runRecipe(
     ("validate" in o && typeof o.validate === "boolean") ||
     ("trace" in o && typeof o.trace === "boolean") ||
     ("strict" in o && typeof o.strict === "boolean") ||
+    ("strictSkip" in o && Array.isArray(o.strictSkip)) ||
     ("assets" in o && typeof o.assets !== "number");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
@@ -1142,14 +1148,14 @@ export async function runRecipeAsync(
   recipe: CadRecipe,
   options: RunRecipeAsyncOptions = {},
 ): Promise<RecipeResult> {
-  const { signal, paramOverrides, cache, validate, assets, trace, strict } = options;
+  const { signal, paramOverrides, cache, validate, assets, trace, strict, strictSkip } = options;
   const cancelled = (stepId?: string) =>
     new BuildCancelledError(
       stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
       { op: "runRecipe", stepId, cause: signal?.reason },
     );
   if (signal?.aborted) throw cancelled();
-  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace, strict });
+  const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace, strict, strictSkip });
   let next = run.next(); // validates, stops before the first step
   while (!next.done) {
     await yieldToEventLoop();
@@ -1318,6 +1324,9 @@ function* evaluateRecipe(
   const params = resolveParams(recipe.params ?? {}, paramOverrides);
   /** A step that changes nothing is an error, not a warning. */
   const strict = opts.strict ?? recipe.strict === true;
+  /** The first warning a strict build fails at: none of the codes `strictSkip` leaves as warnings. */
+  const strictFirst = (list: readonly RecipeWarning[]) =>
+    strict ? list.find((w) => !(opts.strictSkip ?? []).includes(w.code)) : undefined;
   const cutterOnly = cutterOnlySteps(
     recipe.steps,
     recipe.outputs && recipe.outputs.length > 0 ? recipe.outputs : [recipe.steps[recipe.steps.length - 1].id],
@@ -1328,7 +1337,8 @@ function* evaluateRecipe(
   const owned: Solid[] = [];
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
   const warnings: RecipeWarning[] = paramRangeWarnings(recipe.paramMeta, paramOverrides);
-  if (strict && warnings.length > 0) throw strictError(warnings[0]);
+  const paramMiss = strictFirst(warnings);
+  if (paramMiss) throw strictError(paramMiss);
   /** Whether a body's name was given on purpose (`style` name, a part's or text's own name). */
   const namedOnPurpose: Record<string, boolean> = {};
   const noteName = (step: RecipeStep) => {
@@ -1385,8 +1395,8 @@ function* evaluateRecipe(
     }
     warnings.push(...own);
     // Strict: the step's first warning (a component's, its own, an expect miss) is an error here
-    const first = inner[0] ?? own[0];
-    if (strict && first) throw strictError(first);
+    const first = strictFirst([...inner, ...own]);
+    if (first) throw strictError(first);
     if (trace) {
       const m = measure();
       const deps = stepDependencies(step);
@@ -1917,7 +1927,8 @@ function* evaluateRecipe(
       // Validation refuses it; a build with `validate: false` gets here
       throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
     }, isAbsent);
-    if (strict && checkMisses.length > 0) throw strictError(checkMisses[0]);
+    const checkMiss = strictFirst(checkMisses);
+    if (checkMiss) throw strictError(checkMiss);
     warnings.push(...checkMisses);
     const timings = opts.trace
       ? {

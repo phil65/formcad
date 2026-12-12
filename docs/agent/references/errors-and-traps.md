@@ -224,7 +224,7 @@ A step may change nothing on purpose (a cutter that only reaches the part at oth
 
 ## Strict mode
 
-**Strict mode** makes every warning an error: `"strict": true` in the recipe, `strict: true` on `build_recipe` or in `runRecipe` options, or `formcad build --strict`. The build stops at the first one: a step's warning or `expect` miss at that step, a param outside its range before the first step, a `checks` entry after the steps. The error's code is the warning's: `[STEP_NO_EFFECT] Step "cut" (subtract): removed nothing: the tool does not overlap the body (strict: a warning is an error)`, with its hint (`RecipeWarningError` in the API). Use it once a design stands, or in a pipeline that must not ship a part with a warning.
+**Strict mode** makes every warning an error: `"strict": true` in the recipe, `strict: true` on `build_recipe` or in `runRecipe` options, or `formcad build --strict`. The build stops at the first one: a step's warning or `expect` miss at that step, a param outside its range before the first step, a `checks` entry after the steps. One exception: the automatic param check builds variants at and beyond the range ends on purpose, so in its variants a param outside its range stays a warning (`PARAM_OUT_OF_RANGE`); every other warning still fails a variant there. The error's code is the warning's: `[STEP_NO_EFFECT] Step "cut" (subtract): removed nothing: the tool does not overlap the body (strict: a warning is an error)`, with its hint (`RecipeWarningError` in the API). Use it once a design stands, or in a pipeline that must not ship a part with a warning.
 
 ```json recipe-warning=added-nothing
 { "steps": [

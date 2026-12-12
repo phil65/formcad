@@ -6,6 +6,7 @@ import { PRESETS } from "../examples/playground/presets.js";
 import { CAD_MODELING_EXAMPLE } from "../ts/agent-guide.js";
 import {
   type CadRecipe,
+  checkParams,
   formatStepTrace,
   init,
   liveSolidCount,
@@ -375,6 +376,38 @@ describe("strict mode", () => {
       failsWith({ params: { w: 10 }, paramMeta: { w: { min: 5, max: 20 } }, steps: [{ op: "box", id: "a", size: ["w", 10, 10] }] }, { w: 30 }),
     ).toEqual(["PARAM_OUT_OF_RANGE", "params"]);
     expect(liveSolidCount()).toBe(before);
+  });
+
+  test("the param check leaves PARAM_OUT_OF_RANGE out of strict: a variant beyond a range end is no failed build", () => {
+    const recipe: CadRecipe = {
+      strict: true,
+      params: { w: 40 },
+      paramMeta: { w: { min: 20, max: 60 } },
+      steps: [{ op: "box", id: "plate", size: ["w", 30, 5] }],
+    };
+    const beyond = checkParams(recipe, { values: { w: 80 } });
+    expect(beyond?.variants[0].issues).toEqual([
+      expect.objectContaining({ kind: "warning", message: "params: w = 80 is above its max 60: the design is not meant for it" }),
+    ]);
+    expect(beyond?.variants[0].issues.some((i) => i.kind === "error")).toBe(false);
+    // The range ends themselves build as usual
+    expect(checkParams(recipe)?.issues).toEqual([]);
+    // Everywhere else strict still counts it
+    expect(() => runRecipe(recipe, { paramOverrides: { w: 80 } })).toThrow(RecipeWarningError);
+    // Another warning in a variant still fails it in strict mode
+    const apart = checkParams(
+      {
+        ...recipe,
+        steps: [
+          { op: "box", id: "plate", size: ["w", 30, 5] },
+          // overlaps the plate at w = 40, apart from it at w = 30
+          { op: "box", id: "far", size: [5, 5, 10], origin: [35, 0, 0] },
+          { op: "union", id: "joined", bodies: ["plate", "far"] },
+        ],
+      },
+      { values: { w: 30 } },
+    );
+    expect(apart?.variants[0].issues).toEqual([expect.objectContaining({ kind: "error", message: expect.stringContaining("NOT_TOUCHING") })]);
   });
 
   test("a recipe without such a step builds as before in strict mode", () => {

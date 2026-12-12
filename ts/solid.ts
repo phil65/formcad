@@ -30,6 +30,7 @@ import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
+import { registerZlibInflateSync } from "./preview-metrics.js";
 import { registerScopedSolid } from "./scope.js";
 import {
   checkTopologyIndices,
@@ -284,8 +285,10 @@ export async function init(sourceOrOptions?: WasmSource | InitOptions): Promise<
           const nodeZlibSpec = "node:zlib";
           const zlib = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeZlibSpec)) as {
             deflateSync(data: Uint8Array): Uint8Array;
+            inflateSync(data: Uint8Array): Uint8Array;
           };
           registerZlibDeflateSync(zlib.deflateSync);
+          registerZlibInflateSync(zlib.inflateSync); // reference images (`renderPreviewPngWithMetrics`)
         } catch {
           // The built-in pure-TS deflate stays in use
         }

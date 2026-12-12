@@ -37,10 +37,12 @@ import {
   type RenderDiffOptions,
   type RenderPreviewOptions,
   renderPreviewPng,
+  renderPreviewPngWithMetrics,
   renderSolidDiffPng,
   renderTurntableApng,
   renderVariantSheetPng,
 } from "./render.js";
+import { formatPreviewMetrics, type PreviewViewMetrics } from "./preview-metrics.js";
 import {
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,
@@ -603,7 +605,7 @@ const MCP_TOOLS = [
   {
     name: "render_preview_png",
     description:
-      "Renders a crisp, shaded 3D PNG preview (single view, 4-view, or 6-view contact sheet) with optional B-Rep face labels (F0/F1…), overhang heatmap, cutaway sectionPlane, or 360° turntable APNG — returned inline as an image and/or saved to disk.",
+      "Renders a crisp, shaded 3D PNG preview (single view, 4-view, or 6-view contact sheet) with optional B-Rep face labels (F0/F1…), overhang heatmap, cutaway sectionPlane, or 360° turntable APNG — returned inline as an image and/or saved to disk. Next to the image, numbers per view to check first: the part's pixel box, coverage, mm per pixel, cropping, which holes the view shows; with `reference`, the silhouette IoU, edge distance (px, mm) and centre offset against that image.",
     inputSchema: {
       type: "object",
       properties: {
@@ -666,6 +668,11 @@ const MCP_TOOLS = [
         },
         frames: { type: "integer", minimum: 4, maximum: 72 },
         outputPath: { type: "string", description: "Optional destination path to save the .png or .apng." },
+        reference: {
+          type: "string",
+          description:
+            "A PNG to compare with (a file path, or base64 / a `data:image/png;base64,` URL): a render of the wanted part with the same layout and size (compared pixel for pixel, panel by panel), or a drawing or photo silhouette of one view (with `layout: \"single\"` and its `view`; scaled onto the part, so shape and proportions count, not absolute size). Adds per view the silhouette IoU, the edge distance in px and mm and the centre offset.",
+        },
       },
       additionalProperties: false,
     },
@@ -996,6 +1003,31 @@ async function readDiskText(filePath: string, browserMode: boolean | undefined):
     readFile(p: string, enc: string): Promise<string>;
   };
   return fs.readFile(filePath, "utf8");
+}
+
+/**
+ * A reference PNG for `render_preview_png`: a file path, base64, or a `data:image/png;base64,`
+ * URL (the only form in browser mode).
+ */
+async function readReferencePng(value: string, browserMode: boolean | undefined): Promise<Uint8Array> {
+  const data = /^data:image\/png;base64,/i.exec(value);
+  const b64 = data ? value.slice(data[0].length) : /^[A-Za-z0-9+/=\s]{64,}$/.test(value) && value.startsWith("iVBOR") ? value : undefined;
+  if (b64 !== undefined) return Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  if (browserMode) {
+    throw new ValidationError(`Can't read "${value}": no disk access here (browser mode); pass the PNG as a data URL.`, { op: "render_preview_png" });
+  }
+  const nodeFsSpec = "node:fs/promises";
+  const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
+    readFile(p: string): Promise<Uint8Array>;
+  };
+  try {
+    return new Uint8Array(await fs.readFile(value));
+  } catch (err) {
+    throw new ValidationError(`reference: can't read "${value}" (${err instanceof Error ? err.message : String(err)})`, {
+      op: "render_preview_png",
+      hint: "Give the path of a PNG file, or the PNG as base64 or a data:image/png;base64, URL.",
+    });
+  }
 }
 
 /** Options for `createMcpHandler`. */
@@ -1382,10 +1414,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               blocks.push({ type: "text", text: drawingSvg });
             }
 
+            let previewViews: PreviewViewMetrics[] | undefined;
             if (args.preview) {
               const pOpts: RenderPreviewOptions =
                 typeof args.preview === "object" ? (args.preview as RenderPreviewOptions) : {};
-              const png = renderPreviewPng(res.outputs, pOpts);
+              const { png, views } = renderPreviewPngWithMetrics(res.outputs, pOpts);
+              previewViews = views;
+              blocks.push({ type: "text", text: formatPreviewMetrics(views) });
               blocks.push({
                 type: "image",
                 data: bytesToBase64(png),
@@ -1424,6 +1459,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ...(res.skipped.length > 0 ? { skipped: res.skipped } : {}),
               ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
               ...(exportedFiles.length > 0 ? { exports: exportedFiles } : {}),
+              ...(previewViews ? { preview: { views: previewViews } } : {}),
             });
           } finally {
             res.dispose();
@@ -1522,7 +1558,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   ? { factor: args.explode, offsets: explodeOffsets(res.outputs, res.tree) }
                   : undefined,
             };
-            const png = renderPreviewPng(res.outputs, pOpts);
+            const reference =
+              typeof args.reference === "string" && args.reference.trim()
+                ? await readReferencePng(args.reference.trim(), options.browserMode)
+                : undefined;
+            const { png, views } = renderPreviewPngWithMetrics(res.outputs, { ...pOpts, ...(reference ? { reference } : {}) });
             let savedNote = "";
             if (typeof args.outputPath === "string" && args.outputPath.trim()) {
               const nodeFsSpec = "node:fs/promises";
@@ -1544,13 +1584,18 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               await fs.writeFile(args.outputPath, bytes);
               savedNote = ` (saved ${bytes.byteLength} bytes to ${args.outputPath})`;
             }
-            return contentResult([
-              {
-                type: "text",
-                text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.`,
-              },
-              { type: "image", data: bytesToBase64(png), mimeType: "image/png" },
-            ]);
+            return contentResult(
+              [
+                {
+                  type: "text",
+                  text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}`,
+                },
+                { type: "image", data: bytesToBase64(png), mimeType: "image/png" },
+              ],
+              false,
+              [],
+              { views, ...(savedNote ? { outputPath: args.outputPath } : {}) },
+            );
           } finally {
             res.dispose();
           }

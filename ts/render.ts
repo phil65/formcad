@@ -15,6 +15,7 @@ import {
 import { zlibDeflateSync } from "./deflate.js";
 import { ValidationError } from "./errors.js";
 import { type ExplodeOffset, explodeOffsets } from "./explode.js";
+import { type CapturedBody, decodePng, type PanelCapture, type PreviewViewMetrics, viewMetrics } from "./preview-metrics.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
@@ -538,6 +539,8 @@ function rasterizePanel(
     highlightOverhangs: boolean;
     maxOverhangDeg: number;
     labelFaces: boolean;
+    /** Collects the panel's depth, face and body buffers for the preview numbers. */
+    capture?: PanelCapture[];
   },
 ): void {
   drawRect(buf, fbW, fbH, px0, py0, panelW, panelH, opts.background);
@@ -585,6 +588,26 @@ function rasterizePanel(
 
   const zBuf = new Float32Array(panelW * panelH);
   zBuf.fill(-Infinity);
+  // Which face of which body each pixel shows, for the preview numbers
+  const faceAt = opts.capture ? new Int32Array(panelW * panelH).fill(-1) : undefined;
+  const bodyAt = opts.capture ? new Int16Array(panelW * panelH).fill(-1) : undefined;
+  if (opts.capture) {
+    opts.capture.push({
+      label: opts.label ?? "VIEW",
+      rect: { x: px0, y: py0, width: panelW, height: panelH },
+      zBuf,
+      face: faceAt as Int32Array,
+      body: bodyAt as Int16Array,
+      scale,
+      depthRange,
+      viewDir,
+      project: (p) => [
+        cx + (p[0] * right[0] + p[1] * right[1] + p[2] * right[2] - midU) * scale - px0,
+        cy - (p[0] * up[0] + p[1] * up[1] + p[2] * up[2] - midV) * scale - py0,
+        p[0] * viewDir[0] + p[1] * viewDir[1] + p[2] * viewDir[2],
+      ],
+    });
+  }
 
   // Three-point lights defined in camera space (key upper-right-front, fill lower-left)
   const keyDir = norm3(
@@ -609,6 +632,7 @@ function rasterizePanel(
 
   // Pass 1: Rasterize opaque shaded triangles into main zBuf + framebuffer
   for (const body of opaqueBodies) {
+    const bodyIndex = bodies.indexOf(body);
     const pos = body.mesh.positions;
     const nrm = body.mesh.normals;
     const idx = body.mesh.indices;
@@ -680,6 +704,10 @@ function rasterizePanel(
           const zIdx = py * panelW + px;
           if (depth <= zBuf[zIdx]) continue;
           zBuf[zIdx] = depth;
+          if (faceAt && bodyAt) {
+            faceAt[zIdx] = body.mesh.faceIds[t];
+            bodyAt[zIdx] = bodyIndex;
+          }
 
           let nx = w0 * nx0 + w1 * nx1 + w2 * nx2;
           let ny = w0 * ny0 + w1 * ny1 + w2 * ny2;
@@ -1008,10 +1036,56 @@ export function renderPreviewPng(
   solids: Solid | readonly Solid[],
   options: RenderPreviewOptions = {},
 ): Uint8Array {
+  return renderPreviewWithMetrics(solids, options, false).png;
+}
+
+/** What `renderPreviewPngWithMetrics` returns: the image and its numbers. */
+export interface PreviewWithMetrics {
+  png: Uint8Array;
+  /** One entry per panel (one for `single`, four for `four-view`, six for `six-view`). */
+  views: PreviewViewMetrics[];
+}
+
+/**
+ * `renderPreviewPng` with numbers next to the image, so it can be checked by numbers before it
+ * is looked at: per view the part's pixel box, how much of the panel it fills, mm per pixel,
+ * whether it touches a panel edge, which holes face the camera, and, with `reference` (a PNG: a
+ * drawing, a photo's silhouette, or a render of the wanted part), how far its silhouette is from
+ * the reference's (IoU, edge distance in px and mm, centre offset). A reference of the render's
+ * size is compared pixel for pixel, panel by panel; one of another size is scaled onto each
+ * view's part. Decoding the reference needs zlib (Node or Bun, after `init()`).
+ */
+export function renderPreviewPngWithMetrics(
+  solids: Solid | readonly Solid[],
+  options: RenderPreviewOptions & { reference?: Uint8Array } = {},
+): PreviewWithMetrics {
+  const { reference, ...rest } = options;
+  const out = renderPreviewWithMetrics(solids, rest, true);
+  const ref = reference ? decodePng(reference) : undefined;
+  const image = { width: out.width, height: out.height, data: rgbToRgba(out.rgb) };
+  return { png: out.png, views: viewMetrics(out.panels, out.bodies, image, ref) };
+}
+
+function rgbToRgba(rgb: Uint8Array): Uint8Array {
+  const out = new Uint8Array((rgb.length / 3) * 4);
+  for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+    out[j] = rgb[i];
+    out[j + 1] = rgb[i + 1];
+    out[j + 2] = rgb[i + 2];
+    out[j + 3] = 255;
+  }
+  return out;
+}
+
+function renderPreviewWithMetrics(
+  solids: Solid | readonly Solid[],
+  options: RenderPreviewOptions,
+  capture: boolean,
+): { png: Uint8Array; rgb: Uint8Array; panels: PanelCapture[]; bodies: CapturedBody[]; width: number; height: number } {
   const given = Array.isArray(solids) ? solids : [solids];
   const moved = options.explode ? explodedCopies(given, options.explode) : [];
   try {
-    return renderPreview(moved.length > 0 ? moved : given, options);
+    return renderPreview(moved.length > 0 ? moved : given, options, capture);
   } finally {
     for (const s of moved) s.dispose();
   }
@@ -1037,7 +1111,11 @@ function explodedCopies(
   return copies;
 }
 
-function renderPreview(list: readonly Solid[], options: RenderPreviewOptions): Uint8Array {
+function renderPreview(
+  list: readonly Solid[],
+  options: RenderPreviewOptions,
+  capture = false,
+): { png: Uint8Array; rgb: Uint8Array; panels: PanelCapture[]; bodies: CapturedBody[]; width: number; height: number } {
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
   const height =
@@ -1052,11 +1130,12 @@ function renderPreview(list: readonly Solid[], options: RenderPreviewOptions): U
     list,
     options.sectionPlane,
     options.chordTolerance,
-    labelFaces,
+    labelFaces || capture,
   );
   try {
     const buf = new Uint8Array(width * height * 3);
     drawRect(buf, width, height, 0, 0, width, height, background);
+    const panels: PanelCapture[] = [];
 
     const common = {
       background,
@@ -1064,6 +1143,7 @@ function renderPreview(list: readonly Solid[], options: RenderPreviewOptions): U
       highlightOverhangs,
       maxOverhangDeg,
       labelFaces,
+      ...(capture ? { capture: panels } : {}),
     };
 
     if (layout === "single") {
@@ -1127,7 +1207,14 @@ function renderPreview(list: readonly Solid[], options: RenderPreviewOptions): U
       }
     }
 
-    return encodePngRgb(buf, width, height);
+    return {
+      png: encodePngRgb(buf, width, height),
+      rgb: buf,
+      panels,
+      bodies: bodies.map((b) => ({ name: b.name, mesh: b.mesh, faces: b.faces })),
+      width,
+      height,
+    };
   } finally {
     disposeTemp();
   }

@@ -17,7 +17,9 @@ MCP server in this process and prints what they say (\`formcad mcp\` serves the 
 Usage:
   formcad build <recipe.json> [-p k=v]... [-o <file>]...                    build_recipe
       -o .step .stp .3mf .stl .glb   export (build_recipe \`exports\`)
-      -o .png .apng                  render_preview_png (--view, --layout, --label-faces; .apng: turntable)
+      -o .png .apng                  render_preview_png (--view, --layout, --label-faces; .apng: turntable);
+                                     prints per view the part's pixel box, coverage, mm/px, cropping, holes shown
+      --reference <ref.png>          with -o .png: compare with a reference image (IoU, edge distance px/mm)
       -o .svg                        render_drawing_svg (four-view sheet, or --view front|top|...)
       --no-trace                     leave out the step trace
       --no-param-check               leave out the param check (default: every range end, no time limit)
@@ -84,13 +86,14 @@ const VALUE_FLAGS = new Set([
   "--find",
   "--file",
   "--example",
+  "--reference",
 ]);
 /** The long spelling of a short flag. */
 const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o" };
 
 /** Each command's flags (`--thickness` takes an optional point). */
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json"],
+  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json", "--reference"],
   inspect: [
     "-p",
     "--strict",
@@ -399,6 +402,7 @@ async function build(p: Parsed): Promise<void> {
         ...(paramOverrides ? { paramOverrides } : {}),
         ...viewArgs(p),
         ...(has(p, "--label-faces") ? { labelFaces: true } : {}),
+        ...(one(p, "--reference") ? { reference: one(p, "--reference") } : {}),
         outputPath: out,
       });
     } else if (ext === ".svg") {

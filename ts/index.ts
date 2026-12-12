@@ -255,7 +255,9 @@ export {
   type RenderDiffOptions,
   type RenderPreviewOptions,
   renderDiffPng,
+  type PreviewWithMetrics,
   renderPreviewPng,
+  renderPreviewPngWithMetrics,
   renderSolidDiffPng,
   renderStepStoryboardPng,
   renderTurntableApng,
@@ -265,6 +267,17 @@ export {
   type StepStoryboardOptions,
   type TurntableApngOptions,
 } from "./render.js";
+export {
+  compareSilhouettes,
+  decodePng,
+  formatPreviewMetrics,
+  type PanelEdge,
+  type PixelRect,
+  type PreviewViewMetrics,
+  type ReferenceComparison,
+  type RgbaImage,
+  type ViewHoles,
+} from "./preview-metrics.js";
 export {
   assertValidRecipe,
   CAD_RECIPE_SCHEMA,

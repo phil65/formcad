@@ -10,7 +10,9 @@
  * - `ANCHOR_TURN`: an `attach` whose anchors leave the part's turn open;
  * - `STEP_WARNING`: another warning of a step;
  * - `EXPECT_MISS`: a step's `expect` doesn't hold (`kind: "expect"`);
- * - `CHECK_MISS`: a recipe `checks` entry doesn't hold or can't be measured (`kind: "check"`);
+ * - `CHECK_MISS`: a recipe `checks` entry doesn't hold (`kind: "check"`);
+ * - `CHECK_UNMEASURABLE`: a `checks` entry can't be measured for its bodies: neither the kernel's
+ *   boolean nor their tessellation can tell (`kind: "check"`);
  * - `PARAM_OUT_OF_RANGE`: a param outside its `paramMeta` range (`kind: "params"`).
  */
 export type RecipeWarningCode = (typeof RECIPE_WARNING_CODES)[number];
@@ -27,6 +29,7 @@ export const RECIPE_WARNING_CODES = [
   "STEP_WARNING",
   "EXPECT_MISS",
   "CHECK_MISS",
+  "CHECK_UNMEASURABLE",
   "PARAM_OUT_OF_RANGE",
 ] as const;
 

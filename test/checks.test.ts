@@ -409,3 +409,44 @@ describe("reporting", () => {
     expect(variant).toContain('- check clearance "lid"/"case": 0 mm, wanted >= 0.2');
   });
 });
+
+describe("pairs the kernel can't intersect (a bearing in its seat)", () => {
+  // The kernel's intersect of the bearing with its housing fails ("not supported yet: SmFace handle
+  // of a surface's face"); the checks measure the overlap on the tessellation instead
+  const seated = (dz: number, dx = 0, checks: RecipeCheck[] = [{ touching: ["housing", "brg"] }, { apart: ["housing", "brg"] }]): CadRecipe => ({
+    params: { dx, dz },
+    steps: [
+      { op: "box", id: "block", size: [40, 40, 10], center: [true, true, false] },
+      { op: "part", id: "seat", kind: "bearing", designation: "608", mode: "pocket" },
+      { op: "translate", id: "seatPlaced", target: "seat", offset: [0, 0, 3] },
+      { op: "subtract", id: "housing", target: "block", tool: "seatPlaced" },
+      { op: "part", id: "brg0", kind: "bearing", designation: "608" },
+      { op: "translate", id: "brg", target: "brg0", offset: ["dx", 0, "3 + dz"] },
+    ],
+    outputs: ["housing", "brg"],
+    checks,
+  });
+
+  test("the kernel can't intersect this pair (what the fallback is for)", () => {
+    using res = runRecipe(seated(0, 2, []));
+    expect(() => res.solids.housing.intersect(res.solids.brg)).toThrow(/not supported yet/);
+  });
+
+  test("seated on the floor: touching holds, apart holds (contact is no overlap), no 'could not be measured'", () => {
+    expect(checkMessages(seated(0))).toEqual([]);
+  });
+
+  test("pushed 2 mm into the wall: an overlap, measured on the tessellation, says so", () => {
+    const msgs = checkMessages(seated(0, 2));
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0]).toMatch(/^touching "housing"\/"brg": overlap 2\d\d(\.\d+)? mm³, wanted touching without overlap \(overlap measured on the tessellation/);
+    expect(msgs[1]).toMatch(/^apart "housing"\/"brg": overlap 2\d\d/);
+  });
+
+  test("lifted off the floor: the 0.1 mm radial fit is a gap, not touching", () => {
+    // 0.1 mm nominal, read on the tessellation (its facets lie inside the curved faces)
+    const msgs = checkMessages(seated(2));
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatch(/^touching "housing"\/"brg": 0\.\d+ mm apart, wanted touching$/);
+  });
+});

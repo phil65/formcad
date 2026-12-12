@@ -405,3 +405,144 @@ export function somePieceInside(inner: MeshData, outer: MeshData): boolean | und
   }
   return unsure ? undefined : false;
 }
+
+/** The distance from `p` to the surface of a mesh, mm (over its BVH; stops looking past `upTo`). */
+export function pointMeshDistance(mesh: MeshData, p: readonly [number, number, number], upTo = Number.POSITIVE_INFINITY): number {
+  if (mesh.triangleCount === 0) return Number.POSITIVE_INFINITY;
+  const S = triSet(mesh);
+  let bestSq = upTo * upTo;
+  const stack = [0];
+  while (stack.length > 0) {
+    const n = stack.pop() as number;
+    const b = n * 6;
+    let d = 0;
+    for (let k = 0; k < 3; k++) {
+      const e = Math.max(0, S.box[b + k] - p[k], p[k] - S.box[b + 3 + k]);
+      d += e * e;
+    }
+    if (d >= bestSq) continue;
+    const l = S.left[n];
+    if (l >= 0) {
+      stack.push(l, l + 1);
+      continue;
+    }
+    for (let i = S.start[n]; i < S.start[n] + S.count[n]; i++) {
+      bestSq = Math.min(bestSq, pointTriDistSq(p[0], p[1], p[2], S.v, S.order[i] * 9));
+    }
+  }
+  return Math.sqrt(bestSq);
+}
+
+/** At most this many ray columns per side of the overlap box (so at most its square in all). */
+const OVERLAP_COLUMNS = 128;
+/** Ray columns sit off the cell centres by this fraction: never exactly on an edge of an axis-aligned mesh. */
+const COLUMN_JITTER = 0.01370117;
+
+/** Per ray column (x, y), the triangles of a mesh whose xy box covers it (triangles seen edge-on left out). */
+function columnBuckets(set: TriSet, x0: number, y0: number, cx: number, cy: number, nx: number, ny: number): number[][] {
+  const buckets: number[][] = Array.from({ length: nx * ny }, () => []);
+  const { v } = set;
+  for (let t = 0; t < set.tris; t++) {
+    const o = t * 9;
+    const nz = (v[o + 3] - v[o]) * (v[o + 7] - v[o + 1]) - (v[o + 4] - v[o + 1]) * (v[o + 6] - v[o]);
+    if (nz === 0) continue;
+    const xs = [v[o], v[o + 3], v[o + 6]];
+    const ys = [v[o + 1], v[o + 4], v[o + 7]];
+    const i0 = Math.max(0, Math.ceil((Math.min(...xs) - x0) / cx - 0.5 - COLUMN_JITTER));
+    const i1 = Math.min(nx - 1, Math.floor((Math.max(...xs) - x0) / cx - 0.5 - COLUMN_JITTER));
+    const j0 = Math.max(0, Math.ceil((Math.min(...ys) - y0) / cy - 0.5 - COLUMN_JITTER));
+    const j1 = Math.min(ny - 1, Math.floor((Math.max(...ys) - y0) / cy - 0.5 - COLUMN_JITTER));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) buckets[j * nx + i].push(t);
+  }
+  return buckets;
+}
+
+/** Where a vertical ray at (x, y) is inside a closed mesh: sorted `[z0, z1, z2, z3, ...]` intervals. */
+function rayIntervals(set: TriSet, tris: readonly number[], x: number, y: number): number[] {
+  const { v } = set;
+  const hits: [number, number][] = [];
+  for (const t of tris) {
+    const o = t * 9;
+    const ax = v[o] - x, ay = v[o + 1] - y;
+    const bx = v[o + 3] - x, by = v[o + 4] - y;
+    const cx = v[o + 6] - x, cy = v[o + 7] - y;
+    // Twice the signed areas of the sub-triangles opposite each corner (projected on xy)
+    const wa = bx * cy - by * cx;
+    const wb = cx * ay - cy * ax;
+    const wc = ax * by - ay * bx;
+    const sum = wa + wb + wc;
+    if (sum === 0) continue;
+    if (!((wa >= 0 && wb >= 0 && wc >= 0) || (wa <= 0 && wb <= 0 && wc <= 0))) continue;
+    const z = (wa * v[o + 2] + wb * v[o + 5] + wc * v[o + 8]) / sum;
+    // A face whose outward normal points down is where the ray (going up) enters
+    hits.push([z, sum < 0 ? 1 : -1]);
+  }
+  hits.sort((p, q) => p[0] - q[0]);
+  const out: number[] = [];
+  let winding = 0;
+  for (const [z, s] of hits) {
+    const was = winding;
+    winding += s;
+    if (was === 0 && winding !== 0) out.push(z);
+    else if (was !== 0 && winding === 0) out.push(z);
+  }
+  if (out.length % 2 === 1) out.pop();
+  return out;
+}
+
+/**
+ * The volume two closed meshes share, mm³, from vertical rays over a grid (up to
+ * `OVERLAP_COLUMNS`² columns): where both are inside along a ray. Shared stretches no thicker
+ * than `depth` (the meshes' deviation from their surfaces: faces in contact, or a fit tighter
+ * than the tessellation tells) don't count: the result is 0 unless some shared stretch has a
+ * point more than `depth` inside both meshes. `undefined` when either mesh is not closed.
+ * For pairs the kernel can't intersect.
+ * @internal
+ */
+export function meshOverlapVolume(meshA: MeshData, meshB: MeshData, depth: number): number | undefined {
+  if (!isClosed(meshA) || !isClosed(meshB)) return undefined;
+  const A = triSet(meshA);
+  const B = triSet(meshB);
+  const lo = [0, 1, 2].map((k) => Math.max(A.box[k], B.box[k]));
+  const hi = [0, 1, 2].map((k) => Math.min(A.box[3 + k], B.box[3 + k]));
+  if (lo.some((l, k) => l >= hi[k])) return 0;
+  const dx = hi[0] - lo[0];
+  const dy = hi[1] - lo[1];
+  const cell = Math.max(dx, dy) / OVERLAP_COLUMNS;
+  const nx = Math.max(1, Math.ceil(dx / cell));
+  const ny = Math.max(1, Math.ceil(dy / cell));
+  const cx = dx / nx;
+  const cy = dy / ny;
+  const bucketsA = columnBuckets(A, lo[0], lo[1], cx, cy, nx, ny);
+  const bucketsB = columnBuckets(B, lo[0], lo[1], cx, cy, nx, ny);
+  let volume = 0;
+  let deep = false;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (bucketsA[k].length === 0 || bucketsB[k].length === 0) continue;
+      const x = lo[0] + (i + 0.5 + COLUMN_JITTER) * cx;
+      const y = lo[1] + (j + 0.5 + COLUMN_JITTER) * cy;
+      const ia = rayIntervals(A, bucketsA[k], x, y);
+      if (ia.length === 0) continue;
+      const ib = rayIntervals(B, bucketsB[k], x, y);
+      // The stretches inside both
+      let p = 0;
+      let q = 0;
+      while (p < ia.length && q < ib.length) {
+        const z0 = Math.max(ia[p], ib[q]);
+        const z1 = Math.min(ia[p + 1], ib[q + 1]);
+        if (z1 > z0) {
+          volume += (z1 - z0) * cx * cy;
+          if (!deep && z1 - z0 > 2 * depth) {
+            const mid: [number, number, number] = [x, y, (z0 + z1) / 2];
+            deep = pointMeshDistance(meshA, mid, depth * 1.0001) > depth && pointMeshDistance(meshB, mid, depth * 1.0001) > depth;
+          }
+        }
+        if (ia[p + 1] < ib[q + 1]) p += 2;
+        else q += 2;
+      }
+    }
+  }
+  return deep ? volume : 0;
+}

@@ -5,8 +5,8 @@
  * what they can (a lower bound on the real gap), so parts far apart cost no mesh distance and
  * no boolean.
  */
-import { sharedVolume, surfaceDistance, wallText } from "./analyze.js";
-import { FormCadError, GeometryError } from "./errors.js";
+import { sharedVolumeOrMesh, surfaceDistance, wallText } from "./analyze.js";
+import { FormCadError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
 import type { RecipeCheck } from "./recipe.js";
 import type { Solid } from "./solid.js";
@@ -107,18 +107,21 @@ class Measure {
       .sort((p, q) => p.box - q.box);
   }
 
+  /**
+   * Why a pair's overlap was measured on the tessellation: the kernel's error for a pair it can't
+   * intersect (the first such pair), else `undefined`.
+   */
+  onMesh: string | undefined;
+
   /** The volume the two sides share, mm³ (pairs whose boxes don't overlap share none). */
   overlap(pairs: readonly Pair[] = this.pairs): number {
     let sum = 0;
     for (const p of pairs) {
       if (!p.overlapping) continue;
-      try {
-        sum += sharedVolume(p.a, p.b, (s) => meshOf(this.#meshes, s));
-      } catch (err) {
-        // Bodies that only meet (or whose boxes overlap, not they) share nothing
-        if (err instanceof GeometryError && /empty solid/.test(err.message)) continue;
-        throw err;
-      }
+      // Bodies that only meet share nothing; a pair the kernel can't intersect is measured on its meshes
+      const { volume, onMesh } = sharedVolumeOrMesh(p.a, p.b, (s) => meshOf(this.#meshes, s));
+      sum += volume;
+      this.onMesh ??= onMesh;
     }
     return sum > OVERLAP_TOL ? sum : 0;
   }
@@ -141,7 +144,9 @@ class Measure {
 /**
  * Checks one relation between two sides (their bodies); `min` / `max` already evaluated.
  * Returns what was found when it doesn't hold (`0.08 mm, wanted 0.2 .. 0.5`), otherwise
- * `undefined`. Throws what the kernel throws (the caller reports it as not measurable).
+ * `undefined`. A pair the kernel can't intersect is measured on its tessellation (the result says
+ * so); throws the kernel's error when that can't tell either (the caller reports it as not
+ * measurable).
  */
 export function evaluateCheck(
   kind: Exclude<CheckKind, "minWall">,
@@ -153,6 +158,16 @@ export function evaluateCheck(
 ): string | undefined {
   const m = new Measure(a, b, meshes);
   if (m.pairs.length === 0) return undefined;
+  const found = evaluatePairs(kind, m, min, max);
+  return found && m.onMesh ? `${found}${meshNote(m.onMesh)}` : found;
+}
+
+/** Said with a miss whose overlap was measured on the tessellation. */
+function meshNote(reason: string): string {
+  return ` (overlap measured on the tessellation, as the kernel can't intersect this pair: "${reason}"; an overlap thinner than the tessellation's deviation reads as contact)`;
+}
+
+function evaluatePairs(kind: Exclude<CheckKind, "minWall">, m: Measure, min: number | undefined, max: number | undefined): string | undefined {
   if (kind === "apart") {
     const v = m.overlap();
     return v > 0 ? `overlap ${fmt(v)} mm³, wanted apart` : undefined;
@@ -193,7 +208,7 @@ export function evaluateMinWall(bodies: readonly Solid[], min: number, meshes: C
   return `thinnest wall ${wallText(thinnest.wall)}${where}, ${wanted}${nearNote(thinnest.wall.thicknessMm, min, undefined)}`;
 }
 
-/** A kernel error as one line, for "could not be measured". */
+/** A kernel error as one line, for "can't check this pair". */
 export function measureError(err: unknown): string {
   const message = (err instanceof Error ? err.message : String(err)).split("\n")[0];
   return err instanceof FormCadError ? `[${err.code}] ${message}` : message;

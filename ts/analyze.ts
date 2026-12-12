@@ -2,7 +2,7 @@ import { GeometryError, ValidationError } from "./errors.js";
 import { METRIC_HOLES } from "./holes.js";
 import { type OutputNode, treeBodies, treeBodyLabels } from "./assembly.js";
 import type { Solid } from "./solid.js";
-import { isClosed, meshDistance, somePieceInside } from "./mesh-distance.js";
+import { isClosed, meshDistance, meshOverlapVolume, somePieceInside } from "./mesh-distance.js";
 import type { BoundsInfo, MeshData, Vec3 } from "./types.js";
 import { type WallThickness, wallThickness } from "./wall-thickness.js";
 
@@ -555,6 +555,43 @@ export function sharedVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = 
   return clearlyApart(a, b, mesh) ? 0 : intersectionVolume(a, b);
 }
 
+/**
+ * The volume two bodies share, mm³, measured on their tessellations instead of the kernel's
+ * boolean: for pairs the kernel can't intersect (`intersect: not supported yet: ...`). Faces in
+ * contact and overlaps no thicker than the meshes' deviation from their surfaces (`DEVIATION`
+ * chord tolerances each, plus `APART_SLACK`) count as no overlap. `undefined` when a mesh is not
+ * closed (nothing to tell inside from outside). Computed once per pair of geometries.
+ * @internal
+ */
+export function meshSharedVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = (s) => s.tessellate()): number | undefined {
+  return a._pair(b, "meshSharedVolume", () =>
+    meshOverlapVolume(mesh(a), mesh(b), DEVIATION * (defaultChord(a) + defaultChord(b)) + APART_SLACK),
+  );
+}
+
+/**
+ * `sharedVolume`, and where the kernel can't intersect the pair (a `GeometryError` other than an
+ * empty result), `meshSharedVolume` with the kernel's reason in `onMesh`. Throws the kernel's
+ * error when the meshes can't tell either.
+ * @internal
+ */
+export function sharedVolumeOrMesh(
+  a: Solid,
+  b: Solid,
+  mesh: (s: Solid) => MeshData = (s) => s.tessellate(),
+): { volume: number; onMesh?: string } {
+  try {
+    return { volume: sharedVolume(a, b, mesh) };
+  } catch (err) {
+    if (!(err instanceof GeometryError)) throw err;
+    // Bodies that only meet share nothing
+    if (/empty solid/.test(err.message)) return { volume: 0 };
+    const volume = meshSharedVolume(a, b, mesh);
+    if (volume === undefined) throw err;
+    return { volume, onMesh: err.message.split("\n")[0] };
+  }
+}
+
 /** A memo of default tessellations for `sharedVolume` and `surfaceDistance` within one call. */
 export function meshMemo(): (s: Solid) => MeshData {
   const meshes = new Map<Solid, MeshData>();
@@ -578,7 +615,8 @@ const OVERHANG_TOLERANCE_DEG = 0.5;
  */
 export function interferenceVolume(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = meshMemo()): number {
   try {
-    const vol = sharedVolume(a, b, mesh);
+    // Pairs the kernel can't intersect are measured on their meshes
+    const vol = sharedVolumeOrMesh(a, b, mesh).volume;
     return vol > 1e-4 ? vol : 0;
   } catch (err) {
     if (!(err instanceof GeometryError)) throw err;

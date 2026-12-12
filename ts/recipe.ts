@@ -1207,7 +1207,7 @@ export function formatWarnings(warnings: readonly RecipeWarning[]): string {
     w.kind === "params"
       ? `  - params: ${w.message}`
       : w.kind === "check"
-        ? `  - check ${w.message}`
+        ? `  - check ${w.message}${w.hint ? `\n    hint: ${w.hint}` : ""}`
         : `  - step "${w.stepId}" (${w.op}): ${w.message}${w.code ? ` [${w.code}]` : ""}${w.hint ? `\n    hint: ${w.hint}` : ""}`;
   const misses = warnings.filter((w) => w.kind === "expect");
   const checks = warnings.filter((w) => w.kind === "check");
@@ -1254,7 +1254,15 @@ function runChecks(
     } catch (err) {
       // A trap leaves the engine unusable: that one stays an error
       if (!(err instanceof GeometryError)) throw err;
-      found = `could not be measured: ${measureError(err)}`;
+      out.push({
+        stepId: `checks[${i}]`,
+        op: "check",
+        kind: "check",
+        code: "CHECK_UNMEASURABLE",
+        message: `${checkTitle(check)}: can't check this pair: ${measureError(err)}`,
+        hint: "Neither the kernel's boolean nor the tessellation can measure these bodies: check the pair another way (a preview with a sectionPlane, inspect_model measurements).",
+      });
+      return;
     }
     if (found) out.push({ stepId: `checks[${i}]`, op: "check", kind: "check", code: "CHECK_MISS", message: `${checkTitle(check)}: ${found}` });
   });

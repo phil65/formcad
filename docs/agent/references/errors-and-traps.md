@@ -159,7 +159,8 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `only one of the two anchors has \`x\`` (`attach`) | `ANCHOR_TURN` | The part's turn about the anchor direction is left open | Give `x` on both anchors, or `spin` |
 | any other step warning | `STEP_WARNING` | | |
 | a step's `expect` that doesn't hold | `EXPECT_MISS` | See [recipes.md](recipes.md#expected-numbers-in-the-recipe) | |
-| a `checks` entry that doesn't hold, or can't be measured | `CHECK_MISS` | See [placement.md](placement.md#checks-between-parts) | |
+| a `checks` entry that doesn't hold | `CHECK_MISS` | See [placement.md](placement.md#checks-between-parts) | |
+| a `checks` entry that can't be measured for its bodies (`can't check this pair: ...`) | `CHECK_UNMEASURABLE` | Neither the kernel's boolean nor the tessellation can measure the pair | Check it another way: a preview with `sectionPlane`, `inspect_model` measurements |
 | a param outside its `paramMeta` range | `PARAM_OUT_OF_RANGE` | | |
 
 

@@ -12,7 +12,7 @@ import {
   RecipeCache,
   type RecipeStep,
   runRecipe,
-  StepNoEffectError,
+  RecipeWarningError,
 } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 import { OP_CATALOG } from "../ts/ops.js";
@@ -246,8 +246,76 @@ describe("where the warning shows", () => {
   });
 });
 
+describe("every warning has a code", () => {
+  const codes = (recipe: CadRecipe, overrides?: Record<string, number>) => {
+    using res = runRecipe(recipe, overrides ? { paramOverrides: overrides } : {});
+    return res.warnings.map((w) => [w.stepId, w.code]);
+  };
+
+  test("bodies that don't join: NOT_TOUCHING (union, boss, mirror)", () => {
+    expect(
+      codes({
+        steps: [
+          BLOCK,
+          { op: "box", id: "far", size: [10, 10, 10], origin: [200, 0, 0] },
+          { op: "union", id: "apart", bodies: ["block", "far"] },
+          { op: "boss", id: "post", target: "block", face: "top", outer: { kind: "circle", radius: 3, center: [300, 0] }, height: 2 },
+          { op: "mirror", id: "both", target: "block", normal: [1, 0, 0], origin: [150, 0, 0], keepOriginal: true },
+        ],
+      }),
+    ).toEqual([
+      ["apart", "NOT_TOUCHING"],
+      ["post", "NOT_TOUCHING"],
+      ["both", "NOT_TOUCHING"],
+    ]);
+  });
+
+  test("holes: HOLE_DRILLS_AWAY, HOLE_STARTS_IN_AIR", () => {
+    expect(
+      codes({
+        steps: [
+          BLOCK,
+          { op: "hole", id: "away", target: "block", at: [50, 30, 0], diameter: 3 },
+          { op: "hole", id: "air", target: "block", at: [50, 30, 25], diameter: 3, depth: 8 },
+        ],
+      }),
+    ).toEqual([
+      ["away", "HOLE_DRILLS_AWAY"],
+      ["air", "HOLE_STARTS_IN_AIR"],
+    ]);
+  });
+
+  test("expect, checks and params: EXPECT_MISS, CHECK_MISS, PARAM_OUT_OF_RANGE", () => {
+    expect(
+      codes(
+        {
+          params: { w: 100 },
+          paramMeta: { w: { min: 10, max: 120 } },
+          steps: [
+            { op: "box", id: "a", size: ["w", 60, 20], expect: { size: [99, 60, 20] } },
+            { op: "box", id: "b", size: [10, 10, 10], origin: [5, 5, 5] },
+          ],
+          outputs: ["a", "b"],
+          checks: [{ apart: ["a", "b"] }],
+        },
+        { w: 130 },
+      ),
+    ).toEqual([
+      ["params", "PARAM_OUT_OF_RANGE"],
+      ["a", "EXPECT_MISS"],
+      ["checks[0]", "CHECK_MISS"],
+    ]);
+  });
+
+  test("the summary shows each step warning's code", () => {
+    using res = runRecipe({ steps: [BLOCK, { op: "hole", id: "away", target: "block", at: [50, 30, 0], diameter: 3 }] });
+    expect(res.summary).toContain('  - step "away" (hole): the hole at [50, 30, 0] drills away from the body');
+    expect(res.summary).toMatch(/drills away from the body.*\[HOLE_DRILLS_AWAY\]/);
+  });
+});
+
 describe("strict mode", () => {
-  test("recipe strict: true throws StepNoEffectError at the step, with code and hint", () => {
+  test("recipe strict: true throws RecipeWarningError at the step, with code and hint", () => {
     const before = liveSolidCount();
     let err: unknown;
     try {
@@ -255,8 +323,8 @@ describe("strict mode", () => {
     } catch (e) {
       err = e;
     }
-    expect(err).toBeInstanceOf(StepNoEffectError);
-    const e = err as StepNoEffectError;
+    expect(err).toBeInstanceOf(RecipeWarningError);
+    const e = err as RecipeWarningError;
     expect(e.code).toBe("STEP_NO_EFFECT");
     expect(e.stepId).toBe("drilled");
     expect(e.message).toStartWith('Step "drilled" (subtract): removed nothing');
@@ -266,15 +334,47 @@ describe("strict mode", () => {
   });
 
   test("the option overrides the recipe, both ways; a cache hit throws too", () => {
-    expect(() => runRecipe(MISSED, { strict: true })).toThrow(StepNoEffectError);
+    expect(() => runRecipe(MISSED, { strict: true })).toThrow(RecipeWarningError);
     runRecipe({ ...MISSED, strict: true }, { strict: false }).dispose();
     const cache = new RecipeCache();
     try {
       runRecipe(MISSED, { cache }).dispose();
-      expect(() => runRecipe(MISSED, { cache, strict: true })).toThrow(StepNoEffectError);
+      expect(() => runRecipe(MISSED, { cache, strict: true })).toThrow(RecipeWarningError);
     } finally {
       cache.dispose();
     }
+  });
+
+  test("strict makes every warning an error, with its code: a step's, an expect, a check, a param", () => {
+    const failsWith = (recipe: CadRecipe, overrides?: Record<string, number>) => {
+      try {
+        runRecipe({ ...recipe, strict: true }, overrides ? { paramOverrides: overrides } : {}).dispose();
+      } catch (e) {
+        const err = e as RecipeWarningError;
+        expect(err).toBeInstanceOf(RecipeWarningError);
+        return [err.code, err.stepId];
+      }
+      return undefined;
+    };
+    const before = liveSolidCount();
+    expect(
+      failsWith({ steps: [BLOCK, { op: "box", id: "far", size: [5, 5, 5], origin: [200, 0, 0] }, { op: "union", id: "apart", bodies: ["block", "far"] }] }),
+    ).toEqual(["NOT_TOUCHING", "apart"]);
+    expect(failsWith({ steps: [{ op: "box", id: "a", size: [10, 10, 10], expect: { volume: 5 } }] })).toEqual(["EXPECT_MISS", "a"]);
+    expect(
+      failsWith({
+        steps: [
+          { op: "box", id: "a", size: [10, 10, 10] },
+          { op: "box", id: "b", size: [10, 10, 10], origin: [5, 0, 0] },
+        ],
+        outputs: ["a", "b"],
+        checks: [{ apart: ["a", "b"] }],
+      }),
+    ).toEqual(["CHECK_MISS", "checks[0]"]);
+    expect(
+      failsWith({ params: { w: 10 }, paramMeta: { w: { min: 5, max: 20 } }, steps: [{ op: "box", id: "a", size: ["w", 10, 10] }] }, { w: 30 }),
+    ).toEqual(["PARAM_OUT_OF_RANGE", "params"]);
+    expect(liveSolidCount()).toBe(before);
   });
 
   test("a recipe without such a step builds as before in strict mode", () => {

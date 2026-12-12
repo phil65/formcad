@@ -436,7 +436,7 @@ const MCP_TOOLS = [
         strict: {
           type: "boolean",
           description:
-            "Fail the build at a step that should change its target but changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body, a union whose bodies lie inside the first) instead of warning. Default: the recipe's `strict` (false).",
+            "Make every warning an error with its code (`STEP_NO_EFFECT`: a cut that changes nothing; `NOT_TOUCHING`; `EXPECT_MISS`; `CHECK_MISS`; ...): the build stops at the first. Default: the recipe's `strict` (false).",
         },
         paramCheck: {
           oneOf: [

@@ -190,7 +190,17 @@
       .step-list li.active { background: #1e2a3f; color: #e2e8f0; }
       .step-list li .op { color: var(--muted); }
       .step-list li .dv { margin-left: auto; }
-      .step-list li.warn .dv::after { content: " ⚠"; color: #f59e0b; }
+      .step-list li .warn-badge {
+        flex: none;
+        align-self: center;
+        color: #fcd34d;
+        border: 1px solid rgba(245, 158, 11, 0.5);
+        border-radius: 3px;
+        padding: 0 4px;
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .step-list li.warn:not(.noop) { box-shadow: inset 3px 0 #f59e0b; }
       .step-list li .fam { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; }
       .step-list li .rep { color: #a78bfa; }
       .step-list li.skipped { opacity: 0.5; }
@@ -198,7 +208,6 @@
       .step-list li.rel { background: #131a26; box-shadow: inset 2px 0 #475569; }
       /* A step that should change its target but changed nothing (STEP_NO_EFFECT) */
       .step-list li.noop { box-shadow: inset 3px 0 #ef4444; color: #fecaca; }
-      .step-list li.noop .dv::after { content: ""; }
       .step-list li .noop-badge {
         flex: none;
         align-self: center;
@@ -212,6 +221,7 @@
       .step-note { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 1em; }
       .step-note .noop-hint { display: block; margin-top: 3px; color: #fca5a5; }
       .step-note .noop-hint b { color: #fecaca; }
+      .step-note .warn-list { display: block; margin-top: 3px; color: #fcd34d; }
       .step-tools { display: flex; gap: 6px; align-items: center; }
       .step-tools label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
       .summary {
@@ -1117,6 +1127,14 @@
             badge.textContent = "no effect";
             li.append(badge);
           }
+          // The step's other warnings (bodies apart, a hole drilled away, an expect miss, ...)
+          const others = (b?.warnings ?? []).filter((w) => w !== b?.noEffect?.message);
+          if (others.length > 0) {
+            const badge = document.createElement("span");
+            badge.className = "warn-badge";
+            badge.textContent = `⚠ ${others.length}`;
+            li.append(badge);
+          }
           li.append(dv);
           stepList.append(li);
         }
@@ -1129,6 +1147,16 @@
               : `Step "${res.preview.stepId}": its body. Final shows the outputs.`);
         } else {
           stepNote.textContent = "Click a step to see its body.";
+        }
+        // The shown step's warnings, one per line
+        const selected = timeline.steps.find((s) => s.id === previewStepId)?.build;
+        const selectedWarnings = (selected?.warnings ?? []).filter((w) => w !== selected?.noEffect?.message);
+        if (selectedWarnings.length > 0) {
+          const list = document.createElement("span");
+          list.className = "warn-list";
+          list.textContent = selectedWarnings.map((w) => `⚠ ${w}`).join("\n");
+          list.style.whiteSpace = "pre-line";
+          stepNote.append(list);
         }
         // A step that changed nothing: its hint when it is the one shown, else a pointer to it
         const noops = timeline.steps.filter((s) => s.build?.noEffect);

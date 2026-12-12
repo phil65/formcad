@@ -26,7 +26,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
-| `strict` | `true`: a step that should change its target but changes nothing (a cut that misses) fails the build with `STEP_NO_EFFECT` instead of warning (see [errors-and-traps.md](errors-and-traps.md#steps-that-change-nothing-step_no_effect)). |
+| `strict` | `true`: every warning fails the build with its code (a cut that changes nothing: `STEP_NO_EFFECT`; bodies that don't touch: `NOT_TOUCHING`; an `expect` or `checks` miss; see [errors-and-traps.md](errors-and-traps.md#strict-mode)). |
 
 Unknown keys are validation errors everywhere (a typo such as `"sizes"` is caught by the validator, not ignored).
 
@@ -254,7 +254,7 @@ Write the numbers of the plan into the recipe: `expect` on a step says what its 
 The build summary gives, per output body, its size, bounds, volume, area, `manifold` and `solids`, and its numbers of faces and edges. Compare it with your plan:
 
 - **Size and bounds** as planned. A wrong axis or sign shows here first.
-- **Steps that changed nothing** (`STEP_NO_EFFECT`), at the top of the result: a cut, hole, pocket, union, fillet or other feature whose result is its target unchanged. Each comes with a hint (what to check); the step trace marks it `NO EFFECT`. Fix them like errors, or build with `strict: true` to make them errors.
+- **Steps that changed nothing** (`STEP_NO_EFFECT`), at the top of the result: a cut, hole, pocket, union, fillet or other feature whose result is its target unchanged. Each comes with a hint (what to check); the step trace marks it `NO EFFECT`. Fix them like errors, or build with `strict: true` to make every warning an error.
 - **Warnings** at the end of the summary: a hole drilled away from the body, bodies that do not touch. They built, but are most likely not what you meant: fix them like errors.
 - **Volume** dropped by every cut.
 - **`solids: 1`** for a part meant to be one piece. `solids: 2` means something does not touch: a boss floating above the floor, a rib beside the wall.

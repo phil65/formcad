@@ -511,7 +511,7 @@ describe("through cuts in hollow parts, and wrapped values", () => {
   test("a hole or pocket without depth through two walls warns, with the depths for one or all", () => {
     const { res, out } = build(hollow([{ op: "hole", id: "h", target: "open", face: "front", at: [0, 5], diameter: 3 }]));
     expect(res.warnings).toEqual([
-      { stepId: "h", op: "hole", message: expect.stringContaining("goes through 2 walls"), kind: "step" },
+      { stepId: "h", op: "hole", message: expect.stringContaining("goes through 2 walls"), kind: "step", code: "THROUGH_WALLS" },
     ]);
     expect(res.warnings[0].message).toContain("`depth: 1.5`");
     expect(res.warnings[0].message).toContain("`depth: 30.5`");

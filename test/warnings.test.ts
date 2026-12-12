@@ -61,6 +61,7 @@ describe("a near pick far from everything", () => {
         stepId: "f",
         op: "fillet",
         kind: "step",
+        code: "FAR_PICK",
         message: "`near` [20, 60, 10] picked E2 (line), 45 mm away: is the point right? (`maxDistance` makes a far pick an error)",
       },
     ]);

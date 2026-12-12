@@ -190,6 +190,7 @@ describe("building a use", () => {
         stepId: "wheelFL",
         op: "use",
         kind: "params",
+        code: "PARAM_OUT_OF_RANGE",
         message: 'component "wheel" (step "wheelFL"): d = 100 is above its max 80: the design is not meant for it',
       },
     ]);

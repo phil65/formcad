@@ -122,7 +122,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "boolean",
       default: false,
       description:
-        "Fail the build at a step that should change its target but changes nothing (a boolean or feature whose result is its input unchanged: a cut that misses, a hole beside the body), with error `STEP_NO_EFFECT`. Default false: such a step is a warning with that code and a hint, since a recipe may mean a step to do nothing at some param values.",
+        "Make every warning an error with its code: a step that changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body), bodies that don't touch (`NOT_TOUCHING`), a hole drilled away from the body, a step's `expect` or a `checks` entry that doesn't hold, a param outside its range. Default false: they are warnings, since a recipe may mean a step to do nothing at some param values.",
     },
   },
   definitions: {

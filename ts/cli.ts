@@ -22,7 +22,7 @@ Usage:
       --no-trace                     leave out the step trace
       --no-param-check               leave out the param check (default: every range end, no time limit)
       --param-check k=v              check these values instead (repeatable)
-      --strict                       a step that changes nothing (STEP_NO_EFFECT) fails the build
+      --strict                       every warning fails the build, with its code (STEP_NO_EFFECT, ...)
       --json                         print the results as JSON (warnings with code and hint, trace)
   formcad inspect <recipe.json> [-p k=v]... [query]                         build_recipe, then inspect_model
       default: faces and edges, each with a selector to copy into a step
@@ -53,8 +53,9 @@ write), and when a build or a check reports a problem: a geometry problem (\`Geo
 a step's \`expect\` or a recipe \`checks\` entry that doesn't hold, issues of the param check. That is
 build, compare (in any variant), inspect of a STEP file and call (build_recipe, compare_variants,
 export_model, inspect_step); inspect of a recipe fails only when the build does. Otherwise 0.
-A step that changes nothing (STEP_NO_EFFECT: a cut that misses) is a warning; with --strict, or
-\`"strict": true\` in the recipe, the build fails at it.
+Warnings (a step that changes nothing: STEP_NO_EFFECT, bodies that don't touch: NOT_TOUCHING, ...)
+don't change the exit status; with --strict, or \`"strict": true\` in the recipe, the first one fails
+the build with its code.
 
 With --json, build and inspect print one JSON object instead of text: \`ok\`, \`problems\`, and
 \`results\`, one entry per tool call (\`tool\`, \`data\`: its findings, such as \`warnings\` with

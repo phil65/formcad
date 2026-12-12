@@ -213,7 +213,7 @@ describe("each kind", () => {
 
   test("a check that can't be measured is a warning, never a build failure", () => {
     // Not reachable with healthy bodies; the message form is what matters here
-    expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
+    expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", code: "CHECK_MISS", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
       `Checks not met (the recipe's checks):\n  - check apart "a"/"b": could not be measured: x`,
     );
   });
@@ -367,6 +367,7 @@ describe("reporting", () => {
       stepId: "checks[0]",
       op: "check",
       kind: "check",
+      code: "CHECK_MISS",
       message: 'apart "a"/"b": overlap 100 mm³, wanted apart',
     });
   });

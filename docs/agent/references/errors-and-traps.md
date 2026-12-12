@@ -20,7 +20,7 @@ Errors carry a `code`. How it shows depends on the entry point: the MCP tools pr
 | `GEOMETRY_ERROR` | The kernel could not make the shape | See the table below; usually a size, an order or a placement problem |
 | `WASM_TRAP` | The geometry kernel crashed (a bug, or out of memory) | Simplify; report it. The host must restart the engine |
 | `TIMEOUT`, `CANCELLED` | The host stopped the build | Make the model cheaper (see [Limits](#limits)) |
-| `STEP_NO_EFFECT` | In strict mode only (`strict: true`): a cut, hole or other feature changed nothing; otherwise a warning with the same code | The hint; see [Steps that change nothing](#steps-that-change-nothing-step_no_effect) |
+| A warning's code (`STEP_NO_EFFECT`, `NOT_TOUCHING`, `EXPECT_MISS`, ...) | Strict mode only (`strict: true`): a warning failed the build at its step (`RecipeWarningError`); see [Warnings](#warnings-built-but-most-likely-wrong) | Fix it like the warning |
 
 Fix the step the error names and build again. Earlier steps are fine (and cached by hosts that use formcad's cache).
 
@@ -144,18 +144,23 @@ Every build validates the recipe first: an unknown `op`, a misspelled field or a
 
 ## Warnings: built, but most likely wrong
 
-The build succeeds and the summary ends with `Warnings (built, but most likely not what the recipe means)`, one line per step (`RecipeResult.warnings` in the API, `kind: "step"`). Fix them like errors. Steps that changed nothing have a section of their own, at the top of the `build_recipe` result: [Steps that change nothing](#steps-that-change-nothing-step_no_effect). A step whose `expect` doesn't hold is listed before them, under `Expectations not met (the recipe's own numbers)` (`kind: "expect"`), then the recipe's `checks` that don't hold, under `Checks not met (the recipe's checks)` (`kind: "check"`, see [placement.md](placement.md#checks-between-parts)); a param outside its range is `kind: "params"`.
+The build succeeds and the summary ends with `Warnings (built, but most likely not what the recipe means)`, one line per step with its code in brackets (`RecipeResult.warnings` in the API, `kind: "step"`, `code`). Fix them like errors; with `strict: true` each is an error with its code. Steps that changed nothing have a section of their own, at the top of the `build_recipe` result: [Steps that change nothing](#steps-that-change-nothing-step_no_effect). A step whose `expect` doesn't hold is listed before them, under `Expectations not met (the recipe's own numbers)` (`kind: "expect"`), then the recipe's `checks` that don't hold, under `Checks not met (the recipe's checks)` (`kind: "check"`, see [placement.md](placement.md#checks-between-parts)); a param outside its range is `kind: "params"`.
 
-| Warning | What happened | Fix |
-| --- | --- | --- |
-| `the hole at [...] drills away from the body` | `at` on a surface, `direction` pointing out of the material (`at` on the bottom, default direction down): only the 0.5 mm lead-in is cut | Reverse `direction`, or drill on a `face` |
-| `the blind hole at [...] starts in the air` | `at` above the surface; `depth` counts from `at`, so the hole is shallower | Put `at` on the surface, or drill on a `face` |
-| `the through hole at [...] goes through 2 walls with air between them` | A hole without `depth` cuts everything along its axis: in a hollow part the far wall too | Give the `depth` the warning names for the first wall; if all walls are meant (an axle through both), give the depth it names for all |
-| `the pocket without depth (probed at [u, v] on the face) goes through 2 walls` | The same for a `pocket` without `depth`, probed at a point inside the cut | The same |
-| `the boss does not touch the body` | The loop is placed beside the face | Check the loop's `center` |
-| `` `near` [20, 60, 10] picked E2 (line), 45 mm away `` | A `near` without `maxDistance` picked the nearest edge or face, but it is farther than 5 % of the body's size (at least 1 mm): a point off by a sign or a size | Check the point against the face and edge list; `maxDistance` makes a far pick an error |
-| `the bodies do not all touch` (`union`) | Bodies apart, or touching only along a line or at a point (not said for a union that is only ever a cutter: subtracted, or moved and patterned on to a `subtract`) | Embed by 0.5 mm (`stack` `offset: -0.5`) |
-| `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | The mirror plane is off the body's face | Put the plane on the face the halves share |
+| Warning | Code | What happened | Fix |
+| --- | --- | --- | --- |
+| `the hole at [...] drills away from the body` | `HOLE_DRILLS_AWAY` | `at` on a surface, `direction` pointing out of the material (`at` on the bottom, default direction down): only the 0.5 mm lead-in is cut | Reverse `direction`, or drill on a `face` |
+| `the blind hole at [...] starts in the air` | `HOLE_STARTS_IN_AIR` | `at` above the surface; `depth` counts from `at`, so the hole is shallower | Put `at` on the surface, or drill on a `face` |
+| `the through hole at [...] goes through 2 walls with air between them` | `THROUGH_WALLS` | A hole without `depth` cuts everything along its axis: in a hollow part the far wall too | Give the `depth` the warning names for the first wall; if all walls are meant (an axle through both), give the depth it names for all |
+| `the pocket without depth (probed at [u, v] on the face) goes through 2 walls` | `THROUGH_WALLS` | The same for a `pocket` without `depth`, probed at a point inside the cut | The same |
+| `the boss does not touch the body` | `NOT_TOUCHING` | The loop is placed beside the face | Check the loop's `center` |
+| `` `near` [20, 60, 10] picked E2 (line), 45 mm away `` | `FAR_PICK` | A `near` without `maxDistance` picked the nearest edge or face, but it is farther than 5 % of the body's size (at least 1 mm): a point off by a sign or a size | Check the point against the face and edge list; `maxDistance` makes a far pick an error |
+| `the bodies do not all touch` (`union`) | `NOT_TOUCHING` | Bodies apart, or touching only along a line or at a point (not said for a union that is only ever a cutter: subtracted, or moved and patterned on to a `subtract`) | Embed by 0.5 mm (`stack` `offset: -0.5`) |
+| `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | `NOT_TOUCHING` | The mirror plane is off the body's face | Put the plane on the face the halves share |
+| `only one of the two anchors has \`x\`` (`attach`) | `ANCHOR_TURN` | The part's turn about the anchor direction is left open | Give `x` on both anchors, or `spin` |
+| any other step warning | `STEP_WARNING` | | |
+| a step's `expect` that doesn't hold | `EXPECT_MISS` | See [recipes.md](recipes.md#expected-numbers-in-the-recipe) | |
+| a `checks` entry that doesn't hold, or can't be measured | `CHECK_MISS` | See [placement.md](placement.md#checks-between-parts) | |
+| a param outside its `paramMeta` range | `PARAM_OUT_OF_RANGE` | | |
 
 
 Five of them as recipes that get them (a cut that missed is the first, see [below](#steps-that-change-nothing-step_no_effect)) (the test suite builds each and checks the warning):
@@ -215,7 +220,11 @@ A boolean or a feature (every op the catalog marks `delta`: `subtract`, `union`,
 
 A selector that matches nothing is already an error (`TOPOLOGY_SELECTOR_ERROR`), and so are a zero `distance` or `angleDeg` in most features: `STEP_NO_EFFECT` covers what builds.
 
-A step may change nothing on purpose (a cutter that only reaches the part at other param values, an intersect that trims only for large sizes): it stays a warning by default. **Strict mode** makes it an error at the step: `"strict": true` in the recipe, `strict: true` on `build_recipe` or `runRecipe` options, or `formcad build --strict`. The error is `[STEP_NO_EFFECT] Step "cut" (subtract): removed nothing: ... (strict: ...)` with the same hint (`StepNoEffectError` in the API).
+A step may change nothing on purpose (a cutter that only reaches the part at other param values, an intersect that trims only for large sizes): it stays a warning by default.
+
+## Strict mode
+
+**Strict mode** makes every warning an error: `"strict": true` in the recipe, `strict: true` on `build_recipe` or in `runRecipe` options, or `formcad build --strict`. The build stops at the first one: a step's warning or `expect` miss at that step, a param outside its range before the first step, a `checks` entry after the steps. The error's code is the warning's: `[STEP_NO_EFFECT] Step "cut" (subtract): removed nothing: the tool does not overlap the body (strict: a warning is an error)`, with its hint (`RecipeWarningError` in the API). Use it once a design stands, or in a pipeline that must not ship a part with a warning.
 
 ```json recipe-warning=added-nothing
 { "steps": [

@@ -1,0 +1,38 @@
+#:schema https://raw.githubusercontent.com/phil65/repodeck/main/schema/repodeck.schema.json
+schema_version = 1
+
+[[watch]]
+name = "solidcore"
+type = "github-commits"
+repo = "tangency-labs/solidcore"
+branch = "main"
+pin_toml = "Cargo.toml#dependencies.solidcore-ops.rev"
+url = "https://github.com/tangency-labs/solidcore"
+code = ["Cargo.toml", "src/"]
+
+[[watch]]
+name = "wasm-bindgen"
+type = "crate"
+package = "wasm-bindgen"
+pin_regex = { file = "Cargo.toml", pattern = 'wasm-bindgen = "=?([^"]+)"' }
+code = ["Cargo.toml"]
+
+[[tasks]]
+id = "test-all"
+name = "Run Bun, Node, and pack smoke tests"
+kind = "verify"
+cmd = "bun run test:all"
+cadence = "7d"
+
+[[tasks]]
+id = "build"
+name = "Build WASM and TypeScript outputs"
+kind = "check"
+cmd = "bun run build"
+
+[[tasks]]
+id = "sync-solidcore"
+name = "Update formcad solidcore revision"
+kind = "sync"
+watch = "solidcore"
+prompt = "Review upstream commits in tangency-labs/solidcore since the pinned rev in Cargo.toml, update all solidcore-* git rev entries together, rebuild WASM + TS, and run bun run test:all."

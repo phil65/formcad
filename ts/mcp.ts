@@ -1052,11 +1052,17 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
    * host callbacks. Per call, so concurrent calls can't take each other's model.
    */
   interface CallContext {
+    /**
+     * The model a successful call stores: only `build_recipe` given a `recipe` or `patches` sets
+     * it (the stored one becomes the previous revision `diff_models` compares with). Tools that
+     * only read a model (render, export, compare) never do: a `patches` there is a what-if.
+     */
     store?: { modelId: string; recipe: CadRecipe };
     onSuccess: (() => void)[];
   }
 
-  function resolveRecipeFromArgs(args: Record<string, unknown>, ctx: CallContext): CadRecipe {
+  /** The recipe a call works on: `recipe`, or the stored `modelId`, with `patches` applied. Stores nothing. */
+  function resolveRecipeFromArgs(args: Record<string, unknown>): CadRecipe {
     const modelId = typeof args.modelId === "string" && args.modelId.trim() ? args.modelId.trim() : undefined;
     let base: unknown = args.recipe;
     if (base === undefined && modelId) {
@@ -1076,9 +1082,6 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     if (Array.isArray(args.patches) && args.patches.length > 0) {
       recipe = applyRecipePatches(recipe, args.patches as RecipePatch[]);
       assertValidRecipe(recipe);
-    }
-    if (modelId) {
-      ctx.store = { modelId, recipe };
     }
     return recipe;
   }
@@ -1173,7 +1176,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "build_recipe": {
-          const recipe = resolveRecipeFromArgs(args, ctx);
+          const recipe = resolveRecipeFromArgs(args);
           const modelId =
             typeof args.modelId === "string" && args.modelId.trim()
               ? args.modelId.trim()
@@ -1181,7 +1184,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const priorRecipe = models.get(modelId);
           // A whole recipe sent again for a model that is already stored: say to patch it instead
           const resent = args.recipe !== undefined && priorRecipe !== undefined;
-          ctx.store = { modelId, recipe };
+          // Only a change makes a new revision: a rebuild of the stored model keeps its previous one
+          const changes = args.recipe !== undefined || (Array.isArray(args.patches) && args.patches.length > 0);
+          if (changes) ctx.store = { modelId, recipe };
           await init();
           const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
@@ -1458,7 +1463,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "render_preview_png": {
-          const recipe = resolveRecipeFromArgs(args, ctx);
+          const recipe = resolveRecipeFromArgs(args);
           await init();
           const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
@@ -1516,7 +1521,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "compare_variants": {
-          const recipe = resolveRecipeFromArgs(args, ctx);
+          const recipe = resolveRecipeFromArgs(args);
           const variantSpecs = args.variants as { label: string; params: Record<string, number> }[];
           if (!Array.isArray(variantSpecs) || variantSpecs.length === 0) {
             return textResult("compare_variants requires a non-empty `variants` array.", true);
@@ -1742,7 +1747,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "render_drawing_svg": {
-          const recipe = resolveRecipeFromArgs(args, ctx);
+          const recipe = resolveRecipeFromArgs(args);
           await init();
           const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
           const stepAssets = await resolveRecipeAssets(recipe);
@@ -1772,7 +1777,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         }
 
         case "export_model": {
-          const recipe = resolveRecipeFromArgs(args, ctx);
+          const recipe = resolveRecipeFromArgs(args);
           const outputPath = typeof args.outputPath === "string" ? args.outputPath : "";
           if (!outputPath) {
             return textResult("Missing required outputPath string.", true);

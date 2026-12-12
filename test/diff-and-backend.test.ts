@@ -322,6 +322,45 @@ describe("MCP diff_models and build_recipe diff integration", () => {
   });
 });
 
+describe("MCP tools that only read a model keep its previous revision", () => {
+  test("patch, then render, export, compare and draw: diff_models still shows the patch", async () => {
+    await settleGc();
+    const beforeCount = liveSolidCount();
+    const mcp = createMcpHandler();
+    const recipe: CadRecipe = {
+      params: { w: 40 },
+      steps: [{ op: "box", id: "plate", size: ["w", 30, 5] }],
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await mcp.callTool(name, args);
+      expect(res.isError, `${name}: ${JSON.stringify(res.content[0])}`).not.toBe(true);
+      return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+    };
+    await call("build_recipe", { modelId: "p", recipe, paramCheck: false });
+    await call("build_recipe", { modelId: "p", patches: [{ kind: "setParams", params: { w: 60 } }], paramCheck: false });
+    // Read-only calls, one with a what-if patch that must not be stored either
+    await call("render_preview_png", { modelId: "p", layout: "single", width: 160, height: 120 });
+    await call("render_preview_png", { modelId: "p", patches: [{ kind: "setParams", params: { w: 90 } }], layout: "single", width: 160, height: 120 });
+    await call("render_drawing_svg", { modelId: "p" });
+    await call("compare_variants", { modelId: "p", variants: [{ label: "a", params: { w: 50 } }], preview: false });
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-readonly-"));
+    try {
+      await call("export_model", { modelId: "p", outputPath: path.join(tmpDir, "p.stl") });
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+    // A rebuild of the stored model without a change is no new revision either
+    await call("build_recipe", { modelId: "p", paramCheck: false });
+    const diff = await call("diff_models", { modelId: "p", preview: false });
+    expect(diff).toContain("+3000 mm³ added"); // 20 x 30 x 5 mm more
+    expect(diff).toContain('"identical":false');
+    // The what-if patch did not reach the stored model
+    expect(mcp.getModel("p")?.params).toEqual({ w: 60 });
+    mcp.dispose();
+    expect(liveSolidCount()).toBe(beforeCount);
+  });
+});
+
 describe("CLI formcad diff", () => {
   test("diffs a recipe with --after-param, prints the metrics, and writes PNG", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-diff-cli-"));

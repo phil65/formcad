@@ -520,7 +520,7 @@ const MCP_TOOLS = [
         exports: {
           type: "array",
           description:
-            "Write one or more output files in the same call (.step, .3mf, .stl, .glb, .svg, .png, .apng).",
+            "Write one or more output files in the same call (.step, .3mf, .stl, .glb, .svg, .png, .apng). In browser mode (no disk) they are skipped with a warning; the build is stored all the same.",
           items: {
             type: "object",
             required: ["path"],
@@ -996,7 +996,10 @@ function printabilityOptions(o: Record<string, unknown>, tree: readonly OutputNo
 /** A text file from disk (a STEP file); in browser mode there is no disk. */
 async function readDiskText(filePath: string, browserMode: boolean | undefined): Promise<string> {
   if (browserMode) {
-    throw new ValidationError(`Can't read "${filePath}": no disk access here (browser mode).`, { op: "mcp" });
+    throw new ValidationError(`Can't read "${filePath}": no disk access here (browser mode).`, {
+      op: "mcp",
+      hint: "Load the STEP file into the host first (in the playground: Import STEP), then name it as registered.",
+    });
   }
   const nodeFsSpec = "node:fs/promises";
   const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
@@ -1009,9 +1012,18 @@ async function readDiskText(filePath: string, browserMode: boolean | undefined):
  * A reference PNG for `render_preview_png`: a file path, base64, or a `data:image/png;base64,`
  * URL (the only form in browser mode).
  */
-async function readReferencePng(value: string, browserMode: boolean | undefined): Promise<Uint8Array> {
+function inlinePngBase64(value: string): string | undefined {
   const data = /^data:image\/png;base64,/i.exec(value);
-  const b64 = data ? value.slice(data[0].length) : /^[A-Za-z0-9+/=\s]{64,}$/.test(value) && value.startsWith("iVBOR") ? value : undefined;
+  return data ? value.slice(data[0].length) : /^[A-Za-z0-9+/=\s]{64,}$/.test(value) && value.startsWith("iVBOR") ? value : undefined;
+}
+
+/** Whether a `reference` is the PNG itself (a data URL or base64), not a file path. */
+function isInlinePng(value: string): boolean {
+  return inlinePngBase64(value) !== undefined;
+}
+
+async function readReferencePng(value: string, browserMode: boolean | undefined): Promise<Uint8Array> {
+  const b64 = inlinePngBase64(value);
   if (b64 !== undefined) return Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
   if (browserMode) {
     throw new ValidationError(`Can't read "${value}": no disk access here (browser mode); pass the PNG as a data URL.`, { op: "render_preview_png" });
@@ -1049,6 +1061,14 @@ export interface McpHandlerOptions {
 }
 
 const DISK_ONLY_TOOLS = new Set(["export_model", "inspect_step"]);
+
+/**
+ * The note for a disk write skipped in browser mode (no disk): the call still succeeds, with what
+ * it would have written left out.
+ */
+function browserSkipNote(what: string, instead: string): string {
+  return `Warning [BROWSER_NO_DISK]: ${what} skipped: there is no disk in the browser (browser mode). ${instead}`;
+}
 
 /**
  * Creates a reusable FormCAD MCP JSON-RPC request handler with built-in `RecipeCache`
@@ -1187,6 +1207,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           true,
         );
       }
+    }
+    // Not listed in browser mode; called anyway, they say why instead of failing on a missing `node:fs`
+    if (options.browserMode && DISK_ONLY_TOOLS.has(name)) {
+      return textResult(
+        `[BROWSER_NO_DISK] \`${name}\` isn't available in the browser (no disk). ${name === "export_model" ? "Build with `build_recipe`; the user exports with the host's own export (in the playground: the Export buttons)." : "Load the STEP file into the host (in the playground: Import STEP); it is then an asset for `{ op: \"importStep\", asset }`."}`,
+        true,
+      );
     }
     try {
       switch (name) {
@@ -1327,12 +1354,15 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
             // Optional multi-format disk exports in the same call
             const exportedFiles: { path: string; bytes: number }[] = [];
-            if (Array.isArray(args.exports)) {
-              for (const exp of args.exports as { path: string }[]) {
-                if (exp && typeof exp.path === "string" && exp.path.trim()) {
-                  exportedFiles.push(await writeModelArtifact(res.outputs, exp.path, res.tree));
-                }
-              }
+            const exportPaths = Array.isArray(args.exports)
+              ? (args.exports as { path?: unknown }[])
+                  .map((exp) => (exp && typeof exp.path === "string" ? exp.path.trim() : ""))
+                  .filter(Boolean)
+              : [];
+            // In the browser there is no disk: the build is stored all the same, the exports are left out
+            const exportsSkipped = options.browserMode && exportPaths.length > 0 ? exportPaths : [];
+            if (exportsSkipped.length === 0) {
+              for (const path of exportPaths) exportedFiles.push(await writeModelArtifact(res.outputs, path, res.tree));
             }
 
             // Optional inline 2D HLR SVG
@@ -1408,6 +1438,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (exportedFiles.length > 0) {
               lines.push(`exports: ${JSON.stringify(exportedFiles)}`);
             }
+            if (exportsSkipped.length > 0) {
+              lines.push(
+                browserSkipNote(
+                  `exports (${exportsSkipped.join(", ")})`,
+                  "The model was built and stored; exports aren't available here: the user exports with the host's own export (in the playground: the Export buttons).",
+                ),
+              );
+            }
             const blocks: McpContentBlock[] = [{ type: "text", text: lines.join("\n") }];
 
             if (drawingSvg) {
@@ -1459,6 +1497,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               ...(res.skipped.length > 0 ? { skipped: res.skipped } : {}),
               ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
               ...(exportedFiles.length > 0 ? { exports: exportedFiles } : {}),
+              ...(exportsSkipped.length > 0 ? { exportsSkipped } : {}),
               ...(previewViews ? { preview: { views: previewViews } } : {}),
             });
           } finally {
@@ -1558,13 +1597,19 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                   ? { factor: args.explode, offsets: explodeOffsets(res.outputs, res.tree) }
                   : undefined,
             };
-            const reference =
-              typeof args.reference === "string" && args.reference.trim()
-                ? await readReferencePng(args.reference.trim(), options.browserMode)
-                : undefined;
+            const notes: string[] = [];
+            const referenceArg = typeof args.reference === "string" ? args.reference.trim() : "";
+            let reference: Uint8Array | undefined;
+            if (referenceArg && options.browserMode && !isInlinePng(referenceArg)) {
+              notes.push(browserSkipNote(`reference "${referenceArg}"`, "Pass the reference PNG as a data:image/png;base64, URL to compare with it."));
+            } else if (referenceArg) {
+              reference = await readReferencePng(referenceArg, options.browserMode);
+            }
             const { png, views } = renderPreviewPngWithMetrics(res.outputs, { ...pOpts, ...(reference ? { reference } : {}) });
             let savedNote = "";
-            if (typeof args.outputPath === "string" && args.outputPath.trim()) {
+            if (options.browserMode && typeof args.outputPath === "string" && args.outputPath.trim()) {
+              notes.push(browserSkipNote(`outputPath "${args.outputPath.trim()}"`, "The preview is in this result."));
+            } else if (typeof args.outputPath === "string" && args.outputPath.trim()) {
               const nodeFsSpec = "node:fs/promises";
               const fs = (await import(
                 /* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec
@@ -1588,7 +1633,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               [
                 {
                   type: "text",
-                  text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}`,
+                  text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}${notes.map((n) => `\n${n}`).join("")}`,
                 },
                 { type: "image", data: bytesToBase64(png), mimeType: "image/png" },
               ],
@@ -1765,7 +1810,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             paramOverrides: Record<string, number> | undefined,
           ): Promise<{ outputs: readonly Solid[]; dispose(): void }> => {
             if (stepPath) {
-              const solids = importStep(await readDiskText(stepPath, options.browserMode));
+              const solids = importStep(assets.get(stepPath) ?? (await readDiskText(stepPath, options.browserMode)));
               return { outputs: solids, dispose: () => { for (const s of solids) s.dispose(); } };
             }
             const r = recipe as CadRecipe;
@@ -1793,7 +1838,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 const png = needPng ? renderSolidDiffPng(diff, dOpts) : null;
 
                 let savedNote = "";
-                if (png && typeof args.outputPath === "string" && args.outputPath.trim()) {
+                if (options.browserMode && typeof args.outputPath === "string" && args.outputPath.trim()) {
+                  savedNote = `\n${browserSkipNote(`outputPath "${args.outputPath.trim()}"`, "The diff image is in this result.")}`;
+                } else if (png && typeof args.outputPath === "string" && args.outputPath.trim()) {
                   const nodeFsSpec = "node:fs/promises";
                   const fs = (await import(
                     /* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec

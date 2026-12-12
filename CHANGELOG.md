@@ -8,6 +8,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 - Playground AI drawer on acp-web's chat component (`acp-web/ui`, acp-web 0.11.0): `ai-drawer.js` keeps only formcad's part (instructions, the formcad MCP server with `get_active_recipe`, starter prompts, the 3D view attachment, the selection), from 1251 to 198 lines, and the drawer's 380 lines of CSS become a few `--acp-chat-*` theme properties. Replies render as Markdown (headings, lists, tables, code blocks with Copy, links) with `@pierre/words`, safe for untrusted agent output, with code highlighted by `@pierre/highlights` (loaded from jsDelivr on the first code block); file edits of bridge agents show as diffs; permission requests show in the chat instead of a browser `confirm()`; tool calls fold out to their input and output; an agent that can't receive the playground's tools over ACP (no MCP over ACP) or its instructions (no system prompt) gets a notice instead of silently working without them; Anthropic and Gemini are offered as BYOK providers. Saved settings and keys carry over (same storage key). The system prompt is no longer sent twice to the BYOK agent.
 
+### Fixed
+
+- MCP in browser mode (the playground): `build_recipe` with `exports` failed the whole call on `node:fs` and stored nothing. It now builds and stores the model and skips the exports with a `[BROWSER_NO_DISK]` warning (use the playground's Export buttons); `render_preview_png` and `diff_models` skip `outputPath` (and a reference PNG given as a file path) the same way, `diff_models` reads a STEP side from the registered assets first, and `export_model` / `inspect_step` called anyway say why instead of failing on `node:fs`.
+
 ## [0.31.0] - 2026-12-12
 
 ### Changed

@@ -508,18 +508,19 @@ const APART_SLACK = 0.01;
 const DEVIATION = 2;
 
 /**
- * Whether two meshes `d` mm apart, made at chord tolerances `ca` and `cb`, are clearly apart:
- * closed, their gap larger than both deviations and `APART_SLACK` (so the true surfaces can't
- * meet), neither inside the other.
+ * The gap two meshes made at chord tolerances `ca` and `cb` need to be clearly apart, mm: both
+ * deviations and `APART_SLACK`, so the true surfaces can't meet.
  */
-function meshesApart(ma: MeshData, mb: MeshData, d: number, ca: number, cb: number): boolean {
+const apartGap = (ca: number, cb: number) => DEVIATION * (ca + cb) + APART_SLACK;
+
+/** Whether two meshes whose surfaces don't meet are apart: closed, and neither inside the other. */
+function meshesApart(ma: MeshData, mb: MeshData): boolean {
   if (!isClosed(ma) || !isClosed(mb)) return false;
-  if (d <= DEVIATION * (ca + cb) + APART_SLACK) return false;
   return somePieceInside(ma, mb) === false && somePieceInside(mb, ma) === false;
 }
 
 /**
- * Whether two bodies are clearly apart, from tessellations alone (see `meshesApart`): first the
+ * Whether two bodies are clearly apart, from tessellations alone (see `apartGap`): first the
  * default ones (`mesh`: where the caller keeps them); a gap too close to call on them (a fit of
  * a few tenths of a mm on a large part) is checked again on finer meshes made for it, a sixth
  * of the gap. `false` when unsure: the kernel decides then. Computed once per pair of geometries.
@@ -530,14 +531,17 @@ export function clearlyApart(a: Solid, b: Solid, mesh: (s: Solid) => MeshData = 
     try {
       const ca = defaultChord(a);
       const cb = defaultChord(b);
-      const d = surfaceDistance(a, b, mesh);
-      if (meshesApart(mesh(a), mesh(b), d, ca, cb)) return true;
+      // Only whether the gap is wide enough, not how wide (`surfaceDistance`): much cheaper
+      const wide = apartGap(ca, cb);
+      const d = meshDistance(mesh(a), mesh(b), 0, wide);
+      if (d >= wide) return meshesApart(mesh(a), mesh(b));
       // Finer meshes pay off only for a real gap that the default ones can't settle
       const fine = d / 6;
       if (d <= 4 * APART_SLACK || fine >= Math.max(ca, cb)) return false;
+      const fineWide = apartGap(Math.min(ca, fine), Math.min(cb, fine));
       const fa = a.tessellate(Math.min(ca, fine));
       const fb = b.tessellate(Math.min(cb, fine));
-      return meshesApart(fa, fb, minMeshSurfaceDistance(fa, fb), Math.min(ca, fine), Math.min(cb, fine));
+      return meshDistance(fa, fb, 0, fineWide) >= fineWide && meshesApart(fa, fb);
     } catch (err) {
       // A body that can't be meshed: the kernel decides
       if (err instanceof GeometryError) return false;

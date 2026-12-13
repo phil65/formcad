@@ -11,6 +11,9 @@ import type { MeshData } from "./types.js";
 interface TriSet {
   tris: number;
   v: Float64Array;
+  /** Per triangle its box (6) and its unit normal (3; zeros for one without area). */
+  triBox: Float64Array;
+  normal: Float64Array;
   /** Per node its box (6), and either two children (`left`, `left + 1`) or a range of `order`. */
   box: Float64Array;
   left: Int32Array;
@@ -30,19 +33,37 @@ function triSet(mesh: MeshData): TriSet {
   const idx = mesh.indices;
   const v = new Float64Array(tris * 9);
   const centre = new Float64Array(tris * 3);
+  const triBox = new Float64Array(tris * 6);
+  const normal = new Float64Array(tris * 3);
   for (let t = 0; t < tris; t++) {
+    const o = t * 9;
     for (let k = 0; k < 3; k++) {
       const i = idx[t * 3 + k] * 3;
       for (let a = 0; a < 3; a++) {
-        v[t * 9 + k * 3 + a] = pos[i + a];
+        v[o + k * 3 + a] = pos[i + a];
         centre[t * 3 + a] += pos[i + a] / 3;
       }
+    }
+    for (let a = 0; a < 3; a++) {
+      triBox[t * 6 + a] = Math.min(v[o + a], v[o + 3 + a], v[o + 6 + a]);
+      triBox[t * 6 + 3 + a] = Math.max(v[o + a], v[o + 3 + a], v[o + 6 + a]);
+    }
+    const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2];
+    const wx = v[o + 6] - v[o], wy = v[o + 7] - v[o + 1], wz = v[o + 8] - v[o + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const len = Math.sqrt(sq(nx, ny, nz));
+    if (len > 1e-12) {
+      normal[t * 3] = nx / len;
+      normal[t * 3 + 1] = ny / len;
+      normal[t * 3 + 2] = nz / len;
     }
   }
   const maxNodes = 2 * tris + 1;
   const set: TriSet = {
     tris,
     v,
+    triBox,
+    normal,
     box: new Float64Array(maxNodes * 6),
     left: new Int32Array(maxNodes).fill(-1),
     start: new Int32Array(maxNodes),
@@ -218,6 +239,23 @@ const EDGES = [
   [6, 0],
 ];
 
+/**
+ * Squared distance from the plane of triangle `ta` of `A` to triangle `tb` of `B` where that lies
+ * wholly on one side of it, else 0: the triangles are at least that far apart.
+ */
+function planeGapSq(A: TriSet, ta: number, B: TriSet, tb: number): number {
+  const n = ta * 3;
+  const nx = A.normal[n], ny = A.normal[n + 1], nz = A.normal[n + 2];
+  const o = ta * 9;
+  const c = nx * A.v[o] + ny * A.v[o + 1] + nz * A.v[o + 2];
+  const b = tb * 9;
+  const d0 = nx * B.v[b] + ny * B.v[b + 1] + nz * B.v[b + 2] - c;
+  const d1 = nx * B.v[b + 3] + ny * B.v[b + 4] + nz * B.v[b + 5] - c;
+  const d2 = nx * B.v[b + 6] + ny * B.v[b + 7] + nz * B.v[b + 8] - c;
+  const near = d0 > 0 && d1 > 0 && d2 > 0 ? Math.min(d0, d1, d2) : d0 < 0 && d1 < 0 && d2 < 0 ? Math.max(d0, d1, d2) : 0;
+  return near * near;
+}
+
 /** Squared distance between triangles `a[ao..]` and `b[bo..]`: 0 when they cross. */
 function triTriDistSq(a: Float64Array, ao: number, b: Float64Array, bo: number): number {
   for (const [i, j] of EDGES) {
@@ -241,14 +279,16 @@ function triTriDistSq(a: Float64Array, ao: number, b: Float64Array, bo: number):
 
 /**
  * The smallest distance between the surfaces of two meshes, mm: exact for the triangles (0 when
- * they touch or cross). Stops early once it is at most `stopBelow`.
+ * they touch or cross). Stops early once it is at most `stopBelow`. Looks no further than `upTo`,
+ * and gives `upTo` when the meshes are at least that far apart: "are they more than x apart?" is
+ * far cheaper than how far, above all for a pin in its hole, where every place is about as near.
  */
-export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0): number {
+export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0, upTo = Number.POSITIVE_INFINITY): number {
   if (meshA.triangleCount === 0 || meshB.triangleCount === 0) return Number.POSITIVE_INFINITY;
   const A = triSet(meshA);
   const B = triSet(meshB);
   const stopSq = stopBelow * stopBelow;
-  let bestSq = Number.POSITIVE_INFINITY;
+  let bestSq = upTo * upTo;
   const stack: number[] = [0, 0];
   while (stack.length > 0) {
     const nb = stack.pop() as number;
@@ -258,9 +298,13 @@ export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0): n
     const lb = B.left[nb];
     if (la < 0 && lb < 0) {
       for (let i = A.start[na]; i < A.start[na] + A.count[na]; i++) {
-        const ta = A.order[i] * 9;
+        const ta = A.order[i];
         for (let j = B.start[nb]; j < B.start[nb] + B.count[nb]; j++) {
-          const d = triTriDistSq(A.v, ta, B.v, B.order[j] * 9);
+          const tb = B.order[j];
+          // Most pairs are too far apart by their boxes or by one's plane: cheap, and exact bounds
+          if (boxBoxDistSq(A.triBox, ta * 6, B.triBox, tb * 6) >= bestSq) continue;
+          if (planeGapSq(A, ta, B, tb) >= bestSq || planeGapSq(B, tb, A, ta) >= bestSq) continue;
+          const d = triTriDistSq(A.v, ta * 9, B.v, tb * 9);
           if (d < bestSq) {
             bestSq = d;
             if (bestSq <= stopSq) return Math.sqrt(bestSq);
@@ -284,7 +328,7 @@ export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0): n
       else stack.push(na, lb, na, lb + 1);
     }
   }
-  return Math.sqrt(bestSq);
+  return bestSq === upTo * upTo ? upTo : Math.sqrt(bestSq);
 }
 
 function boxSize(box: Float64Array, o: number): number {

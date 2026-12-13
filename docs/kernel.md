@@ -32,7 +32,9 @@ No kernel bug is known at solidcore 29712cc.
 
 Measured 2026-12-13 (native). Nearly all of a build is kernel time; validation and the recipe layer take a
 few ms. Over the eval's reference parts and a two-stage gearbox the kernel's fixes took the total from
-8.3 s to 5.8 s (the spool with its chamfered rims: 2.9 s to 0.4 s). `checkGeometry` can cost more than the build (the trolley: 0.5 s against 0.13 s).
+8.3 s to 5.8 s (the spool with its chamfered rims: 2.9 s to 0.4 s). `checkGeometry` can still
+cost more than the build (the trolley: 0.4 s against 0.15 s): the kernel's check of each body (~0.45 ms per
+face, so it shows on gears) and its booleans of bodies that touch or sit within a few hundredths of a mm.
 
 - **An extrude proves its result three times** where one proof is enough, and the proof's cost grows with
   the face count: with one proof a 664-sided outline extrudes in ~425 ms instead of ~740 ms. Reported as

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.phil65/formcad",
+  "title": "formcad",
+  "description": "Parametric B-Rep CAD for agents: build, check, render and export parts from JSON recipes.",
+  "version": "0.33.0",
+  "websiteUrl": "https://phil65.github.io/formcad/",
+  "repository": {
+    "url": "https://github.com/phil65/formcad",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "formcad",
+      "version": "0.33.0",
+      "runtimeHint": "npx",
+      "runtimeArguments": [
+        {
+          "type": "positional",
+          "value": "-y"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

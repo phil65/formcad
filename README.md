@@ -6,7 +6,7 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 
 **API reference & TypeScript guide:** https://phil65.github.io/formcad/api/
 
-**Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, built-in **AI CAD Assistant powered by [`acp-web`](https://www.npmjs.com/package/acp-web)** with BYOK OpenRouter/OpenAI/Ollama + local ACP bridge + 3D camera-view vision capture, Undo/Redo history, click-to-pick B-Rep face inspector, **2-face click-to-measure caliper**, live **2D dimensioned drawing tab**, live **DFM & material BOM estimator**, **URL-shareable recipes**, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
+**Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, built-in **AI CAD Assistant powered by [`acp-web`](https://www.npmjs.com/package/acp-web)** with BYOK OpenRouter/OpenAI/Ollama + local ACP bridge + 3D camera-view vision capture + `/` prompts (fillet, explain, printability check, variant) and the current recipe as an `@` resource, Undo/Redo history, click-to-pick B-Rep face inspector, **2-face click-to-measure caliper**, live **2D dimensioned drawing tab**, live **DFM & material BOM estimator**, **URL-shareable recipes**, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
 
 ## Features
 

@@ -1,9 +1,10 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   type CadRecipe,
   checkParams,
   formatRecipeOutline,
   formatWarnings,
+  GeometryError,
   init,
   outlineRecipe,
   type RecipeCheck,
@@ -410,9 +411,7 @@ describe("reporting", () => {
   });
 });
 
-describe("pairs the kernel can't intersect (a bearing in its seat)", () => {
-  // The kernel's intersect of the bearing with its housing fails ("not supported yet: SmFace handle
-  // of a surface's face"); the checks measure the overlap on the tessellation instead
+describe("a bearing in its seat", () => {
   const seated = (dz: number, dx = 0, checks: RecipeCheck[] = [{ touching: ["housing", "brg"] }, { apart: ["housing", "brg"] }]): CadRecipe => ({
     params: { dx, dz },
     steps: [
@@ -427,20 +426,31 @@ describe("pairs the kernel can't intersect (a bearing in its seat)", () => {
     checks,
   });
 
-  test("the kernel can't intersect this pair (what the fallback is for)", () => {
-    using res = runRecipe(seated(0, 2, []));
-    expect(() => res.solids.housing.intersect(res.solids.brg)).toThrow(/not supported yet/);
-  });
-
   test("seated on the floor: touching holds, apart holds (contact is no overlap), no 'could not be measured'", () => {
     expect(checkMessages(seated(0))).toEqual([]);
   });
 
-  test("pushed 2 mm into the wall: an overlap, measured on the tessellation, says so", () => {
+  test("pushed 2 mm into the wall: an overlap", () => {
     const msgs = checkMessages(seated(0, 2));
     expect(msgs).toHaveLength(2);
-    expect(msgs[0]).toMatch(/^touching "housing"\/"brg": overlap 2\d\d(\.\d+)? mm³, wanted touching without overlap \(overlap measured on the tessellation/);
-    expect(msgs[1]).toMatch(/^apart "housing"\/"brg": overlap 2\d\d/);
+    expect(msgs[0]).toMatch(/^touching "housing"\/"brg": overlap 28\d(\.\d+)? mm³, wanted touching without overlap$/);
+    expect(msgs[1]).toMatch(/^apart "housing"\/"brg": overlap 28\d/);
+  });
+
+  test("a pair the kernel can't intersect is measured on its tessellation, and says so", () => {
+    // The kernel intersects this pair since its fixes are on (`setup_kernel`): refuse it here
+    const refuse = spyOn(Solid.prototype, "intersect").mockImplementation(() => {
+      throw new GeometryError("intersect: not supported yet");
+    });
+    try {
+      const msgs = checkMessages(seated(0, 2));
+      expect(refuse).toHaveBeenCalled();
+      expect(msgs).toHaveLength(2);
+      expect(msgs[0]).toMatch(/^touching "housing"\/"brg": overlap 2\d\d(\.\d+)? mm³, wanted touching without overlap \(overlap measured on the tessellation/);
+      expect(msgs[1]).toMatch(/^apart "housing"\/"brg": overlap 2\d\d/);
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   test("lifted off the floor: the 0.1 mm radial fit is a gap, not touching", () => {

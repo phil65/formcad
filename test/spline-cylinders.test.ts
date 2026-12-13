@@ -5,7 +5,7 @@ beforeAll(async () => {
   await init();
 });
 
-/** The kernel stores extruded circles and arcs as rational splines; topology reports them as cylinders. */
+/** However the kernel stores them (cylinders with its fixes on, else rational splines). */
 describe("extruded circles and arcs are cylinder faces", () => {
   test("a sketch's circular hole and a rounded rectangle's corners", () => {
     using plate = Sketch.roundedRect(40, 20, 3).circleHole(2.5, [10, 0]).extrude(5);
@@ -14,8 +14,8 @@ describe("extruded circles and arcs are cylinder faces", () => {
     expect(radii).toEqual([2.5, 2.5, 3, 3, 3, 3]);
     for (const f of cylinders) {
       expect(Math.abs(f.axis![2])).toBeCloseTo(1, 9);
-      // the origin is on the axis next to the face (mid-height of the 5 mm plate)
-      expect(f.origin![2]).toBeCloseTo(2.5, 6);
+      // the origin is the axis's at the sketch plane, as a primitive cylinder's is its base
+      expect(f.origin![2]).toBeCloseTo(0, 6);
     }
     const hole = cylinders.filter((f) => Math.abs(f.radius! - 2.5) < 1e-6);
     for (const f of hole) {

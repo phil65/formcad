@@ -19,6 +19,7 @@ fn to_js_err(msg: String) -> JsError {
 /// Installs a human-readable panic hook when the WASM module initializes.
 #[wasm_bindgen(start)]
 pub fn wasm_start() {
+    crate::core::setup_kernel();
     PANIC_HOOK_ONCE.call_once(|| {
         std::panic::set_hook(Box::new(|info| {
             let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {

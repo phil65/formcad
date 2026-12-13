@@ -9,36 +9,30 @@ Today's WASM build: ~72 MB raw, ~13 MB Brotli (`pkg/formcad_bg.wasm`, `wasm-rele
 fast `wasm-opt` passes). Built for speed: `opt-level = "z"` made a file a third the size, but the
 kernel ran 2.8x slower.
 
-## Known kernel bugs
+## The kernel's fixes are on
 
-Not reported upstream while solidcore changes this fast (owner, 2026-12-09); check again after a
-solidcore bump. Both still present at solidcore 29712cc (checked 2026-12-13).
+solidcore keeps some of its corrections behind flags (`UpstreamFixes`), off by default;
+[SolidCraft](https://github.com/tangency-labs/solidcraft) runs with every one on. So does formcad since
+2026-12-13 (`setup_kernel` in `src/core.rs`, called once as the module loads, native and WASM;
+`test/kernel-fixes.test.ts`). A new flag is picked up by name with a solidcore bump; they are being
+retired upstream, so the list gets shorter.
 
-- **Booleans between two copies of a unioned rounded body fail** (solidcore baa8e4c, found
-  2026-12-09 with the eval's `case-edit` start model, `eval/reference/case-edit.start.json`). Its lid
-  is the union of two overlapping `roundedRect` extrusions (plate and lip). The build works, holes
-  into the lid too, but `subtract` / `intersect` of that body against a copy of itself, moved by
-  0.3 mm or built with a changed `length`, throws `not supported yet: SmFace handle of a surface's
-  face`. The plate and the lip alone subtract fine. Effect in formcad: `diffSolids` (MCP
-  `build_recipe` `diff: true`, `diff_models`, the CLI and worker diffs) reports such a part as
-  `"Lid": could not compare` with its volumes; the eval's `sameShape` falls back to volume and
-  bounds for it.
+Before that, formcad met these as kernel bugs or slowness:
 
-- **Extruded circles and arcs are spline surfaces** (solidcore baa8e4c, seen 2026-12-09). The
-  side faces of an extruded circle, a `roundedRect`'s corners, a sketch's circular hole or a
-  path's filleted corners are rational splines in the kernel, their rims rational spline curves
-  and their seams straight splines. formcad works around it (`src/analytic.rs`): `topology()`
-  samples every spline face and edge and reports one that lies on a cylinder as `cylinder`
-  (origin on the axis next to the face, axis, radius), a circular edge as `circle` and a straight
-  one as `line`. Still a kernel matter: `offsetFaces` on such a wall is refused ("how far its
-  neighbours extend to meet it has no certified bound"), where a primitive cylinder's wall offsets.
-  Check after a solidcore bump whether extrude makes analytic cylinders itself.
+- A chamfer on a circular edge was a surface of revolution instead of a cone: ~400 ms per rim, now ~15 ms.
+- Booleans between two copies of a unioned rounded body failed (`not supported yet: SmFace handle of a
+  surface's face`), and so did a bearing against its seat: `diffSolids` said `could not compare`, checks
+  measured the overlap on the tessellation. Both fallbacks are still there for pairs the kernel refuses.
+- Extruded arcs were spline surfaces, and `offsetFaces` on an extruded round wall was refused. They are
+  cylinders now; `src/analytic.rs` still recognises splines that are cylinders (STEP files have them).
+
+No kernel bug is known at solidcore 29712cc.
 
 ## Where build time goes
 
 Measured 2026-12-13 (native). Nearly all of a build is kernel time; validation and the recipe layer take a
-few ms. Over the eval's reference parts: chamfer 40 % (two steps, ~1.6 s each), hole 13 %, fillet 12 %,
-shell 10 %, extrude 5 %. `checkGeometry` can cost more than the build (the trolley: 0.5 s against 0.13 s).
+few ms. Over the eval's reference parts and a two-stage gearbox the kernel's fixes took the total from
+8.3 s to 5.8 s (the spool with its chamfered rims: 2.9 s to 0.4 s). `checkGeometry` can cost more than the build (the trolley: 0.5 s against 0.13 s).
 
 - **An extrude proves its result three times** where one proof is enough, and the proof's cost grows with
   the face count: with one proof a 664-sided outline extrudes in ~425 ms instead of ~740 ms. Reported as

@@ -186,6 +186,19 @@ struct SweepOptions {
     up: Option<[f64; 3]>,
 }
 
+/// Sets the kernel up for formcad; both backends call it once, as the module loads.
+///
+/// solidcore keeps some of its corrections behind flags that are off by default; SolidCraft, the
+/// application it is made for, runs with every one on, and so does formcad. Without them a chamfer
+/// on a circular edge is a surface of revolution instead of a cone (40x slower), and an extruded
+/// arc a surface of extrusion instead of a cylinder.
+pub(crate) fn setup_kernel() {
+    use solidcore::kernel::UpstreamFixes;
+    // refused only for an unknown name or from inside a kernel call: neither can be here
+    let set = solidcore_ops::session::set_fixes(UpstreamFixes::NAMES.iter().copied());
+    debug_assert!(set.is_ok());
+}
+
 /// An exact B-Rep solid backed by the `solidcore` kernel.
 ///
 /// Every modeling operation returns a new `CoreSolid` without mutating `self`.

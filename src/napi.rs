@@ -930,6 +930,7 @@ pub unsafe extern "C" fn napi_register_module_v1(
     env: napi_env,
     exports: napi_value,
 ) -> napi_value {
+    crate::core::setup_kernel();
     unsafe {
         export_fn(env, exports, "invoke", cb_invoke);
         export_fn(env, exports, "tessellate", cb_tessellate);

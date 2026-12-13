@@ -63,7 +63,7 @@ The counterbore depth is measured from `at`; for socket-head screws to sit flush
 
 ## Standard parts
 
-`{ "op": "part", "id": ..., "kind": ..., ...options }`. Every part is built at the world origin standing on z = 0 (except where noted), centred on the Z axis; move it with `translate`, `align` or `stack`. An option the kind does not use is an error, and `size` must belong to the kind (an M-size for a NEMA mount is an error).
+`{ "op": "part", "id": ..., "kind": ..., ...options }`. Every part is built at the world origin standing on z = 0 (except where noted), centred on the Z axis; `axis` turns it to lie along another axis ([below](#turning-a-part-axis)); move it with `translate`, `align` or `stack`. Its sizes can go into your own expressions: `bearing('608', 'od')` is 22 ([below](#part-dimensions-in-expressions)). An option the kind does not use is an error, and `size` must belong to the kind (an M-size for a NEMA mount is an error).
 
 Some parts are **cutters**: shapes to `subtract` from your body, not to add.
 
@@ -155,7 +155,7 @@ A seat opening at the top of a housing of height h: translate the pocket to z = 
 | NEMA17 | 42.3 | 31.0 | 22.5 | M3 (3.4) | 51 |
 | NEMA23 | 57.2 | 47.14 | 38.6 | M5 (5.5) | 66 |
 
-The cutter's holes go exactly through z = 0..thickness: for a clean cut, make it thicker than the wall and start it below (`translate` with `offset: [0, 0, -1]`, `thickness: wall + 2`). To mount the plate upright, rotate it 90° about X ([examples.md](examples.md), the motor mount).
+The cutter's holes go exactly through z = 0..thickness: for a clean cut, make it thicker than the wall and start it below (`translate` with `offset: [0, 0, -1]`, `thickness: wall + 2`). To mount the plate upright, give it `axis: "-y"` (its face then looks towards -Y, the plate spans y = -thickness..0) or rotate it 90° about X ([examples.md](examples.md), the motor mount).
 
 ### extrusion2020: aluminium T-slot profile
 
@@ -168,6 +168,60 @@ The slots are B-type 6 mm slots as on standard profiles: a 1.8 mm lip on each si
 A right triangle in the XZ plane: the right angle at the origin, x = 0..`width` (default 15), z = 0..`height` (default 15), `thickness` (default 4) centred on y = 0. `tipFlat` (default 0) cuts the two sharp tips flat by that much (at most 35% of width and height).
 
 To brace the inside corner of an L bracket whose wall is at x = 0..t and floor at z = 0..t: `translate` the rib with `offset: [t - 0.5, y, t - 0.5]` and union. For other orientations rotate it first (about Z by 90° to run along +Y).
+
+### Turning a part: `axis`
+
+Every part (and `cylinder` and `cone`) takes `axis`: `"x"`, `"y"`, `"z"` (the default), `"-x"`, `"-y"`, `"-z"`, or a vector `[x, y, z]`. The part is built along +Z as described above, then turned about the origin (its base point) so that +Z points along `axis`; place it afterwards as usual. What faced +Z faces the axis:
+
+| Part | Along `axis` |
+| --- | --- |
+| bearing `pocket` | the seat spans 0..width + 0.1 along the axis and **opens towards +axis**; `throughBoreDepth` goes towards -axis |
+| bearing `solid` | the bearing spans 0..width along the axis |
+| heatSetBoss | the boss rises along the axis, the insert bore opens at its +axis end |
+| hexNutTrap | the pocket spans 0..depth along the axis |
+| stepperMount | the plate spans 0..thickness along the axis, its face looks along it |
+| extrusion2020 | the profile runs 0..length along the axis |
+
+The turn is the shortest one from +Z: `"x"` is +90° about Y, `"-x"` -90° about Y, `"y"` -90° about X, `"-y"` +90° about X, `"-z"` a half turn about X. So for ±y the part's own X stays X; for ±x its Y stays Y (the side slot of a nut trap, the 40 mm side of a 2040). A seat in the front wall (the face at y = -d/2, facing -Y) is a pocket with `axis: "-y"` whose floor sits `width` behind the face: `translate` it to `[x, "-d / 2 + bearing('608', 'width')", z]`.
+
+### Part dimensions in expressions
+
+A part's standard sizes are functions of the expression language, so a seat, a shaft or a bolt circle follows the part instead of a typed number. The part's name and the dimension are quoted (`'` inside a JSON string, or `\"`):
+
+| Function | Part | Names | Dimensions (mm) |
+| --- | --- | --- | --- |
+| `bearing(name, dim)` | `bearing` | `608`, `688`, `6000`, `6001`, `6002`, `6200`, `6203`, `6800`, `MR105` | `id` bore (inner diameter); `od` outer diameter; `width` axial width |
+| `stepper(name, dim)` | `stepperMount` | `NEMA14`, `NEMA17`, `NEMA23` | `face` square motor face width; `boltSpacing` bolt square pitch (hole centre to hole centre); `pilot` centre pilot bore diameter; `screwHole` mounting screw clearance hole diameter (normal fit, as the stepperMount part drills) |
+| `heatSet(name, dim)` | `heatSetBoss` | `M2`, `M2.5`, `M3`, `M4`, `M5`, `M6` | `hole` pilot hole diameter; `depth` minimum hole depth; `boss` minimum boss diameter around it; `leadIn` lead-in recess diameter; `leadInDepth` lead-in recess depth |
+| `nut(name, dim)` | `hexNutTrap` | `M2`, `M2.5`, `M3`, `M4`, `M5`, `M6`, `M8` | `af` width across flats (ISO 4032); `ac` width across corners (af · 2 / √3); `thickness` nut thickness |
+| `hole(name, dim)` | `hole` sizes | `M2`, `M2.5`, `M3`, `M4`, `M5`, `M6`, `M8` | `close` close-fit clearance hole diameter (ISO 273); `normal` normal clearance hole diameter; `loose` loose clearance hole diameter; `tap` tap drill diameter; `cboreDiameter` socket-head counterbore diameter; `cboreDepth` socket-head counterbore depth; `csinkDiameter` 90° countersink diameter |
+| `extrusion(name, dim)` | `extrusion2020` | `2020`, `2040` | `width` cross-section along X (20 or 40); `height` cross-section along Y (20); `slot` slot opening (the extrusion2020 part's default); `bore` centre bore diameter (the part's default, for an M5 tap) |
+
+An unknown name or dimension is an error with a did-you-mean (`Unknown bearing "609" ... (did you mean "608"?)`). The values are constants, not params: the [param check](recipes.md#the-param-check) never scales them, and a param written with one (`"seatD": "bearing('608', 'od') + 0.2"`) is an expression param, which it leaves alone too.
+
+A horizontal shaft in a 608 bearing, seated in the front wall of a block: the seat, the bearing and the shaft take their sizes from the bearing, and lie along -Y with `axis`:
+
+```json recipe size=44x16x34,22x7x22,8x50x8
+{
+  "name": "pillow-block",
+  "params": { "w": 44, "d": 16, "h": 34, "axleZ": 20, "shaftLen": 50 },
+  "steps": [
+    { "op": "box", "id": "block", "size": ["w", "d", "h"], "center": [true, true, false] },
+    { "op": "part", "id": "seat", "kind": "bearing", "designation": "608", "mode": "pocket", "axis": "-y",
+      "throughBoreDepth": "d - bearing('608', 'width') + 1" },
+    { "op": "translate", "id": "seatAt", "target": "seat", "offset": [0, "-d / 2 + bearing('608', 'width')", "axleZ"] },
+    { "op": "subtract", "id": "housing", "target": "block", "tool": "seatAt" },
+    { "op": "part", "id": "brg", "kind": "bearing", "designation": "608", "axis": "-y" },
+    { "op": "translate", "id": "bearing", "target": "brg", "offset": [0, "-d / 2 + bearing('608', 'width')", "axleZ"] },
+    { "op": "cylinder", "id": "shaft", "radius": "bearing('608', 'id') / 2", "height": "shaftLen", "axis": "-y",
+      "origin": [0, "shaftLen / 2", "axleZ"] }
+  ],
+  "outputs": ["housing", "bearing", "shaft"],
+  "checks": [{ "touching": ["housing", "bearing"] }, { "touching": ["bearing", "shaft"] }, { "apart": ["housing", "shaft"] }]
+}
+```
+
+The seat's floor is `width` behind the front face, the bearing sits on it, the bore behind it (1.5 mm smaller than the outer race all round: the ledge) runs out through the back wall, and the shaft (the bearing's bore) runs from y = 25 towards -Y.
 
 ## Text
 

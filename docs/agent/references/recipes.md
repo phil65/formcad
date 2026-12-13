@@ -69,6 +69,7 @@ What expressions support (and nothing else):
 | comparisons `< <= > >= == !=`: 1 when true, 0 when false | chained comparisons (`a < b < c`: write `a < b and b < c`) |
 | `and`, `or`, `not`: 0 is false, anything else true; they give 1 or 0 | `&&`, `\|\|`, `!` |
 | `if(cond, a, b)`: `a` when `cond` is true, else `b` | `?:` |
+| standard part sizes: `bearing('608', 'od')`, `stepper('NEMA17', 'boltSpacing')`, `heatSet`, `nut`, `hole`, `extrusion` (quoted names; [parts.md](parts.md#part-dimensions-in-expressions)) | quoted text anywhere else |
 | parameter names (case-sensitive) | names of bodies or other fields |
 
 - `params` may use each other in any order: they are evaluated by dependency (`{"h": "w * 2", "w": 10}` works). A cycle (`{"a": "b", "b": "a"}`) is an error naming it.

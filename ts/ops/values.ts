@@ -5,6 +5,7 @@
  * @module
  * @internal
  */
+import type { BuildAxis, SignedAxisName } from "../axis.js";
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
 import { buildFilletedPolygonSegments } from "../path2d.js";
@@ -36,6 +37,14 @@ export function evalVec2(v: Vec2Expr, p: Record<string, number>): Vec2 {
 
 export function evalVec3(v: Vec3Expr, p: Record<string, number>): Vec3 {
   return [evalNumber(v[0], p), evalNumber(v[1], p), evalNumber(v[2], p)];
+}
+
+/** A build axis in a recipe (`cylinder`, `cone`, `part` `axis`): a world axis by name or a vector of `NumExpr`s. */
+export type BuildAxisExpr = SignedAxisName | Vec3Expr;
+
+/** A recipe's build axis at the param values (`undefined` stays: built along +Z). */
+export function evalBuildAxis(axis: BuildAxisExpr | undefined, p: Record<string, number>): BuildAxis | undefined {
+  return axis === undefined || typeof axis === "string" ? axis : evalVec3(axis, p);
 }
 
 /**

@@ -6,7 +6,7 @@
  */
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
 import { evalNumber } from "../expr.js";
-import { evalVec3, type NumExpr, type RepeatCopies, type Vec3Expr, type WithStepCommon } from "./values.js";
+import { type BuildAxisExpr, evalBuildAxis, evalVec3, type NumExpr, type RepeatCopies, type Vec3Expr, type WithStepCommon } from "./values.js";
 
 /** An axis-aligned box. */
 export type BoxStep = WithStepCommon<
@@ -19,7 +19,7 @@ export type BoxStep = WithStepCommon<
   } & RepeatCopies
 >;
 
-/** A cylinder along +Z. */
+/** A cylinder along +Z (or `axis`). */
 export type CylinderStep = WithStepCommon<
   {
     op: "cylinder";
@@ -28,10 +28,12 @@ export type CylinderStep = WithStepCommon<
     height: NumExpr;
     origin?: Vec3Expr;
     center?: boolean;
+    /** The direction it runs from `origin` (default `"z"`). */
+    axis?: BuildAxisExpr;
   } & RepeatCopies
 >;
 
-/** A cone or frustum along +Z. */
+/** A cone or frustum along +Z (or `axis`). */
 export type ConeStep = WithStepCommon<
   {
     op: "cone";
@@ -41,6 +43,8 @@ export type ConeStep = WithStepCommon<
     height: NumExpr;
     origin?: Vec3Expr;
     center?: boolean;
+    /** The direction it runs from `origin` (default `"z"`). */
+    axis?: BuildAxisExpr;
   } & RepeatCopies
 >;
 
@@ -107,8 +111,11 @@ export const cylinder = defineOp<CylinderStep>({
     type: "object",
     required: ["op", "id", "radius", "height"],
     additionalProperties: false,
-    description: "Cylinder along +Z.",
-    examples: [{ op: "cylinder", id: "pin", radius: 4, height: 20 }],
+    description: "Cylinder along +Z, or along `axis` (a horizontal shaft: `axis: \"x\"`).",
+    examples: [
+      { op: "cylinder", id: "pin", radius: 4, height: 20 },
+      { op: "cylinder", id: "shaft", radius: 4, height: 60, axis: "-y", origin: [0, 30, 15] },
+    ],
     properties: {
       op: { const: "cylinder", description: "Cylinder primitive." },
       id: STEP_ID,
@@ -117,7 +124,7 @@ export const cylinder = defineOp<CylinderStep>({
       separate: STEP_SEPARATE,
       expect: STEP_EXPECT,
       radius: { $ref: "#/definitions/numExpr", description: "Radius (not diameter), > 0, mm." },
-      height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
+      height: { $ref: "#/definitions/numExpr", description: "Length along +Z (along `axis`), > 0, mm." },
       origin: {
         $ref: "#/definitions/vec3Expr",
         default: [0, 0, 0],
@@ -126,7 +133,12 @@ export const cylinder = defineOp<CylinderStep>({
       center: {
         type: "boolean",
         default: false,
-        description: "Centre along Z on `origin` (else the bottom sits at `origin`).",
+        description: "Centre along its axis on `origin` (else the bottom sits at `origin`).",
+      },
+      axis: {
+        $ref: "#/definitions/buildAxis",
+        description:
+          "The direction it runs from `origin` (default `\"z\"`): `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector. Built along +Z, then turned about `origin` (`\"x\"`: +90° about Y; `\"-y\"`: +90° about X).",
       },
     },
   },
@@ -134,6 +146,7 @@ export const cylinder = defineOp<CylinderStep>({
     return k.Solid.cylinder(evalNumber(step.radius, p), evalNumber(step.height, p), {
       center: step.center,
       origin: step.origin ? evalVec3(step.origin, p) : undefined,
+      axis: evalBuildAxis(step.axis, p),
     });
   },
 });
@@ -148,7 +161,7 @@ export const cone = defineOp<ConeStep>({
     type: "object",
     required: ["op", "id", "baseRadius", "topRadius", "height"],
     additionalProperties: false,
-    description: "Cone or frustum along +Z.",
+    description: "Cone or frustum along +Z, or along `axis` (base at `origin`, top towards +axis).",
     examples: [{ op: "cone", id: "tip", baseRadius: 6, topRadius: 2, height: 10 }],
     properties: {
       op: { const: "cone", description: "Cone primitive." },
@@ -162,19 +175,24 @@ export const cone = defineOp<ConeStep>({
         description: "Bottom radius, >= 0, mm (0 = pointed at the bottom; not both radii 0).",
       },
       topRadius: { $ref: "#/definitions/numExpr", description: "Top radius, >= 0, mm (0 = pointed)." },
-      height: { $ref: "#/definitions/numExpr", description: "Length along +Z, > 0, mm." },
+      height: { $ref: "#/definitions/numExpr", description: "Length along +Z (along `axis`), > 0, mm." },
       origin: {
         $ref: "#/definitions/vec3Expr",
         default: [0, 0, 0],
         description: "Centre of the bottom circle (of the mid section with `center: true`).",
       },
-      center: { type: "boolean", default: false, description: "Centre along Z on `origin`." },
+      center: { type: "boolean", default: false, description: "Centre along its axis on `origin`." },
+      axis: {
+        $ref: "#/definitions/buildAxis",
+        description: "The direction it runs from `origin`, base to top (default `\"z\"`); as `cylinder` `axis`.",
+      },
     },
   },
   build(step, { p, k }) {
     return k.Solid.cone(evalNumber(step.baseRadius, p), evalNumber(step.topRadius, p), evalNumber(step.height, p), {
       center: step.center,
       origin: step.origin ? evalVec3(step.origin, p) : undefined,
+      axis: evalBuildAxis(step.axis, p),
     });
   },
 });

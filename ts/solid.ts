@@ -27,6 +27,7 @@ import {
   wrapWasmCall,
 } from "./errors.js";
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
+import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
@@ -345,6 +346,11 @@ export interface CylinderOptions {
   center?: boolean;
   /** Cylinder base center (or midpoint when `center: true`) in mm. Default: `[0, 0, 0]`. */
   origin?: Vec3;
+  /**
+   * The direction the axis runs from `origin` (default `"z"`): `"x"`, `"y"`, `"z"`, `"-x"`, `"-y"`,
+   * `"-z"` or a vector. The shape is built along +Z and turned about `origin` (`turnToAxis`).
+   */
+  axis?: BuildAxis;
 }
 
 /**
@@ -626,7 +632,22 @@ export class Solid {
     const oz = base[2] - (opts.center ? height / 2 : 0);
     return new Solid(
       wrapWasmCall("cylinder", () => K.makeCylinder(base[0], base[1], oz, radius, height)),
-    );
+    )._turnedTo(opts.axis, base, "cylinder");
+  }
+
+  /**
+   * This body (built along +Z) turned so +Z runs along `axis`, about `origin`; this body itself
+   * when there is nothing to turn. Consumes this body when it turns.
+   * @internal
+   */
+  _turnedTo(axis: BuildAxis | undefined, origin: Vec3, op: string): Solid {
+    const turn = axis === undefined ? undefined : turnToAxis(axis, op);
+    if (!turn) return this;
+    try {
+      return this.rotate(turn.axis, turn.angleDeg, origin);
+    } finally {
+      this.dispose();
+    }
   }
 
   /**
@@ -649,7 +670,7 @@ export class Solid {
         wrapWasmCall("cone", () => K.makeCone(base[0], base[1], oz, topRadius, 0, height)),
       );
       try {
-        return upsideDown.mirror([0, 0, 1], [base[0], base[1], oz + height / 2]);
+        return upsideDown.mirror([0, 0, 1], [base[0], base[1], oz + height / 2])._turnedTo(opts.axis, base, "cone");
       } finally {
         upsideDown.dispose();
       }
@@ -658,7 +679,7 @@ export class Solid {
       wrapWasmCall("cone", () =>
         K.makeCone(base[0], base[1], oz, baseRadius, topRadius, height),
       ),
-    );
+    )._turnedTo(opts.axis, base, "cone");
   }
 
   /** A sphere of `radius` around `center`. */

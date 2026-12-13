@@ -11,7 +11,7 @@ import type { BearingDesignation, HeatSetSize, NemaSize } from "../parts.js";
 import type { RecipeValidationIssue } from "../schema.js";
 import type { Solid } from "../solid.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
-import type { NumExpr, RepeatCopies, WithStepCommon } from "./values.js";
+import { type BuildAxisExpr, evalBuildAxis, type NumExpr, type RepeatCopies, type WithStepCommon } from "./values.js";
 
 /** A standard part. */
 export type PartStep = WithStepCommon<
@@ -46,11 +46,13 @@ export type PartStep = WithStepCommon<
     centerBore?: NumExpr;
     tipFlat?: NumExpr;
     baseFlange?: { diameter: NumExpr; height: NumExpr };
+    /** The direction the part's +Z turns to, about the origin (default `"z"`). */
+    axis?: BuildAxisExpr;
   } & RepeatCopies
 >;
 
-/** The fields every step takes, whatever its op (`STEP_WHEN`, `STEP_REPEAT`, ...). */
-const STEP_KEYS = ["when", "repeat", "separate", "expect"] as const;
+/** The fields every step takes, whatever its op (`STEP_WHEN`, `STEP_REPEAT`, ...), and `axis`, which every kind takes. */
+const STEP_KEYS = ["when", "repeat", "separate", "expect", "axis"] as const;
 
 /** The fields each standard part `kind` reads, besides `op`, `id`, `kind` and `STEP_KEYS`. */
 const PART_FIELDS: Readonly<Record<string, readonly string[]>> = {
@@ -78,11 +80,12 @@ export const part = defineOp<PartStep>({
     required: ["op", "id", "kind"],
     additionalProperties: false,
     description:
-      "A standard mechanical part, built at the origin (see each `kind`). A field the kind does not use is an error; the keys every step takes (`expect`, `when`, `repeat`, `separate`) work as on any step.",
+      "A standard mechanical part, built at the origin (see each `kind`), along +Z or turned to `axis`. A field the kind does not use is an error; the keys every step takes (`expect`, `when`, `repeat`, `separate`) and `axis` work on every kind.",
     examples: [
       { op: "part", id: "boss", kind: "heatSetBoss", size: "M3", height: 8 },
       { op: "part", id: "nutTrap", kind: "hexNutTrap", size: "M3", slotLength: 8 },
       { op: "part", id: "seat", kind: "bearing", designation: "608", mode: "pocket" },
+      { op: "part", id: "sideSeat", kind: "bearing", designation: "608", mode: "pocket", axis: "-y" },
       { op: "part", id: "motorPlate", kind: "stepperMount", size: "NEMA17", thickness: 5 },
       { op: "part", id: "rail", kind: "extrusion2020", length: 60 },
       { op: "part", id: "rib", kind: "gussetRib", width: 15, height: 15, thickness: 4 },
@@ -193,6 +196,11 @@ export const part = defineOp<PartStep>({
         $ref: "#/definitions/numExpr",
         description: "gussetRib: flattens the two sharp tips by this much, mm (default 0; capped at 35% of width and height).",
       },
+      axis: {
+        $ref: "#/definitions/buildAxis",
+        description:
+          "The direction the part's +Z turns to, about the origin (default `\"z\"`): `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector. What faced +Z faces the axis: a bearing seat (`pocket`) opens towards +axis and its throughBore goes towards -axis, a heat-set boss's insert bore and a nut trap open towards +axis, an extrusion runs along it, a stepper plate's face looks along it. `\"x\"` is +90° about Y (the part's +X goes to -Z), `\"-x\"` -90° about Y (+X to +Z), `\"y\"` -90° about X (+Y to -Z), `\"-y\"` +90° about X (+Y to +Z); X stays X for ±y, Y stays Y for ±x.",
+      },
       baseFlange: {
         type: "object",
         required: ["diameter", "height"],
@@ -292,6 +300,7 @@ export const part = defineOp<PartStep>({
         });
         break;
     }
-    return result;
+    const axis = evalBuildAxis(step.axis, p);
+    return axis === undefined ? result : result._turnedTo(axis, [0, 0, 0], "part");
   },
 });

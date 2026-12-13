@@ -64,6 +64,7 @@ import type { BoundsInfo, Vec3 } from "./types.js";
 export { evalNumber, resolveParams };
 export type { RecipeStep } from "./ops/index.js";
 export type {
+  BuildAxisExpr,
   EdgeSelectorSpec,
   ExpectVec3,
   FaceSelectorSpec,

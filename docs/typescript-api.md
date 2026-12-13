@@ -71,7 +71,7 @@ yours to free.
 ## Building solids
 
 **Primitives**: `Solid.box`, `cylinder`, `cone`, `sphere` and `torus`. Boxes start at their corner
-unless centred; cylinders and cones stand on their base along +Z.
+unless centred; cylinders and cones stand on their base along +Z, or along `axis` (`Solid.cylinder(4, 60, { axis: "x" })`).
 
 **Profiles**: a `Sketch` is a planar outer loop with holes, made into a solid by `extrude`,
 `revolve`, `sweep`, `screwSweep` or `Sketch.loft`:

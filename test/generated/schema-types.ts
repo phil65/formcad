@@ -12,12 +12,13 @@ export const boxOnlyInType: None<Exclude<keyof Step<"box">, "op" | "id" | "when"
 export const boxOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "size" | "origin" | "center", keyof Step<"box">>> = true;
 export const boxExample0 = {"op":"box","id":"block","size":[40,30,10],"center":[true,true,false]} as const satisfies RecipeStep;
 // cylinder
-export const cylinderOnlyInType: None<Exclude<keyof Step<"cylinder">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center">> = true;
-export const cylinderOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center", keyof Step<"cylinder">>> = true;
+export const cylinderOnlyInType: None<Exclude<keyof Step<"cylinder">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center" | "axis">> = true;
+export const cylinderOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "height" | "origin" | "center" | "axis", keyof Step<"cylinder">>> = true;
 export const cylinderExample0 = {"op":"cylinder","id":"pin","radius":4,"height":20} as const satisfies RecipeStep;
+export const cylinderExample1 = {"op":"cylinder","id":"shaft","radius":4,"height":60,"axis":"-y","origin":[0,30,15]} as const satisfies RecipeStep;
 // cone
-export const coneOnlyInType: None<Exclude<keyof Step<"cone">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center">> = true;
-export const coneOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center", keyof Step<"cone">>> = true;
+export const coneOnlyInType: None<Exclude<keyof Step<"cone">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center" | "axis">> = true;
+export const coneOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "baseRadius" | "topRadius" | "height" | "origin" | "center" | "axis", keyof Step<"cone">>> = true;
 export const coneExample0 = {"op":"cone","id":"tip","baseRadius":6,"topRadius":2,"height":10} as const satisfies RecipeStep;
 // sphere
 export const sphereOnlyInType: None<Exclude<keyof Step<"sphere">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "radius" | "center">> = true;
@@ -138,14 +139,15 @@ export const patternCircularOnlyInSchema: None<Exclude<"op" | "id" | "when" | "r
 export const patternCircularExample0 = {"op":"patternCircular","id":"ringOfHoles","target":"tool","count":4} as const satisfies RecipeStep;
 export const patternCircularExample1 = {"op":"patternCircular","id":"fan","target":"tool","count":3,"endAngleDeg":180} as const satisfies RecipeStep;
 // part
-export const partOnlyInType: None<Exclude<keyof Step<"part">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange">> = true;
-export const partOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "baseFlange", keyof Step<"part">>> = true;
+export const partOnlyInType: None<Exclude<keyof Step<"part">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "axis" | "baseFlange">> = true;
+export const partOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "kind" | "size" | "designation" | "profile" | "mode" | "height" | "width" | "depth" | "length" | "thickness" | "outerDiameter" | "holeDepth" | "plateSize" | "cornerRadius" | "clearance" | "shoulder" | "throughBoreDepth" | "throughHoleDepth" | "slotLength" | "slotDirection" | "slotWidth" | "centerBore" | "tipFlat" | "axis" | "baseFlange", keyof Step<"part">>> = true;
 export const partExample0 = {"op":"part","id":"boss","kind":"heatSetBoss","size":"M3","height":8} as const satisfies RecipeStep;
 export const partExample1 = {"op":"part","id":"nutTrap","kind":"hexNutTrap","size":"M3","slotLength":8} as const satisfies RecipeStep;
 export const partExample2 = {"op":"part","id":"seat","kind":"bearing","designation":"608","mode":"pocket"} as const satisfies RecipeStep;
-export const partExample3 = {"op":"part","id":"motorPlate","kind":"stepperMount","size":"NEMA17","thickness":5} as const satisfies RecipeStep;
-export const partExample4 = {"op":"part","id":"rail","kind":"extrusion2020","length":60} as const satisfies RecipeStep;
-export const partExample5 = {"op":"part","id":"rib","kind":"gussetRib","width":15,"height":15,"thickness":4} as const satisfies RecipeStep;
+export const partExample3 = {"op":"part","id":"sideSeat","kind":"bearing","designation":"608","mode":"pocket","axis":"-y"} as const satisfies RecipeStep;
+export const partExample4 = {"op":"part","id":"motorPlate","kind":"stepperMount","size":"NEMA17","thickness":5} as const satisfies RecipeStep;
+export const partExample5 = {"op":"part","id":"rail","kind":"extrusion2020","length":60} as const satisfies RecipeStep;
+export const partExample6 = {"op":"part","id":"rib","kind":"gussetRib","width":15,"height":15,"thickness":4} as const satisfies RecipeStep;
 // text
 export const textOnlyInType: None<Exclude<keyof Step<"text">, "op" | "id" | "when" | "repeat" | "separate" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane">> = true;
 export const textOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "separate" | "expect" | "text" | "height" | "depth" | "stroke" | "spacing" | "align" | "plane", keyof Step<"text">>> = true;

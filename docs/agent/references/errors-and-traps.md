@@ -50,7 +50,8 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | --- | --- |
 | `Unknown parameter "widht" in expression "widht / 2" (did you mean "width"?)` | Not in `params`, a typo or a case mismatch (the order of `params` does not matter) |
 | `Parameter cycle: a -> b -> a` | Params that depend on each other in a circle |
-| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, mod, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees) and if(cond, a, b) exist |
+| `Unknown function "sqr" in expression ... (did you mean "sqrt"?)` | Only abs, min, max, clamp, sqrt, pow, mod, floor, ceil, round, sin, cos, tan (radians), sind, cosd, tand, asind, acosd, atand, atan2d (degrees), if(cond, a, b) and the part lookups (bearing, stepper, heatSet, nut, hole, extrusion) exist |
+| `Unknown bearing "609" in expression ... (did you mean "608"?): bearing() knows 608, ...`, `bearing() has no dimension "OD" ... use 'id', 'od', 'width'` | A part lookup's name or dimension; the message lists what exists ([parts.md](parts.md#part-dimensions-in-expressions)) |
 | `Trailing characters at 3 in expression "10 mm"` | Units, implicit multiplication (`2w`) or another unsupported token |
 | `"^" is not an operator in expression "r^2": write pow(a, b)` | `^` and `**` are `pow(a, b)`, `%` is `mod(a, b)` |
 | `Division by zero in expression "w / n"` | A divisor param is 0 (`"if(n > 0, w / n, 0)"` guards it) |

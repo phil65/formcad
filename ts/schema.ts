@@ -264,7 +264,7 @@ export const CAD_RECIPE_SCHEMA = {
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
       description:
-        "A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, mod(a, b) (remainder with the sign of b), floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E. In a step with `repeat` also `$i`, `$n`, `$t`. No `^` (write `pow(a, b)`), no `%` (`mod(a, b)`), no units, no implicit multiplication (`2*w`, not `2w`). Examples: `\"width / 2 - wall\"`, `\"if(len > 80, 3, 2)\"`.",
+        "A number, or an expression string over `params`: `+ - * /`, unary minus, parentheses; comparisons `< <= > >= == !=` (1 or 0; equal within 1e-9 relative), `and`, `or`, `not` (0 is false, anything else true; 1 or 0), `if(cond, a, b)`; functions abs, min, max, clamp(x, lo, hi), sqrt, pow, mod(a, b) (remainder with the sign of b), floor, ceil, round; sind, cosd, tand, asind, acosd, atand, atan2d(y, x) in degrees; sin, cos, tan in radians; constants PI, TAU, E; standard part sizes with quoted names: bearing('608', 'od' | 'id' | 'width'), stepper('NEMA17', 'face' | 'boltSpacing' | 'pilot' | 'screwHole'), heatSet('M3', 'hole' | 'depth' | 'boss' | 'leadIn' | 'leadInDepth'), nut('M3', 'af' | 'ac' | 'thickness'), hole('M3', 'close' | 'normal' | 'loose' | 'tap' | 'cboreDiameter' | 'cboreDepth' | 'csinkDiameter'), extrusion('2020', 'width' | 'height' | 'slot' | 'bore'). In a step with `repeat` also `$i`, `$n`, `$t`. No `^` (write `pow(a, b)`), no `%` (`mod(a, b)`), no units, no implicit multiplication (`2*w`, not `2w`). Examples: `\"width / 2 - wall\"`, `\"if(len > 80, 3, 2)\"`.",
     },
     stepExpect: {
       type: "object",
@@ -347,6 +347,34 @@ export const CAD_RECIPE_SCHEMA = {
       enum: ["x", "y", "z", "X", "Y", "Z"],
       enumDescriptions: ["X axis", "Y axis", "Z axis", "X axis", "Y axis", "Z axis"],
       description: "A world axis; upper and lower case mean the same.",
+    },
+    buildAxis: {
+      oneOf: [
+        {
+          type: "string",
+          enum: ["x", "y", "z", "-x", "-y", "-z", "X", "Y", "Z", "-X", "-Y", "-Z"],
+          enumDescriptions: [
+            "+X (+90° about Y)",
+            "+Y (-90° about X)",
+            "+Z (as built)",
+            "-X (-90° about Y)",
+            "-Y (+90° about X)",
+            "-Z (a half turn about X)",
+            "+X",
+            "+Y",
+            "+Z",
+            "-X",
+            "-Y",
+            "-Z",
+          ],
+          description: "A world axis; `-` for the negative direction, upper and lower case mean the same.",
+        },
+        { $ref: "#/definitions/vec3Expr" },
+      ],
+      default: "z",
+      description:
+        "The direction a shape built along +Z runs instead: `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector `[x, y, z]` (any length). The shape is built along +Z, then turned about its base point (`origin`) so +Z points along the axis, by the shortest turn (about Z × axis; -z: a half turn about X): `\"x\"` is +90° about Y, `\"-x\"` -90° about Y, `\"y\"` -90° about X, `\"-y\"` +90° about X.",
+      examples: ["x", "-y", [1, 1, 0]],
     },
     axisAlign: {
       type: "string",

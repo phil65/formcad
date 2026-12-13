@@ -207,7 +207,10 @@ export {
   type Vec2Expr,
   type WithStepCommon,
   type Vec3Expr,
+  type BuildAxisExpr,
 } from "./recipe.js";
+export { AXIS_NAMES, axisVector, type BuildAxis, type SignedAxisName, turnToAxis } from "./axis.js";
+export { partDimension } from "./part-dims.js";
 export type {
   AlignStep,
   AttachStep,

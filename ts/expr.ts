@@ -5,6 +5,7 @@
  * @module formcad/expr
  */
 import { ValidationError } from "./errors.js";
+import { PART_LOOKUP_NAMES, PART_LOOKUPS, partDimension } from "./part-dims.js";
 import { didYouMean } from "./suggest.js";
 
 const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
@@ -184,9 +185,10 @@ function parse(expr: string): Parsed {
       pos += name.length;
       skipWs();
       if (src[pos] === "(" && !name.startsWith("$")) {
+        if (Object.hasOwn(PART_LOOKUPS, name)) return parseLookup(name);
         const isIf = name === "if";
         if (!isIf && !Object.hasOwn(MATH_FUNCS, name)) {
-          fail(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(MATH_FUNCS), "if"])}`);
+          fail(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(MATH_FUNCS), "if", ...PART_LOOKUP_NAMES])}`);
         }
         pos++;
         const args: Node[] = [];
@@ -215,7 +217,33 @@ function parse(expr: string): Parsed {
       names.push(name);
       return { k: "name", name };
     }
+    if (src[pos] === "'" || src[pos] === '"') {
+      fail(`Quoted text in expression "${expr}" goes only into a part lookup, e.g. bearing('608', 'od') (${PART_LOOKUP_NAMES.join(", ")})`);
+    }
     return fail(`Unexpected token at ${pos} in expression "${expr}"`);
+  };
+  /** A quoted name at `pos`: `'608'` or `"608"`. */
+  const parseQuoted = (fn: string): string => {
+    skipWs();
+    const q = src[pos];
+    const end = q === "'" || q === '"' ? src.indexOf(q, pos + 1) : -1;
+    if (end < 0) fail(`${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${PART_LOOKUPS[fn].names[0]}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`);
+    const text = src.slice(pos + 1, end);
+    pos = end + 1;
+    return text;
+  };
+  /** A part lookup after its name, at `(`: a constant (no param), folded here. */
+  const parseLookup = (fn: string): Node => {
+    pos++;
+    const name = parseQuoted(fn);
+    skipWs();
+    if (src[pos] !== ",") fail(`${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${name}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`);
+    pos++;
+    const dim = parseQuoted(fn);
+    skipWs();
+    if (src[pos] !== ")") fail(`Expected ')' after ${fn}(...) in "${expr}"`);
+    pos++;
+    return { k: "num", v: partDimension(fn, name, dim, expr) };
   };
 
   const node = parseOr();
@@ -322,7 +350,8 @@ export function evalNumber(expr: number | string, params: Record<string, number>
 export function expressionNames(expr: unknown): string[] {
   if (typeof expr !== "string") return [];
   const out: string[] = [];
-  for (const m of expr.matchAll(/(?<![\w$.])\$?[A-Za-z_]\w*(?!\w|\s*\()/g)) {
+  // Quoted names (a part lookup's `'608'`, `'od'`) are no names of the expression
+  for (const m of expr.replace(/'[^']*'|"[^"]*"/g, " ").matchAll(/(?<![\w$.])\$?[A-Za-z_]\w*(?!\w|\s*\()/g)) {
     if (!RESERVED_NAMES.includes(m[0])) out.push(m[0]);
   }
   return out;

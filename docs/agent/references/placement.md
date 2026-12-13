@@ -71,7 +71,7 @@ A symmetric part from one half:
 
 `keepOriginal` joins the mirror image with the original: the two halves share the face x = 0 and merge into one solid (without it the result is only the mirrored copy, to `union` yourself). The corners on the mirror plane stay sharp (`"fillet": 0`): rounded there, the seam would get notches.
 
-Rotation cheat sheet (`rotate`, right-hand rule, `angleDeg` about an axis through `origin`): about X, +90° sends +Z to -Y and +Y to +Z, -90° sends +Z to +Y; about Y, +90° sends +Z to +X, -90° sends +Z to -X; about Z, +90° sends +X to +Y. So a cylinder or part built along +Z lies along +X after +90° about Y, along -Y after +90° about X.
+Rotation cheat sheet (`rotate`, right-hand rule, `angleDeg` about an axis through `origin`): about X, +90° sends +Z to -Y and +Y to +Z, -90° sends +Z to +Y; about Y, +90° sends +Z to +X, -90° sends +Z to -X; about Z, +90° sends +X to +Y. So a cylinder or part built along +Z lies along +X after +90° about Y, along -Y after +90° about X. A `cylinder`, `cone` or `part` doesn't need the turn: give it `axis: "x"` (or `"-y"`, ...) and it is built along that axis from its `origin` ([parts.md](parts.md#turning-a-part-axis)).
 
 Standing a flat-built part up: build a plate in XY, then `rotate` it 90° about X (`axis [1, 0, 0]`): its +Y edge goes to +Z, its thickness (Z) goes to -Y. Then place it with `align` or `stack`.
 

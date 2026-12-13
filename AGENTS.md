@@ -1,0 +1,58 @@
+# AGENTS.md
+
+B-Rep CAD engine: the Rust kernel `solidcore`, compiled to WASM and a native Node addon, under a
+TypeScript API, JSON recipes, a CLI and an MCP server. This file is for working **on** formcad. To
+build parts **with** it, read `docs/agent/SKILL.md`.
+
+## Commands
+
+Needs Rust with the `wasm32-unknown-unknown` target, Bun, and `wasm-bindgen-cli` in exactly the
+version `Cargo.toml` pins.
+
+```bash
+bun install
+bun run build            # pkg/ (WASM, slow) + dist/ (TypeScript)
+bun run build:ts         # enough when no Rust changed
+bun run typecheck
+bun test test/ops.test.ts   # one file
+bun run test:all         # Bun tests, Node smoke test, npm pack test
+bun run gen:agent-docs   # after changing an op, the schema or docs/agent/
+bun run playground       # http://localhost:4173
+```
+
+`init()` prefers the native addon in Node and Bun when there is one (`bun run build:native`) and falls
+back to WASM. After a Rust change rebuild the one you test with, or you test the old kernel;
+`FORMCAD_BACKEND=wasm|native` forces one.
+
+## Layout
+
+- `src/`: the Rust bridge to solidcore (`core.rs` shared, `wasm.rs` and `napi.rs` per target).
+- `ts/ops/`: one module per recipe operation, registered in `OP_LIST` (`ts/ops/index.ts`).
+- `ts/recipe.ts` (the runner), `ts/schema.ts`, `ts/solid.ts` (the imperative API), `ts/mcp.ts`; the
+  CLI is a thin layer over the MCP tools.
+- `docs/agent/`: the manual shipped to agents. `docs/kernel.md`: what we know about the kernel.
+- `eval/`: how well agents use the MCP tools. `eval/results/` are recorded runs: don't edit them.
+
+## Rules
+
+- A new op is its module in `ts/ops/`, a line in `OP_LIST` and its type in `RecipeStep`. Schema,
+  validation, catalog and reference come from that.
+- Never edit generated files: `ts/agent-docs.ts`, `docs/agent/references/operations.md`,
+  `test/generated/`. Change the source and run `bun run gen:agent-docs`; a test compares them.
+- `formcad/schema`, `outline`, `manual`, `agent-docs`, `ops` and `timeline` load without the engine: no
+  imports from `ts/solid.ts`, `ts/recipe.ts` or `pkg/` there (`test/engine-free.test.ts`).
+- No runtime npm dependencies. The native packages are added to `package.json` by the release, not
+  in the repo.
+- Every example in `docs/agent/` and `docs/typescript-api.md` is run by the tests.
+- Errors and warnings are read by agents: say what is wrong and what to write instead.
+- All `solidcore*` entries in `Cargo.toml` move to the same rev together. Note kernel bugs and
+  speed findings in `docs/kernel.md`.
+- `bun eval/run.ts` calls paid models: ask first. `bun eval/check-reference.ts` is free and checks
+  the graders.
+- User-visible changes get a line under `[Unreleased]` in `CHANGELOG.md`.
+- Ideas already evaluated, with the reasons: `docs/roadmap.md` and `docs/plans/`. Look there first.
+
+## Releases
+
+The version is in `package.json`, `Cargo.toml` and `Cargo.lock`. A pushed tag `vX.Y.Z` builds the
+native packages and publishes to npm through Trusted Publishing.

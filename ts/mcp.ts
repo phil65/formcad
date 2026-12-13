@@ -15,6 +15,8 @@ import {
   type MaterialName,
   type PrintabilityOptions,
 } from "./analyze.js";
+import { analyzeCncAssembly, type CncMachinabilityOptions, type CncMachine } from "./cnc.js";
+import { type PrintOrientationOptions, suggestAssemblyPrintOrientations } from "./orient.js";
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
@@ -187,6 +189,31 @@ const PRINTABILITY_SCHEMA = {
     minWallMm: { type: "number", description: "Thinnest wall that prints, mm (default 1.2, FDM-typical)." },
     bedSizeMm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Build volume [x, y, z], mm (default [250, 250, 250])." },
     material: { type: "string", enum: Object.keys(MATERIALS), description: "Material for the mass (default PLA)." },
+  },
+  additionalProperties: false,
+} as const;
+
+/** The options of a CNC machinability check (`inspect_model`, `inspect_step`). */
+const MACHINABILITY_SCHEMA = {
+  type: "object",
+  properties: {
+    machine: { type: "string", enum: ["3axis", "5axis", "lathe"], description: "CNC machine class (default 3axis)." },
+    material: { type: "string", enum: Object.keys(MATERIALS), description: "Stock material for mass and wall floor (default Aluminum6061)." },
+    minWallMm: { type: "number", description: "Minimum wall thickness before chatter warning, mm (default from material)." },
+    minEndmillRadiusMm: { type: "number", description: "Minimum available endmill radius for internal pocket corners, mm (default 1.5)." },
+    warnBoreDepthRatio: { type: "number", description: "Bore depth/diameter warning threshold (default 4)." },
+    maxBoreDepthRatio: { type: "number", description: "Bore depth/diameter failure threshold (default 8)." },
+  },
+  additionalProperties: false,
+} as const;
+
+/** The options of an automatic print-orientation search (`inspect_model`, `inspect_step`). */
+const ORIENT_SCHEMA = {
+  type: "object",
+  properties: {
+    maxOverhangDeg: { type: "number", description: "Steepest overhang without support, degrees from vertical (default 45)." },
+    bedSizeMm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Build volume [x, y, z], mm (default [250, 250, 250])." },
+    maxCandidates: { type: "integer", minimum: 1, maximum: 32, description: "Maximum ranked candidate orientations returned (default 8)." },
   },
   additionalProperties: false,
 } as const;
@@ -598,6 +625,16 @@ const MCP_TOOLS = [
           description:
             "A 3D-printing check instead of the face and edge lists, for when the part is meant to be printed: bed contact and fit, overhangs (steepest angle, faces), the thinnest wall, mass, a PRINTABLE / NEEDS ATTENTION verdict per body, and how the outputs clear each other. `{}` for FDM defaults. Builds never print this on their own.",
         },
+        machinability: {
+          ...MACHINABILITY_SCHEMA,
+          description:
+            "A CNC machinability check instead of the face and edge lists, for milled or turned parts: sharp internal pocket corners vs endmill radius, bore L/D depth ratio, standard metric drill sizes, thin walls, and fixture setup count. `{}` for 3-axis Aluminum 6061 defaults.",
+        },
+        orient: {
+          ...ORIENT_SCHEMA,
+          description:
+            "Find the best 3D-print build-plate orientation instead of the face and edge lists: evaluates cardinal axes, planar B-Rep faces, and convex-hull resting planes for overhangs, support volume, bed contact, floating islands, and bed fit, returning the recommended `rotate` step. `{}` for defaults.",
+        },
       },
       additionalProperties: false,
     },
@@ -859,6 +896,16 @@ const MCP_TOOLS = [
           description:
             "Add a 3D-printing check: bed contact and fit, overhangs, the thinnest wall, mass, a PRINTABLE / NEEDS ATTENTION verdict per body. `{}` for FDM defaults.",
         },
+        machinability: {
+          ...MACHINABILITY_SCHEMA,
+          description:
+            "Add a CNC machinability check (internal corner radii, bore L/D, standard drill sizes, thin walls, setup count). `{}` for 3-axis Aluminum 6061 defaults.",
+        },
+        orient: {
+          ...ORIENT_SCHEMA,
+          description:
+            "Rank candidate 3D-print orientations (cardinal axes, planar faces, convex hull) and recommend a rotation for the build plate. `{}` for defaults.",
+        },
         preview: PREVIEW_OPTIONS_SCHEMA,
       },
       additionalProperties: false,
@@ -990,6 +1037,32 @@ function printabilityOptions(o: Record<string, unknown>, tree: readonly OutputNo
     minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
     bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
     material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+  };
+}
+
+/** `machinability` tool options as `analyzeCncAssembly` options. */
+function machinabilityOptions(o: Record<string, unknown>, tree: readonly OutputNode[] | undefined): CncMachinabilityOptions {
+  return {
+    ...(tree ? { tree } : {}),
+    machine:
+      o.machine === "3axis" || o.machine === "5axis" || o.machine === "lathe"
+        ? (o.machine as CncMachine)
+        : undefined,
+    material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+    minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
+    minEndmillRadiusMm: typeof o.minEndmillRadiusMm === "number" ? o.minEndmillRadiusMm : undefined,
+    warnBoreDepthRatio: typeof o.warnBoreDepthRatio === "number" ? o.warnBoreDepthRatio : undefined,
+    maxBoreDepthRatio: typeof o.maxBoreDepthRatio === "number" ? o.maxBoreDepthRatio : undefined,
+  };
+}
+
+/** `orient` tool options as `suggestAssemblyPrintOrientations` options. */
+function orientOptions(o: Record<string, unknown>, tree: readonly OutputNode[] | undefined): PrintOrientationOptions {
+  return {
+    ...(tree ? { tree } : {}),
+    maxOverhangDeg: typeof o.maxOverhangDeg === "number" ? o.maxOverhangDeg : undefined,
+    bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
+    maxCandidates: typeof o.maxCandidates === "number" ? o.maxCandidates : undefined,
   };
 }
 
@@ -1556,7 +1629,33 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               );
               sections.push(analysis.summary);
             }
-            const asked = thickness !== undefined || printability !== undefined;
+            const machinability = args.machinability;
+            if (machinability !== undefined) {
+              if (!machinability || typeof machinability !== "object" || Array.isArray(machinability)) {
+                return textResult("`machinability` is an object: `{}` for 3-axis Aluminum 6061 defaults, or `{ machine, material, minWallMm, minEndmillRadiusMm }`.", true);
+              }
+              const cnc = analyzeCncAssembly(
+                bodies.map((b) => b.solid),
+                machinabilityOptions(machinability as Record<string, unknown>, body ? undefined : res.tree),
+              );
+              sections.push(cnc.summary);
+            }
+            const orient = args.orient;
+            if (orient !== undefined) {
+              if (!orient || typeof orient !== "object" || Array.isArray(orient)) {
+                return textResult("`orient` is an object: `{}` for defaults, or `{ maxOverhangDeg, bedSizeMm, maxCandidates }`.", true);
+              }
+              const orientRep = suggestAssemblyPrintOrientations(
+                bodies.map((b) => b.solid),
+                orientOptions(orient as Record<string, unknown>, body ? undefined : res.tree),
+              );
+              sections.push(orientRep.summary);
+            }
+            const asked =
+              thickness !== undefined ||
+              printability !== undefined ||
+              machinability !== undefined ||
+              orient !== undefined;
             if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
             // A step that changed nothing is said here too: the faces of a body whose cut missed
             // are the target's, and an agent inspecting them should know
@@ -1934,6 +2033,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           if (printability !== undefined && (!printability || typeof printability !== "object" || Array.isArray(printability))) {
             return textResult("`printability` is an object: `{}` for FDM defaults, or `{ maxOverhangDeg, minWallMm, bedSizeMm, material }`.", true);
           }
+          const machinability = args.machinability;
+          if (machinability !== undefined && (!machinability || typeof machinability !== "object" || Array.isArray(machinability))) {
+            return textResult("`machinability` is an object: `{}` for 3-axis Aluminum 6061 defaults, or `{ machine, material, minWallMm, minEndmillRadiusMm }`.", true);
+          }
+          const orient = args.orient;
+          if (orient !== undefined && (!orient || typeof orient !== "object" || Array.isArray(orient))) {
+            return textResult("`orient` is an object: `{}` for defaults, or `{ maxOverhangDeg, bedSizeMm, maxCandidates }`.", true);
+          }
           await init();
           const stepText = await readDiskText(stepPath, options.browserMode);
           const baseName = stepPath.split(/[\\/]/).pop() || stepPath;
@@ -1951,11 +2058,25 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const analysis = printability
               ? analyzeAssembly(solids, printabilityOptions(printability as Record<string, unknown>, undefined)).summary
               : undefined;
+            const cncAnalysis = machinability
+              ? analyzeCncAssembly(solids, machinabilityOptions(machinability as Record<string, unknown>, undefined)).summary
+              : undefined;
+            const orientAnalysis = orient
+              ? suggestAssemblyPrintOrientations(solids, orientOptions(orient as Record<string, unknown>, undefined)).summary
+              : undefined;
             const registerNote = `Registered STEP asset "${assetKey}" for brownfield recipes: \`{ "op": "importStep", "id": "reference", "asset": ${JSON.stringify(assetKey)} }\`.`;
             const blocks: McpContentBlock[] = [
               {
                 type: "text",
-                text: [summary, ref.summary, geometry.summary, ...(analysis ? [analysis] : []), registerNote].join("\n\n"),
+                text: [
+                  summary,
+                  ref.summary,
+                  geometry.summary,
+                  ...(analysis ? [analysis] : []),
+                  ...(cncAnalysis ? [cncAnalysis] : []),
+                  ...(orientAnalysis ? [orientAnalysis] : []),
+                  registerNote,
+                ].join("\n\n"),
               },
             ];
             if (args.preview) {

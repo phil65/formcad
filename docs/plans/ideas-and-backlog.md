@@ -7,12 +7,13 @@ say what was done). See also [docs/roadmap.md](../roadmap.md) and [docs/kernel.m
 
 ## Process checks (DFM), not slicing
 
-Slicer policy (G-code, supports, infill, layer settings, auto-orientation) stays out of formcad.
-Printability is a query on request (`inspect_model` `printability`), builds check geometry only.
+Slicer policy (G-code, supports, infill, layer settings) stays out of formcad.
+Printability (`printability`), CNC machinability (`machinability`), and build-plate orientation
+search (`orient`) are queries on request (`inspect_model` / `inspect_step`); builds check geometry only.
 
-- **Inside-corner minimum radius** (CNC endmill reach).
 - **2D DXF export** from sketches or planar faces (laser, waterjet, 2.5D CNC).
-- Before 1.0: does the printability analysis move to a subpath (`formcad/dfm`)?
+- Before 1.0: does the DFM analysis (`printability`, `machinability`, `orient`) move to a subpath (`formcad/dfm`)?
+- See [sculta-inspired-proposals.md](sculta-inspired-proposals.md) for follow-up DFM/analysis ideas (2D cross-section slices, `near_gap` assembly lint, ISO 286 fits, involute spur gears, renderer SSAO-lite, MCP session checkpoints).
 
 ## Before 1.0: architecture and distribution
 

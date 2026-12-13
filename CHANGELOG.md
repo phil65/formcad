@@ -4,6 +4,11 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- A CNC machinability check on request: `inspect_model` / `inspect_step` `machinability`, `formcad inspect --machinability [--machine 3axis|5axis|lathe] [--endmill-radius <mm>]` (also `--cnc`), `analyzeMachinability()`. It finds inside corners no tool gets into (a corner a tool can cut standing on either wall is fine, however the part is turned), pocket corners too small or deep for the endmill, deep bores, diameters no metric drill has and thin walls, and estimates the setups.
+- The best orientation to print a part in: `orient` of the same tools, `formcad inspect --orient`, `suggestPrintOrientation()` and `orientForPrint()`. It ranks the part's faces and resting planes by overhang, support, bed contact and fit, and gives the `rotate` step.
+
 ## [0.32.0] - 2026-12-13
 
 ### Added

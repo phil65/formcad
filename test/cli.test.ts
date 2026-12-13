@@ -106,6 +106,10 @@ describe("formcad CLI over the MCP tools", () => {
     expect(r.out).toContain("Geometry: ok");
     expect(r.out).not.toContain("PRINTABLE");
     expect(cli("inspect", "ref.step", "--printability").out).toContain("PRINTABLE");
+    expect(cli("inspect", "ref.step", "--machinability", "--machine", "3axis").out).toContain("CNC machinability");
+    expect(cli("inspect", "ref.step", "--orient").out).toContain("Print orientation");
+    expect(cli("inspect", "plate.cad.json", "--cnc", "--material", "Steel").out).toContain("Mild Steel (1018)");
+    expect(cli("inspect", "plate.cad.json", "--orient").out).toContain("Print orientation");
     expect(cli("inspect", "ref.step", "--near", "0,0,0").err).toContain("--near: for a recipe");
   });
 

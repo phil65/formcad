@@ -28,6 +28,28 @@ export {
   type ReferenceReport,
 } from "./analyze.js";
 export {
+  analyzeCncAssembly,
+  analyzeMachinability,
+  type CncAssemblyReport,
+  type CncBoreAnalysis,
+  type CncCheckItem,
+  type CncFindingSeverity,
+  type CncInternalCorner,
+  type CncMachinabilityOptions,
+  type CncMachinabilityReport,
+  type CncMachine,
+  DEFAULT_CNC_MIN_WALL_MM,
+} from "./cnc.js";
+export {
+  type AssemblyPrintOrientationReport,
+  orientForPrint,
+  type PrintOrientationCandidate,
+  type PrintOrientationOptions,
+  type PrintOrientationReport,
+  suggestAssemblyPrintOrientations,
+  suggestPrintOrientation,
+} from "./orient.js";
+export {
   type WallThickness,
   type WallThicknessAt,
   type WallThicknessOptions,

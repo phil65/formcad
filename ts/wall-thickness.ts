@@ -64,6 +64,19 @@ export interface WallThicknessAt extends WallThickness {
   speck: boolean;
 }
 
+/**
+ * Rays against a mesh: the distance from `from` along unit `dir` to the first surface, mm
+ * (`Infinity` when there is none).
+ * @internal
+ */
+export function meshRays(mesh: MeshData): (from: Vec3, dir: Vec3) => number {
+  const index = new MeshIndex(mesh);
+  return (from, dir) => {
+    const [hit, t] = index.raycast(from[0], from[1], from[2], dir[0], dir[1], dir[2], 1e9, -1);
+    return hit < 0 ? Number.POSITIVE_INFINITY : t;
+  };
+}
+
 /** Options for `wallThickness`. */
 export interface WallThicknessOptions {
   /**

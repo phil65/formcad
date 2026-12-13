@@ -29,9 +29,10 @@ Usage:
   formcad inspect <recipe.json> [-p k=v]... [query]                         build_recipe, then inspect_model
       default: faces and edges, each with a selector to copy into a step
       --body <output|step id>  --faces  --edges  --near x,y,z  --kind <kind>  --facing <+z|top|x,y,z>
-      --at-z <z>  --radius <r>  --limit <n>  --thickness [x,y,z]  --printability  --material <name>
-      --strict  --json (as for build)
-  formcad inspect <model.step> [--printability] [--material <name>] [--no-topology] [-o <preview.png>]
+      --at-z <z>  --radius <r>  --limit <n>  --thickness [x,y,z]
+      --printability  --machinability [--machine 3axis|5axis|lathe] [--endmill-radius <mm>]  --orient
+      --material <name>  --strict  --json (as for build)
+  formcad inspect <model.step> [--printability] [--machinability] [--orient] [--material <name>] [--no-topology] [-o <preview.png>]
                                                                             inspect_step
   formcad diff <before> <after> [-o <diff.png>]                             diff_models
       each side a recipe or a STEP file; -p k=v (both sides), --before-param k=v, --after-param k=v
@@ -81,6 +82,8 @@ const VALUE_FLAGS = new Set([
   "--radius",
   "--limit",
   "--material",
+  "--machine",
+  "--endmill-radius",
   "--variant",
   "--focus",
   "--find",
@@ -89,7 +92,7 @@ const VALUE_FLAGS = new Set([
   "--reference",
 ]);
 /** The long spelling of a short flag. */
-const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o" };
+const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o", "--cnc": "--machinability" };
 
 /** Each command's flags (`--thickness` takes an optional point). */
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
@@ -112,6 +115,10 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
     "--limit",
     "--thickness",
     "--printability",
+    "--machinability",
+    "--machine",
+    "--endmill-radius",
+    "--orient",
     "--material",
     "--no-topology",
   ],
@@ -423,9 +430,21 @@ async function build(p: Parsed): Promise<void> {
 
 async function inspect(p: Parsed): Promise<void> {
   const [file] = needInput(p, "inspect");
-  const printability = has(p, "--printability") || has(p, "--material")
-    ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
-    : undefined;
+  const machinability =
+    has(p, "--machinability") || has(p, "--machine") || has(p, "--endmill-radius")
+      ? {
+          ...(one(p, "--machine") ? { machine: one(p, "--machine") } : {}),
+          ...(one(p, "--material") ? { material: one(p, "--material") } : {}),
+          ...(one(p, "--endmill-radius")
+            ? { minEndmillRadiusMm: num(one(p, "--endmill-radius") as string, "--endmill-radius") }
+            : {}),
+        }
+      : undefined;
+  const printability =
+    has(p, "--printability") || (has(p, "--material") && !machinability)
+      ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
+      : undefined;
+  const orient = has(p, "--orient") ? {} : undefined;
   const s = new Session(has(p, "--json"));
   if (isStepFile(file)) {
     const recipeOnly = ["-p", "--strict", "--body", "--faces", "--edges", "--near", "--kind", "--facing", "--at-z", "--radius", "--limit", "--thickness"];
@@ -440,6 +459,8 @@ async function inspect(p: Parsed): Promise<void> {
       stepPath: file,
       ...(has(p, "--no-topology") ? { includeTopology: false } : {}),
       ...(printability ? { printability } : {}),
+      ...(machinability ? { machinability } : {}),
+      ...(orient ? { orient } : {}),
       ...(out ? { preview: viewArgs(p) } : {}),
     });
     await s.writeImages(out);
@@ -480,6 +501,8 @@ async function inspect(p: Parsed): Promise<void> {
     ...(one(p, "--limit") ? { limit: num(one(p, "--limit") as string, "--limit") } : {}),
     ...(thickness !== undefined ? { thickness: thickness ? { at: point(thickness, "--thickness") } : {} } : {}),
     ...(printability ? { printability } : {}),
+    ...(machinability ? { machinability } : {}),
+    ...(orient ? { orient } : {}),
   });
   s.finish();
 }

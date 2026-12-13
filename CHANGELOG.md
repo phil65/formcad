@@ -4,10 +4,17 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-13
+
 ### Added
 
 - `axis` on `cylinder`, `cone` and `part` (every kind): `"x"`, `"y"`, `"z"` (default), `"-x"`, `"-y"`, `"-z"` or a vector. The shape is built along +Z and turned about its base point (`origin`) so +Z points along the axis, by the shortest turn (`"x"`: +90° about Y, `"-y"`: +90° about X). A bearing seat then opens towards +axis (its through bore towards -axis), a heat-set boss's bore and a nut trap too, an extrusion runs along it. No more rotation sums for a horizontal shaft or a seat in a side wall. `Solid.cylinder` / `Solid.cone` take `axis` too; `turnToAxis` and `axisVector` are exported.
 - Standard part sizes in expressions, one function per part family with quoted names: `bearing('608', 'od' | 'id' | 'width')`, `stepper('NEMA17', 'face' | 'boltSpacing' | 'pilot' | 'screwHole')`, `heatSet('M3', 'hole' | 'depth' | 'boss' | 'leadIn' | 'leadInDepth')`, `nut('M3', 'af' | 'ac' | 'thickness')`, `hole('M3', 'close' | 'normal' | 'loose' | 'tap' | 'cboreDiameter' | 'cboreDepth' | 'csinkDiameter')`, `extrusion('2020', 'width' | 'height' | 'slot' | 'bore')`. They are constants (folded when the expression is parsed): the param check never scales them. An unknown part or dimension is an error with a did-you-mean. `partDimension(fn, name, dim)` in the API; the tables moved to the engine-free `ts/part-specs.ts` (`formcad/parts` re-exports them).
+- A step that changes nothing says so: a cut that misses, a hole beside the body, a union whose body lies inside the first, an intersect that cuts nothing off. It is a warning with the code `STEP_NO_EFFECT` and a `hint` with the likely causes; `build_recipe` lists it first, the step trace marks it `NO EFFECT`, the playground badges the step. "Unchanged" compares volume, area, bounds and face and edge counts, so a real 0.1 mm³ hole no longer counts as a miss.
+- Every recipe warning has a `code` (`RecipeWarningCode`: `NOT_TOUCHING`, `HOLE_DRILLS_AWAY`, `HOLE_STARTS_IN_AIR`, `THROUGH_WALLS`, `FAR_PICK`, `ANCHOR_TURN`, `EXPECT_MISS`, `CHECK_MISS`, `PARAM_OUT_OF_RANGE`, `STEP_NO_EFFECT`, `STEP_WARNING`).
+- Strict mode: `"strict": true` in a recipe, `RunRecipeOptions.strict`, `build_recipe` `strict` or `formcad build | inspect --strict` make the first warning an error (`RecipeWarningError`, with the warning's code).
+- Results as data: `build_recipe`, `inspect_model` and `render_preview_png` give `structuredContent` (warnings, params, step trace; a failure's code and hint), and `formcad build | inspect --json` prints it.
+- Numbers next to preview images, per view: the part's pixel box, coverage, mm per pixel, cropping and which holes are visible. With `reference` (a PNG; `--reference` in the CLI) also the silhouette overlap and edge distance to a wanted picture. API: `renderPreviewPngWithMetrics`, `formatPreviewMetrics`, `compareSilhouettes`, `decodePng`.
 
 ### Changed
 
@@ -19,6 +26,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- MCP: tools that only read a model (`render_preview_png`, `render_drawing_svg`, `compare_variants`, `export_model`) no longer replace its previous revision, after which `diff_models` reported "identical geometry"; their `patches` are no longer stored.
 - MCP in browser mode (the playground): `build_recipe` with `exports` failed the whole call on `node:fs` and stored nothing. It now builds and stores the model and skips the exports with a `[BROWSER_NO_DISK]` warning (use the playground's Export buttons); `render_preview_png` and `diff_models` skip `outputPath` (and a reference PNG given as a file path) the same way, `diff_models` reads a STEP side from the registered assets first, and `export_model` / `inspect_step` called anyway say why instead of failing on `node:fs`.
 - `checks` (`touching`, `apart`, `clearance`) on a pair the kernel can't intersect (a `part` bearing in its housing: `intersect: not supported yet: SmFace handle of a surface's face`) reported "could not be measured" (a `CHECK_MISS`, an error in strict mode). The overlap is now measured on the tessellation instead (vertical rays over a grid; contact and overlaps thinner than the meshes' deviation count as none), and a miss says so; the build-time overlap warnings and the param check use the same fallback. A pair neither can measure is `can't check this pair: <reason>` with the new code `CHECK_UNMEASURABLE`.
 - The agent guide and the placement reference have a rotation cheat sheet (about X, +90° sends +Z to -Y; about Y, +90° sends +Z to +X; ...), checked against `rotate` by a test. The playground's system prompt says its instructions take precedence over generic process skills of the connected agent (a "brainstorm before building" skill).

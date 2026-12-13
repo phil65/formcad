@@ -57,6 +57,11 @@ jobs:
       - name: API reference (typedoc, warnings fail)
         run: bun run docs:api
 
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Guides (zensical, warnings fail)
+        run: bun run docs:site
+
       - name: Upload built artifacts for Node 20 verification
         uses: actions/upload-artifact@v4
         with:

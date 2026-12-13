@@ -4,5 +4,7 @@
 /dist/
 /native/
 /_site/
+/docs/site/manual/
+/.cache/
 *.log
 .DS_Store

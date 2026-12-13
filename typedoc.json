@@ -30,6 +30,7 @@
   "disableGit": true,
   "sourceLinkTemplate": "https://github.com/phil65/formcad/blob/main/ts/{path}#L{line}",
   "navigationLinks": {
+    "Guides": "https://phil65.github.io/formcad/docs/",
     "Playground": "https://phil65.github.io/formcad/",
     "GitHub": "https://github.com/phil65/formcad",
     "npm": "https://www.npmjs.com/package/formcad"

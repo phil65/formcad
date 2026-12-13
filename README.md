@@ -4,6 +4,8 @@ A standalone **WebAssembly + TypeScript B-Rep CAD engine** powered by the pure-R
 
 Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime npm dependencies, zero Python/C++ containers, exact analytic & NURBS B-Rep geometry with **STEP AP242, 2D HLR SVG, binary STL, multi-color 3MF, and GLB** export.
 
+**Documentation:** https://phil65.github.io/formcad/docs/
+
 **API reference & TypeScript guide:** https://phil65.github.io/formcad/api/
 
 **Live Browser Playground:** https://phil65.github.io/formcad/ (interactive Three.js viewport, built-in **AI CAD Assistant powered by [`acp-web`](https://www.npmjs.com/package/acp-web)** with BYOK OpenRouter/OpenAI/Ollama + local ACP bridge + 3D camera-view vision capture + `/` prompts (fillet, explain, printability check, variant) and the current recipe as an `@` resource, Undo/Redo history, click-to-pick B-Rep face inspector, **2-face click-to-measure caliper**, live **2D dimensioned drawing tab**, live **DFM & material BOM estimator**, **URL-shareable recipes**, drag-and-drop `.step` import, and 1-click STEP / 2D SVG / 3MF / STL / GLB export).
@@ -43,6 +45,8 @@ Runs identically in **browsers, Web Workers, Node.js, and Bun** — zero runtime
 
 The [TypeScript guide](https://phil65.github.io/formcad/api/) ([source](docs/typescript-api.md)) walks through solids, sketches, workplanes, selectors, measuring, exports and memory; the [reference](https://phil65.github.io/formcad/api/modules/formcad.html) lists every export.
 
+<!-- --8<-- [start:api] -->
+
 ```ts
 import { init, Solid, withScope, projectFourViewSvg } from "formcad";
 
@@ -72,7 +76,11 @@ const threemf = mount.to3mf();                // multi-color 3MF bytes
 mount.dispose();
 ```
 
+<!-- --8<-- [end:api] -->
+
 ### Declarative JSON Recipe API
+
+<!-- --8<-- [start:recipe] -->
 
 ```ts
 import { init, runRecipe } from "formcad";
@@ -94,7 +102,11 @@ const step = res.outputs[0].toStep();
 res.dispose();
 ```
 
+<!-- --8<-- [end:recipe] -->
+
 ### CLI
+
+<!-- --8<-- [start:cli] -->
 
 Each command runs the MCP server's tools in one process and prints what they say (`formcad --help` lists them all):
 
@@ -112,6 +124,8 @@ formcad schema > cad-recipe.schema.json
 ```
 
 `formcad build` exits with 1 when the build fails, on a geometry problem, an `expect` or `checks` entry that doesn't hold, or param check issues.
+
+<!-- --8<-- [end:cli] -->
 
 ### Agent manual
 
@@ -134,6 +148,8 @@ Each entry is `{ name, path, title, description, markdown }` (`path` is the file
 
 ### Bundlers (Vite, Next.js) & Custom WASM Hosting
 
+<!-- --8<-- [start:bundlers] -->
+
 `formcad` ships a single self-contained npm package (`dist/` + `pkg/formcad_bg.wasm`, ~13.3 MB Brotli / ~19.6 MB gzip) with zero runtime dependencies and `"sideEffects": false`.
 
 - **Node.js 20+ & Bun:** `await init()` loads the native kernel (Linux x64/arm64 with glibc or musl, macOS arm64: an optional dependency such as `formcad-linux-x64-gnu`, 2-3x faster) or else `formcad_bg.wasm` from disk. Skipping optional dependencies (`--omit=optional`) or `init({ backend: "wasm" })` keeps WebAssembly.
@@ -147,7 +163,11 @@ Each entry is `{ name, path, title, description, markdown }` (`path` is the file
   *(In Vite dev mode, if calling `init()` without arguments, add `optimizeDeps: { exclude: ["formcad"] }` in `vite.config.ts`.)*
 - **Next.js / Custom CDN / Self-hosted:** copy `node_modules/formcad/pkg/formcad_bg.wasm` to `public/` or a CDN (serving with `Content-Type: application/wasm` + Brotli) and call `await init("/formcad_bg.wasm")`.
 
+<!-- --8<-- [end:bundlers] -->
+
 ### Browser Web Worker (with Trap Recovery)
+
+<!-- --8<-- [start:worker] -->
 
 ```ts
 // worker.ts
@@ -189,6 +209,8 @@ Cancelling is cheap, so an editor can abort every superseded build:
 Outside a worker, `runRecipeAsync(recipe, { cache, signal })` is the same build as `runRecipe()`,
 but yields to the event loop before each step and stops with `BuildCancelledError` (code `CANCELLED`)
 once `signal` is aborted; the solids it built are disposed and the cache keeps only whole steps.
+
+<!-- --8<-- [end:worker] -->
 
 ### Memory Management & Typed Errors
 

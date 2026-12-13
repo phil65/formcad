@@ -30,6 +30,8 @@ back to WASM. After a Rust change rebuild the one you test with, or you test the
 - `ts/ops/`: one module per recipe operation, registered in `OP_LIST` (`ts/ops/index.ts`).
 - `ts/recipe.ts` (the runner), `ts/schema.ts`, `ts/solid.ts` (the imperative API), `ts/mcp.ts`; the
   CLI is a thin layer over the MCP tools.
+- `docs/site/`: the guides at https://phil65.github.io/formcad/docs/ (`bun run docs:site`); they include
+  sections of the README (`<!-- --8<-- [start:name] -->` markers) and the manual's chapters.
 - `docs/agent/`: the manual shipped to agents. `docs/kernel.md`: what we know about the kernel.
 - `eval/`: how well agents use the MCP tools. `eval/results/` are recorded runs: don't edit them.
 

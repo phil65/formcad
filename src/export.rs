@@ -46,6 +46,7 @@ pub fn export_step_single(
         }),
         faces: Vec::new(),
         layer: String::new(),
+        material: None,
     };
     let header = Header {
         file_name: format!("{}.step", body.name),
@@ -78,6 +79,7 @@ pub fn export_step_multi(
             }),
             faces: Vec::new(),
             layer: String::new(),
+            material: None,
         })
         .collect();
     let header = Header {
@@ -135,6 +137,7 @@ pub fn export_step_products(
                     color: colour(*color),
                     faces: Vec::new(),
                     layer: String::new(),
+                    material: None,
                 })
                 .collect(),
             children: p.children.clone(),

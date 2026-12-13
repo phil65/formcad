@@ -12,7 +12,7 @@ kernel ran 2.8x slower.
 ## Known kernel bugs
 
 Not reported upstream while solidcore changes this fast (owner, 2026-12-09); check again after a
-solidcore bump. Both still present at solidcore 63f02b9 (checked 2026-12-12).
+solidcore bump. Both still present at solidcore 29712cc (checked 2026-12-13).
 
 - **Booleans between two copies of a unioned rounded body fail** (solidcore baa8e4c, found
   2026-12-09 with the eval's `case-edit` start model, `eval/reference/case-edit.start.json`). Its lid
@@ -33,6 +33,16 @@ solidcore bump. Both still present at solidcore 63f02b9 (checked 2026-12-12).
   one as `line`. Still a kernel matter: `offsetFaces` on such a wall is refused ("how far its
   neighbours extend to meet it has no certified bound"), where a primitive cylinder's wall offsets.
   Check after a solidcore bump whether extrude makes analytic cylinders itself.
+
+## Where build time goes
+
+Measured 2026-12-13 (native). Nearly all of a build is kernel time; validation and the recipe layer take a
+few ms. Over the eval's reference parts: chamfer 40 % (two steps, ~1.6 s each), hole 13 %, fillet 12 %,
+shell 10 %, extrude 5 %. `checkGeometry` can cost more than the build (the trolley: 0.5 s against 0.13 s).
+
+- **An extrude proves its result three times** where one proof is enough, and the proof's cost grows with
+  the face count: with one proof a 664-sided outline extrudes in ~425 ms instead of ~740 ms. Reported as
+  [solidcore#3716](https://github.com/tangency-labs/solidcore/issues/3716); after a bump, check whether it is fixed.
 
 ## Alternatives to evaluate
 

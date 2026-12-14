@@ -49,6 +49,7 @@ back to WASM. After a Rust change rebuild the one you test with, or you test the
 - Errors and warnings are read by agents: say what is wrong and what to write instead.
 - All `solidcore*` entries in `Cargo.toml` move to the same rev together. Note kernel bugs and
   speed findings in `docs/kernel.md`.
+- `evals/` compares published versions with RepoDeck's runner (`evals/README.md`); it uses model quota too.
 - `bun eval/run.ts` calls paid models: ask first. `bun eval/check-reference.ts` is free and checks
   the graders.
 - User-visible changes get a line under `[Unreleased]` in `CHANGELOG.md`.

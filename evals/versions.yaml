@@ -1,0 +1,11 @@
+# Did a release help agents? In RepoDeck: bun run eval run <this file>
+experiment_id: versions
+server_name: formcad
+tasks: [sliding-lid]
+repeats: 2
+servers:
+  - { id: "0.33.0", command: npx, args: [-y, formcad@0.33.0, mcp] }
+  - { id: "0.34.0", command: npx, args: [-y, formcad@0.34.0, mcp] }
+variants:
+  - { variant_id: haiku, agent: { type: claude-code, model: haiku } }
+  - { variant_id: sonnet, agent: { type: claude-code, model: sonnet } }

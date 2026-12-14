@@ -1,0 +1,21 @@
+task_id: sliding-lid
+description: Pencil box with a sliding lid in grooves and a finger notch
+tags: [from-scratch]
+initial_prompt: |
+  Model a pencil box with a sliding lid, as two parts in their assembled position (lid closed).
+
+  - Parameters: `length` = 80, `width` = 50, `height` = 30, `wall` = 3, `lid` = 2 (lid thickness), `clearance` = 0.2 (mm).
+  - Box: outer size length x width x height, centred in X and Y, standing on z = 0, open at the top, walls and floor `wall` thick. Name it "Box".
+  - The lid slides in from the +X end. It runs in a groove 1.5 mm deep in the inner faces of the other three walls, whose top is 3 mm below the rim. The +X wall is cut down to the bottom of the groove, so the lid can slide out there.
+  - Lid: a plate `lid` thick with `clearance` to the groove on every side (above, below and to the groove bottoms). Closed, its +X end is flush with the box's +X end face. A finger notch at that end: a half circle 16 mm across cut out of the lid's +X edge, centred on its width. Name it "Lid".
+  - The two parts must not overlap. Output both.
+
+  Build it and check it. The last successful build is the result.
+run_limits:
+  turn_timeout: 900
+  max_tool_calls: 40
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    description: geometry of box and lid, also with other params

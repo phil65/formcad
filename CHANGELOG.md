@@ -11,7 +11,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
-- Joining bodies that are apart from each other no longer runs the kernel's boolean: they are put side by side. 117 separate cutter pins from one `repeat` join in 0.5 s instead of 9 s; also patterns, `union` steps and steps that drill many holes. Bodies whose boxes touch are unioned as before.
+- Joining bodies that are apart from each other no longer runs the kernel's boolean: they are put side by side. 117 separate cutter pins from one `repeat` join in 0.5 s instead of 9 s; also patterns and `union` steps. A `hole` step still drills one hole after another. Bodies whose boxes touch are unioned as before.
 - A repeated `use` leaves out a copy whose component builds nothing (its own `when` is false), so one rule decides where a copy goes. Before, the first such copy failed the build with `Nothing to output`.
 
 ### Fixed

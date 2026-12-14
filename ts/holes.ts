@@ -54,10 +54,10 @@ export interface CountersinkSpec {
   angleDeg?: number;
 }
 
-/** Options for `Solid.hole`: a hole at a world position, by diameter or metric size. */
+/** Options for `Solid.hole`: holes at world positions, by diameter or metric size. */
 export interface HoleOptions {
-  /** 3D entry point `[x, y, z]` on the target surface. */
-  at: Vec3;
+  /** 3D entry point `[x, y, z]` on the target surface, or several for equal holes (cut together: faster). */
+  at: Vec3 | readonly Vec3[];
   /** Drilling direction vector (defaults to `[0, 0, -1]`, drilling downward from top). */
   direction?: Vec3;
   /** Explicit hole diameter in mm (overrides `size`). */

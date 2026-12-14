@@ -1193,10 +1193,13 @@ export class Solid {
 
   /**
    * Drills a through, blind, counterbored, or countersunk hole into this solid
-   * (supports explicit `diameter` or standard metric fastener `size: "M2".."M8"`).
+   * (supports explicit `diameter` or standard metric fastener `size: "M2".."M8"`), or the same
+   * hole at several positions: holes apart from each other are cut in one go.
    */
   hole(opts: HoleOptions): Solid {
     const { diameter, counterbore, countersink } = resolveHoleDimensions(opts);
+    const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
+    if (positions.length === 0) throw new ValidationError("hole: `at` needs at least one position", { op: "hole" });
     const dir = opts.direction ?? ([0, 0, -1] as Vec3);
     const sz = this.measure().bounds.size;
     const throughDepth = Math.hypot(sz[0], sz[1], sz[2]) + 10;
@@ -1204,7 +1207,7 @@ export class Solid {
     const leadIn = 0.5; // start slightly above the surface to avoid coplanar tangency
     const r = diameter * 0.5;
 
-    // Build cutter along +Z from z = -leadIn to z = depth, then orient +Z -> dir and translate to `at`
+    // Build cutter along +Z from z = -leadIn to z = depth, then orient +Z -> dir
     let cutter = Solid.cylinder(r, depth + leadIn, { origin: [0, 0, -leadIn] });
     try {
       if (counterbore) {
@@ -1247,13 +1250,57 @@ export class Solid {
         cutter.dispose();
         cutter = rotated;
       }
-      const positioned = cutter.translate(opts.at[0], opts.at[1], opts.at[2]);
-      cutter.dispose();
-      cutter = positioned;
-
-      return this.subtract(cutter);
+      const cutters: Solid[] = [];
+      try {
+        for (const [x, y, z] of positions) cutters.push(cutter.translate(x, y, z));
+        return this.#subtractEach(cutters);
+      } finally {
+        for (const c of cutters) c.dispose();
+      }
     } finally {
       cutter.dispose();
+    }
+  }
+
+  /**
+   * Cuts every one of `tools` (at least one) out of this solid: those that meet no other tool in
+   * one boolean, the others one after another in their order.
+   */
+  #subtractEach(tools: readonly Solid[]): Solid {
+    const groups = touchingGroups(tools, (s) => wrapWasmCall("subtract", () => s._raw.looseBounds()));
+    const alone = groups.filter((g) => g.length === 1).flat();
+    const meeting = groups.filter((g) => g.length > 1).flat();
+    if (alone.length < 2) return this.#subtractInTurn(tools);
+    let cut: Solid;
+    const joined = Solid.#sideBySide(alone);
+    try {
+      cut = this.subtract(joined);
+    } catch (err) {
+      if (!(err instanceof GeometryError)) throw err;
+      return this.#subtractInTurn(tools);
+    } finally {
+      joined.dispose();
+    }
+    if (meeting.length === 0) return cut;
+    try {
+      return cut.#subtractInTurn(meeting);
+    } finally {
+      cut.dispose();
+    }
+  }
+
+  #subtractInTurn([first, ...others]: readonly Solid[]): Solid {
+    let acc = this.subtract(first);
+    try {
+      for (const tool of others) {
+        const next = acc.subtract(tool);
+        acc.dispose();
+        acc = next;
+      }
+      return acc;
+    } catch (err) {
+      acc.dispose();
+      throw err;
     }
   }
 

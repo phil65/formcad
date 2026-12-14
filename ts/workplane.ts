@@ -366,29 +366,16 @@ export class Workplane {
     }
     const dir: Vec3 = [-this.#normal[0], -this.#normal[1], -this.#normal[2]];
 
-    let current = this.#base;
-    let ownsCurrent = false;
-    try {
-      for (const pt of positions) {
-        const next = current.hole({
-          at: this.toWorld(pt),
-          direction: dir,
-          diameter: opts.diameter,
-          size: opts.size,
-          fit: opts.fit,
-          depth: opts.depth,
-          counterbore: opts.counterbore,
-          countersink: opts.countersink,
-        });
-        if (ownsCurrent) current.dispose();
-        current = next;
-        ownsCurrent = true;
-      }
-      return current;
-    } catch (err) {
-      if (ownsCurrent) current.dispose();
-      throw err;
-    }
+    return this.#base.hole({
+      at: positions.map((pt) => this.toWorld(pt)),
+      direction: dir,
+      diameter: opts.diameter,
+      size: opts.size,
+      fit: opts.fit,
+      depth: opts.depth,
+      counterbore: opts.counterbore,
+      countersink: opts.countersink,
+    });
   }
 }
 

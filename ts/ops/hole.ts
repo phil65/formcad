@@ -205,7 +205,7 @@ export const hole = defineOp<HoleStep>({
             angleDeg: step.countersink.angleDeg !== undefined ? evalNumber(step.countersink.angleDeg, p) : undefined,
           }
         : step.countersink;
-    let acc = target.clone();
+    const result = target.hole({ at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink });
     try {
       const d = unit(dir ?? [0, 0, -1]);
       // The hole's radius, to tell a hole started in the air from one enlarging a bore
@@ -216,18 +216,6 @@ export const hole = defineOp<HoleStep>({
       const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
       drilled(points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) })));
       for (const pt of points) {
-        const next = acc.hole({
-          at: pt,
-          direction: dir,
-          diameter,
-          size: step.size,
-          fit: step.fit,
-          depth,
-          counterbore,
-          countersink,
-        });
-        acc.dispose();
-        acc = next;
         const where = `[${pt.map(round2).join(", ")}]`;
         const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
         const behind = target.classifyPoint([pt[0] - d[0] * 0.25, pt[1] - d[1] * 0.25, pt[2] - d[2] * 0.25]);
@@ -247,9 +235,9 @@ export const hole = defineOp<HoleStep>({
           if (walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
         }
       }
-      return acc;
+      return result;
     } catch (err) {
-      acc.dispose();
+      result.dispose();
       throw err;
     }
   },

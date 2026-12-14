@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-14
+
 ### Added
 
 - `repeat` over a grid: `"repeat": ["cols", "rows"]` with `$i` the column, `$j` the row, `$n` and `$m` how many of each. At most 512 copies (was 128).

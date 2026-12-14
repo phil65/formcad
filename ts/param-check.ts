@@ -8,7 +8,7 @@
  */
 import type { OutputNode } from "./assembly.js";
 import { interferenceVolume, meshMemo } from "./analyze.js";
-import { FormCadError, ValidationError } from "./errors.js";
+import { FormCadError, RequirementError, ValidationError } from "./errors.js";
 import { expressionNames } from "./expr.js";
 import { focusOf, outlineRecipe, type RecipeOutline } from "./outline.js";
 import {
@@ -103,6 +103,8 @@ export interface ParamCheckVariant {
   /** The parameters it changed, with the values it used. */
   values: Record<string, number>;
   issues: ParamCheckIssue[];
+  /** The recipe refused these values (a `requires` condition): its message. No issue, nothing was built. */
+  refused?: string;
 }
 
 /** The result of `checkParams`: each variant built, and what broke. */
@@ -441,14 +443,16 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
     const took = buildMs > 0 ? `one build takes about ${seconds(buildMs)}, ` : "";
     return [`Param check: not run (${took}over its time budget of ${seconds(budgetMs ?? 0)} in a build)`, ...(skippedLine ? [skippedLine] : [])].join("\n");
   }
-  if (result.issues.length === 0) {
-    return [`Param check (${names}${keptNote}): ok`, ...(skippedLine ? [skippedLine] : [])].join("\n");
-  }
-  const n = result.issues.length;
   const valuesOf = (v: ParamCheckVariant) =>
     Object.entries(v.values)
       .map(([k, x]) => `${k}=${fmt(x)}`)
       .join(", ");
+  const refused = result.variants.flatMap((v) => (v.refused !== undefined ? [`  ${v.name} (${valuesOf(v)}): refused, ${v.refused}`] : []));
+  if (result.issues.length === 0) {
+    const verdict = refused.length === result.variants.length ? "nothing built, the recipe refuses these values" : "ok";
+    return [`Param check (${names}${keptNote}): ${verdict}`, ...refused, ...(skippedLine ? [skippedLine] : [])].join("\n");
+  }
+  const n = result.issues.length;
   if (result.variants.length === 1) {
     const [only] = result.variants;
     const lines = [
@@ -461,7 +465,9 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
     return lines.join("\n");
   }
   const lines = [`Param check (${names}${keptNote}): ${n} issue${n === 1 ? "" : "s"}`];
+  lines.push(...refused);
   for (const variant of result.variants) {
+    if (variant.refused !== undefined) continue;
     if (variant.issues.length === 0) {
       lines.push(`  ${variant.name}: ok`);
       continue;
@@ -542,12 +548,10 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
       }
       const t0 = performance.now();
       const reached = reach ? (index: number) => reach(index, Object.keys(values)) : () => true;
-      const issues = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets, reached, options.cache).map((issue) => ({
-        ...issue,
-        variant: name,
-      }));
+      const found = checkVariant(checked, base, { ...paramOverrides, ...values }, options.assets, reached, options.cache);
       longest = Math.max(longest, performance.now() - t0);
-      variants.push({ name, values, issues });
+      if (typeof found === "string") variants.push({ name, values, issues: [], refused: found });
+      else variants.push({ name, values, issues: found.map((issue) => ({ ...issue, variant: name })) });
     }
     const result = { variants, kept, issues: variants.flatMap((v) => v.issues), skipped };
     return { ...result, summary: formatSummary(result, options.budgetMs, longest) };
@@ -623,7 +627,7 @@ function matchByName(a: readonly Solid[], b: readonly Solid[]): [Solid[], Solid[
   return [left, right];
 }
 
-/** Builds one variant and compares it with the base build. */
+/** Builds one variant and compares it with the base build; the recipe's message when it refuses the values. */
 function checkVariant(
   recipe: CadRecipe,
   base: NonNullable<ParamCheckOptions["base"]>,
@@ -631,7 +635,7 @@ function checkVariant(
   assets: ParamCheckOptions["assets"],
   reached: (baseIndex: number) => boolean,
   cache: RecipeCache | undefined,
-): Omit<ParamCheckIssue, "variant">[] {
+): Omit<ParamCheckIssue, "variant">[] | string {
   let res: ReturnType<typeof runRecipe>;
   try {
     // The steps no changed param reaches have the base build's cache keys: taken from its cache,
@@ -645,6 +649,7 @@ function checkVariant(
       ...(cache ? { cache: RecipeCache.readThrough(cache) } : {}),
     });
   } catch (err) {
+    if (err instanceof RequirementError) return err.message;
     return [{ kind: "error", message: `the build fails: ${oneLineError(err)}` }];
   }
   try {

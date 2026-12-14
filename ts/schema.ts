@@ -6,7 +6,7 @@
  */
 import { ValidationError } from "./errors.js";
 import { didYouMean, suggestName } from "./suggest.js";
-import { expressionNames, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
+import { expressionNames, GRID_NAMES, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import { opsWithEffect } from "./ops.js";
 import { parseAnchorRef } from "./ops/attach.js";
 import { targetRef } from "./ops/define.js";
@@ -112,6 +112,12 @@ export const CAD_RECIPE_SCHEMA = {
       description:
         "Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups).",
     },
+    requires: {
+      type: "array",
+      items: { $ref: "#/definitions/requirement" },
+      description:
+        "What the param values must fulfil, checked before anything is built: the first condition that doesn't hold stops the build with its `message` (`REQUIREMENT_NOT_MET`). For values the design can't work with, instead of a wrong part.",
+    },
     checks: {
       type: "array",
       items: { $ref: "#/definitions/check" },
@@ -126,6 +132,17 @@ export const CAD_RECIPE_SCHEMA = {
     },
   },
   definitions: {
+    requirement: {
+      type: "object",
+      additionalProperties: false,
+      required: ["condition", "message"],
+      description: "A condition over the params and what to tell people when it is false (0).",
+      examples: [{ condition: "shaftDistance > 2 * bore + 4", message: "the shafts are too close for this bore" }],
+      properties: {
+        condition: { $ref: "#/definitions/numExpr", description: "Must be true (not 0): `\"z2 >= 17 and z2 <= 120\"`." },
+        message: { type: "string", minLength: 1, description: "Why these values can't work, for the person who chose them." },
+      },
+    },
     check: {
       type: "object",
       additionalProperties: false,
@@ -1359,7 +1376,7 @@ export function repeatRefusal(op: string): string | undefined {
  * The most copies (or passes) a `repeat` makes: more is an error, not a slow build.
  * @internal
  */
-export const REPEAT_MAX = 128;
+export const REPEAT_MAX = 512;
 
 /** The keys whose strings are names, text or files, not expressions. */
 const NOT_EXPRESSIONS = new Set([
@@ -1398,7 +1415,7 @@ function expressionStrings(value: unknown, path: string, out: [string, string][]
 /**
  * `when`, `repeat` and `separate`: `repeat` only where copies or passes mean something, at most
  * `REPEAT_MAX` when it is a plain number, `separate` only with it; `$i`, `$n`, `$t` only in a
- * step with `repeat`, and not in its `when`, `repeat` or `expect` (they are decided once).
+ * step with `repeat` (`$j`, `$m` with a grid), and not in its `when`, `repeat` or `expect` (they are decided once).
  */
 function controlRules(step: Record<string, unknown>, path: string): RecipeValidationIssue[] {
   const issues: RecipeValidationIssue[] = [];
@@ -1409,8 +1426,13 @@ function controlRules(step: Record<string, unknown>, path: string): RecipeValida
   if (repeated && refusal !== undefined) {
     issues.push({ path: `${path}.repeat`, message: `Step "${id}" (${op}) takes no \`repeat\`: ${refusal}` });
   }
-  if (typeof step.repeat === "number" && step.repeat > REPEAT_MAX) {
-    issues.push({ path: `${path}.repeat`, message: `Step "${id}": repeat ${step.repeat} is above the cap of ${REPEAT_MAX}` });
+  const counts = Array.isArray(step.repeat) ? step.repeat : [step.repeat];
+  const grid = counts.length > 1;
+  if (counts.every((c) => typeof c === "number")) {
+    const total = counts.reduce((a, c) => a * Math.max(0, Math.floor(c)), 1);
+    if (total > REPEAT_MAX) {
+      issues.push({ path: `${path}.repeat`, message: `Step "${id}": repeat ${grid ? `${counts.join(" x ")} = ${total}` : total} is above the cap of ${REPEAT_MAX}` });
+    }
   }
   if (step.separate !== undefined && COPY_OPS.has(op) && !repeated) {
     issues.push({ path: `${path}.separate`, message: `Step "${id}": \`separate\` goes with \`repeat\` (it keeps the copies apart)` });
@@ -1427,7 +1449,9 @@ function controlRules(step: Record<string, unknown>, path: string): RecipeValida
           ? `"${name}" is only defined in a step with \`repeat\``
           : field === "when" || field === "repeat" || field === "expect"
             ? `"${name}" can't be used in \`${field}\`: it is decided once for the whole step, before the copies`
-            : undefined;
+            : !grid && GRID_NAMES.includes(name)
+              ? `"${name}" is only defined in a grid: \`"repeat": [columns, rows]\``
+              : undefined;
       if (message) issues.push({ path: where, message: `Step "${id}": ${message}` });
     }
   }
@@ -1868,9 +1892,18 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
     }
     if (Array.isArray(rec.steps)) errors.push(...stepsRules(rec, "$", components).issues);
     if (Array.isArray(rec.checks) && Array.isArray(rec.steps)) errors.push(...checkRules(rec.checks, rec.steps));
+    if (Array.isArray(rec.requires)) errors.push(...requirementRules(rec.requires));
   }
 
   return errors.length === 0 ? { valid: true, errors: [] } : { valid: false, errors };
+}
+
+/** The recipe's `requires`: conditions are over the params alone. */
+function requirementRules(requires: readonly unknown[]): RecipeValidationIssue[] {
+  return requires.flatMap((r, i) => {
+    const name = expressionNames((r as { condition?: unknown } | null)?.condition).find((n) => n.startsWith("$"));
+    return name ? [{ path: `$.requires[${i}].condition`, message: `"${name}" is only defined in a step with \`repeat\`` }] : [];
+  });
 }
 
 /**

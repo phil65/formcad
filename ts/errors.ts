@@ -42,6 +42,7 @@ export type FormCadErrorCode =
   | "NOT_INITIALIZED"
   | "DISPOSED_SOLID"
   | "VALIDATION_ERROR"
+  | "REQUIREMENT_NOT_MET"
   | "TOPOLOGY_SELECTOR_ERROR"
   | "GEOMETRY_ERROR"
   | "IO_ERROR"
@@ -137,6 +138,19 @@ export class ValidationError extends FormCadError {
     opts: Omit<FormCadErrorOptions, "code"> = {},
   ) {
     super(message, { ...opts, code: "VALIDATION_ERROR" });
+  }
+}
+
+/**
+ * Thrown when a recipe refuses its param values: a `requires` condition doesn't hold. The recipe
+ * is fine, these values aren't what it is made for; the message is the recipe's own.
+ */
+export class RequirementError extends FormCadError {
+  constructor(
+    message: string,
+    opts: Omit<FormCadErrorOptions, "code"> = {},
+  ) {
+    super(message, { ...opts, code: "REQUIREMENT_NOT_MET" });
   }
 }
 
@@ -362,6 +376,8 @@ export function deserializeError(payload: SerializedFormCadError | string): Form
       return new DisposedSolidError(payload.op, payload.stepId);
     case "VALIDATION_ERROR":
       return new ValidationError(payload.message, opts);
+    case "REQUIREMENT_NOT_MET":
+      return new RequirementError(payload.message, opts);
     case "TOPOLOGY_SELECTOR_ERROR":
       return new TopologySelectorError(payload.entity ?? "edge", payload.message, opts);
     case "IO_ERROR":

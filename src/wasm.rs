@@ -276,6 +276,22 @@ impl WasmSolid {
             .map_err(to_js_err)
     }
 
+    /// Takes the others over (their JS handles are used up): pass copies.
+    pub fn beside(&self, others: Vec<WasmSolid>) -> Result<WasmSolid, JsError> {
+        self.inner
+            .beside(&others.iter().map(|s| &s.inner).collect::<Vec<_>>())
+            .map(Self::wrap)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "looseBounds")]
+    pub fn loose_bounds(&self) -> Result<Vec<f64>, JsError> {
+        self.inner
+            .loose_bounds()
+            .map(|b| b.to_vec())
+            .map_err(to_js_err)
+    }
+
     pub fn subtract(&self, other: &WasmSolid) -> Result<WasmSolid, JsError> {
         self.inner
             .subtract(&other.inner)

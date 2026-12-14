@@ -406,6 +406,13 @@ enum InvokeReq {
         handle: u32,
         other: u32,
     },
+    Beside {
+        handle: u32,
+        others: Vec<u32>,
+    },
+    LooseBounds {
+        handle: u32,
+    },
     Subtract {
         handle: u32,
         other: u32,
@@ -590,6 +597,7 @@ enum InvokeResp {
     Rgb { rgb: Option<[u8; 3]> },
     U8 { bytes: Vec<u8> },
     U32 { values: Vec<u32> },
+    F64 { values: Vec<f64> },
 }
 
 fn dispatch_invoke(req_json: &str) -> Result<String, String> {
@@ -669,6 +677,17 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
                 let s = store.get(handle)?.union(store.get(other)?)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
+            InvokeReq::Beside { handle, others } => {
+                let others = others
+                    .into_iter()
+                    .map(|h| store.get(h))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let s = store.get(handle)?.beside(&others)?;
+                Ok(InvokeResp::Handle { handle: store.insert(s) })
+            }
+            InvokeReq::LooseBounds { handle } => Ok(InvokeResp::F64 {
+                values: store.get(handle)?.loose_bounds()?.to_vec(),
+            }),
             InvokeReq::Subtract { handle, other } => {
                 let s = store.get(handle)?.subtract(store.get(other)?)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })

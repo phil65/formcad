@@ -542,6 +542,45 @@ const newMemo = (): GeometryMemo => ({
   pairs: new WeakMap(),
 });
 
+/** Bounding boxes closer than this (mm) count as touching: those solids get a real union. */
+const APART_MM = 0.01;
+
+/**
+ * The solids in groups that can't touch each other: two whose bounding boxes touch are in one
+ * group, and so is everything linked to them that way. Groups and their solids keep the order.
+ * `looseBox` gives a cheap box around a solid; the exact ones are measured only where those meet.
+ */
+function touchingGroups(solids: readonly Solid[], looseBox: (s: Solid) => ArrayLike<number>): Solid[][] {
+  if (solids.length < 2) return [[...solids]];
+  const apart = (a: ArrayLike<number>, b: ArrayLike<number>) =>
+    [0, 1, 2].some((k) => a[k] - b[k + 3] > APART_MM || b[k] - a[k + 3] > APART_MM);
+  const loose = solids.map(looseBox);
+  const exact = (s: Solid) => {
+    const { min, max } = s.measure().bounds;
+    return [...min, ...max];
+  };
+  const groupOf = solids.map((_, i) => i);
+  const root = (i: number): number => {
+    while (groupOf[i] !== i) i = groupOf[i] = groupOf[groupOf[i]];
+    return i;
+  };
+  for (let i = 1; i < solids.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const [x, y] = [root(i), root(j)];
+      if (x === y || apart(loose[i], loose[j]) || apart(exact(solids[i]), exact(solids[j]))) continue;
+      groupOf[Math.max(x, y)] = Math.min(x, y);
+    }
+  }
+  const groups = new Map<number, Solid[]>();
+  solids.forEach((s, i) => {
+    const r = root(i);
+    const g = groups.get(r);
+    if (g) g.push(s);
+    else groups.set(r, [s]);
+  });
+  return [...groups.values()];
+}
+
 /**
  * Immutable value-semantic B-Rep solid backed by the `solidcore` geometry kernel
  * (native Node-API addon or WebAssembly).
@@ -814,12 +853,34 @@ export class Solid {
 
   /**
    * The union of all `solids` (at least one); the inputs stay valid. The result keeps the first
-   * solid's name and color.
+   * solid's name and color. Solids whose bounding boxes are apart are put side by side without a
+   * boolean, so many separate bodies (a cutter of 200 pins) take seconds less.
    */
   static unionAll(solids: readonly Solid[]): Solid {
     if (solids.length === 0) {
       throw new ValidationError("unionAll requires at least one solid", { op: "unionAll" });
     }
+    // In the order of each group's first solid: the result is named after solids[0]
+    const parts: Solid[] = [];
+    try {
+      for (const group of touchingGroups(solids, (s) => wrapWasmCall("union", () => s._raw.looseBounds()))) parts.push(Solid.#unionInTurn(group));
+      return parts.length === 1 ? parts[0].clone() : Solid.#sideBySide(parts);
+    } finally {
+      for (const s of parts) s.dispose();
+    }
+  }
+
+  /** Solids apart from each other as one body; bodies the kernel can't put together so are unioned. */
+  static #sideBySide([first, ...others]: readonly Solid[]): Solid {
+    try {
+      return new Solid(wrapWasmCall("union", () => first._raw.beside(others.map((s) => s._raw.clone_solid()))));
+    } catch (err) {
+      if (!(err instanceof GeometryError)) throw err;
+      return Solid.#unionInTurn([first, ...others]);
+    }
+  }
+
+  static #unionInTurn(solids: readonly Solid[]): Solid {
     let acc = solids[0].clone();
     try {
       for (let i = 1; i < solids.length; i++) {

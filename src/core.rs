@@ -13,7 +13,7 @@ use solidcore_ops::pick;
 use solidcore_ops::prism;
 use solidcore_ops::split;
 use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
-use solidcore_record::brep::{Brep, Surface};
+use solidcore_record::brep::{Brep, Surface, part::compound};
 
 use crate::export::{
     ProductItem, body_diagonal, export_step_multi, export_step_products as write_step_products,
@@ -553,6 +553,32 @@ impl CoreSolid {
             .map_err(|e| err_geometry("union", e))?
             .ok_or_else(|| err_geometry("union", "union produced an empty solid"))?;
         Ok(Self::with_meta(out, self.name.clone(), self.color))
+    }
+
+    /// This body and `others` as one, side by side: their union when all are apart from each other,
+    /// without booleans (whose time grows with every solid there is, however far apart). The caller
+    /// checks that they are apart: material that overlaps or touches needs `union`.
+    pub fn beside(&self, others: &[&CoreSolid]) -> Result<Self, String> {
+        let records = std::iter::once(self)
+            .chain(others.iter().copied())
+            .map(|s| s.body.to_record().map(|(record, _)| record))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| err_geometry("union", e))?;
+        let all =
+            compound(&records.iter().collect::<Vec<_>>()).map_err(|e| err_geometry("union", e))?;
+        // Trusted: the records are the kernel's own, so its healer has nothing to mend
+        let (body, _) = Body::from_record(&all.brep, true).map_err(|e| err_geometry("union", e))?;
+        Ok(Self::with_meta(body, self.name.clone(), self.color))
+    }
+
+    /// A box the body lies in, `[min x, y, z, max x, y, z]`: not tight, but far cheaper than the
+    /// exact one of `measure_json`.
+    pub fn loose_bounds(&self) -> Result<[f64; 6], String> {
+        let (lo, hi) = self
+            .body
+            .loose_bounds()
+            .map_err(|e| err_geometry("bounds", e))?;
+        Ok([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
     }
 
     pub fn subtract(&self, other: &CoreSolid) -> Result<Self, String> {

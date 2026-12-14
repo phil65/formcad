@@ -95,6 +95,8 @@ export interface RecipeOutline {
   components?: OutlineComponent[];
   /** The recipe's `checks`, one line each as written: `clearance "lid"/"case" 0.2 .. "gap + 0.3"`. */
   checks?: string[];
+  /** The recipe's `requires`, one line each: `z2 >= 17: too few teeth`. */
+  requires?: string[];
   focus?: OutlineFocus;
 }
 
@@ -188,7 +190,8 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
   }
   const control = (step: RecipeStep): { when?: string; repeat?: string; repeatCount?: number } => {
     const out: { when?: string; repeat?: string; repeatCount?: number } = {};
-    const asWritten = (key: "when" | "repeat", v: NumExpr) => `${key}: ${typeof v === "string" ? JSON.stringify(v) : v}`;
+    const asWritten = (key: "when" | "repeat", v: NumExpr | readonly NumExpr[]) =>
+      `${key}: ${Array.isArray(v) ? `[${v.join(", ")}]` : typeof v === "string" ? JSON.stringify(v) : v}`;
     if (step.when !== undefined) {
       try {
         const v = evalNumber(step.when, values ?? {});
@@ -200,10 +203,10 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
     }
     if (step.repeat !== undefined) {
       try {
-        const n = repeatCount(evalNumber(step.repeat, values ?? {}));
-        const text = describeRepeat(step.repeat, values ?? {}, n);
-        out.repeat = n < 1 ? `skipped (${text})` : text;
-        out.repeatCount = Math.max(0, n);
+        const count = repeatCount(step.repeat, values ?? {});
+        const text = describeRepeat(step.repeat, values ?? {}, count);
+        out.repeat = count.total < 1 ? `skipped (${text})` : text;
+        out.repeatCount = count.total;
       } catch {
         out.repeat = asWritten("repeat", step.repeat);
       }
@@ -213,9 +216,10 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
 
   const outlineSteps: OutlineStep[] = steps.map((step, index) => {
     const used = new Set<string>();
-    // A `use` reads the recipe's params only in the values it sets (its keys are the component's)
+    // A `use` reads the recipe's params in the values it sets (its keys are the component's), and
+    // in its own `when` and `repeat`
     const sets = step.op === "use" ? Object.keys(step.params ?? {}) : undefined;
-    if (step.op === "use") for (const v of Object.values(step.params ?? {})) paramsUsed(v, paramNames, used);
+    if (step.op === "use") for (const v of [...Object.values(step.params ?? {}), step.when, step.repeat]) paramsUsed(v, paramNames, used);
     else for (const [k, v] of Object.entries(step)) if (!REFERENCE_KEYS.has(k)) paramsUsed(v, paramNames, used, k);
     const name = (step as { name?: unknown }).name;
     const line = lines?.get(ids[index]);
@@ -281,6 +285,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
     outputsGiven,
     ...(components.length ? { components } : {}),
     ...(recipe.checks?.length ? { checks: recipe.checks.map(checkLine) } : {}),
+    ...(recipe.requires?.length ? { requires: recipe.requires.map((r) => `${r.condition}: ${r.message}`) } : {}),
   };
   if (options.focus !== undefined) outline.focus = focusOf(outline, options.focus);
   return outline;
@@ -421,6 +426,10 @@ export function formatRecipeOutline(outline: RecipeOutline): string {
   if (outline.checks?.length) {
     out.push("checks:");
     for (const c of outline.checks) out.push(`  ${c}`);
+  }
+  if (outline.requires?.length) {
+    out.push("requires:");
+    for (const r of outline.requires) out.push(`  ${r}`);
   }
   return out.join("\n");
 }

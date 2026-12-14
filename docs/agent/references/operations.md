@@ -50,6 +50,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | `components` | object |  |  | Parts defined once and built by `use` steps, by name (a wheel used four times, a cutter used in two places). Each is a recipe of its own: its params, steps and outputs; its steps see only its own params and steps. |
 | `steps` | [step](#operations)[] | yes |  | The operations, run in order. A step can only refer to bodies of steps before it. |
 | `outputs` | string[] |  |  | Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups). |
+| `requires` | [requirement](#requirement)[] |  |  | What the param values must fulfil, checked before anything is built: the first condition that doesn't hold stops the build with its `message` (`REQUIREMENT_NOT_MET`). For values the design can't work with, instead of a wrong part. |
 | `checks` | [check](#check)[] |  |  | Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance "lid"/"case": 0.08 mm, wanted 0.2 .. 0.5`). |
 | `strict` | boolean |  | `false` | Make every warning an error with its code: a step that changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body), bodies that don't touch (`NOT_TOUCHING`), a hole drilled away from the body, a step's `expect` or a `checks` entry that doesn't hold, a param outside its range. Default false: they are warnings, since a recipe may mean a step to do nothing at some param values. |
 
@@ -991,6 +992,15 @@ Example:
 ## Definitions
 
 The value types the operations share.
+
+### requirement
+
+A condition over the params and what to tell people when it is false (0).
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `condition` | [number \| expr](#numexpr) | yes |  | Must be true (not 0): `"z2 >= 17 and z2 <= 120"`. |
+| `message` | string | yes |  | Why these values can't work, for the person who chose them. |
 
 ### check
 

@@ -5,6 +5,7 @@ import {
   GeometryError,
   type RecipeWarningCode,
   RecipeWarningError,
+  RequirementError,
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
@@ -49,11 +50,13 @@ import { opDef, type RecipeStep } from "./ops/index.js";
 import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
+  describeCondition,
   describeRepeat,
   describeWhen,
   evalNumber,
   expressionNames,
   repeatBindings,
+  type RepeatCount,
   repeatCount,
   resolveParams,
 } from "./expr.js";
@@ -288,6 +291,11 @@ export interface CadRecipe {
   steps: RecipeStep[];
   /** Body and group ids to output (defaults to the last step's `id`); a group outputs its tree. */
   outputs?: string[];
+  /**
+   * What the param values must fulfil, checked before anything is built: the first condition that
+   * doesn't hold stops the build with its message (`RequirementError`).
+   */
+  requires?: RecipeRequirement[];
   /** Relations between parts, checked after every build: a miss is a warning (`kind: "check"`). */
   checks?: RecipeCheck[];
   /**
@@ -297,6 +305,12 @@ export interface CadRecipe {
    * which go beyond the ranges on purpose). Default false (`RunRecipeOptions.strict` overrides).
    */
   strict?: boolean;
+}
+
+/** A condition over the params, and what to tell people when it is false (0). */
+export interface RecipeRequirement {
+  condition: NumExpr;
+  message: string;
 }
 
 /**
@@ -346,12 +360,12 @@ export interface RecipeAnchor {
 
 /**
  * One edit for `applyRecipePatches`: set parameters, insert, replace or move a step, remove one,
- * set the outputs or the name, replace the `checks`, set param ranges (`paramMeta`) or components
+ * set the outputs or the name, replace the `checks` or `requires`, set param ranges (`paramMeta`) or components
  * by name.
  * - `upsertStep`: replaces the step with its id in place; with `afterStepId` it goes after that
  *   step (an existing one moves there); a new one without it goes at the end.
  * - `removeStep`: the outputs and checks that name the step go with it.
- * - `setChecks`: the whole `checks` list (an empty list removes them).
+ * - `setChecks`, `setRequires`: the whole list (an empty list removes it).
  * - `setParamMeta`: each param's meta replaced as given; `null` removes a param's meta.
  * - `setComponents`: each component replaced (or added) whole; `null` removes one.
  */
@@ -362,6 +376,7 @@ export type RecipePatch =
   | { kind: "setOutputs"; outputs: string[] }
   | { kind: "setName"; name: string }
   | { kind: "setChecks"; checks: RecipeCheck[] }
+  | { kind: "setRequires"; requires: RecipeRequirement[] }
   | { kind: "setParamMeta"; paramMeta: Record<string, ParamMeta | null> }
   | { kind: "setComponents"; components: Record<string, RecipeComponent | null> };
 
@@ -460,6 +475,13 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
         }
         if (patch.checks.length > 0) next.checks = [...patch.checks];
         else delete next.checks;
+        break;
+      case "setRequires":
+        if (!Array.isArray(patch.requires)) {
+          throw new ValidationError("setRequires: `requires` must be the whole list (`[]` removes them)", { op: "applyRecipePatches" });
+        }
+        if (patch.requires.length > 0) next.requires = [...patch.requires];
+        else delete next.requires;
         break;
       case "setParamMeta": {
         const meta = mergeByName(next.paramMeta, patchObject(patch, "paramMeta") as Record<string, ParamMeta | null>);
@@ -922,10 +944,10 @@ function computeStepCacheKey(
   params: Record<string, number>,
   stepKeys: Record<string, string>,
   assets?: Readonly<Record<string, string>>,
-  count?: number,
+  count?: RepeatCount,
 ): string {
   // `expect` only checks the body, so it is not part of the key (editing it rebuilds nothing).
-  // A built step's `when` was true, whatever it reads; its `repeat` counts as the number it gave
+  // A built step's `when` was true, whatever it reads; its `repeat` counts as the numbers it gave
   const { expect: _expect, when: _when, repeat: _repeat, ...geometry } = step;
   const usedParams: Record<string, number> = {};
   collectUsedParams(geometry, params, usedParams);
@@ -1304,6 +1326,12 @@ function paramRangeWarnings(
   return out;
 }
 
+/** Every output is absent: switched off by a `when`. A repeated `use` leaves such a copy out. */
+class NothingToOutputError extends ValidationError {
+  // To callers a ValidationError like any other
+  override name = "ValidationError";
+}
+
 function* evaluateRecipe(
   recipe: CadRecipe,
   opts: RunRecipeOptions,
@@ -1331,6 +1359,13 @@ function* evaluateRecipe(
   const partCache = cache ? PART_CACHES.get(cache._base ?? cache) : undefined;
 
   const params = resolveParams(recipe.params ?? {}, paramOverrides);
+  for (const { condition, message } of recipe.requires ?? []) {
+    if (evalNumber(condition, params) !== 0) continue;
+    throw new RequirementError(`${message}: needs ${describeCondition(condition, params)}`, {
+      op: "requires",
+      hint: "The recipe refuses these param values (`requires`): change them, not the steps.",
+    });
+  }
   /** A step that changes nothing is an error, not a warning. */
   const strict = opts.strict ?? recipe.strict === true;
   /** The first warning a strict build fails at: none of the codes `strictSkip` leaves as warnings. */
@@ -1535,7 +1570,7 @@ function* evaluateRecipe(
   const isAbsent = (id: string) => absent.has(id);
 
   type Plan =
-    | { kind: "build"; step: RecipeStep; count?: number }
+    | { kind: "build"; step: RecipeStep; count?: RepeatCount }
     | { kind: "pass"; target: string; reason: string }
     | { kind: "absent"; reason: string; cause: string };
 
@@ -1549,21 +1584,21 @@ function* evaluateRecipe(
   const planStep = (step: RecipeStep): Plan => {
     const target = "target" in step && typeof step.target === "string" ? step.target : undefined;
     let ownSkip: string | undefined;
-    let count: number | undefined;
+    let count: RepeatCount | undefined;
     if (step.when !== undefined) {
       const v = evalNumber(step.when, params);
       if (v === 0) ownSkip = describeWhen(step.when, params, v);
     }
     if (ownSkip === undefined && step.repeat !== undefined) {
-      const raw = evalNumber(step.repeat, params);
-      count = repeatCount(raw);
-      if (count > REPEAT_MAX) {
-        throw new ValidationError(`repeat ${round2(raw)} is above the cap of ${REPEAT_MAX} copies`, {
+      count = repeatCount(step.repeat, params);
+      if (count.total > REPEAT_MAX) {
+        const asked = Array.isArray(step.repeat) ? `${count.n} x ${count.m} = ${count.total}` : count.total;
+        throw new ValidationError(`repeat ${asked} is above the cap of ${REPEAT_MAX} copies`, {
           op: step.op,
           hint: "Uniform copies are a pattern (patternLinear, patternCircular); or check the expression.",
         });
       }
-      if (count < 1) ownSkip = describeRepeat(step.repeat, params, count);
+      if (count.total < 1) ownSkip = describeRepeat(step.repeat, params, count);
       const refusal = repeatRefusal(step.op);
       if (refusal) throw new ValidationError(`${step.op} takes no \`repeat\`: ${refusal}`, { op: step.op });
     }
@@ -1630,24 +1665,25 @@ function* evaluateRecipe(
     for (let k = from; k < stepWarnings.length; k++) stepWarnings[k] = `${label}: ${stepWarnings[k]}`;
   };
 
-  /** Copy `i` of `n` of a repeated step that makes a body. */
-  const buildCopy = (step: RecipeStep, i: number, n: number): Solid => {
+  /** Copy `i` of a repeated step that makes a body. */
+  const buildCopy = (step: RecipeStep, i: number, count: RepeatCount): Solid => {
     const from = stepWarnings.length;
     const get = (id: string) => getSolid(id, step.id);
-    const solid = named(buildBody(step, repeatBindings(params, i, n), get), step.id);
-    if (n > 1) prefixWarnings(from, `copy ${i + 1} of ${n}`);
+    const solid = named(buildBody(step, repeatBindings(params, i, count), get), step.id);
+    if (count.total > 1) prefixWarnings(from, `copy ${i + 1} of ${count.total}`);
     return solid;
   };
 
   /**
    * A repeated step as one body: its copies joined, or (a step with a `target`) the change applied
-   * `n` times in a row, each pass to the result of the one before.
+   * that many times in a row, each pass to the result of the one before.
    */
-  const buildRepeated = (step: RecipeStep, n: number): Solid => {
+  const buildRepeated = (step: RecipeStep, count: RepeatCount): Solid => {
+    const n = count.total;
     if (COPY_OPS.has(step.op)) {
       const copies: Solid[] = [];
       try {
-        for (let i = 0; i < n; i++) copies.push(buildCopy(step, i, n));
+        for (let i = 0; i < n; i++) copies.push(buildCopy(step, i, count));
         return Solid.unionAll(copies);
       } finally {
         for (const c of copies) c.dispose();
@@ -1660,7 +1696,7 @@ function* evaluateRecipe(
         const prev = cur;
         const input = (id: string) => (id === target && prev ? prev : getSolid(id, step.id));
         const from = stepWarnings.length;
-        const next = buildBody(step, repeatBindings(params, i, n), input);
+        const next = buildBody(step, repeatBindings(params, i, count), input);
         try {
           stepWarnings.push(...checkStepResult(step, next, input));
         } catch (err) {
@@ -1682,9 +1718,9 @@ function* evaluateRecipe(
    * A repeated step's copies kept apart (`separate: true`): a group of instances, numbered from 1
    * like a pattern's. Each copy is cached on its own.
    */
-  const buildCopies = (step: RecipeStep, n: number, key: string): AsmGroup => {
+  const buildCopies = (step: RecipeStep, count: RepeatCount, key: string): AsmGroup => {
     const children: AsmBody[] = [];
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < count.total; i++) {
       const copyKey = `${key}#${i}`;
       const hit = cache?.get(copyKey);
       let solid: Solid;
@@ -1695,7 +1731,7 @@ function* evaluateRecipe(
       } else {
         if (cache) cacheStats.misses++;
         const from = stepWarnings.length;
-        solid = buildCopy(step, i, n);
+        solid = buildCopy(step, i, count);
         if (storing) cache?.set(copyKey, solid.clone(), stepWarnings.slice(from));
       }
       own(solid);
@@ -1797,10 +1833,10 @@ function* evaluateRecipe(
           continue;
         }
         const eff = plan.step;
-        const n = plan.count;
-        stepCount = n;
+        const { count } = plan;
+        stepCount = count?.total;
         if (eff.op === "use") {
-          if (n === undefined) {
+          if (count === undefined) {
             const made = yield* usePart(eff, params);
             if (cache) stepKeys[step.id] = made.key;
             groups[step.id] = made.group;
@@ -1808,7 +1844,21 @@ function* evaluateRecipe(
             continue;
           }
           const copies: { group: AsmGroup; key: string; cached: boolean; warnings: RecipeWarning[] }[] = [];
-          for (let i = 0; i < n; i++) copies.push(yield* usePart(eff, repeatBindings(params, i, n)));
+          for (let i = 0; i < count.total; i++) {
+            try {
+              copies.push(yield* usePart(eff, repeatBindings(params, i, count)));
+            } catch (err) {
+              // The component's own `when` leaves this copy out (no room for a hole there)
+              if (!(err instanceof NothingToOutputError)) throw err;
+            }
+          }
+          stepCount = copies.length;
+          if (copies.length === 0) {
+            const reason = `every copy of component "${eff.component}" is absent`;
+            absent.set(step.id, `step "${step.id}", ${reason}`);
+            finishSkipped(step, reason, false, started);
+            continue;
+          }
           if (cache) stepKeys[step.id] = digestKey(JSON.stringify({ copies: copies.map((c) => c.key), separate: eff.separate }));
           const seen = new Set<string>();
           const inner = copies
@@ -1835,10 +1885,14 @@ function* evaluateRecipe(
           finishStep(eff, () => measureAsm(group), fromCache, started, asmSolids(group).length, inner);
           continue;
         }
-        const cacheKey = cache ? computeStepCacheKey(eff, params, stepKeys, opts.assets, n) : "";
+        const cacheKey = cache ? computeStepCacheKey(eff, params, stepKeys, opts.assets, count) : "";
         if (cache) stepKeys[step.id] = cacheKey;
         const group =
-          n === undefined ? buildGroupStep(eff) : (eff as RepeatCopies).separate === true && COPY_OPS.has(eff.op) ? buildCopies(eff, n, cacheKey) : undefined;
+          count === undefined
+            ? buildGroupStep(eff)
+            : (eff as RepeatCopies).separate === true && COPY_OPS.has(eff.op)
+              ? buildCopies(eff, count, cacheKey)
+              : undefined;
         if (group) {
           groups[step.id] = group;
           finishStep(eff, () => measureAsm(group), false, started, asmSolids(group).length);
@@ -1862,9 +1916,9 @@ function* evaluateRecipe(
         }
 
         let result =
-          n === undefined ? named(buildBody(eff, params, (id) => getSolid(id, step.id)), step.id) : buildRepeated(eff, n);
+          count === undefined ? named(buildBody(eff, params, (id) => getSolid(id, step.id)), step.id) : buildRepeated(eff, count);
         owned.push(result); // owned before anything below can throw, so an error disposes it
-        if (n === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
+        if (count === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
         if (storing) {
@@ -1906,7 +1960,7 @@ function* evaluateRecipe(
     // An output switched off by `when` drops out; only when none is left is that an error
     const outputIds = requested.filter((id) => !absent.has(id));
     if (outputIds.length === 0) {
-      throw new ValidationError(
+      throw new NothingToOutputError(
         `Nothing to output: ${requested.map((id) => `"${id}" is absent (${absent.get(id)})`).join("; ")}`,
         {
           op: "outputs",

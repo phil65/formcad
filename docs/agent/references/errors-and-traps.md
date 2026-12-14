@@ -55,9 +55,10 @@ Fix the step the error names and build again. Earlier steps are fine (and cached
 | `Trailing characters at 3 in expression "10 mm"` | Units, implicit multiplication (`2w`) or another unsupported token |
 | `"^" is not an operator in expression "r^2": write pow(a, b)` | `^` and `**` are `pow(a, b)`, `%` is `mod(a, b)` |
 | `Division by zero in expression "w / n"` | A divisor param is 0 (`"if(n > 0, w / n, 0)"` guards it) |
-| `"$i" in expression ... is only defined in a step with \`repeat\`` | `$i`, `$n`, `$t` exist only in a step with `repeat`, and not in its `when`, `repeat` or `expect` |
+| `"$i" in expression ... is only defined in a step with \`repeat\`` | `$i`, `$n`, `$t` exist only in a step with `repeat` (`$j`, `$m` only with a grid, `"repeat": [columns, rows]`), and not in its `when`, `repeat` or `expect` |
 | `Nothing to output: "lid" is absent (step "lid", when: withLid = 0)` | Every output was switched off by a `when` (or a `repeat` below 1): output a step that is always built as well |
-| `repeat 200 is above the cap of 128 copies` | A count that came out too high; uniform copies are a pattern |
+| `repeat 600 is above the cap of 512 copies` | A count that came out too high; uniform copies are a pattern |
+| `no room for that many holes: needs "length / holes >= bore + 4" (length = 60, ...)` (`REQUIREMENT_NOT_MET`) | The recipe refuses these param values (`requires`): change the values, not the steps |
 | `box: dx must be > 0 (got -20)` | A size came out <= 0 (often a sign or an expression mistake); also `cylinder: radius must be > 0`, `fillet: radius must be > 0`, `scale: factor must be > 0` |
 | `shell: thickness must be non-zero` | |
 | `rotate: axis must be a non-zero vector` | |

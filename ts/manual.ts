@@ -25,6 +25,7 @@ const SECTIONS: ReadonlyMap<string, string> = (() => {
 const TOPIC_HEADINGS: readonly (readonly [name: string, file: string, heading: string])[] = [
   ["expressions", "recipes.md", "Parameters and expressions"],
   ["ranges", "recipes.md", "Parameter ranges"],
+  ["requires", "recipes.md", "Values a recipe refuses"],
   ["when", "recipes.md", "Optional and repeated steps"],
   ["repeat", "recipes.md", "Optional and repeated steps"],
   ["outputs", "recipes.md", "Outputs"],

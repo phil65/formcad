@@ -38,9 +38,12 @@ export const STEP_WHEN = {
 } as const;
 
 export const STEP_REPEAT = {
-  $ref: "#/definitions/numExpr",
+  oneOf: [
+    { $ref: "#/definitions/numExpr" },
+    { type: "array", items: { $ref: "#/definitions/numExpr" }, minItems: 2, maxItems: 2 },
+  ],
   description:
-    "Run the step this many times (rounded down, at most 128; below 1 it is skipped as by `when`), with `$i` (the copy, from 0), `$n` (the count) and `$t` (`$i / ($n - 1)`, 0 .. 1; 0 for one copy) in its expressions. A step that makes a body makes `$n` copies, joined into one body (`separate: true` keeps them apart); a step that changes a body is applied `$n` times in a row, each time to the result before. For copies that differ (ribs that grow along a length); uniform copies are a pattern. Not on `group`, `union`, `intersect`, `subtract`, `style`, `importStep`, placements and patterns.",
+    "Run the step this many times (rounded down, at most 512; below 1 it is skipped as by `when`), with `$i` (the copy, from 0), `$n` (the count) and `$t` (`$i / ($n - 1)`, 0 .. 1; 0 for one copy) in its expressions. A step that makes a body makes `$n` copies, joined into one body (`separate: true` keeps them apart); a step that changes a body is applied `$n` times in a row, each time to the result before. A grid is `[columns, rows]`: `$i` and `$n` are the column and their count, `$j` (from 0) and `$m` the row and theirs. For copies that differ (ribs that grow along a length); uniform copies are a pattern. Not on `group`, `union`, `intersect`, `subtract`, `style`, `importStep`, placements and patterns.",
 } as const;
 
 export const STEP_SEPARATE = {

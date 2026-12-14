@@ -50,7 +50,10 @@ const MATH_CONSTS: Record<string, number> = {
 export const RESERVED_NAMES: readonly string[] = ["and", "or", "not", "if"];
 
 /** The names a step with `repeat` binds in its expressions: copy number, count, 0..1. @internal */
-export const REPEAT_NAMES: readonly string[] = ["$i", "$n", "$t"];
+export const REPEAT_NAMES: readonly string[] = ["$i", "$n", "$t", "$j", "$m"];
+
+/** The names only a grid binds (`"repeat": [columns, rows]`): the row and how many there are. */
+export const GRID_NAMES: readonly string[] = ["$j", "$m"];
 
 /**
  * Two numbers closer than this (relative to the larger, at least 1) are equal for `==`, `!=`,
@@ -408,8 +411,8 @@ export function resolveParams(
 const fmtValue = (v: number) => String(Math.round(v * 1e4) / 1e4);
 
 /** The params an expression reads, with their values: `len = 60, wall = 2`. */
-function valuesRead(expr: string, params: Record<string, number>): string {
-  const names = [...new Set(expressionNames(expr))].filter((n) => Object.hasOwn(params, n));
+function valuesRead(expr: string | readonly string[], params: Record<string, number>): string {
+  const names = [...new Set([expr].flat().flatMap(expressionNames))].filter((n) => Object.hasOwn(params, n));
   return names.map((n) => `${n} = ${fmtValue(params[n])}`).join(", ");
 }
 
@@ -426,28 +429,61 @@ export function describeWhen(expr: number | string, params: Record<string, numbe
   return `when: "${src}" is ${value !== 0 ? "true" : "false"}${read ? ` (${read})` : ""}`;
 }
 
+/** A step's `repeat` as written: a count, or a grid `[columns, rows]`. */
+type RepeatSpec = number | string | readonly (number | string)[];
+
 /**
- * A step's `repeat` with its count: `repeat: ribs = 5`, `repeat: "floor(len / 20)" = 3 (len = 60)`.
+ * A step's `repeat` with its count: `repeat: ribs = 5`, `repeat: "floor(len / 20)" = 3 (len = 60)`,
+ * a grid `repeat: [cols, 4] = 13 x 4 (cols = 13)`.
  * @internal
  */
-export function describeRepeat(expr: number | string, params: Record<string, number>, count: number): string {
-  if (typeof expr === "number") return `repeat: ${fmtValue(count)}`;
-  const src = expr.trim();
-  if (/^[A-Za-z_]\w*$/.test(src) && Object.hasOwn(params, src)) return `repeat: ${src} = ${fmtValue(count)}`;
+export function describeRepeat(repeat: RepeatSpec, params: Record<string, number>, count: RepeatCount): string {
+  if (typeof repeat === "object") {
+    const src = repeat.map((c) => (typeof c === "number" ? fmtValue(c) : c.trim()));
+    const read = valuesRead(src, params);
+    return `repeat: [${src.join(", ")}] = ${count.n} x ${count.m}${read ? ` (${read})` : ""}`;
+  }
+  if (typeof repeat === "number") return `repeat: ${count.n}`;
+  const src = repeat.trim();
+  if (/^[A-Za-z_]\w*$/.test(src) && Object.hasOwn(params, src)) return `repeat: ${src} = ${count.n}`;
   const read = valuesRead(src, params);
-  return `repeat: "${src}" = ${fmtValue(count)}${read ? ` (${read})` : ""}`;
+  return `repeat: "${src}" = ${count.n}${read ? ` (${read})` : ""}`;
 }
 
 /**
- * A `repeat` count: rounded down (a hair below a whole number counts as it, so `0.3 * 10` makes
- * 3).
+ * How often a step with `repeat` runs: `n` copies, or a grid of `n` columns and `m` rows (`m` is 1
+ * without one); `total` is 0 when a count is below 1.
  * @internal
  */
-export function repeatCount(raw: number): number {
-  return Math.floor(raw + 1e-9);
+export interface RepeatCount {
+  n: number;
+  m: number;
+  total: number;
 }
 
-/** The params of copy `i` of `n`: `$i`, `$n`, and `$t` from 0 to 1 (0 for a single copy). @internal */
-export function repeatBindings(params: Record<string, number>, i: number, n: number): Record<string, number> {
-  return { ...params, $i: i, $n: n, $t: n > 1 ? i / (n - 1) : 0 };
+/**
+ * The counts of a `repeat`, each rounded down (a hair below a whole number counts as it, so
+ * `0.3 * 10` makes 3).
+ * @internal
+ */
+export function repeatCount(repeat: RepeatSpec, params: Record<string, number>): RepeatCount {
+  const [n, m = 1] = (typeof repeat === "object" ? repeat : [repeat]).map((c) => Math.floor(evalNumber(c, params) + 1e-9));
+  return { n, m, total: n >= 1 && m >= 1 ? n * m : 0 };
+}
+
+/**
+ * The params of copy `index`: `$i` (along a row of a grid, where `$j` is the row), the counts `$n`
+ * and `$m`, and `$t`, `$i` from 0 to 1 (0 for a single copy).
+ * @internal
+ */
+export function repeatBindings(params: Record<string, number>, index: number, { n, m }: RepeatCount): Record<string, number> {
+  const $i = index % n;
+  return { ...params, $i, $n: n, $t: n > 1 ? $i / (n - 1) : 0, $j: Math.floor(index / n), $m: m };
+}
+
+/** A requirement's condition with the values it read, for messages: `"z2 >= 17" (z2 = 12)`. @internal */
+export function describeCondition(expr: number | string, params: Record<string, number>): string {
+  const src = String(expr).trim();
+  const read = valuesRead(src, params);
+  return `"${src}"${read ? ` (${read})` : ""}`;
 }

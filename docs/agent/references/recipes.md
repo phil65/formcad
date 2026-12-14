@@ -115,6 +115,26 @@ Make every dimension that should follow a size a parameter or an expression; a p
 - A value outside the range (`paramOverrides`, `--param`) still builds, with a warning from `params`: the design is not meant for it.
 - Hosts: `paramsSchema(recipe)` (`formcad/schema`, no engine) gives the inputs as JSON Schema (draft 2020-12) for forms, MCP elicitation or zod: each param given as a plain number with its value as `default`, `min`/`max` as `minimum`/`maximum`, `label` as `title`, `integer` as `type: "integer"`; a toggle is `enum: [0, 1]` with `x-toggle: true`, `step` and `group` are `x-step` and `x-group`, params written as expressions are listed under `x-derived`. `{ component: "wheel" }` gives one component's inputs.
 
+## Values a recipe refuses
+
+`requires` lists what the param values must fulfil. It is checked before anything is built; the first condition that is false stops the build with its `message`:
+
+```json recipe size=60x20x10
+{
+  "params": { "length": 60, "bore": 8, "holes": 3 },
+  "requires": [
+    { "condition": "length / holes >= bore + 4", "message": "no room for that many holes" }
+  ],
+  "steps": [
+    { "op": "box", "id": "bar", "size": ["length", 20, 10] },
+    { "op": "hole", "id": "drilled", "target": "bar", "diameter": "bore", "repeat": "holes",
+      "at": ["length * ($i + 0.5) / $n", 10, 10] }
+  ]
+}
+```
+
+With `holes = 6` the build says `no room for that many holes: needs "length / holes >= bore + 4" (length = 60, holes = 6, bore = 8)` (`REQUIREMENT_NOT_MET`). Use it for combinations of values the design can't work with, where it would build a wrong part or fail in a step that says little; the range of a single param belongs in `paramMeta`. The [param check](#the-param-check) lists a variant the recipe refuses as `refused`, not as an issue. Not inside a component.
+
 ## Optional and repeated steps: `when` and `repeat`
 
 Every step takes `when` (build it only when an expression is true) and `repeat` (run it several times). Both keep the recipe data: one step, a condition or a count, no program.
@@ -145,7 +165,7 @@ What a skipped step leaves behind:
 - A skipped step's `expect` is not checked, and it has no warnings. The trace shows it (`#1 lidPlate (box): skipped (when: withLid = 0), no body`), the outline too (at the given values).
 - Validation doesn't know the values: it checks a recipe as if every step were built.
 
-**`repeat`: copies that differ.** A step with `"repeat": "n"` runs `n` times (rounded down, at most 128; below 1 it is skipped like a false `when`). In its expressions `$i` is the copy (0, 1, ...), `$n` the count and `$t` runs from 0 to 1 (`$i / ($n - 1)`; 0 for a single copy). Ribs that follow a length and grow towards the end:
+**`repeat`: copies that differ.** A step with `"repeat": "n"` runs `n` times (rounded down, at most 512; below 1 it is skipped like a false `when`). In its expressions `$i` is the copy (0, 1, ...), `$n` the count and `$t` runs from 0 to 1 (`$i / ($n - 1)`; 0 for a single copy). Ribs that follow a length and grow towards the end:
 
 ```json recipe size=100x20x15.5 solids=1
 {
@@ -164,21 +184,35 @@ What a skipped step leaves behind:
 - Not on `group`, `union`, `intersect`, `subtract` (repeat its tool), `style`, `importStep`, placements and patterns: a validation error says why. `when` and `repeat` themselves and `expect` can't use `$i` (they are decided once per step); outside a repeated step, `$i` is an error.
 - `when` decides first: a skipped step's `repeat` is never evaluated.
 - Uniform copies (a row of equal holes, a bolt circle) stay a pattern; `repeat` is for copies that differ. Several steps per copy: make them a component and repeat the `use`.
-- Staggered rows and copies around a cylinder are one repeated cutter each, no chain of patterns, moves and unions: every other row shifted by half a pitch is `$i - 2 * floor($i / 2)` (0, 1, 0, 1, ...), a position around an axis is `cosd(...)` and `sind(...)` of the angle. A honeycomb-like grid of 4 rows x 5 holes, every other row shifted, cut in one `subtract`:
+- **A grid** is `"repeat": [columns, rows]`: `$i` is the column (0, 1, ...) and `$j` the row, `$n` and `$m` how many there are of each (`$t` runs along a row). At most 512 copies in all. Let the counts follow the sizes, and measure from the middle (`$i - ($n - 1) / 2`), so a longer plate gets more holes.
+- **A rule per copy** ("a hole wherever there is room"): repeat a component whose step has a `when` over its own params. A copy that the rule leaves out drops out. A vent plate with staggered rows, whose holes keep 2 mm to the edges and to the opening, cut in one `subtract`:
 
-```json recipe size=60x40x3 solids=1
+```json recipe size=80x50x3 solids=1
 {
-  "params": { "cols": 5, "rows": 4, "pitch": 10, "d": 5 },
+  "params": { "length": 80, "width": 50, "pitch": 6, "row": 5, "vent": 3, "opening": 16,
+              "cols": "2 * floor(length / 2 / pitch) + 1", "rows": "2 * floor(width / 2 / row) + 1" },
+  "requires": [{ "condition": "pitch > vent and row > vent", "message": "the vent holes would run into each other" }],
+  "components": {
+    "vent": {
+      "params": { "x": 0, "y": 0, "r": 1.5, "maxX": 35, "maxY": 20, "away": 11.5 },
+      "steps": [
+        { "op": "cylinder", "id": "hole", "radius": "r", "height": 5, "origin": ["x", "y", -1],
+          "when": "abs(x) <= maxX and abs(y) <= maxY and sqrt(x * x + y * y) >= away" }
+      ]
+    }
+  },
   "steps": [
-    { "op": "box", "id": "plate", "size": [60, 40, 3] },
-    { "op": "cylinder", "id": "cells", "repeat": "cols * rows", "radius": "d / 2", "height": 5,
-      "origin": ["8 + pitch * ($i - cols * floor($i / cols)) + (pitch / 2) * (floor($i / cols) - 2 * floor(floor($i / cols) / 2))",
-                 "6 + pitch * floor($i / cols)", -1] },
-    { "op": "subtract", "id": "lattice", "target": "plate", "tool": "cells" }
+    { "op": "box", "id": "blank", "size": ["length", "width", 3], "center": [true, true, false] },
+    { "op": "hole", "id": "plate", "target": "blank", "face": "top", "at": [[0, 0]], "diameter": "opening" },
+    { "op": "use", "id": "vents", "component": "vent", "repeat": ["cols", "rows"], "separate": false,
+      "params": { "x": "pitch * ($i - ($n - 1) / 2 + mod($j, 2) / 2)", "y": "row * ($j - ($m - 1) / 2)", "r": "vent / 2",
+                  "maxX": "length / 2 - vent / 2 - 2", "maxY": "width / 2 - vent / 2 - 2", "away": "opening / 2 + vent / 2 + 2" } },
+    { "op": "subtract", "id": "cover", "target": "plate", "tool": "vents" }
   ]
 }
 ```
 
+- Copies around a cylinder are one repeated cutter too, no chain of patterns, moves and unions: a position around an axis is `cosd(...)` and `sind(...)` of the angle.
   Around a cylinder of radius `r` standing on z = 0, `n` radial holes at heights that climb, as one repeated `hole` (each pass drills into the result before): `{ "op": "hole", "id": "ring", "target": "tube", "repeat": "n", "at": ["r * cosd(360 * $i / $n)", "r * sind(360 * $i / $n)", "5 + 2 * $i"], "direction": ["-cosd(360 * $i / $n)", "-sind(360 * $i / $n)", 0], "diameter": 3, "depth": 4 }`.
 - The trace names the count (`#1 rib (box, repeat 5): ...`), the outline the expression and its value (`repeat: ribs = 5`). Integer params used as a `repeat` count keep their value in the param check's +20 % variant, as pattern counts do.
 

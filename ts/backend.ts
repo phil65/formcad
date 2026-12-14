@@ -22,6 +22,10 @@ export interface KernelSolidHandle {
   withColor(r: number, g: number, b: number): KernelSolidHandle;
   clone_solid(): KernelSolidHandle;
   union(other: KernelSolidHandle): KernelSolidHandle;
+  /** This body and `others`, all apart, as one. Takes the others over: their handles are used up. */
+  beside(others: KernelSolidHandle[]): KernelSolidHandle;
+  /** `[min x, y, z, max x, y, z]` of a box the body lies in (not tight, cheap). */
+  looseBounds(): ArrayLike<number>;
   subtract(other: KernelSolidHandle): KernelSolidHandle;
   intersect(other: KernelSolidHandle): KernelSolidHandle;
   filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null): KernelSolidHandle;
@@ -256,6 +260,23 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
         other: (other as NativeSolid)._handle,
       });
       return new NativeSolid(handle);
+    }
+
+    beside(others: KernelSolidHandle[]): KernelSolidHandle {
+      try {
+        const { handle } = call<{ handle: number }>({
+          op: "beside",
+          handle: this.#handle,
+          others: others.map((o) => (o as NativeSolid)._handle),
+        });
+        return new NativeSolid(handle);
+      } finally {
+        for (const o of others) o.free();
+      }
+    }
+
+    looseBounds(): ArrayLike<number> {
+      return call<{ values: number[] }>({ op: "looseBounds", handle: this.#handle }).values;
     }
 
     subtract(other: KernelSolidHandle): KernelSolidHandle {

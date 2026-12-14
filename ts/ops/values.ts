@@ -160,10 +160,11 @@ export interface RecipeStepCommon {
    */
   when?: NumExpr;
   /**
-   * Run the step this many times (rounded down, at most 128), with `$i`, `$n` and `$t` in its
-   * expressions: copies of a body, or a change applied again to its own result.
+   * Run the step this many times (rounded down, at most 512), with `$i`, `$n` and `$t` in its
+   * expressions: copies of a body, or a change applied again to its own result. `[columns, rows]`
+   * runs it over a grid, with `$j` the row and `$m` how many.
    */
-  repeat?: NumExpr;
+  repeat?: NumExpr | [columns: NumExpr, rows: NumExpr];
 }
 
 /** The field of the steps whose `repeat` makes copies of a body. */

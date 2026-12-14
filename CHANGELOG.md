@@ -13,6 +13,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 - Joining bodies that are apart from each other no longer runs the kernel's boolean: they are put side by side. 117 separate cutter pins from one `repeat` join in 0.5 s instead of 9 s; also patterns and `union` steps. Bodies whose boxes touch are unioned as before.
 - A `hole` step cuts the holes that don't meet each other in one go: 45 plain holes in a plate take 0.6 s instead of 2.8 s (WebAssembly 1.3 s instead of 9.9 s), 45 counterbored M3 holes 0.6 s instead of 5.9 s. Holes that overlap are drilled one after another as before. `Solid.hole` takes several positions in `at`, `Workplane.hole` uses them.
+- solidcore 29712cc -> fffda8c (107 upstream merges). Shells that were refused before build: boxes with round corners and a bottom chamfer, walls of 0.375 to 0.62 mm where cylinders meet below the open face, cones 100 mm high or higher, rounded holes and bosses after STEP, parts far from the origin. So do more rounds (across a pocket cut beside them, over a smooth edge onto a plane) and drafts that close a wall to nothing. Fixes for booleans of near-tangent arcs and of cylinders near a sphere's pole, and for balls and solids with voids in STEP files; G2 fillets are up to 2.3x faster (upstream's number).
 - A repeated `use` leaves out a copy whose component builds nothing (its own `when` is false), so one rule decides where a copy goes. Before, the first such copy failed the build with `Nothing to output`.
 
 ### Fixed

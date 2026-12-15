@@ -3,7 +3,8 @@
  * model. Replays the run's `build_recipe` calls (`replay.ts`), renders the model after every
  * successful one that changed it, with the same camera for all (fitted to all models, so the model
  * changes in place), and writes `construction.webp` (img2webp, else ffmpeg) and `final.png` into
- * `EVAL_ARTIFACTS`.
+ * `EVAL_ARTIFACTS`, with `recipe.json`: the model of the last successful build as stored (without
+ * that call's `paramOverrides`), what the grader saw; artifacts outlive the run's compaction.
  *   EVAL_RUN=run.json EVAL_ARTIFACTS=out/ bun evals/animate.ts
  */
 import { spawnSync } from "node:child_process";
@@ -174,11 +175,13 @@ async function main(): Promise<number> {
   const frames: Frame[] = [];
   const previous = new Map<string, CadRecipe>();
   let failed = 0;
-  for await (const { call, built } of replayBuilds(run.tool_calls ?? [])) {
+  let result: CadRecipe | undefined;
+  for await (const { call, built, stored } of replayBuilds(run.tool_calls ?? [])) {
     if (!built) {
       failed++;
       continue;
     }
+    result = stored;
     const key = built.modelId ?? "";
     const last = frames[frames.length - 1];
     // A rebuild of the model just shown (an export, a preview) adds no frame
@@ -195,6 +198,8 @@ async function main(): Promise<number> {
     console.log("No successful build_recipe call in this run: no animation.");
     return 0;
   }
+  fs.mkdirSync(outDir, { recursive: true });
+  if (result) fs.writeFileSync(path.join(outDir, "recipe.json"), `${JSON.stringify(result, null, 2)}\n`);
 
   // Build every frame's model once; the camera is fitted to the union of their boxes
   const cache = new RecipeCache();
@@ -240,7 +245,7 @@ async function main(): Promise<number> {
       return 1;
     }
     fs.rmSync(framesDir, { recursive: true, force: true });
-    console.log(`${plural(n, "frame")}: construction.webp ${kb(webp)}, final.png ${kb(finalPng)}`);
+    console.log(`${plural(n, "frame")}: construction.webp ${kb(webp)}, final.png ${kb(finalPng)}, recipe.json`);
     return 0;
   } finally {
     for (const res of results) res.dispose();

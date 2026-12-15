@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-15
+
 ### Added
 
 - `renderPreviewPng` option `fitBounds`: a box the camera is fitted to (the model stays in view too). The same box for a series of renders keeps the camera still, so a model that changes over the series stays in place.

@@ -44,8 +44,11 @@ function changedKeys(a: Record<string, unknown> | undefined, b: Record<string, u
   return [...keys].filter((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
 }
 
-/** A param value for the caption: a number, else the expression. */
-const paramValue = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+/** A param value for the caption: a number, else the expression (cut short). */
+function paramValue(value: unknown): string {
+  const text = typeof value === "string" ? value.replace(/\s+/g, "") : JSON.stringify(value);
+  return text.length > 14 ? `${text.slice(0, 12)}..` : text;
+}
 
 /** The bodies a recipe outputs (the last step's without `outputs`). */
 const shown = (r: CadRecipe) => r.outputs ?? r.steps.slice(-1).map((s) => s.id);
@@ -68,12 +71,12 @@ function describeChange(prev: CadRecipe | undefined, next: CadRecipe, overrides:
   if (added.length) parts.push(`+${plural(added.length, "step")} (${names(ops(added))})`);
   if (removed.length) parts.push(`-${plural(removed.length, "step")} (${names(ops(removed))})`);
   if (changed.length) parts.push(`${plural(changed.length, "step")} changed (${names(ops(changed))})`);
-  const params = changedKeys(prev.params, next.params).map((k) => {
-    const value = next.params?.[k];
-    if (value === undefined) return `${k} removed`;
-    return `${k} = ${paramValue(value)}${overrides.has(k) ? " (this call only)" : ""}`;
-  });
-  if (params.length) parts.push(`params ${names(params)}`);
+  const params = changedKeys(prev.params, next.params);
+  const param = (k: string) => (next.params?.[k] === undefined ? `${k} removed` : `${k}=${paramValue(next.params[k])}`);
+  const stored = params.filter((k) => !overrides.has(k));
+  const once = params.filter((k) => overrides.has(k));
+  if (stored.length) parts.push(`params ${names(stored.map(param))}`);
+  if (once.length) parts.push(`this call only: ${names(once.map(param))}`);
   if (JSON.stringify(shown(prev)) !== JSON.stringify(shown(next))) parts.push(`shows: ${names(shown(next), 4)}`);
   const components = changedKeys(prev.components, next.components);
   if (components.length) parts.push(`${plural(components.length, "component")} (${names(components)})`);

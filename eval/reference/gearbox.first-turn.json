@@ -1,0 +1,324 @@
+{
+ "name": "Two-stage spur reducer",
+ "params": {
+  "ratio": 8,
+  "shaftDistance": 50,
+  "maxHeight": 75,
+  "i": "sqrt(ratio)",
+  "p": "max(17, ceil(1.1*shaftDistance/(1+i)))",
+  "z1": "p",
+  "z2": "round(p*i)",
+  "z3": "p",
+  "z4": "round(ratio*p*p/z2)",
+  "a1": "(z1+z2)/2",
+  "a2": "(z3+z4)/2",
+  "xm": "(a1*a1 - a2*a2 + shaftDistance*shaftDistance)/(2*shaftDistance)",
+  "ym2": "a1*a1 - xm*xm",
+  "ym": "sqrt(max(ym2,0))",
+  "ro1": "z1/2+1",
+  "ro2": "z2/2+1",
+  "ro3": "z3/2+1",
+  "ro4": "z4/2+1",
+  "yTop": "max(max(ro1, ym+max(ro2,ro3)), ro4)",
+  "yBot": "min(min(-ro1, ym-max(ro2,ro3)), -ro4)",
+  "clr": "min(min(min(a1-ro1, shaftDistance-ro1), min(a1-ro2, a2-ro2)), min(min(a1-ro3, a2-ro3), min(shaftDistance-ro4, a2-ro4))) - 2.5",
+  "ok": "if(ratio>0 and shaftDistance>0 and z2>=17 and z4>=17 and ym2>=0 and a2>0 and abs(z2*z4/(z1*z3)/ratio-1)<=0.009 and yTop-yBot<=maxHeight and clr>=1.05, 1, 0)",
+  "t01": "atan2d(ym, xm)",
+  "tm0": "atan2d(-ym, -xm)",
+  "tm4": "atan2d(-ym, shaftDistance-xm)",
+  "t4m": "atan2d(ym, xm-shaftDistance)"
+ },
+ "components": {
+  "gear": {
+   "params": {
+    "z": 17,
+    "rot": 0,
+    "cx": 0,
+    "cy": 0,
+    "z0": 0,
+    "w": 6,
+    "thin": 0.05,
+    "rb": "z/2*cosd(20)",
+    "rr": "z/2-1.25",
+    "ro": "z/2+1",
+    "rs": "max(rb, rr)",
+    "psiP": "(90 - thin*180/PI)/z",
+    "invP": "tand(20)*180/PI - 20",
+    "r0": "rs + (ro - rs)*0/8",
+    "a0": "psiP + invP - (sqrt(max(pow(r0/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r0/rb,2)-1,0)),1))",
+    "r1": "rs + (ro - rs)*1/8",
+    "a1": "psiP + invP - (sqrt(max(pow(r1/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r1/rb,2)-1,0)),1))",
+    "r2": "rs + (ro - rs)*2/8",
+    "a2": "psiP + invP - (sqrt(max(pow(r2/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r2/rb,2)-1,0)),1))",
+    "r3": "rs + (ro - rs)*3/8",
+    "a3": "psiP + invP - (sqrt(max(pow(r3/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r3/rb,2)-1,0)),1))",
+    "r4": "rs + (ro - rs)*4/8",
+    "a4": "psiP + invP - (sqrt(max(pow(r4/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r4/rb,2)-1,0)),1))",
+    "r5": "rs + (ro - rs)*5/8",
+    "a5": "psiP + invP - (sqrt(max(pow(r5/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r5/rb,2)-1,0)),1))",
+    "r6": "rs + (ro - rs)*6/8",
+    "a6": "psiP + invP - (sqrt(max(pow(r6/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r6/rb,2)-1,0)),1))",
+    "r7": "rs + (ro - rs)*7/8",
+    "a7": "psiP + invP - (sqrt(max(pow(r7/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r7/rb,2)-1,0)),1))",
+    "r8": "rs + (ro - rs)*8/8",
+    "a8": "psiP + invP - (sqrt(max(pow(r8/rb,2)-1,0))*180/PI - atan2d(sqrt(max(pow(r8/rb,2)-1,0)),1))"
+   },
+   "steps": [
+    {
+     "op": "extrude",
+     "id": "tooth",
+     "profile": {
+      "outer": {
+       "kind": "polygon",
+       "points": [
+        [
+         "(rr-0.5)*cosd(-a0)",
+         "(rr-0.5)*sind(-a0)"
+        ],
+        [
+         "r0*cosd(a0)",
+         "-r0*sind(a0)"
+        ],
+        [
+         "r1*cosd(a1)",
+         "-r1*sind(a1)"
+        ],
+        [
+         "r2*cosd(a2)",
+         "-r2*sind(a2)"
+        ],
+        [
+         "r3*cosd(a3)",
+         "-r3*sind(a3)"
+        ],
+        [
+         "r4*cosd(a4)",
+         "-r4*sind(a4)"
+        ],
+        [
+         "r5*cosd(a5)",
+         "-r5*sind(a5)"
+        ],
+        [
+         "r6*cosd(a6)",
+         "-r6*sind(a6)"
+        ],
+        [
+         "r7*cosd(a7)",
+         "-r7*sind(a7)"
+        ],
+        [
+         "r8*cosd(a8)",
+         "-r8*sind(a8)"
+        ],
+        [
+         "r8*cosd(a8)",
+         "r8*sind(a8)"
+        ],
+        [
+         "r7*cosd(a7)",
+         "r7*sind(a7)"
+        ],
+        [
+         "r6*cosd(a6)",
+         "r6*sind(a6)"
+        ],
+        [
+         "r5*cosd(a5)",
+         "r5*sind(a5)"
+        ],
+        [
+         "r4*cosd(a4)",
+         "r4*sind(a4)"
+        ],
+        [
+         "r3*cosd(a3)",
+         "r3*sind(a3)"
+        ],
+        [
+         "r2*cosd(a2)",
+         "r2*sind(a2)"
+        ],
+        [
+         "r1*cosd(a1)",
+         "r1*sind(a1)"
+        ],
+        [
+         "r0*cosd(a0)",
+         "r0*sind(a0)"
+        ],
+        [
+         "(rr-0.5)*cosd(a0)",
+         "(rr-0.5)*sind(a0)"
+        ]
+       ]
+      }
+     },
+     "distance": "w"
+    },
+    {
+     "op": "patternCircular",
+     "id": "teeth",
+     "target": "tooth",
+     "count": "z",
+     "separate": false
+    },
+    {
+     "op": "extrude",
+     "id": "disc",
+     "profile": {
+      "outer": {
+       "kind": "circle",
+       "radius": "rr"
+      },
+      "holes": [
+       {
+        "kind": "circle",
+        "radius": 2.5
+       }
+      ]
+     },
+     "distance": "w"
+    },
+    {
+     "op": "union",
+     "id": "raw",
+     "bodies": [
+      "disc",
+      "teeth"
+     ]
+    },
+    {
+     "op": "rotate",
+     "id": "turned",
+     "target": "raw",
+     "axis": [
+      0,
+      0,
+      1
+     ],
+     "angleDeg": "rot"
+    },
+    {
+     "op": "translate",
+     "id": "placed",
+     "target": "turned",
+     "offset": [
+      "cx",
+      "cy",
+      "z0"
+     ]
+    }
+   ],
+   "outputs": [
+    "placed"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "op": "use",
+   "id": "p1g",
+   "component": "gear",
+   "params": {
+    "z": "z1",
+    "rot": "t01",
+    "cx": 0,
+    "cy": 0,
+    "z0": 0,
+    "w": "ok * 6"
+   }
+  },
+  {
+   "op": "use",
+   "id": "w1g",
+   "component": "gear",
+   "params": {
+    "z": "z2",
+    "rot": "tm0 - 180/z2",
+    "cx": "xm",
+    "cy": "ym",
+    "z0": 0,
+    "w": "ok * 6"
+   }
+  },
+  {
+   "op": "use",
+   "id": "p2g",
+   "component": "gear",
+   "params": {
+    "z": "z3",
+    "rot": "tm4",
+    "cx": "xm",
+    "cy": "ym",
+    "z0": 8,
+    "w": "ok * 6"
+   }
+  },
+  {
+   "op": "use",
+   "id": "w2g",
+   "component": "gear",
+   "params": {
+    "z": "z4",
+    "rot": "t4m - 180/z4",
+    "cx": "shaftDistance",
+    "cy": 0,
+    "z0": 8,
+    "w": "ok * 6"
+   }
+  },
+  {
+   "op": "style",
+   "id": "p1",
+   "target": "p1g",
+   "name": "Pinion 1",
+   "color": "#3b82f6"
+  },
+  {
+   "op": "style",
+   "id": "w1",
+   "target": "w1g",
+   "name": "Wheel 1",
+   "color": "#ef4444"
+  },
+  {
+   "op": "style",
+   "id": "p2",
+   "target": "p2g",
+   "name": "Pinion 2",
+   "color": "#22c55e"
+  },
+  {
+   "op": "style",
+   "id": "w2",
+   "target": "w2g",
+   "name": "Wheel 2",
+   "color": "#eab308"
+  }
+ ],
+ "outputs": [
+  "p1",
+  "w1",
+  "p2",
+  "w2"
+ ],
+ "checks": [
+  {
+   "clearance": [
+    "p1",
+    "w1"
+   ],
+   "min": 0.01,
+   "max": 0.2
+  },
+  {
+   "clearance": [
+    "p2",
+    "w2"
+   ],
+   "min": 0.01,
+   "max": 0.2
+  }
+ ]
+}

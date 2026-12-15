@@ -1,8 +1,8 @@
 # All tasks against one release, two models: where agents struggle. In RepoDeck: bun run eval run <this file>
-# (calls the models: about 14 runs at roughly $0.10-1 each by the agents' own estimates)
+# (calls the models: about 16 runs at roughly $0.10-1 each by the agents' own estimates)
 experiment_id: suite
 server_name: formcad
-tasks: [case-edit, bracket-edit, pin-lid-edit, trolley, sliding-lid, invent, engine]
+tasks: [case-edit, bracket-edit, pin-lid-edit, trolley, sliding-lid, invent, engine, gearbox]
 repeats: 1
 servers:
   - { id: "0.34.0", command: npx, args: [-y, formcad@0.34.0, mcp] }

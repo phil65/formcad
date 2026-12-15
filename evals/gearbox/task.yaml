@@ -1,0 +1,28 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+task_id: gearbox
+description: "The gears of a two-stage reducer: tooth counts found by the recipe, for any ratio"
+tags: [from-scratch, search]
+initial_prompt: |
+  Design the gears of a two-stage spur gear reducer, as four parts in their assembled position.
+
+  - Parameters: `ratio` = 8 (speed reduction), `shaftDistance` = 50, `maxHeight` = 75 (mm).
+  - All gears: involute teeth with 20° pressure angle, module 1, standard proportions (addendum 1, dedendum 1.25 modules), no profile shift, at least 17 teeth, a Ø5 bore, axis along Z.
+  - The input shaft is at x = 0, y = 0, the output shaft at x = shaftDistance, y = 0. Where the middle shaft goes and how many teeth each gear has is for you to find.
+  - Stage 1, z 0 to 6: "Pinion 1" on the input shaft drives "Wheel 1" on the middle shaft. Stage 2, z 8 to 14: "Pinion 2" on the middle shaft drives "Wheel 2" on the output shaft.
+  - The ratio is right to 1 %. All gears together are at most `maxHeight` high (their extent in Y). The shafts are Ø5 and run through both stages: every gear keeps at least 1 mm from shafts it doesn't sit on.
+  - The teeth mesh as drawn: no overlap, and a gap between the two gears of a stage between 0.01 and 0.2 mm.
+  - Output the four gears with these names (no shafts, no housing). The design must work for other values of the params too. If they can't be met, the build must fail with an error instead of giving a wrong gearbox.
+
+  Build it and check it. The last successful build is the result.
+turns:
+  - |
+    Two changes: the ratio is now 12 with a `maxHeight` of 95, and the gears of stage 2 are 8 mm wide (z 8 to 16). Make these the new defaults; the rest stays as asked.
+run_limits:
+  turn_timeout: 1800
+  max_tool_calls: 60
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    timeout: 900
+    description: the grader of eval/tasks.ts, on the model of the last successful build

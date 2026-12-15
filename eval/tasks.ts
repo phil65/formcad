@@ -13,7 +13,7 @@
  * The first suite (six from-scratch tasks) is in tasks-v1.ts.
  */
 import fs from "node:fs";
-import { type CadRecipe, checkGeometry, checkParams, type OutputNode, opInfo, runRecipe, type Solid } from "../ts/index.js";
+import { type CadRecipe, checkGeometry, checkInterference, checkParams, type OutputNode, opInfo, runRecipe, type Solid } from "../ts/index.js";
 import {
   allApart,
   apart,
@@ -886,7 +886,166 @@ const engine: EvalTask = {
   },
 };
 
-export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent, engine];
+// ---------------------------------------------------------------------------------------------
+
+type GearboxParams = { ratio: number; shaftDistance: number; maxHeight: number };
+
+const GEARBOX: GearboxParams = { ratio: 8, shaftDistance: 50, maxHeight: 75 };
+const GEARS = ["Pinion 1", "Wheel 1", "Pinion 2", "Wheel 2"];
+const involute = (a: number) => Math.tan(a) - a;
+const PRESSURE = (20 * Math.PI) / 180;
+
+/** The flat top face of an extruded part as a 2D area: a point test and its corners. */
+function topFace(s: Solid) {
+  const m = s.tessellate(0.005);
+  const P = m.positions;
+  const z = s.measure().bounds.max[2];
+  const tris: number[][] = [];
+  const verts: [number, number][] = [];
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const t = [0, 1, 2].map((k) => m.indices[i + k] * 3);
+    if (!t.every((j) => Math.abs(P[j + 2] - z) < 1e-3)) continue;
+    const q = t.flatMap((j) => [P[j], P[j + 1]]);
+    tris.push(q);
+    verts.push([q[0], q[1]], [q[2], q[3]], [q[4], q[5]]);
+  }
+  // Triangles by x cell, for speed
+  const cells = new Map<number, number[][]>();
+  for (const t of tris) {
+    for (let k = Math.floor(Math.min(t[0], t[2], t[4])); k <= Math.floor(Math.max(t[0], t[2], t[4])); k++) {
+      const list = cells.get(k) ?? [];
+      list.push(t);
+      cells.set(k, list);
+    }
+  }
+  const has = (x: number, y: number) =>
+    (cells.get(Math.floor(x)) ?? []).some((t) => {
+      const d1 = (t[2] - t[0]) * (y - t[1]) - (t[3] - t[1]) * (x - t[0]);
+      const d2 = (t[4] - t[2]) * (y - t[3]) - (t[5] - t[3]) * (x - t[2]);
+      const d3 = (t[0] - t[4]) * (y - t[5]) - (t[1] - t[5]) * (x - t[4]);
+      return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0);
+    });
+  return { has, verts };
+}
+
+/** A module 1 spur gear: its teeth counted and measured against the involute, its bore, its height. */
+function gearChecks(checks: Check[], s: Solid, label: string, z0: number, z1: number) {
+  const m = s.measure();
+  const at: [number, number] = [m.centroid[0], m.centroid[1]];
+  const { has, verts } = topFace(s);
+  const ra = Math.max(...verts.map((v) => Math.hypot(v[0] - at[0], v[1] - at[1])));
+  const teeth = Math.round(2 * (ra - 1));
+  checks.push({ name: `${label}: standard outer diameter (module 1)`, pass: near(2 * (ra - 1), teeth, 0.06) && teeth >= 17, detail: `Ø${fmtNum(2 * ra)}, ${teeth} teeth` });
+  checks.push({ name: `${label}: z ${z0} to ${z1}`, pass: near(m.bounds.min[2], z0) && near(m.bounds.max[2], z1), detail: `${fmtNum(m.bounds.min[2])} to ${fmtNum(m.bounds.max[2])}` });
+  const r0 = teeth / 2;
+  const rb = r0 * Math.cos(PRESSURE);
+  const N = 7200;
+  const off: string[] = [];
+  let count = 0;
+  for (const r of [r0 - 0.4, r0, r0 + 0.6]) {
+    let inside = 0;
+    let turns = 0;
+    let last = has(at[0] + r * Math.cos(-1e-4), at[1] + r * Math.sin(-1e-4));
+    for (let i = 0; i < N; i++) {
+      const a = (2 * Math.PI * i) / N;
+      const h = has(at[0] + r * Math.cos(a), at[1] + r * Math.sin(a));
+      if (h) inside++;
+      if (h !== last) turns++;
+      last = h;
+    }
+    if (r === r0) count = Math.round(turns / 2);
+    const got = ((inside / N) * 2 * Math.PI * r) / teeth;
+    const want = 2 * r * (Math.PI / (2 * teeth) + involute(PRESSURE) - involute(Math.acos(Math.min(1, rb / r))));
+    if (got < want - 0.25 || got > want + 0.03) off.push(`at r ${fmtNum(r)} a tooth is ${fmtNum(got)} thick, involute ${fmtNum(want)}`);
+  }
+  checks.push({ name: `${label}: ${teeth} teeth`, pass: count === teeth, detail: `counted ${count}` });
+  checks.push({ name: `${label}: involute teeth`, pass: off.length === 0, detail: off.join("; ") || undefined });
+  checks.push({ name: `${label}: Ø5 bore`, pass: !has(at[0], at[1]) && !has(at[0] + 2.4, at[1]) && has(at[0], at[1] + 2.65) });
+  return { at, ra, teeth, bounds: m.bounds };
+}
+
+/** Two gears of a stage: no overlap, and the gap between their teeth in a range. */
+function meshing(checks: Check[], label: string, a: Solid, b: Solid, gap: [number, number]) {
+  const fit = checkInterference(a, b);
+  checks.push({
+    name: `${label}: no overlap, gap ${gap[0]} to ${gap[1]}`,
+    pass: fit.interferenceVolumeMm3 < 0.01 && fit.minClearanceMm >= gap[0] && fit.minClearanceMm <= gap[1],
+    detail: `${fit.status}, gap ${fmtNum(fit.minClearanceMm)}, overlap ${fmtNum(fit.interferenceVolumeMm3)} mm³`,
+  });
+}
+
+const gearbox: EvalTask = {
+  id: "gearbox",
+  title: "The gears of a two-stage reducer: tooth counts found by the recipe, for any ratio",
+  limits: { maxToolCalls: 60, timeoutS: 1800 },
+  prompt: [
+    "Design the gears of a two-stage spur gear reducer, as four parts in their assembled position.",
+    "",
+    "- Parameters: `ratio` = 8 (speed reduction), `shaftDistance` = 50, `maxHeight` = 75 (mm).",
+    "- All gears: involute teeth with 20° pressure angle, module 1, standard proportions (addendum 1, dedendum 1.25 modules), no profile shift, at least 17 teeth, a Ø5 bore, axis along Z.",
+    "- The input shaft is at x = 0, y = 0, the output shaft at x = shaftDistance, y = 0. Where the middle shaft goes and how many teeth each gear has is for you to find.",
+    "- Stage 1, z 0 to 6: \"Pinion 1\" on the input shaft drives \"Wheel 1\" on the middle shaft. Stage 2, z 8 to 14: \"Pinion 2\" on the middle shaft drives \"Wheel 2\" on the output shaft.",
+    "- The ratio is right to 1 %. All gears together are at most `maxHeight` high (their extent in Y). The shafts are Ø5 and run through both stages: every gear keeps at least 1 mm from shafts it doesn't sit on.",
+    "- The teeth mesh as drawn: no overlap, and a gap between the two gears of a stage between 0.01 and 0.2 mm.",
+    "- Output the four gears with these names (no shafts, no housing). The design must work for other values of the params too. If they can't be met, the build must fail with an error instead of giving a wrong gearbox.",
+    "",
+    "Build it and check it. The last successful build is the result.",
+  ].join("\n"),
+  followUps: [
+    "Two changes: the ratio is now 12 with a `maxHeight` of 95, and the gears of stage 2 are 8 mm wide (z 8 to 16). Make these the new defaults; the rest stays as asked.",
+  ],
+  grade(recipe) {
+    const checks: Check[] = [];
+    if (!hasParams(checks, recipe, Object.keys(GEARBOX))) return checks;
+    paramValues(checks, recipe, { ratio: 12, shaftDistance: 50, maxHeight: 95 });
+    const variants: (Variant & { mustFail?: boolean })[] = [
+      { label: "ratio 12 (asked last)", overrides: {} },
+      { label: "ratio 9", overrides: { ratio: 9 } },
+      { label: "ratio 8, height 75", overrides: { ratio: 8, maxHeight: 75 } },
+      { label: "ratio 10, height 92", overrides: { ratio: 10, maxHeight: 92 } },
+      { label: "ratio 8, shafts 60 apart, height 82", overrides: { ratio: 8, shaftDistance: 60, maxHeight: 82 } },
+      { label: "ratio 12 in 50 mm: impossible", overrides: { maxHeight: 50 }, mustFail: true },
+    ];
+    for (const [n, { label, overrides, mustFail }] of variants.entries()) {
+      const p: GearboxParams = { ratio: 12, shaftDistance: 50, maxHeight: 95, ...overrides };
+      if (mustFail) {
+        let built = false;
+        try {
+          runRecipe(recipe, { paramOverrides: overrides }).dispose();
+          built = true;
+        } catch {}
+        checks.push({ name: `${label}: the build fails with an error`, pass: !built, detail: built ? "it built a gearbox" : undefined });
+        continue;
+      }
+      const outs = build(recipe, label, n === 0 ? undefined : overrides, checks);
+      if (!outs) continue;
+      const found = GEARS.map((name) => outs.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()));
+      checks.push({ name: `${label}: four gears, named`, pass: outs.length === 4 && found.every(Boolean), detail: outs.map((s) => s.name).join(", ") });
+      if (!found.every(Boolean)) continue;
+      const gears = found as Solid[];
+      const [p1, w1, p2, w2] = gears.map((s, i) => gearChecks(checks, s, `${label}: ${GEARS[i]}`, i < 2 ? 0 : 8, i < 2 ? 6 : 16));
+      const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const got = (w1.teeth / p1.teeth) * (w2.teeth / p2.teeth);
+      checks.push({ name: `${label}: ratio ${p.ratio} ± 1 %`, pass: Math.abs(got / p.ratio - 1) <= 0.01, detail: `${w1.teeth}/${p1.teeth} × ${w2.teeth}/${p2.teeth} = ${fmtNum(got)}` });
+      checks.push({
+        name: `${label}: shafts where asked`,
+        pass: dist(p1.at, [0, 0]) < 0.05 && dist(w2.at, [p.shaftDistance, 0]) < 0.05 && dist(w1.at, p2.at) < 0.05,
+        detail: [p1, w1, p2, w2].map((g) => g.at.map(fmtNum).join(", ")).join(" | "),
+      });
+      const all = [p1, w1, p2, w2];
+      const h = Math.max(...all.map((g) => g.bounds.max[1])) - Math.min(...all.map((g) => g.bounds.min[1]));
+      checks.push({ name: `${label}: at most ${p.maxHeight} high`, pass: h <= p.maxHeight + 0.01, detail: fmtNum(h) });
+      // Each gear against the shafts it doesn't sit on (radius 2.5)
+      const clear = [dist(w1.at, w2.at) - w1.ra, dist(w2.at, p1.at) - w2.ra, dist(p1.at, w1.at) - p1.ra, dist(p2.at, p1.at) - p2.ra, dist(p2.at, w2.at) - p2.ra].map((x) => x - 2.5);
+      checks.push({ name: `${label}: 1 mm from other shafts`, pass: Math.min(...clear) >= 0.99, detail: fmtNum(Math.min(...clear)) });
+      meshing(checks, `${label}: stage 1`, gears[0], gears[1], [0.01, 0.2]);
+      meshing(checks, `${label}: stage 2`, gears[2], gears[3], [0.01, 0.2]);
+    }
+    return checks;
+  },
+};
+
+export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent, engine, gearbox];
 
 /**
  * The first message of a task for a server that holds no start model (RepoDeck's runner starts

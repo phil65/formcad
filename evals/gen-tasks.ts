@@ -8,9 +8,9 @@
 import fs from "node:fs";
 import { promptWithoutStart, TASKS } from "../eval/tasks.js";
 
-const TAGS: Record<string, string[]> = { invent: ["open"], engine: ["from-scratch", "mechanism"] };
+const TAGS: Record<string, string[]> = { invent: ["open"], engine: ["from-scratch", "mechanism"], gearbox: ["from-scratch", "search"] };
 /** Seconds the check may take: the grader builds several variants. */
-const CHECK_TIMEOUT: Record<string, number> = { invent: 900 };
+const CHECK_TIMEOUT: Record<string, number> = { invent: 900, gearbox: 900 };
 
 const block = (text: string, indent: string) =>
   `|\n${text

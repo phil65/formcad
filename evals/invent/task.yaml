@@ -26,3 +26,12 @@ post_run:
   - command: bun ../animate.ts
     description: construction animation
     timeout: 600
+judge:
+  rubric: |
+    Which design is the better invention? Better: a recognisable, useful object or mechanism whose
+    parts fit its purpose; sensible proportions and details (holes where fasteners go, clearances
+    between moving parts, rounds where hands touch); parts that sit together, nothing floating or
+    cut into another; ambitious and coherent beats simple. Judge the design you see, not how many
+    steps or tool calls it took.
+  inputs: [final.png, construction.webp]
+  include_summary: false

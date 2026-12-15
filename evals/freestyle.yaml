@@ -1,0 +1,16 @@
+# The open tasks (the agent invents the design), ranked by RepoDeck's LLM judge. In RepoDeck:
+#   bun run eval run <this file>    (12 runs; invent ~$0.1-0.5, machine ~$0.3-1.5 each by the agents' estimates)
+#   bun run eval judge <this file>  (Sonnet compares the runs blind, ~8 calls)
+experiment_id: freestyle
+server_name: formcad
+tasks: [invent, machine]
+repeats: 3
+servers:
+  - { id: "0.34.1", command: npx, args: [-y, formcad@0.34.1, mcp] }
+variants:
+  - { variant_id: haiku, agent: { type: claude-code, model: haiku } }
+  - { variant_id: sonnet, agent: { type: claude-code, model: sonnet } }
+judge:
+  agent: { type: claude-code, model: sonnet }
+  batch_size: 3
+  rounds: 2

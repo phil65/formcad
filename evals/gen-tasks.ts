@@ -14,6 +14,24 @@ const CHECK_TIMEOUT: Record<string, number> = { invent: 900, gearbox: 900, machi
 /** Seconds the construction animation (`animate.ts`) may take: it builds every model of the run again. */
 const POST_RUN_TIMEOUT: Record<string, number> = { invent: 600, gearbox: 600, engine: 600, machine: 900 };
 
+/**
+ * The LLM judge of RepoDeck for the open tasks: it compares runs blind (final picture and the
+ * construction animation) on what the code checks can't grade. Not the checks or the call counts.
+ */
+const JUDGE: Record<string, string> = {
+  invent: `Which design is the better invention? Better: a recognisable, useful object or mechanism whose
+parts fit its purpose; sensible proportions and details (holes where fasteners go, clearances
+between moving parts, rounds where hands touch); parts that sit together, nothing floating or
+cut into another; ambitious and coherent beats simple. Judge the design you see, not how many
+steps or tool calls it took.`,
+  machine: `Which machine is the better design? Better: a mechanism whose motion makes sense: a drive and
+driven parts that connect plausibly (gears that mesh, a crank on a slider, a cam on its follower,
+a Geneva wheel and its pin); moving parts that could really move as intended, with bearings,
+shafts or guides; a frame or housing that holds them; sensible proportions and details; nothing
+floating or cut into another; ambitious and coherent beats simple. Judge the design you see, not
+how many steps or tool calls it took.`,
+};
+
 const block = (text: string, indent: string) =>
   `|\n${text
     .trimEnd()
@@ -43,6 +61,9 @@ function taskYaml(task: (typeof TASKS)[number]): string {
     "  - command: bun ../animate.ts",
     "    description: construction animation",
     `    timeout: ${POST_RUN_TIMEOUT[task.id] ?? 300}`,
+    ...(JUDGE[task.id]
+      ? ["judge:", `  rubric: ${block(JUDGE[task.id], "    ")}`.trimEnd(), "  inputs: [final.png, construction.webp]", "  include_summary: false"]
+      : []),
     "",
   ].join("\n");
 }

@@ -27,3 +27,13 @@ post_run:
   - command: bun ../animate.ts
     description: construction animation
     timeout: 900
+judge:
+  rubric: |
+    Which machine is the better design? Better: a mechanism whose motion makes sense: a drive and
+    driven parts that connect plausibly (gears that mesh, a crank on a slider, a cam on its follower,
+    a Geneva wheel and its pin); moving parts that could really move as intended, with bearings,
+    shafts or guides; a frame or housing that holds them; sensible proportions and details; nothing
+    floating or cut into another; ambitious and coherent beats simple. Judge the design you see, not
+    how many steps or tool calls it took.
+  inputs: [final.png, construction.webp]
+  include_summary: false

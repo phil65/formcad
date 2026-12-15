@@ -10,6 +10,7 @@ servers:
 variants:
   - { variant_id: haiku, agent: { type: claude-code, model: haiku } }
   - { variant_id: sonnet, agent: { type: claude-code, model: sonnet } }
+  - { variant_id: opus, agent: { type: claude-code, model: opus } }
 judge:
   agent: { type: claude-code, model: sonnet }
   batch_size: 3

@@ -8,7 +8,7 @@ initial_prompt: |
   - At least eight parts in their assembled position: a frame or housing and moving parts that turn, slide or swing, linked to each other (a crank drive, a gear train, a cam and follower, a linkage, ...), with real clearances where something moves.
   - A param `motion` with a range in `paramMeta` runs the mechanism through its whole travel (a crank angle from 0 to 360, a slide's stroke, ...). At every value in that range each moving part is where the mechanism really puts it, and no two parts overlap.
   - Parametric: the main sizes are params, and those a user would change (at least four besides `motion`) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.
-  - Use the formcad features that fit the design, as many kinds as make sense.
+  - Use what formcad offers: at least 30 steps (in components too) with 12 different ops from 6 or more op families (primitive, profile, boolean, feature, pattern, transform, placement, group, part), and at least 2 of: components (`use`), `attach`, `group`, `when`, `repeat`. `expect` on at least 3 steps and at least 3 `checks` between parts.
   - Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.
 
   When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.

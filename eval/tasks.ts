@@ -665,6 +665,16 @@ function realRange(value: unknown, m: { min?: number; max?: number }) {
 
 const INVENT_MIN = { parts: 3, expects: 2, checks: 2, ranged: 4, steps: 20, ops: 10, families: 5, structure: 2 };
 
+/** What an open task is graded on beyond working, said in its prompt: the grader's minimums. */
+function breadthAsk(min: typeof INVENT_MIN): string {
+  return [
+    `- Use what formcad offers: at least ${min.steps} steps (in components too) with ${min.ops} different ops from ${min.families} or more op families`,
+    "(primitive, profile, boolean, feature, pattern, transform, placement, group, part), and at least",
+    `${min.structure} of: components (\`use\`), \`attach\`, \`group\`, \`when\`, \`repeat\`. \`expect\` on at least ${min.expects} steps and`,
+    `at least ${min.checks} \`checks\` between parts.`,
+  ].join(" ");
+}
+
 /** The grader of an open task: the build, its own checks and ranges, the param check, breadth. */
 function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
   const checks: Check[] = [];
@@ -743,7 +753,7 @@ const invent: EvalTask = {
     "",
     "- Several parts (at least three) that fit together in their assembled position: parts that turn, slide, clip or sit on each other, with real clearances where something moves.",
     "- Parametric: the main sizes are params, and those a user would change (at least four) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.",
-    "- Use the formcad features that fit the design, as many kinds as make sense.",
+    breadthAsk(INVENT_MIN),
     "- Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.",
     "",
     "When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.",
@@ -1099,7 +1109,7 @@ const machine: EvalTask = {
     "- At least eight parts in their assembled position: a frame or housing and moving parts that turn, slide or swing, linked to each other (a crank drive, a gear train, a cam and follower, a linkage, ...), with real clearances where something moves.",
     "- A param `motion` with a range in `paramMeta` runs the mechanism through its whole travel (a crank angle from 0 to 360, a slide's stroke, ...). At every value in that range each moving part is where the mechanism really puts it, and no two parts overlap.",
     "- Parametric: the main sizes are params, and those a user would change (at least four besides `motion`) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.",
-    "- Use the formcad features that fit the design, as many kinds as make sense.",
+    breadthAsk(MACHINE_MIN),
     "- Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.",
     "",
     "When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.",

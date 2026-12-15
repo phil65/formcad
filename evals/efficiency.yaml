@@ -1,0 +1,13 @@
+# What a release costs agents on tasks they already solve: tool calls, failed calls, tokens, the
+# size of the tool answers. In RepoDeck: Evals tab, "Show", compared with the older version.
+# Cheap model, five repeats (these numbers scatter): 70 runs, about $2-3 by the agent's estimate.
+experiment_id: efficiency
+description: Tool calls, tokens and tool output per task, version against version (Haiku, 5 repeats)
+server_name: formcad
+tasks: [case-edit, bracket-edit, pin-lid-edit, trolley, sliding-lid, engine, gearbox]
+repeats: 5
+servers:
+  - { id: "0.33.0", command: npx, args: [-y, formcad@0.33.0, mcp] }
+  - { id: "0.34.0", command: npx, args: [-y, formcad@0.34.0, mcp] }
+variants:
+  - { variant_id: haiku, agent: { type: claude-code, model: haiku } }

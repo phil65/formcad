@@ -12,6 +12,8 @@ bun run eval run ../formcad/evals/versions.yaml
 
 - `versions.yaml`: did a release help? Two versions, one task, two models.
 - `suite.yaml`: every task against one release: where agents struggle.
+- `efficiency.yaml`: tasks agents already solve, five times each with Haiku, version against
+  version: tool calls, failed calls, tokens, tool output (RepoDeck's Evals tab, "Show").
 
 The task folders are written from the tasks of [`eval/tasks.ts`](../eval/tasks.ts) (prompt, follow-ups,
 limits), so both runners ask the same: change a task there, then `bun evals/gen-tasks.ts`

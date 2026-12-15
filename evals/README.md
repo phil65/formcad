@@ -17,6 +17,7 @@ bun run eval run ../formcad/evals/versions.yaml
 - `freestyle.yaml`: the open tasks (invent, machine), three times each with Haiku and Sonnet, ranked
   by RepoDeck's LLM judge (`bun run eval judge`): it compares the runs' pictures blind on the
   rubric in the task (`judge:`, written by `gen-tasks.ts`).
+- `freestyle-opus.yaml`: the same open tasks with Opus alone, three times each, ranked among themselves.
 
 The task folders are written from the tasks of [`eval/tasks.ts`](../eval/tasks.ts) (prompt, follow-ups,
 limits), so both runners ask the same: change a task there, then `bun evals/gen-tasks.ts`

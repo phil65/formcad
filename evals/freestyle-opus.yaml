@@ -1,0 +1,15 @@
+# The open tasks with Opus alone (no model comparison), ranked by RepoDeck's LLM judge. In RepoDeck:
+#   bun run eval run <this file>    (6 runs; about twice Sonnet's cost: ~$8-11 in all)
+#   bun run eval judge <this file>  (Sonnet compares the three runs of each task blind, 4 calls)
+experiment_id: freestyle-opus
+server_name: formcad
+tasks: [invent, machine]
+repeats: 3
+servers:
+  - { id: "0.34.1", command: npx, args: [-y, formcad@0.34.1, mcp] }
+variants:
+  - { variant_id: opus, agent: { type: claude-code, model: opus } }
+judge:
+  agent: { type: claude-code, model: sonnet }
+  batch_size: 3
+  rounds: 2

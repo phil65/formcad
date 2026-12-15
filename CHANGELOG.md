@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-15
+
 ### Added
 
 - Warning `UNUSED_BODY`: a body that no step reads, no `checks` entry names and that is no output is built for nothing. Most often `outputs` misses it: in two eval runs an agent copied a recipe without its `outputs`, so only the last step was output and the base was dropped without a word.

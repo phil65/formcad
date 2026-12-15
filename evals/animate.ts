@@ -1,0 +1,227 @@
+/**
+ * The post-run hook of an eval task (RepoDeck's `post_run`): an animation of how the agent built its
+ * model. Replays the run's `build_recipe` calls (`replay.ts`), renders the model after every
+ * successful one that changed it, with the same camera for all (fitted to all models, so the model
+ * changes in place), and writes `construction.webp` (img2webp, else ffmpeg) and `final.png` into
+ * `EVAL_ARTIFACTS`.
+ *   EVAL_RUN=run.json EVAL_ARTIFACTS=out/ bun evals/animate.ts
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { type CadRecipe, decodePng, encodePngRgb, init, RecipeCache, renderPreviewPng, runRecipe } from "../ts/index.js";
+import { drawRect, drawText } from "../ts/render.js";
+import type { Rgb, Vec3 } from "../ts/types.js";
+import { replayBuilds, type ToolCall } from "./replay.js";
+
+const WIDTH = 640;
+const HEIGHT = 480;
+/** The final image is rendered this many times larger. */
+const FINAL_SCALE = 2;
+const LAST_FRAME_MS = 3000;
+const BACKGROUND: Rgb = [248, 250, 252];
+const INK: Rgb = [30, 41, 59];
+const RED: Rgb = [220, 38, 38];
+
+interface Frame {
+  recipe: CadRecipe;
+  modelId?: string;
+  change: string;
+  /** Failed build calls since the frame before. */
+  failedBefore: number;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Names, at most `max`, then how many more. */
+function names(list: readonly string[], max = 3): string {
+  const unique = [...new Set(list)];
+  return unique.length > max ? `${unique.slice(0, max).join(", ")} +${unique.length - max}` : unique.join(", ");
+}
+
+function changedKeys(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): string[] {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  return [...keys].filter((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
+}
+
+/** What changed from `prev` to `next`: added, removed and changed steps, params, components. */
+function describeChange(prev: CadRecipe | undefined, next: CadRecipe): string {
+  const ops = (steps: CadRecipe["steps"]) => steps.map((s) => s.op);
+  if (!prev) return `new: ${plural(next.steps.length, "step")} (${names(ops(next.steps))})`;
+  const byId = (r: CadRecipe) => new Map(r.steps.map((s) => [s.id, s]));
+  const before = byId(prev);
+  const after = byId(next);
+  const added = next.steps.filter((s) => !before.has(s.id));
+  const removed = prev.steps.filter((s) => !after.has(s.id));
+  const changed = next.steps.filter((s) => before.has(s.id) && JSON.stringify(before.get(s.id)) !== JSON.stringify(s));
+  const parts: string[] = [];
+  if (added.length) parts.push(`+${plural(added.length, "step")} (${names(ops(added))})`);
+  if (removed.length) parts.push(`-${plural(removed.length, "step")} (${names(ops(removed))})`);
+  if (changed.length) parts.push(`${plural(changed.length, "step")} changed (${names(ops(changed))})`);
+  const params = changedKeys(prev.params, next.params);
+  if (params.length) parts.push(`params ${names(params)}`);
+  if (JSON.stringify(prev.outputs) !== JSON.stringify(next.outputs)) parts.push("outputs");
+  const components = changedKeys(prev.components, next.components);
+  if (components.length) parts.push(`${plural(components.length, "component")} (${names(components)})`);
+  return parts.join(", ") || "as built before";
+}
+
+/** Text cut to `maxChars` characters of the pixel font. */
+function fit(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : `${text.slice(0, maxChars - 3)}...`;
+}
+
+/** Pixel rows above the render for the caption's second line (the first covers the render's label). */
+const CAPTION_EXTRA = 18;
+
+/**
+ * The frame as a PNG: a caption bar on top (`title` and a red `note` about failed calls on the
+ * first line, `change` on the second), the model below it.
+ */
+function renderFrame(
+  outputs: Parameters<typeof renderPreviewPng>[0],
+  fitBounds: { min: Vec3; max: Vec3 },
+  caption: { title: string; note?: string; change: string },
+  scale: number,
+): Uint8Array {
+  const width = WIDTH * scale;
+  const height = HEIGHT * scale;
+  const top = CAPTION_EXTRA * scale;
+  const png = renderPreviewPng(outputs, { layout: "single", view: "iso", width, height: height - top, background: BACKGROUND, fitBounds });
+  const { data } = decodePng(png);
+  const rgb = new Uint8Array(width * height * 3);
+  rgb.fill(BACKGROUND[0]);
+  drawRect(rgb, width, height, 0, 0, width, top, BACKGROUND);
+  for (let i = 0, j = top * width * 3; i < data.length; i += 4, j += 3) {
+    rgb[j] = data[i];
+    rgb[j + 1] = data[i + 1];
+    rgb[j + 2] = data[i + 2];
+  }
+  // Text scale 2 (12 px per character), 4 on the final image; the bar covers the render's "ISO" label
+  const textScale = 2 * scale;
+  const char = 6 * textScale;
+  const maxChars = Math.floor((width - 20 * scale) / char);
+  drawRect(rgb, width, height, 0, 0, width, top + 24 * scale - 1, BACKGROUND);
+  drawText(rgb, width, height, caption.title, 10 * scale, 5 * scale, INK, textScale);
+  if (caption.note) {
+    const x = 10 * scale + (caption.title.length + 2) * char;
+    drawText(rgb, width, height, fit(caption.note, maxChars - caption.title.length - 2), x, 5 * scale, RED, textScale);
+  }
+  drawText(rgb, width, height, fit(caption.change, maxChars), 10 * scale, 23 * scale, INK, textScale);
+  return encodePngRgb(rgb, width, height);
+}
+
+function hasTool(cmd: string): boolean {
+  return spawnSync(cmd, ["-version"], { stdio: "ignore" }).error === undefined;
+}
+
+/** Writes the animated WebP from the frames; `undefined` when it worked, else what went wrong. */
+function encodeWebp(files: readonly string[], durations: readonly number[], out: string, dir: string): string | undefined {
+  if (hasTool("img2webp")) {
+    const args = ["-loop", "0", "-lossy", "-q", "75", "-m", "6"];
+    files.forEach((f, i) => args.push("-d", String(durations[i]), f));
+    const res = spawnSync("img2webp", [...args, "-o", out], { encoding: "utf8" });
+    return res.status === 0 ? undefined : `img2webp failed: ${res.stderr || res.error}`;
+  }
+  if (hasTool("ffmpeg")) {
+    // The concat demuxer takes a duration per file; the last file is listed twice so its duration counts
+    const list = files.flatMap((f, i) => [`file '${f}'`, `duration ${durations[i] / 1000}`]);
+    list.push(`file '${files[files.length - 1]}'`);
+    const listFile = path.join(dir, "frames.txt");
+    fs.writeFileSync(listFile, `${list.join("\n")}\n`);
+    const res = spawnSync(
+      "ffmpeg",
+      ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "75", "-loop", "0", "-fps_mode", "vfr", out],
+      { encoding: "utf8" },
+    );
+    return res.status === 0 ? undefined : `ffmpeg failed: ${res.stderr || res.error}`;
+  }
+  return "neither img2webp (libwebp) nor ffmpeg is installed: install one of them for the animation";
+}
+
+const kb = (file: string) => `${(fs.statSync(file).size / 1024).toFixed(0)} KB`;
+
+async function main(): Promise<number> {
+  const runFile = process.env.EVAL_RUN;
+  const outDir = process.env.EVAL_ARTIFACTS;
+  if (!runFile || !outDir) {
+    console.error("EVAL_RUN (the run.json) and EVAL_ARTIFACTS (the folder to write into) must be set");
+    return 2;
+  }
+  await init();
+  const run = JSON.parse(fs.readFileSync(runFile, "utf8")) as { tool_calls?: ToolCall[] };
+
+  const frames: Frame[] = [];
+  const previous = new Map<string, CadRecipe>();
+  let failed = 0;
+  for await (const { built } of replayBuilds(run.tool_calls ?? [])) {
+    if (!built) {
+      failed++;
+      continue;
+    }
+    const key = built.modelId ?? "";
+    const last = frames[frames.length - 1];
+    // A rebuild of the model just shown (an export, a preview) adds no frame
+    if (last && last.modelId === built.modelId && JSON.stringify(last.recipe) === JSON.stringify(built.recipe)) continue;
+    const change = describeChange(previous.get(key), built.recipe);
+    frames.push({ recipe: built.recipe, modelId: built.modelId, change, failedBefore: failed });
+    previous.set(key, built.recipe);
+    failed = 0;
+  }
+  if (frames.length === 0) {
+    console.log("No successful build_recipe call in this run: no animation.");
+    return 0;
+  }
+
+  // Build every frame's model once; the camera is fitted to the union of their boxes
+  const cache = new RecipeCache();
+  const results = frames.map((f) => runRecipe(f.recipe, { cache, validate: false }));
+  try {
+    const min: [number, number, number] = [Infinity, Infinity, Infinity];
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const res of results) {
+      for (const solid of res.outputs) {
+        const b = solid.measure().bounds;
+        for (let k = 0; k < 3; k++) {
+          min[k] = Math.min(min[k], b.min[k]);
+          max[k] = Math.max(max[k], b.max[k]);
+        }
+      }
+    }
+    const fitBounds = { min, max };
+
+    const framesDir = path.join(outDir, "frames");
+    fs.mkdirSync(framesDir, { recursive: true });
+    const files: string[] = [];
+    const n = frames.length;
+    const caption = (i: number) => ({
+      title: `${i + 1}/${n}${frames[i].modelId ? ` ${frames[i].modelId}` : ""}`,
+      change: frames[i].change,
+      ...(frames[i].failedBefore ? { note: `${plural(frames[i].failedBefore, "failed build")} before` } : {}),
+    });
+    for (const [i, res] of results.entries()) {
+      const file = path.join(framesDir, `frame-${String(i + 1).padStart(3, "0")}.png`);
+      fs.writeFileSync(file, renderFrame(res.outputs, fitBounds, caption(i), 1));
+      files.push(file);
+    }
+    const finalPng = path.join(outDir, "final.png");
+    fs.writeFileSync(finalPng, renderFrame(results[n - 1].outputs, fitBounds, caption(n - 1), FINAL_SCALE));
+
+    // About 15 s for the whole build-up, each frame between 0.35 and 0.9 s, the last one held
+    const step = Math.max(350, Math.min(900, Math.round(15000 / n)));
+    const durations = files.map((_, i) => (i === n - 1 ? LAST_FRAME_MS : step));
+    const webp = path.join(outDir, "construction.webp");
+    const error = encodeWebp(files, durations, webp, framesDir);
+    if (error) {
+      console.error(`${error}. The frames are in ${framesDir}.`);
+      return 1;
+    }
+    fs.rmSync(framesDir, { recursive: true, force: true });
+    console.log(`${plural(n, "frame")}: construction.webp ${kb(webp)}, final.png ${kb(finalPng)}`);
+    return 0;
+  } finally {
+    for (const res of results) res.dispose();
+  }
+}
+
+process.exit(await main());

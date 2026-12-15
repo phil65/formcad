@@ -22,3 +22,7 @@ success_criteria:
     json: true
     timeout: 900
     description: the grader of eval/tasks.ts, on the model of the last successful build
+post_run:
+  - command: bun ../animate.ts
+    description: construction animation
+    timeout: 600

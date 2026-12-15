@@ -11,6 +11,8 @@ import { promptWithoutStart, TASKS } from "../eval/tasks.js";
 const TAGS: Record<string, string[]> = { invent: ["open"], engine: ["from-scratch", "mechanism"], gearbox: ["from-scratch", "search"], machine: ["open", "mechanism"] };
 /** Seconds the check may take: the grader builds several variants. */
 const CHECK_TIMEOUT: Record<string, number> = { invent: 900, gearbox: 900, machine: 1200 };
+/** Seconds the construction animation (`animate.ts`) may take: it builds every model of the run again. */
+const POST_RUN_TIMEOUT: Record<string, number> = { invent: 600, gearbox: 600, engine: 600, machine: 900 };
 
 const block = (text: string, indent: string) =>
   `|\n${text
@@ -37,6 +39,10 @@ function taskYaml(task: (typeof TASKS)[number]): string {
     "    json: true",
     `    timeout: ${CHECK_TIMEOUT[task.id] ?? 300}`,
     "    description: the grader of eval/tasks.ts, on the model of the last successful build",
+    "post_run:",
+    "  - command: bun ../animate.ts",
+    "    description: construction animation",
+    `    timeout: ${POST_RUN_TIMEOUT[task.id] ?? 300}`,
     "",
   ].join("\n");
 }

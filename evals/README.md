@@ -22,5 +22,12 @@ prompt shows: this runner starts the server itself, so no model is stored in it 
 
 The server keeps its models to itself, so `replay.ts` repeats the run's `build_recipe` calls with this
 checkout and gives the last model to the task's grader in [`eval/tasks.ts`](../eval/tasks.ts).
+
+After grading, each task's `post_run` runs `animate.ts`: it replays the same calls, renders the model
+after every successful build (iso view, one camera for all frames, a caption per build) and writes
+`construction.webp` and `final.png` into `EVAL_ARTIFACTS`, which RepoDeck shows with the run. It needs
+`img2webp` (libwebp) or `ffmpeg`; without them it keeps the frames and exits 1. By hand:
+`EVAL_RUN=<run.json> EVAL_ARTIFACTS=<folder> bun evals/animate.ts`.
+
 [`eval/`](../eval/README.md) is the older benchmark with its own runner: more tasks, other models over
 OpenRouter, the friction log. It tests this checkout, `evals/` compares versions.

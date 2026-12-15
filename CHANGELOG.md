@@ -4,6 +4,11 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `renderPreviewPng` option `fitBounds`: a box the camera is fitted to (the model stays in view too). The same box for a series of renders keeps the camera still, so a model that changes over the series stays in place.
+- Eval tasks (`evals/`) have a `post_run` hook, `evals/animate.ts`: it builds every model of the run again and writes `construction.webp`, an animation of how the agent built its model, and `final.png` for RepoDeck's run panel.
+
 ## [0.34.1] - 2026-12-15
 
 ### Added

@@ -86,6 +86,12 @@ export interface RenderPreviewOptions {
    * solid is a part of its own.
    */
   explode?: { factor?: number; offsets?: readonly ExplodeOffset[] };
+  /**
+   * Fit the camera to this box instead of the model alone (the model stays in view too). The same
+   * box for a series of renders keeps scale and position fixed, so a model that changes over the
+   * series stays in place instead of being refitted in every image.
+   */
+  fitBounds?: { min: Vec3; max: Vec3 };
 }
 
 /** Options for `renderDiffPng` and `renderSolidDiffPng`. */
@@ -344,10 +350,13 @@ const FONT_5X7: Record<string, readonly string[]> = {
   "(": ["00010", "00100", "01000", "01000", "01000", "00100", "00010"],
   ")": ["01000", "00100", "00010", "00010", "00010", "00100", "01000"],
   "/": ["00001", "00010", "00100", "00100", "01000", "10000", "00000"],
+  ",": ["00000", "00000", "00000", "00000", "01100", "00100", "01000"],
+  "_": ["00000", "00000", "00000", "00000", "00000", "00000", "11111"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
 };
 
-function drawRect(
+/** @internal A filled rectangle on an RGB24 framebuffer (for `evals/animate.ts`). */
+export function drawRect(
   buf: Uint8Array,
   fbW: number,
   fbH: number,
@@ -379,7 +388,8 @@ function drawRect(
   }
 }
 
-function drawText(
+/** @internal Text in the 5x7 pixel font (upper case) on an RGB24 framebuffer (for `evals/animate.ts`). */
+export function drawText(
   buf: Uint8Array,
   fbW: number,
   fbH: number,
@@ -539,6 +549,7 @@ function rasterizePanel(
     highlightOverhangs: boolean;
     maxOverhangDeg: number;
     labelFaces: boolean;
+    fitBounds?: { min: Vec3; max: Vec3 };
     /** Collects the panel's depth, face and body buffers for the preview numbers. */
     capture?: PanelCapture[];
   },
@@ -572,6 +583,20 @@ function rasterizePanel(
     }
   }
   if (!Number.isFinite(minU)) return;
+  if (opts.fitBounds) {
+    const { min, max } = opts.fitBounds;
+    for (let corner = 0; corner < 8; corner++) {
+      const x = corner & 1 ? max[0] : min[0];
+      const y = corner & 2 ? max[1] : min[1];
+      const z = corner & 4 ? max[2] : min[2];
+      const u = x * right[0] + y * right[1] + z * right[2];
+      const v = x * up[0] + y * up[1] + z * up[2];
+      minU = Math.min(minU, u);
+      maxU = Math.max(maxU, u);
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+    }
+  }
 
   const spanU = Math.max(maxU - minU, 1e-3);
   const spanV = Math.max(maxV - minV, 1e-3);
@@ -1143,6 +1168,7 @@ function renderPreview(
       highlightOverhangs,
       maxOverhangDeg,
       labelFaces,
+      ...(options.fitBounds ? { fitBounds: options.fitBounds } : {}),
       ...(capture ? { capture: panels } : {}),
     };
 

@@ -16,7 +16,10 @@ let failed = 0;
 /** References of other tasks that a task's grader must fail. */
 const MUST_FAIL: Record<string, string[]> = { invent: ["sliding-lid.json", "trolley.json"], engine: ["engine.wrong.json"],
   gearbox: ["gearbox.first-turn.json", "gearbox.fixed-teeth.json"],
+  machine: ["engine.json", "invent.json"],
 };
+/** Open tasks without a reference of their own: only the references that must fail. */
+const NO_REFERENCE = new Set(["machine"]);
 
 function grade(label: string, task: EvalTask, recipe: unknown) {
   const t0 = performance.now();
@@ -29,9 +32,11 @@ function grade(label: string, task: EvalTask, recipe: unknown) {
 for (const task of TASKS) {
   if (only && !only.includes(task.id)) continue;
   const files = referenceFiles(task);
-  const { bad } = grade(task.id, task, read(files.end));
-  failed += bad.length;
-  for (const c of bad) console.log(`  FAIL ${c.name}: ${c.detail ?? ""}`);
+  if (!NO_REFERENCE.has(task.id)) {
+    const { bad } = grade(task.id, task, read(files.end));
+    failed += bad.length;
+    for (const c of bad) console.log(`  FAIL ${c.name}: ${c.detail ?? ""}`);
+  }
   for (const file of MUST_FAIL[task.id] ?? []) {
     const res = grade(`${task.id} (${file}, must fail)`, task, read(file));
     if (res.bad.length === 0) {

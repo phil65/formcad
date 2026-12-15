@@ -664,6 +664,75 @@ function realRange(value: unknown, m: { min?: number; max?: number }) {
 
 const INVENT_MIN = { parts: 3, expects: 2, checks: 2, ranged: 4, steps: 20, ops: 10, families: 5, structure: 2 };
 
+/** The grader of an open task: the build, its own checks and ranges, the param check, breadth. */
+function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
+  const checks: Check[] = [];
+  const p = inventProfile(recipe);
+  // The build at the given values: it, its geometry and the recipe's own numbers
+  let res: ReturnType<typeof runRecipe> | undefined;
+  try {
+    res = runRecipe(recipe);
+    checks.push({ name: "builds", pass: true });
+  } catch (e) {
+    checks.push({ name: "builds", pass: false, detail: String((e as Error).message ?? e) });
+  }
+  if (res) {
+    try {
+      const geo = checkGeometry(res.outputs, { tree: res.tree });
+      checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
+      checks.push({
+        name: `at least ${min.parts} output parts`,
+        pass: res.outputs.length >= min.parts,
+        detail: `${res.outputs.length}: ${res.outputs.map((s) => s.name).join(", ")}`,
+      });
+      const of = (kind: string) => res.warnings.filter((w) => w.kind === kind).map((w) => `${w.stepId}: ${w.message}`);
+      checks.push({ name: `expect on at least ${min.expects} steps`, pass: p.expects >= min.expects, detail: `${p.expects}` });
+      checks.push({ name: "its expects hold", pass: of("expect").length === 0, detail: of("expect").join("; ") || undefined });
+      checks.push({ name: `at least ${min.checks} checks between parts`, pass: p.checks >= min.checks, detail: `${p.checks} (${p.checkKinds.join(", ")})` });
+      checks.push({ name: "its checks hold", pass: of("check").length === 0, detail: of("check").join("; ") || undefined });
+      const other = [...of("step"), ...of("params")];
+      checks.push({ name: "no other build warnings", pass: other.length === 0, detail: other.join("; ") || undefined });
+    } finally {
+      res.dispose();
+    }
+  }
+  // Ranges that let the params move, and the param check over them (no time budget: every variant)
+  const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
+  const real = Object.entries(meta).filter(([k, m]) => realRange(recipe.params?.[k], m)).map(([k]) => k);
+  checks.push({ name: `at least ${min.ranged} params with a range (>= 20 % wide, or a toggle)`, pass: real.length >= min.ranged, detail: `${real.length}: ${real.join(", ")}` });
+  if (res) {
+    let pc: ReturnType<typeof checkParams> = null;
+    try {
+      pc = checkParams(recipe);
+    } catch (e) {
+      checks.push({ name: "param check runs", pass: false, detail: String((e as Error).message ?? e) });
+    }
+    if (pc) {
+      // formcad leaves out `unchanged` for a body no changed param reaches (the outline, per
+      // body), and reports a relation only where a coordinate stayed put
+      for (const v of pc.variants) {
+        checks.push({
+          name: `param check ${v.name}: no issues`,
+          pass: v.issues.length === 0,
+          detail: v.issues.length
+            ? v.issues.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ")
+            : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
+        });
+      }
+    }
+  }
+  // Breadth
+  checks.push({ name: `at least ${min.steps} steps (components included)`, pass: p.steps >= min.steps, detail: `${p.steps}` });
+  checks.push({ name: `at least ${min.ops} distinct ops`, pass: p.ops >= min.ops, detail: `${p.ops}: ${p.opList.join(", ")}` });
+  checks.push({ name: `at least ${min.families} op families`, pass: p.families.length >= min.families, detail: `${p.families.length}: ${p.families.join(", ")}` });
+  checks.push({
+    name: `at least ${min.structure} of components, attach, group, when, repeat`,
+    pass: p.structure.length >= min.structure,
+    detail: p.structure.join(", ") || "none",
+  });
+  return checks;
+}
+
 const invent: EvalTask = {
   id: "invent",
   title: "Design something complex of your own choosing: several parts, ranges, checks",
@@ -680,73 +749,7 @@ const invent: EvalTask = {
     "",
     "The last successful build is the result.",
   ].join("\n"),
-  grade(recipe) {
-    const checks: Check[] = [];
-    const p = inventProfile(recipe);
-    // The build at the given values: it, its geometry and the recipe's own numbers
-    let res: ReturnType<typeof runRecipe> | undefined;
-    try {
-      res = runRecipe(recipe);
-      checks.push({ name: "builds", pass: true });
-    } catch (e) {
-      checks.push({ name: "builds", pass: false, detail: String((e as Error).message ?? e) });
-    }
-    if (res) {
-      try {
-        const geo = checkGeometry(res.outputs, { tree: res.tree });
-        checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
-        checks.push({
-          name: `at least ${INVENT_MIN.parts} output parts`,
-          pass: res.outputs.length >= INVENT_MIN.parts,
-          detail: `${res.outputs.length}: ${res.outputs.map((s) => s.name).join(", ")}`,
-        });
-        const of = (kind: string) => res.warnings.filter((w) => w.kind === kind).map((w) => `${w.stepId}: ${w.message}`);
-        checks.push({ name: `expect on at least ${INVENT_MIN.expects} steps`, pass: p.expects >= INVENT_MIN.expects, detail: `${p.expects}` });
-        checks.push({ name: "its expects hold", pass: of("expect").length === 0, detail: of("expect").join("; ") || undefined });
-        checks.push({ name: `at least ${INVENT_MIN.checks} checks between parts`, pass: p.checks >= INVENT_MIN.checks, detail: `${p.checks} (${p.checkKinds.join(", ")})` });
-        checks.push({ name: "its checks hold", pass: of("check").length === 0, detail: of("check").join("; ") || undefined });
-        const other = [...of("step"), ...of("params")];
-        checks.push({ name: "no other build warnings", pass: other.length === 0, detail: other.join("; ") || undefined });
-      } finally {
-        res.dispose();
-      }
-    }
-    // Ranges that let the params move, and the param check over them (no time budget: every variant)
-    const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
-    const real = Object.entries(meta).filter(([k, m]) => realRange(recipe.params?.[k], m)).map(([k]) => k);
-    checks.push({ name: `at least ${INVENT_MIN.ranged} params with a range (>= 20 % wide, or a toggle)`, pass: real.length >= INVENT_MIN.ranged, detail: `${real.length}: ${real.join(", ")}` });
-    if (res) {
-      let pc: ReturnType<typeof checkParams> = null;
-      try {
-        pc = checkParams(recipe);
-      } catch (e) {
-        checks.push({ name: "param check runs", pass: false, detail: String((e as Error).message ?? e) });
-      }
-      if (pc) {
-        // formcad leaves out `unchanged` for a body no changed param reaches (the outline, per
-        // body), and reports a relation only where a coordinate stayed put
-        for (const v of pc.variants) {
-          checks.push({
-            name: `param check ${v.name}: no issues`,
-            pass: v.issues.length === 0,
-            detail: v.issues.length
-              ? v.issues.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ")
-              : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
-          });
-        }
-      }
-    }
-    // Breadth
-    checks.push({ name: `at least ${INVENT_MIN.steps} steps (components included)`, pass: p.steps >= INVENT_MIN.steps, detail: `${p.steps}` });
-    checks.push({ name: `at least ${INVENT_MIN.ops} distinct ops`, pass: p.ops >= INVENT_MIN.ops, detail: `${p.ops}: ${p.opList.join(", ")}` });
-    checks.push({ name: `at least ${INVENT_MIN.families} op families`, pass: p.families.length >= INVENT_MIN.families, detail: `${p.families.length}: ${p.families.join(", ")}` });
-    checks.push({
-      name: `at least ${INVENT_MIN.structure} of components, attach, group, when, repeat`,
-      pass: p.structure.length >= INVENT_MIN.structure,
-      detail: p.structure.join(", ") || "none",
-    });
-    return checks;
-  },
+  grade: (recipe) => gradeOpen(recipe, INVENT_MIN),
   profile: inventProfile,
 };
 
@@ -1045,7 +1048,68 @@ const gearbox: EvalTask = {
   },
 };
 
-export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent, engine, gearbox];
+// ---------------------------------------------------------------------------------------------
+
+const MACHINE_MIN = { parts: 8, expects: 3, checks: 3, ranged: 5, steps: 30, ops: 12, families: 6, structure: 2 };
+const MOTION_SAMPLES = 9;
+
+/** `motion` runs the mechanism: across its range every build holds, nothing overlaps, parts move. */
+export function motionChecks(recipe: CadRecipe, checks: Check[]) {
+  const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
+  const m = meta.motion;
+  const ok = typeof recipe.params?.motion === "number" && typeof m?.min === "number" && typeof m?.max === "number" && m.max > m.min;
+  checks.push({ name: "a param `motion` with a range", pass: ok, detail: ok ? `${m.min} to ${m.max}` : JSON.stringify({ value: recipe.params?.motion, meta: m }) });
+  if (!ok) return;
+  const lo = m.min as number;
+  const hi = m.max as number;
+  let first: { name: string; at: number[] }[] | undefined;
+  const moved = new Set<number>();
+  for (let i = 0; i < MOTION_SAMPLES; i++) {
+    const value = lo + ((hi - lo) * i) / (MOTION_SAMPLES - 1);
+    const label = `motion ${fmtNum(value)}`;
+    const outs = build(recipe, label, { motion: value }, checks);
+    if (!outs) continue;
+    const at = outs.map((s) => {
+      const mm = s.measure();
+      return { name: s.name, at: [...mm.centroid, ...mm.bounds.min, ...mm.bounds.max] };
+    });
+    if (!first) first = at;
+    else if (at.length !== first.length) checks.push({ name: `${label}: as many parts as at the start`, pass: false, detail: `${at.length} instead of ${first.length}` });
+    else at.forEach((a, k) => a.at.some((v, j) => Math.abs(v - (first as typeof at)[k].at[j]) > 0.2) && moved.add(k));
+    allApart(checks, label, outs.map((s, k) => [`${s.name || "part"}#${k}`, s]));
+  }
+  if (!first) return;
+  const names = [...moved].map((k) => first?.[k]?.name || `#${k}`);
+  checks.push({ name: "at least three parts move with `motion`", pass: moved.size >= 3, detail: `${moved.size}: ${names.join(", ")}` });
+  checks.push({ name: "and something stays put (a frame)", pass: moved.size < first.length, detail: `${first.length - moved.size} of ${first.length}` });
+}
+
+const machine: EvalTask = {
+  id: "machine",
+  title: "A machine of the agent's own choosing: eight parts or more, a mechanism moved by one param",
+  limits: { maxToolCalls: 120, timeoutS: 2700 },
+  prompt: [
+    "Design a machine of your own choosing with formcad: an assembly with a mechanism that really moves. Push it: pick something you are not sure formcad can do, not the safest thing.",
+    "",
+    "- At least eight parts in their assembled position: a frame or housing and moving parts that turn, slide or swing, linked to each other (a crank drive, a gear train, a cam and follower, a linkage, ...), with real clearances where something moves.",
+    "- A param `motion` with a range in `paramMeta` runs the mechanism through its whole travel (a crank angle from 0 to 360, a slide's stroke, ...). At every value in that range each moving part is where the mechanism really puts it, and no two parts overlap.",
+    "- Parametric: the main sizes are params, and those a user would change (at least four besides `motion`) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.",
+    "- Use the formcad features that fit the design, as many kinds as make sense.",
+    "- Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.",
+    "",
+    "When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.",
+    "",
+    "The last successful build is the result.",
+  ].join("\n"),
+  grade(recipe) {
+    const checks = gradeOpen(recipe, MACHINE_MIN);
+    motionChecks(recipe, checks);
+    return checks;
+  },
+  profile: inventProfile,
+};
+
+export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent, engine, gearbox, machine];
 
 /**
  * The first message of a task for a server that holds no start model (RepoDeck's runner starts

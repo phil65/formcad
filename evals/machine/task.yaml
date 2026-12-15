@@ -1,0 +1,25 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+task_id: machine
+description: "A machine of the agent's own choosing: eight parts or more, a mechanism moved by one param"
+tags: [open, mechanism]
+initial_prompt: |
+  Design a machine of your own choosing with formcad: an assembly with a mechanism that really moves. Push it: pick something you are not sure formcad can do, not the safest thing.
+
+  - At least eight parts in their assembled position: a frame or housing and moving parts that turn, slide or swing, linked to each other (a crank drive, a gear train, a cam and follower, a linkage, ...), with real clearances where something moves.
+  - A param `motion` with a range in `paramMeta` runs the mechanism through its whole travel (a crank angle from 0 to 360, a slide's stroke, ...). At every value in that range each moving part is where the mechanism really puts it, and no two parts overlap.
+  - Parametric: the main sizes are params, and those a user would change (at least four besides `motion`) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.
+  - Use the formcad features that fit the design, as many kinds as make sense.
+  - Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.
+
+  When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.
+
+  The last successful build is the result.
+run_limits:
+  turn_timeout: 2700
+  max_tool_calls: 120
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    timeout: 1200
+    description: the grader of eval/tasks.ts, on the model of the last successful build

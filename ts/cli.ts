@@ -20,6 +20,7 @@ Usage:
       -o .png .apng                  render_preview_png (--view, --layout, --label-faces; .apng: turntable);
                                      prints per view the part's pixel box, coverage, mm/px, cropping, holes shown
       --reference <ref.png>          with -o .png: compare with a reference image (IoU, edge distance px/mm)
+      --opacity <output>=<0..1>      with -o .png .apng: draw that output see-through (repeatable), e.g. frame=0.3
       -o .svg                        render_drawing_svg (four-view sheet, or --view front|top|...)
       --no-trace                     leave out the step trace
       --no-param-check               leave out the param check (default: every range end, no time limit)
@@ -90,13 +91,14 @@ const VALUE_FLAGS = new Set([
   "--file",
   "--example",
   "--reference",
+  "--opacity",
 ]);
 /** The long spelling of a short flag. */
 const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o", "--cnc": "--machinability" };
 
 /** Each command's flags (`--thickness` takes an optional point). */
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json", "--reference"],
+  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json", "--reference", "--opacity"],
   inspect: [
     "-p",
     "--strict",
@@ -410,6 +412,7 @@ async function build(p: Parsed): Promise<void> {
         ...viewArgs(p),
         ...(has(p, "--label-faces") ? { labelFaces: true } : {}),
         ...(one(p, "--reference") ? { reference: one(p, "--reference") } : {}),
+        ...(has(p, "--opacity") ? { opacity: params(p, "--opacity") } : {}),
         outputPath: out,
       });
     } else if (ext === ".svg") {

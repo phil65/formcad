@@ -4,6 +4,7 @@
  *
  * @module formcad/render
  */
+import { type OutputNode, treeBodies } from "./assembly.js";
 import { defaultBodyColor } from "./exporters.js";
 import {
   DIFF_ADDED_COLOR,
@@ -19,6 +20,7 @@ import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import { type CapturedBody, decodePng, type PanelCapture, type PreviewViewMetrics, viewMetrics } from "./preview-metrics.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
 import type { Solid } from "./solid.js";
+import { didYouMean } from "./suggest.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
 /** A named camera for the software renderer: isometric views and the six orthographic ones. */
@@ -93,11 +95,22 @@ export interface RenderPreviewOptions {
    * series stays in place instead of being refitted in every image.
    */
   fitBounds?: { min: Vec3; max: Vec3 };
+  /**
+   * See-through bodies: opacity in `(0, 1]` per body, e.g. `{ "frame": 0.3 }`; bodies not named
+   * stay opaque. A body below 1 is drawn as a ghost over the opaque ones, so what is inside or
+   * behind it shows (a mechanism in its housing). Keys are body names (a recipe's outputs are
+   * named after their step unless named on purpose); with `tree` also a group's id, name or tree
+   * path (all its bodies) and a body's step id or path. A body that a group key and its own key
+   * both name takes its own. An unknown name or a value outside `(0, 1]` is an error.
+   */
+  opacity?: Readonly<Record<string, number>>;
+  /** The recipe's output tree (`RecipeResult.tree`), so `opacity` can name groups and tree paths. */
+  tree?: readonly OutputNode[];
 }
 
 /** Options for `renderDiffPng` and `renderSolidDiffPng`. */
 export interface RenderDiffOptions
-  extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces" | "explode"> {
+  extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces" | "explode" | "opacity" | "tree"> {
   /** Opacity of the ghosted unchanged geometry in `(0, 1]` (default `0.28`). */
   ghostOpacity?: number;
   /** Draw a color-coded legend & volume summary bar along the bottom edge (default `true`). */
@@ -124,6 +137,10 @@ export interface TurntableApngOptions {
   maxOverhangDeg?: number;
   sectionPlane?: SectionPlaneSpec;
   chordTolerance?: number;
+  /** See-through bodies, as `RenderPreviewOptions.opacity`. */
+  opacity?: Readonly<Record<string, number>>;
+  /** The output tree for `opacity`, as `RenderPreviewOptions.tree`. */
+  tree?: readonly OutputNode[];
 }
 
 // -----------------------------------------------------------------------------
@@ -800,8 +817,14 @@ function rasterizePanel(
     const ghostZ = new Float32Array(panelW * panelH);
     const ghostRgb = new Uint8Array(panelW * panelH * 3);
     const edgeBias = depthRange * 0.004;
+    // For the preview numbers: the nearest ghost surface per pixel, so the part's silhouette
+    // includes its see-through bodies
+    const fillZ = faceAt ? new Float32Array(panelW * panelH).fill(-Infinity) : undefined;
+    const fillFace = faceAt ? new Int32Array(panelW * panelH) : undefined;
+    const fillBody = faceAt ? new Int16Array(panelW * panelH) : undefined;
 
     for (const body of ghostBodies) {
+      const bodyIndex = bodies.indexOf(body);
       ghostZ.fill(-Infinity);
       const pos = body.mesh.positions;
       const nrm = body.mesh.normals;
@@ -857,6 +880,11 @@ function rasterizePanel(
             const zIdx = py * panelW + px;
             if (depth <= ghostZ[zIdx]) continue;
             ghostZ[zIdx] = depth;
+            if (fillZ && fillFace && fillBody && depth > fillZ[zIdx]) {
+              fillZ[zIdx] = depth;
+              fillFace[zIdx] = body.mesh.faceIds[t];
+              fillBody[zIdx] = bodyIndex;
+            }
 
             let nx = w0 * nx0 + w1 * nx1 + w2 * nx2;
             let ny = w0 * ny0 + w1 * ny1 + w2 * ny2;
@@ -934,6 +962,14 @@ function rasterizePanel(
         }
       }
     }
+    if (fillZ && fillFace && fillBody && faceAt && bodyAt) {
+      for (let i = 0; i < fillZ.length; i++) {
+        if (zBuf[i] !== -Infinity || fillZ[i] === -Infinity) continue;
+        zBuf[i] = fillZ[i];
+        faceAt[i] = fillFace[i];
+        bodyAt[i] = fillBody[i];
+      }
+    }
   }
 
   // Optional B-Rep face ID pills (F0, F1, ...) on visible faces for agent visual selection
@@ -988,11 +1024,72 @@ function rasterizePanel(
   drawRect(buf, fbW, fbH, px0 + panelW - 1, py0, 1, panelH, borderCol);
 }
 
+/**
+ * `opacity` per body of `solids` (`undefined` = opaque), from the option's keys: body names, and
+ * with `tree` group ids, names and paths and body step ids and paths. Throws on an unknown key or
+ * a value outside `(0, 1]`.
+ */
+function resolveOpacity(
+  solids: readonly Solid[],
+  opacity: Readonly<Record<string, number>> | undefined,
+  tree: readonly OutputNode[] | undefined,
+): (number | undefined)[] | undefined {
+  if (!opacity) return undefined;
+  const entries = Object.entries(opacity);
+  if (entries.length === 0) return undefined;
+  // Who each key names: groups (all their bodies) and bodies
+  const groups = new Map<string, number[]>();
+  const bodies = new Map<string, number[]>();
+  const add = (map: Map<string, number[]>, key: string, indices: readonly number[]) => {
+    if (!key) return;
+    const list = map.get(key) ?? [];
+    for (const i of indices) if (i >= 0 && i < solids.length && !list.includes(i)) list.push(i);
+    map.set(key, list);
+  };
+  solids.forEach((s, i) => add(bodies, s.name, [i]));
+  const walk = (nodes: readonly OutputNode[]) => {
+    for (const n of nodes) {
+      if (n.kind === "body") {
+        for (const key of [n.id, n.path, n.name]) add(bodies, key, [n.index]);
+      } else {
+        const members = treeBodies(n.children).map((b) => b.index);
+        for (const key of [n.id, n.name, n.path]) add(groups, key, members);
+        walk(n.children);
+      }
+    }
+  };
+  if (tree) walk(tree);
+  const out: (number | undefined)[] = new Array(solids.length).fill(undefined);
+  // For the error: the top-level outputs first, then the body names, then the rest
+  const top = (tree ?? []).flatMap((n) => [n.id, n.name]);
+  const known = [...new Set([...top, ...solids.map((s) => s.name), ...groups.keys(), ...bodies.keys()])].filter(Boolean);
+  for (const [key, value] of entries) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1) {
+      throw new ValidationError(
+        `opacity "${key}": ${JSON.stringify(value)} is not in (0, 1]: give 1 for opaque, 0.3 for a faint see-through body.`,
+        { op: "render" },
+      );
+    }
+    if (!groups.has(key) && !bodies.has(key)) {
+      throw new ValidationError(
+        `opacity: unknown body "${key}"${didYouMean(key, known)}: name an output (${known.slice(0, 12).map((k) => `"${k}"`).join(", ")}${known.length > 12 ? ", ..." : ""}).`,
+        { op: "render" },
+      );
+    }
+  }
+  // Groups first, so a body's own key wins over its group's
+  for (const map of [groups, bodies]) {
+    for (const [key, value] of entries) for (const i of map.get(key) ?? []) out[i] = value;
+  }
+  return out;
+}
+
 function prepareSolids(
   solids: readonly Solid[],
   sectionPlane: SectionPlaneSpec | undefined,
   chordTolerance: number | undefined,
   needFaces: boolean,
+  opacity?: readonly (number | undefined)[],
 ): { bodies: PreparedBody[]; disposeTemp: () => void } {
   const tempSolids: Solid[] = [];
   const bodies: PreparedBody[] = [];
@@ -1022,12 +1119,14 @@ function prepareSolids(
         }
       }
       const m = target.measure();
+      const alpha = opacity?.[i];
       bodies.push({
         name: target.name || `Body${i + 1}`,
         color: target.color ?? defaultBodyColor(i),
         mesh: target.tessellate(chordTolerance),
         faces: needFaces ? target.topology().faces : [],
         zMin: m.bounds.min[2],
+        ...(alpha !== undefined && alpha < 1 ? { opacity: alpha } : {}),
       });
     }
   } catch (err) {
@@ -1099,9 +1198,10 @@ function renderPreviewWithMetrics(
   capture: boolean,
 ): { png: Uint8Array; rgb: Uint8Array; panels: PanelCapture[]; bodies: CapturedBody[]; width: number; height: number } {
   const given = Array.isArray(solids) ? solids : [solids];
+  const opacity = resolveOpacity(given, options.opacity, options.tree);
   const moved = options.explode ? explodedCopies(given, options.explode) : [];
   try {
-    return renderPreview(moved.length > 0 ? moved : given, options, capture);
+    return renderPreview(moved.length > 0 ? moved : given, options, capture, opacity);
   } finally {
     for (const s of moved) s.dispose();
   }
@@ -1131,6 +1231,7 @@ function renderPreview(
   list: readonly Solid[],
   options: RenderPreviewOptions,
   capture = false,
+  opacity?: readonly (number | undefined)[],
 ): { png: Uint8Array; rgb: Uint8Array; panels: PanelCapture[]; bodies: CapturedBody[]; width: number; height: number } {
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
@@ -1147,6 +1248,7 @@ function renderPreview(
     options.sectionPlane,
     options.chordTolerance,
     labelFaces || capture,
+    opacity,
   );
   try {
     const buf = new Uint8Array(width * height * 3);
@@ -1237,6 +1339,86 @@ function renderPreview(
   }
 }
 
+/** @internal What `occlusionByUnit` measures for one unit. */
+export interface UnitOcclusion {
+  /** Pixels where the unit is the front-most surface (all units drawn). */
+  pixels: number;
+  /** Pixels the other units cover when drawn without this one. */
+  others: number;
+  /** Of those, the pixels this unit covers in front of them. */
+  hidden: number;
+}
+
+/**
+ * @internal For `evals/animate.ts`: how much of the rest each unit of bodies hides in one view,
+ * by pixels. `unitOf[i]` is the unit of `solids[i]` (an output body or group); the result has
+ * one entry per unit number `0..max`. Every render uses one camera, fitted to all the bodies
+ * (and `fitBounds`), so the counts compare. Opaque, no section plane.
+ */
+export function occlusionByUnit(
+  solids: readonly Solid[],
+  unitOf: readonly number[],
+  options: Pick<RenderPreviewOptions, "view" | "width" | "height" | "fitBounds" | "chordTolerance"> = {},
+): UnitOcclusion[] {
+  const width = options.width ?? 640;
+  const height = options.height ?? 480;
+  const view = options.view ?? "iso";
+  const cam = cameraFromSpec(view);
+  const label = typeof view === "string" ? view.toUpperCase() : "CUSTOM";
+  const min: [number, number, number] = options.fitBounds ? [...options.fitBounds.min] : [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = options.fitBounds ? [...options.fitBounds.max] : [-Infinity, -Infinity, -Infinity];
+  for (const s of solids) {
+    const b = s.measure().bounds;
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], b.min[k]);
+      max[k] = Math.max(max[k], b.max[k]);
+    }
+  }
+  const { bodies, disposeTemp } = prepareSolids(solids, undefined, options.chordTolerance, false);
+  try {
+    /** The front-most body (index into `solids`) per pixel, -1 for none. */
+    const front = (indices: readonly number[]): Int16Array => {
+      const panels: PanelCapture[] = [];
+      const buf = new Uint8Array(width * height * 3);
+      const subset = indices.map((i) => bodies[i]);
+      rasterizePanel(buf, width, height, 0, 0, width, height, subset, cam, {
+        label,
+        background: [255, 255, 255],
+        showEdges: false,
+        highlightOverhangs: false,
+        maxOverhangDeg: 45,
+        labelFaces: false,
+        fitBounds: { min, max },
+        capture: panels,
+      });
+      const at = panels[0]?.body ?? new Int16Array(width * height).fill(-1);
+      return at.map((k) => (k < 0 ? -1 : indices[k]));
+    };
+    const all = solids.map((_, i) => i);
+    const units = Math.max(-1, ...unitOf) + 1;
+    const frontAll = front(all);
+    const out: UnitOcclusion[] = [];
+    for (let u = 0; u < units; u++) {
+      const rest = all.filter((i) => unitOf[i] !== u);
+      const alone = rest.length > 0 ? front(rest) : new Int16Array(width * height).fill(-1);
+      let pixels = 0;
+      let others = 0;
+      let hidden = 0;
+      for (let p = 0; p < frontAll.length; p++) {
+        const mine = frontAll[p] >= 0 && unitOf[frontAll[p]] === u;
+        if (mine) pixels++;
+        if (alone[p] < 0) continue;
+        others++;
+        if (mine) hidden++;
+      }
+      out.push({ pixels, others, hidden });
+    }
+    return out;
+  } finally {
+    disposeTemp();
+  }
+}
+
 /**
  * Renders a 360° orbital turntable animation as a looping 24-bit APNG
  * completely in-process with zero external dependencies.
@@ -1260,6 +1442,7 @@ export function renderTurntableApng(
     options.sectionPlane,
     options.chordTolerance,
     false,
+    resolveOpacity(list, options.opacity, options.tree),
   );
   try {
     const frames: Uint8Array[] = [];

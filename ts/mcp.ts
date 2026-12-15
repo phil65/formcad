@@ -131,6 +131,13 @@ const MCP_META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 /** MCP error code for a request naming a protocol version this server does not speak. */
 const MCP_UNSUPPORTED_PROTOCOL_VERSION = -32022;
 
+const OPACITY_SCHEMA = {
+  type: "object",
+  additionalProperties: { type: "number", exclusiveMinimum: 0, maximum: 1 },
+  description:
+    "See-through bodies: opacity in (0, 1] per output, e.g. `{ \"frame\": 0.3 }`, so what is inside or behind shows (a mechanism in its housing); bodies not named stay opaque. Keys: an output's name or step id, a group's id or name (all its bodies), or a tree path.",
+};
+
 const PREVIEW_OPTIONS_SCHEMA = {
   oneOf: [
     { type: "boolean" },
@@ -176,6 +183,7 @@ const PREVIEW_OPTIONS_SCHEMA = {
             keep: { type: "string", enum: ["negative", "positive"] },
           },
         },
+        opacity: OPACITY_SCHEMA,
       },
     },
   ],
@@ -647,7 +655,7 @@ const MCP_TOOLS = [
   {
     name: "render_preview_png",
     description:
-      "Renders a crisp, shaded 3D PNG preview (single view, 4-view, or 6-view contact sheet) with optional B-Rep face labels (F0/F1…), overhang heatmap, cutaway sectionPlane, or 360° turntable APNG — returned inline as an image and/or saved to disk. Next to the image, numbers per view to check first: the part's pixel box, coverage, mm per pixel, cropping, which holes the view shows; with `reference`, the silhouette IoU, edge distance (px, mm) and centre offset against that image.",
+      "Renders a crisp, shaded 3D PNG preview (single view, 4-view, or 6-view contact sheet) with optional B-Rep face labels (F0/F1…), overhang heatmap, cutaway sectionPlane, see-through bodies (`opacity`), or 360° turntable APNG — returned inline as an image and/or saved to disk. Next to the image, numbers per view to check first: the part's pixel box, coverage, mm per pixel, cropping, which holes the view shows; with `reference`, the silhouette IoU, edge distance (px, mm) and centre offset against that image.",
     inputSchema: {
       type: "object",
       properties: {
@@ -704,6 +712,7 @@ const MCP_TOOLS = [
           description:
             "Exploded view: pulls the parts apart, groups as one unit (0 = as built, 1 = fully apart). PNG only.",
         },
+        opacity: OPACITY_SCHEMA,
         turntable: {
           type: "boolean",
           description: "When true (with outputPath ending in .apng), writes a 360° animated turntable APNG.",
@@ -1084,6 +1093,26 @@ async function readDiskText(filePath: string, browserMode: boolean | undefined):
     readFile(p: string, enc: string): Promise<string>;
   };
   return fs.readFile(filePath, "utf8");
+}
+
+/** The `opacity` argument: an object of numbers (the renderer checks names and ranges). */
+function opacityArg(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(
+      `\`opacity\` is an object from output to opacity, e.g. { "frame": 0.3 } (got ${JSON.stringify(value)}).`,
+      { op: "render_preview_png" },
+    );
+  }
+  return value as Record<string, number>;
+}
+
+/** A `preview` options object as render options: `opacity` checked, with the output tree for group names. */
+function previewOptionsArg(value: object, tree?: readonly OutputNode[]): RenderPreviewOptions {
+  const opts = { ...(value as RenderPreviewOptions) };
+  if (opts.opacity !== undefined) opts.opacity = opacityArg(opts.opacity);
+  if (tree) opts.tree = tree;
+  else delete opts.tree;
+  return opts;
 }
 
 /**
@@ -1533,7 +1562,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             let previewViews: PreviewViewMetrics[] | undefined;
             if (args.preview) {
               const pOpts: RenderPreviewOptions =
-                typeof args.preview === "object" ? (args.preview as RenderPreviewOptions) : {};
+                typeof args.preview === "object" ? previewOptionsArg(args.preview, res.tree) : {};
               const { png, views } = renderPreviewPngWithMetrics(res.outputs, pOpts);
               previewViews = views;
               blocks.push({ type: "text", text: formatPreviewMetrics(views) });
@@ -1700,6 +1729,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 typeof args.explode === "number" && args.explode > 0
                   ? { factor: args.explode, offsets: explodeOffsets(res.outputs, res.tree) }
                   : undefined,
+              ...(args.opacity !== undefined ? { opacity: opacityArg(args.opacity), tree: res.tree } : {}),
             };
             const notes: string[] = [];
             const referenceArg = typeof args.reference === "string" ? args.reference.trim() : "";
@@ -1728,6 +1758,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                       highlightOverhangs: pOpts.highlightOverhangs,
                       maxOverhangDeg: pOpts.maxOverhangDeg,
                       sectionPlane: pOpts.sectionPlane,
+                      opacity: pOpts.opacity,
+                      tree: pOpts.tree,
                     })
                   : png;
               await fs.writeFile(args.outputPath, bytes);
@@ -2086,7 +2118,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             ];
             if (args.preview) {
               const pOpts: RenderPreviewOptions =
-                typeof args.preview === "object" ? (args.preview as RenderPreviewOptions) : {};
+                typeof args.preview === "object" ? previewOptionsArg(args.preview) : {};
               const png = renderPreviewPng(solids, pOpts);
               blocks.push({ type: "image", data: bytesToBase64(png), mimeType: "image/png" });
             }

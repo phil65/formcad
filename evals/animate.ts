@@ -5,13 +5,16 @@
  * changes in place), and writes `construction.webp` (img2webp, else ffmpeg) and `final.png` into
  * `EVAL_ARTIFACTS`, with `recipe.json`: the model of the last successful build as stored (without
  * that call's `paramOverrides`), what the grader saw; artifacts outlive the run's compaction.
+ * When a part of the final model hides most of the rest (a housing around a mechanism), also
+ * `inside.png`: final.png's view with that part see-through (`opacity`), the rest opaque.
  *   EVAL_RUN=run.json EVAL_ARTIFACTS=out/ bun evals/animate.ts
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { type CadRecipe, decodePng, encodePngRgb, init, RecipeCache, renderPreviewPng, runRecipe } from "../ts/index.js";
-import { drawRect, drawText } from "../ts/render.js";
+import { type OutputNode, treeBodies } from "../ts/assembly.js";
+import { type CadRecipe, decodePng, encodePngRgb, init, RecipeCache, type RecipeResult, renderPreviewPng, runRecipe } from "../ts/index.js";
+import { drawRect, drawText, occlusionByUnit } from "../ts/render.js";
 import type { Rgb, Vec3 } from "../ts/types.js";
 import { replayBuilds, type ToolCall } from "./replay.js";
 
@@ -23,6 +26,16 @@ const LAST_FRAME_MS = 3000;
 const BACKGROUND: Rgb = [248, 250, 252];
 const INK: Rgb = [30, 41, 59];
 const RED: Rgb = [220, 38, 38];
+/**
+ * A part is a housing when, in final.png's view, it covers at least this share of the pixels the
+ * other parts cover without it. Measured on the 0.34.1 freestyle runs: housings around a
+ * mechanism 72-97 % (Geneva drive between two plates 74 %, engine block 72 %, closed engine box
+ * 95 %, rotary lock 97 %); a lid on a box 38-59 % (it shows the box, not a mechanism); parts of
+ * open models 28 % at most.
+ */
+const HOUSING_SHARE = 0.65;
+/** How see-through a housing is drawn in inside.png. */
+const HOUSING_OPACITY = 0.25;
 
 interface Frame {
   recipe: CadRecipe;
@@ -104,11 +117,12 @@ function renderFrame(
   fitBounds: { min: Vec3; max: Vec3 },
   caption: { title: string; note?: string; change: string },
   scale: number,
+  see?: { opacity: Record<string, number>; tree: readonly OutputNode[] },
 ): Uint8Array {
   const width = WIDTH * scale;
   const height = HEIGHT * scale;
   const top = CAPTION_EXTRA * scale;
-  const png = renderPreviewPng(outputs, { layout: "single", view: "iso", width, height: height - top, background: BACKGROUND, fitBounds });
+  const png = renderPreviewPng(outputs, { layout: "single", view: "iso", width, height: height - top, background: BACKGROUND, fitBounds, ...see });
   const { data } = decodePng(png);
   const rgb = new Uint8Array(width * height * 3);
   rgb.fill(BACKGROUND[0]);
@@ -159,6 +173,43 @@ function encodeWebp(files: readonly string[], durations: readonly number[], out:
   }
   return "neither img2webp (libwebp) nor ffmpeg is installed: install one of them for the animation";
 }
+
+/** The parts a housing is looked for among: the top-level outputs (inside a single top-level group, its members). */
+function parts(tree: readonly OutputNode[]): readonly OutputNode[] {
+  let level = tree;
+  while (level.length === 1 && level[0].kind === "group") level = level[0].children;
+  return level;
+}
+
+interface Housings {
+  /** The see-through parts with the share of the rest each hides (0..1). */
+  ghosts: { part: OutputNode; share: number }[];
+  /** The part hiding the most when none reaches the threshold, for the log. */
+  most?: { part: OutputNode; share: number };
+}
+
+/**
+ * The parts of `res` that hide most of the rest in final.png's view (`HOUSING_SHARE`). At least
+ * one part stays opaque: when every part would count, only the one hiding the most does.
+ */
+function findHousings(res: RecipeResult, fitBounds: { min: Vec3; max: Vec3 }): Housings {
+  const level = parts(res.tree);
+  if (level.length < 2) return { ghosts: [] };
+  const unitOf: number[] = new Array(res.outputs.length).fill(-1);
+  level.forEach((node, u) => {
+    for (const b of node.kind === "body" ? [node] : treeBodies(node.children)) unitOf[b.index] = u;
+  });
+  // final.png's camera at scale 1 (the shares don't depend on the scale)
+  const occ = occlusionByUnit(res.outputs, unitOf, { view: "iso", width: WIDTH, height: HEIGHT - CAPTION_EXTRA, fitBounds });
+  const shares = level.map((part, u) => ({ part, share: occ[u].others > 0 ? occ[u].hidden / occ[u].others : 0 }));
+  const sorted = [...shares].sort((a, b) => b.share - a.share);
+  let ghosts = sorted.filter((s) => s.share >= HOUSING_SHARE);
+  if (ghosts.length === level.length) ghosts = ghosts.slice(0, 1);
+  return { ghosts, most: sorted[0] };
+}
+
+const partName = (n: OutputNode) => (n.name && n.name !== n.path ? `${n.path} (${n.name})` : n.path);
+const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 const kb = (file: string) => `${(fs.statSync(file).size / 1024).toFixed(0)} KB`;
 
@@ -233,7 +284,26 @@ async function main(): Promise<number> {
       files.push(file);
     }
     const finalPng = path.join(outDir, "final.png");
-    fs.writeFileSync(finalPng, renderFrame(results[n - 1].outputs, fitBounds, caption(n - 1), FINAL_SCALE));
+    const last = results[n - 1];
+    fs.writeFileSync(finalPng, renderFrame(last.outputs, fitBounds, caption(n - 1), FINAL_SCALE));
+
+    // inside.png: the housing(s) see-through, so the mechanism they hide shows
+    const { ghosts, most } = findHousings(last, fitBounds);
+    let insideNote: string;
+    if (ghosts.length > 0) {
+      const opacity = Object.fromEntries(ghosts.map((g) => [g.part.path, HOUSING_OPACITY]));
+      const what = ghosts.map((g) => `${partName(g.part)} hides ${pct(g.share)}`).join(", ");
+      const insideCaption = {
+        title: `inside: ${names(ghosts.map((g) => g.part.name || g.part.path))} see-through`,
+        change: `${what} of the rest`,
+      };
+      fs.writeFileSync(path.join(outDir, "inside.png"), renderFrame(last.outputs, fitBounds, insideCaption, FINAL_SCALE, { opacity, tree: last.tree }));
+      insideNote = `inside.png (see-through: ${what} of the rest)`;
+    } else {
+      insideNote = most
+        ? `no inside.png (no part hides ${pct(HOUSING_SHARE)} of the rest; most: ${partName(most.part)} ${pct(most.share)})`
+        : "no inside.png (one part)";
+    }
 
     // About 15 s for the whole build-up, each frame between 0.35 and 0.9 s, the last one held
     const step = Math.max(350, Math.min(900, Math.round(15000 / n)));
@@ -245,7 +315,7 @@ async function main(): Promise<number> {
       return 1;
     }
     fs.rmSync(framesDir, { recursive: true, force: true });
-    console.log(`${plural(n, "frame")}: construction.webp ${kb(webp)}, final.png ${kb(finalPng)}, recipe.json`);
+    console.log(`${plural(n, "frame")}: construction.webp ${kb(webp)}, final.png ${kb(finalPng)}, recipe.json; ${insideNote}`);
     return 0;
   } finally {
     for (const res of results) res.dispose();

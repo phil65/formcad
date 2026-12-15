@@ -4,6 +4,11 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- See-through parts in previews: `opacity`, a map from output to opacity in (0, 1] (`{ "frame": 0.3 }`), draws those outputs as ghosts and the rest opaque, so a mechanism inside its housing shows. In `render_preview_png` (also its turntable), `build_recipe`'s and `inspect_step`'s `preview`, the CLI (`formcad build ... -o x.png --opacity frame=0.3`, repeatable), `renderPreviewPng` and `renderTurntableApng` (with `tree` for group names). An unknown name or a value outside (0, 1] is an error that lists the outputs.
+- Eval `post_run` (`evals/animate.ts`): when one part hides most of the rest (a housing around a mechanism), also `inside.png`: the same view with that part see-through.
+
 ## [0.34.2] - 2026-12-15
 
 ### Added

@@ -208,6 +208,10 @@ How the parts move, at each level of the output tree (a group moves as one part,
 
 Grouping the parts that belong together (the lid with its pins) gives the clearest exploded view: the lid assembly comes off the base as one, and the pins come out of the lid.
 
+### See-through parts
+
+A housing hides what it holds: a mechanism between two plates renders as a closed box. `opacity` draws named outputs see-through and leaves the rest opaque, so the parts inside show in place: `render_preview_png` with `"opacity": { "Frame": 0.3 }` (CLI: `formcad build gear.json -o inside.png --opacity Frame=0.3`, repeatable). A key is an output's name or step id, a group's id or name (all its bodies) or a tree path; a body named by its own key and by its group's takes its own. Values are in (0, 1]: 0.2 to 0.35 keeps the housing's outline readable. Make only the housing see-through, not everything: with every part faint nothing reads. `build_recipe`'s `preview` takes `opacity` too, and `renderPreviewPng` takes `opacity` with `tree` (the result's `tree`, for group names and paths).
+
 ## Components: one part, used several times
 
 A part that appears several times (a wheel, a vent slot, a bracket on each corner) is defined once in `components` and built with `use`. A component is a recipe of its own: `params` (its defaults), optional `paramMeta`, `steps` and `outputs`. A `use` step names it and sets its params, by number or by expressions over the recipe's params: `{ "op": "use", "id": "wheelFL", "component": "wheel", "params": { "d": "wheelD" } }`.

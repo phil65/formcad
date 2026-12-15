@@ -99,9 +99,12 @@ export interface RenderPreviewOptions {
    * See-through bodies: opacity in `(0, 1]` per body, e.g. `{ "frame": 0.3 }`; bodies not named
    * stay opaque. A body below 1 is drawn as a ghost over the opaque ones, so what is inside or
    * behind it shows (a mechanism in its housing). Keys are body names (a recipe's outputs are
-   * named after their step unless named on purpose); with `tree` also a group's id, name or tree
-   * path (all its bodies) and a body's step id or path. A body that a group key and its own key
-   * both name takes its own. An unknown name or a value outside `(0, 1]` is an error.
+   * named after their step unless named on purpose; a body without a name is `Body<n>`, 1-based);
+   * with `tree` also step ids and tree paths, of bodies and of groups (all their bodies). A key
+   * that is a tree path names the nodes with that path; any other key the outermost nodes with
+   * that id or name. The most specific key wins, whatever the order: a body's own key over its
+   * group's, an inner group's over an outer one's, a path over an id or name. An unknown name or
+   * a value outside `(0, 1]` is an error.
    */
   opacity?: Readonly<Record<string, number>>;
   /** The recipe's output tree (`RecipeResult.tree`), so `opacity` can name groups and tree paths. */
@@ -1024,12 +1027,26 @@ function rasterizePanel(
   drawRect(buf, fbW, fbH, px0 + panelW - 1, py0, 1, panelH, borderCol);
 }
 
+/** A node `opacity` can name: a body or a group of the output tree (without a tree, each solid). */
+interface OpacityTarget {
+  id?: string;
+  name: string;
+  path: string;
+  /** 0 at the top of the tree. */
+  depth: number;
+  /** The bodies it covers (indices into the solids). */
+  indices: number[];
+}
+
 /**
- * `opacity` per body of `solids` (`undefined` = opaque), from the option's keys: body names, and
- * with `tree` group ids, names and paths and body step ids and paths. Throws on an unknown key or
- * a value outside `(0, 1]`.
+ * @internal `opacity` per body of `solids` (`undefined` = opaque). A key names, in this order:
+ * the nodes whose tree path it is; else the outermost nodes with that step id or name (a body
+ * without a name is `Body<n>`, as the render labels it). A body takes the value of the most
+ * specific key that reaches it: the key naming the deepest node (a body over its group, an inner
+ * group over an outer one), then a path over an id or name; between two keys naming the same
+ * node alike, the last. Throws on an unknown key or a value outside `(0, 1]`.
  */
-function resolveOpacity(
+export function resolveOpacity(
   solids: readonly Solid[],
   opacity: Readonly<Record<string, number>> | undefined,
   tree: readonly OutputNode[] | undefined,
@@ -1037,32 +1054,28 @@ function resolveOpacity(
   if (!opacity) return undefined;
   const entries = Object.entries(opacity);
   if (entries.length === 0) return undefined;
-  // Who each key names: groups (all their bodies) and bodies
-  const groups = new Map<string, number[]>();
-  const bodies = new Map<string, number[]>();
-  const add = (map: Map<string, number[]>, key: string, indices: readonly number[]) => {
-    if (!key) return;
-    const list = map.get(key) ?? [];
-    for (const i of indices) if (i >= 0 && i < solids.length && !list.includes(i)) list.push(i);
-    map.set(key, list);
-  };
-  solids.forEach((s, i) => add(bodies, s.name, [i]));
-  const walk = (nodes: readonly OutputNode[]) => {
+  const bodyName = (i: number) => solids[i]?.name || `Body${i + 1}`;
+  const targets: OpacityTarget[] = [];
+  const walk = (nodes: readonly OutputNode[], depth: number) => {
     for (const n of nodes) {
       if (n.kind === "body") {
-        for (const key of [n.id, n.path, n.name]) add(bodies, key, [n.index]);
+        if (n.index < 0 || n.index >= solids.length) continue;
+        targets.push({ id: n.id, name: n.name || bodyName(n.index), path: n.path, depth, indices: [n.index] });
       } else {
-        const members = treeBodies(n.children).map((b) => b.index);
-        for (const key of [n.id, n.name, n.path]) add(groups, key, members);
-        walk(n.children);
+        const indices = treeBodies(n.children).map((b) => b.index).filter((i) => i >= 0 && i < solids.length);
+        targets.push({ id: n.id, name: n.name, path: n.path, depth, indices });
+        walk(n.children, depth + 1);
       }
     }
   };
-  if (tree) walk(tree);
+  if (tree && tree.length > 0) walk(tree, 0);
+  else solids.forEach((_, i) => targets.push({ name: bodyName(i), path: bodyName(i), depth: 0, indices: [i] }));
+
+  // For the error: the top-level outputs first, then the others
+  const known = [...new Set([...targets].sort((a, b) => a.depth - b.depth).flatMap((t) => (t.id && t.id !== t.name ? [t.id, t.name] : [t.name])))].filter(Boolean);
   const out: (number | undefined)[] = new Array(solids.length).fill(undefined);
-  // For the error: the top-level outputs first, then the body names, then the rest
-  const top = (tree ?? []).flatMap((n) => [n.id, n.name]);
-  const known = [...new Set([...top, ...solids.map((s) => s.name), ...groups.keys(), ...bodies.keys()])].filter(Boolean);
+  /** Per body: how specific the key is that set it (depth, then 1 for a path). */
+  const rank: number[] = new Array(solids.length).fill(-1);
   for (const [key, value] of entries) {
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1) {
       throw new ValidationError(
@@ -1070,16 +1083,24 @@ function resolveOpacity(
         { op: "render" },
       );
     }
-    if (!groups.has(key) && !bodies.has(key)) {
-      throw new ValidationError(
-        `opacity: unknown body "${key}"${didYouMean(key, known)}: name an output (${known.slice(0, 12).map((k) => `"${k}"`).join(", ")}${known.length > 12 ? ", ..." : ""}).`,
-        { op: "render" },
-      );
+    const byPath = targets.filter((t) => t.path === key);
+    const byName = byPath.length > 0 ? [] : targets.filter((t) => t.id === key || t.name === key);
+    const outermost = Math.min(...byName.map((t) => t.depth));
+    const named = byPath.length > 0 ? byPath : byName.filter((t) => t.depth === outermost);
+    if (named.length === 0) {
+      const list = known.length > 0
+        ? `name an output (${known.slice(0, 12).map((k) => `"${k}"`).join(", ")}${known.length > 12 ? ", ..." : ""}) or a tree path`
+        : "there are no bodies to name";
+      throw new ValidationError(`opacity: unknown body "${key}"${didYouMean(key, known)}: ${list}.`, { op: "render" });
     }
-  }
-  // Groups first, so a body's own key wins over its group's
-  for (const map of [groups, bodies]) {
-    for (const [key, value] of entries) for (const i of map.get(key) ?? []) out[i] = value;
+    for (const t of named) {
+      const r = t.depth * 2 + (byPath.length > 0 ? 1 : 0);
+      for (const i of t.indices) {
+        if (r < rank[i]) continue;
+        rank[i] = r;
+        out[i] = value;
+      }
+    }
   }
   return out;
 }

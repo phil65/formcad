@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { type CadRecipe, decodePng, init, renderPreviewPng, runRecipe } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
-import { occlusionByUnit } from "../ts/render.js";
+import type { OutputNode } from "../ts/assembly.js";
+import { occlusionByUnit, resolveOpacity } from "../ts/render.js";
+import type { Solid } from "../ts/solid.js";
 
 beforeAll(async () => {
   await init();
@@ -77,13 +79,50 @@ describe("opacity: see-through bodies", () => {
     const res = runRecipe(BOXED);
     try {
       const render = (opacity: Record<string, number>) => () => renderPreviewPng(res.outputs, { opacity, tree: res.tree });
-      expect(render({ fram: 0.3 })).toThrow(/unknown body "fram": name an output \("frame", "Frame", "core", "Lower"/);
+      expect(render({ fram: 0.3 })).toThrow(/unknown body "fram": name an output \("frame", "Frame", "core", "lower", "Lower"/);
       expect(render({ cores: 0.3 })).toThrow(/unknown body "cores" \(did you mean "core"\?\)/);
       expect(render({ frame: 0 })).toThrow(/not in \(0, 1\]/);
       expect(render({ frame: 1.5 })).toThrow(/not in \(0, 1\]/);
     } finally {
       res.dispose();
     }
+  });
+
+  describe("which key wins", () => {
+    const solids = (...names: string[]) => names.map((name) => ({ name }) as Solid);
+    const body = (id: string, name: string, path: string, index: number) =>
+      ({ kind: "body", id, name, path, index, definition: id, placement: [] }) as OutputNode;
+    const group = (id: string, name: string, path: string, children: OutputNode[]) =>
+      ({ kind: "group", id, name, path, definition: id, placement: [], children }) as OutputNode;
+
+    test("a tree path names that node only, not a nested node with the same id", () => {
+      // A top-level "body" next to a component whose own step is also called "body"
+      const tree = [body("body", "body", "body", 0), group("gear", "gear", "gear", [body("body", "body", "gear/body", 1)])];
+      expect(resolveOpacity(solids("body", "body"), { body: 0.3 }, tree)).toEqual([0.3, undefined]);
+      expect(resolveOpacity(solids("body", "body"), { "gear/body": 0.3 }, tree)).toEqual([undefined, 0.3]);
+    });
+
+    test("an id or name names the outermost nodes that have it", () => {
+      const tree = [group("frame", "Frame", "Frame", [body("plate", "Plate", "Frame/Plate", 0)]), group("drive", "Drive", "Drive", [group("frame", "Sub", "Drive/Sub", [body("arm", "Arm", "Drive/Sub/Arm", 1)])])];
+      expect(resolveOpacity(solids("Plate", "Arm"), { frame: 0.3 }, tree)).toEqual([0.3, undefined]);
+    });
+
+    test("the most specific key wins whatever the order", () => {
+      const housing = [group("housing", "Housing", "Housing", [group("motor", "Motor", "Housing/Motor", [body("m", "M", "Housing/Motor/M", 0)]), body("shell", "Shell", "Housing/Shell", 1)])];
+      for (const opacity of [{ motor: 1, housing: 0.3 }, { housing: 0.3, motor: 1 }]) {
+        expect(resolveOpacity(solids("M", "Shell"), opacity, housing)).toEqual([1, 0.3]);
+      }
+      const pins = [group("pins", "Pin", "Pin[1]", [body("dowel", "Dowel pin", "Pin[1]/Dowel pin", 0)]), group("pins", "Pin", "Pin[2]", [body("dowel", "Dowel pin", "Pin[2]/Dowel pin", 1)])];
+      expect(resolveOpacity(solids("Dowel pin", "Dowel pin"), { "Pin[1]/Dowel pin": 1, "Dowel pin": 0.3 }, pins)).toEqual([1, 0.3]);
+      const frame = [group("frame", "Frame", "Frame", [body("f", "Frame", "Frame/Frame", 0), body("g", "Gear", "Frame/Gear", 1)])];
+      expect(resolveOpacity(solids("Frame", "Gear"), { "Frame/Frame": 1, Frame: 0.3 }, frame)).toEqual([1, 0.3]);
+    });
+
+    test("bodies without a name are Body<n>; no bodies: no empty list", () => {
+      expect(resolveOpacity(solids("", ""), { Body2: 0.3 }, undefined)).toEqual([undefined, 0.3]);
+      expect(() => resolveOpacity(solids("", ""), { Body3: 0.3 }, undefined)).toThrow(/name an output \("Body1", "Body2"\)/);
+      expect(() => resolveOpacity([], { a: 0.3 }, undefined)).toThrow(/there are no bodies to name/);
+    });
   });
 
   test("occlusionByUnit: the frame hides the core, the core hides nothing", () => {
@@ -131,7 +170,7 @@ describe("opacity: see-through bodies", () => {
         return { code: proc.exitCode, out: proc.stdout.toString("utf8"), err: proc.stderr.toString("utf8") };
       };
       const size = ["--view", "iso", "--no-trace", "--no-param-check"];
-      const ok = cli("build", "boxed.json", "-o", "inside.png", ...size, "--opacity", "Lower=0.3", "--opacity", "Upper=0.3");
+      const ok = cli("build", "boxed.json", "-o", "inside.png", ...size, "--opacity", "Frame/Lower=0.3", "--opacity", "Frame/Upper=0.3");
       expect(ok.err).toBe("");
       expect(ok.code).toBe(0);
       const png = new Uint8Array(await fs.readFile(path.join(dir, "inside.png")));

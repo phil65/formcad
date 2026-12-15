@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type OutputNode, treeBodies } from "../ts/assembly.js";
 import { type CadRecipe, decodePng, encodePngRgb, init, RecipeCache, type RecipeResult, renderPreviewPng, runRecipe } from "../ts/index.js";
-import { drawRect, drawText, occlusionByUnit } from "../ts/render.js";
+import { drawRect, drawText, occlusionByUnit, resolveOpacity } from "../ts/render.js";
 import type { Rgb, Vec3 } from "../ts/types.js";
 import { replayBuilds, type ToolCall } from "./replay.js";
 
@@ -193,11 +193,12 @@ interface Housings {
  * one part stays opaque: when every part would count, only the one hiding the most does.
  */
 function findHousings(res: RecipeResult, fitBounds: { min: Vec3; max: Vec3 }): Housings {
-  const level = parts(res.tree);
+  // A group without bodies (its members skipped) is no part here
+  const level = parts(res.tree).filter((n) => bodiesOf(n).length > 0);
   if (level.length < 2) return { ghosts: [] };
   const unitOf: number[] = new Array(res.outputs.length).fill(-1);
   level.forEach((node, u) => {
-    for (const b of node.kind === "body" ? [node] : treeBodies(node.children)) unitOf[b.index] = u;
+    for (const i of bodiesOf(node)) unitOf[i] = u;
   });
   // final.png's camera at scale 1 (the shares don't depend on the scale)
   const occ = occlusionByUnit(res.outputs, unitOf, { view: "iso", width: WIDTH, height: HEIGHT - CAPTION_EXTRA, fitBounds });
@@ -206,6 +207,27 @@ function findHousings(res: RecipeResult, fitBounds: { min: Vec3; max: Vec3 }): H
   let ghosts = sorted.filter((s) => s.share >= HOUSING_SHARE);
   if (ghosts.length === level.length) ghosts = ghosts.slice(0, 1);
   return { ghosts, most: sorted[0] };
+}
+
+/** The output indices of a node's bodies. */
+const bodiesOf = (n: OutputNode): number[] => (n.kind === "body" ? [n] : treeBodies(n.children)).map((b) => b.index);
+
+/**
+ * An `opacity` key that names exactly `part`'s bodies: its path, else its id, else its name
+ * (paths and names can be shared, e.g. by two outputs styled alike); `undefined` when none does.
+ */
+function opacityKey(res: RecipeResult, part: OutputNode): string | undefined {
+  const want = JSON.stringify(bodiesOf(part).sort((a, b) => a - b));
+  for (const key of [part.path, part.id, part.name]) {
+    if (!key) continue;
+    try {
+      const got = resolveOpacity(res.outputs, { [key]: 0.5 }, res.tree) ?? [];
+      if (JSON.stringify(got.flatMap((v, i) => (v === undefined ? [] : [i]))) === want) return key;
+    } catch {
+      // not a name of this tree
+    }
+  }
+  return undefined;
 }
 
 const partName = (n: OutputNode) => (n.name && n.name !== n.path ? `${n.path} (${n.name})` : n.path);
@@ -288,10 +310,15 @@ async function main(): Promise<number> {
     fs.writeFileSync(finalPng, renderFrame(last.outputs, fitBounds, caption(n - 1), FINAL_SCALE));
 
     // inside.png: the housing(s) see-through, so the mechanism they hide shows
-    const { ghosts, most } = findHousings(last, fitBounds);
+    const found = findHousings(last, fitBounds);
+    const { most } = found;
+    // A housing no key names alone (its path, id and name shared with other parts) stays opaque
+    const keyed = found.ghosts.map((g) => ({ ...g, key: opacityKey(last, g.part) }));
+    const unnamed = keyed.filter((g) => g.key === undefined);
+    const ghosts = keyed.filter((g): g is typeof g & { key: string } => g.key !== undefined);
     let insideNote: string;
     if (ghosts.length > 0) {
-      const opacity = Object.fromEntries(ghosts.map((g) => [g.part.path, HOUSING_OPACITY]));
+      const opacity = Object.fromEntries(ghosts.map((g) => [g.key, HOUSING_OPACITY]));
       const what = ghosts.map((g) => `${partName(g.part)} hides ${pct(g.share)}`).join(", ");
       const insideCaption = {
         title: `inside: ${names(ghosts.map((g) => g.part.name || g.part.path))} see-through`,
@@ -300,7 +327,9 @@ async function main(): Promise<number> {
       fs.writeFileSync(path.join(outDir, "inside.png"), renderFrame(last.outputs, fitBounds, insideCaption, FINAL_SCALE, { opacity, tree: last.tree }));
       insideNote = `inside.png (see-through: ${what} of the rest)`;
     } else {
-      insideNote = most
+      insideNote = unnamed.length > 0
+        ? `no inside.png (${partName(unnamed[0].part)} hides ${pct(unnamed[0].share)} of the rest, but its path, id and name are all shared with other parts)`
+        : most
         ? `no inside.png (no part hides ${pct(HOUSING_SHARE)} of the rest; most: ${partName(most.part)} ${pct(most.share)})`
         : "no inside.png (one part)";
     }

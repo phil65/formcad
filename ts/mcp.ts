@@ -135,7 +135,7 @@ const OPACITY_SCHEMA = {
   type: "object",
   additionalProperties: { type: "number", exclusiveMinimum: 0, maximum: 1 },
   description:
-    "See-through bodies: opacity in (0, 1] per output, e.g. `{ \"frame\": 0.3 }`, so what is inside or behind shows (a mechanism in its housing); bodies not named stay opaque. Keys: an output's name or step id, a group's id or name (all its bodies), or a tree path.",
+    "See-through bodies: opacity in (0, 1] per output, e.g. `{ \"frame\": 0.3 }`, so what is inside or behind shows (a mechanism in its housing); bodies not named stay opaque. Keys: a tree path (`Frame/Upper`), else a step id or name (the outermost bodies or groups with it; a group: all its bodies). The most specific key wins: a body's own over its group's, an inner group's over an outer one's, a path over an id or name.",
 };
 
 const PREVIEW_OPTIONS_SCHEMA = {

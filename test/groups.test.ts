@@ -387,6 +387,25 @@ describe("exports keep the tree", () => {
     expect(lid.children?.map((i) => json.nodes[i].name)).toEqual(["plate", "pins"]);
     expect(json.nodes.filter((n) => n.mesh !== undefined).length).toBe(6);
   });
+
+  test("bodies without a colour get the preview's palette in GLB and 3MF, not one grey", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "box", id: "a", size: [1, 1, 1] },
+        { op: "box", id: "b", size: [1, 1, 1], origin: [3, 0, 0] },
+      ],
+      outputs: ["a", "b"],
+    });
+    const glb = exportGlbTree(res.outputs, res.tree);
+    const len = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as {
+      materials: { pbrMetallicRoughness: { baseColorFactor: number[] } }[];
+    };
+    const colours = new Set(json.materials.map((m) => m.pbrMetallicRoughness.baseColorFactor.join(",")));
+    expect(colours.size).toBe(2);
+    const xml = new TextDecoder().decode(export3mfTree(res.outputs, res.tree));
+    expect(new Set(xml.match(/displaycolor="#[0-9A-F]+"/g)).size).toBe(2);
+  });
 });
 
 describe("no leaked solids", () => {

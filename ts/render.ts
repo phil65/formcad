@@ -4,6 +4,7 @@
  *
  * @module formcad/render
  */
+import { defaultBodyColor } from "./exporters.js";
 import {
   DIFF_ADDED_COLOR,
   DIFF_REMOVED_COLOR,
@@ -520,17 +521,6 @@ function cameraFromSpec(spec: RenderCameraSpec): CameraFrame {
   const uRaw = cross3(viewDir, right);
   const up = norm3(uRaw[0], uRaw[1], uRaw[2]);
   return { viewDir, right, up };
-}
-
-function defaultBodyColor(index: number): Rgb {
-  const palette: Rgb[] = [
-    [96, 165, 250],
-    [52, 211, 153],
-    [251, 191, 36],
-    [167, 139, 250],
-    [248, 113, 113],
-  ];
-  return palette[index % palette.length];
 }
 
 function rasterizePanel(

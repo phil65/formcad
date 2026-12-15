@@ -120,7 +120,22 @@ function hexColor([r, g, b]: Rgb): string {
   return `#${h(r)}${h(g)}${h(b)}FF`.toUpperCase();
 }
 
-const DEFAULT_COLOR: Rgb = [148, 163, 184];
+const BODY_PALETTE: readonly Rgb[] = [
+  [96, 165, 250],
+  [52, 211, 153],
+  [251, 191, 36],
+  [167, 139, 250],
+  [248, 113, 113],
+];
+
+/**
+ * The colour of a body without its own (`color`), by its place among the outputs: the previews
+ * and the exports (3MF, GLB) use the same, so a model looks the same in a viewer as in its preview.
+ * @internal
+ */
+export function defaultBodyColor(index: number): Rgb {
+  return BODY_PALETTE[index % BODY_PALETTE.length];
+}
 
 /**
  * Exports one or more tessellated bodies as a multi-color 3MF archive (mm units).
@@ -145,7 +160,7 @@ export function export3mf(
     const entry = entries[idx];
     const objId = idx + 2; // id=1 reserved for basematerials
     const name = entry.name?.trim() || `Body${idx + 1}`;
-    const color = entry.color ?? DEFAULT_COLOR;
+    const color = entry.color ?? defaultBodyColor(idx);
     materials.push(`        <base name="${xmlEscape(name)}" displaycolor="${hexColor(color)}" />`);
 
     const { positions, indices } = entry.mesh;
@@ -280,7 +295,7 @@ export function exportGlb(
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     const name = entry.name?.trim() || `Body${i + 1}`;
-    const [r, g, b] = entry.color ?? DEFAULT_COLOR;
+    const [r, g, b] = entry.color ?? defaultBodyColor(i);
     const { positions, normals, indices } = entry.mesh;
 
     const posOut = new Float32Array(positions.length);

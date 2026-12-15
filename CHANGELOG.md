@@ -7,7 +7,11 @@ All notable changes to **FormCAD** are documented in this file.
 ### Added
 
 - `renderPreviewPng` option `fitBounds`: a box the camera is fitted to (the model stays in view too). The same box for a series of renders keeps the camera still, so a model that changes over the series stays in place.
-- Eval tasks (`evals/`) have a `post_run` hook, `evals/animate.ts`: it builds every model of the run again and writes `construction.webp`, an animation of how the agent built its model, and `final.png` for RepoDeck's run panel.
+- Eval tasks (`evals/`) have a `post_run` hook, `evals/animate.ts`: it builds every model of the run again and writes `construction.webp`, an animation of how the agent built its model, `final.png` for RepoDeck's run panel, and `recipe.json`, the final recipe.
+
+### Fixed
+
+- GLB and 3MF exports colour bodies without their own `color` like the previews do (a palette by output order); before, every such body was the same grey, so a model looked monochrome in a 3D viewer or slicer next to its colourful preview.
 
 ## [0.34.1] - 2026-12-15
 

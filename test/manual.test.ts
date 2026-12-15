@@ -66,5 +66,11 @@ describe("the manual by section", () => {
     const words = await call({ sections: ["stepExpectations"] });
     expect(words.isError).toBe(true);
     expect(words.content[0].text).toMatch(/stepExpectations \(sections about it: [^)]*"stepExpect"/);
+    // Known and unknown names together: the known sections, and a note on the others
+    const mixed = await call({ sections: ["box", "params", "filet"] });
+    expect(mixed.isError).toBeUndefined();
+    expect(mixed.content[0].text).toContain("### `box`");
+    expect(mixed.content[0].text).toContain('Not sections: params (sections about it: ');
+    expect(mixed.content[0].text).toContain('filet (did you mean "fillet"?)');
   });
 });

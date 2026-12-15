@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `read_manual` with `sections`: names that are no section no longer fail the call when others are. It gives the sections that exist and a note on the rest (did you mean, sections about it). Before, one wrong name of 18 cost the whole call.
+
 ## [0.34.0] - 2026-12-14
 
 ### Added

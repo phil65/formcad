@@ -352,21 +352,25 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
   }
   if (Array.isArray(args.sections) && args.sections.length > 0) {
     const names = args.sections.map(String);
-    const unknown = names.filter((n) => manualSection(n) === undefined && !MCP_TOOLS.some((t) => t.name === n));
-    if (unknown.length > 0) {
-      const hints = unknown.map((n) => {
-        const s = suggestManualSection(n);
-        if (s) return `${n} (did you mean "${s}"?)`;
-        // Not a typo: the sections its words lead to
-        const near = findManualSections(n.replace(/([a-z])([A-Z])/g, "$1 $2"), 3).map((m) => `"${m.name}"`);
-        return near.length > 0 ? `${n} (sections about it: ${near.join(", ")})` : n;
-      });
+    const known = (n: string) => manualSection(n) !== undefined || MCP_TOOLS.some((t) => t.name === n);
+    const unknown = names.filter((n) => !known(n));
+    const hints = unknown.map((n) => {
+      const s = suggestManualSection(n);
+      if (s) return `${n} (did you mean "${s}"?)`;
+      // Not a typo: the sections its words lead to
+      const near = findManualSections(n.replace(/([a-z])([A-Z])/g, "$1 $2"), 3).map((m) => `"${m.name}"`);
+      return near.length > 0 ? `${n} (sections about it: ${near.join(", ")})` : n;
+    });
+    const found = names.filter(known);
+    if (found.length === 0) {
       return {
         text: `Unknown section(s): ${hints.join(", ")}. Sections: ${manualSectionNames().join(", ")}; or a tool's name: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
         isError: true,
       };
     }
-    return { text: names.map((n) => manualSection(n) ?? toolSection(n)).join("\n\n"), isError: false };
+    // The sections that exist, and a note on the others: one wrong name doesn't cost the whole call
+    const text = found.map((n) => manualSection(n) ?? toolSection(n)).join("\n\n");
+    return { text: hints.length ? `${text}\n\n---\nNot sections: ${hints.join(", ")}.` : text, isError: false };
   }
   const doc = MANUAL_FILES.find((d) => d.name === args.file);
   if (!doc) {

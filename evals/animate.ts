@@ -44,8 +44,18 @@ function changedKeys(a: Record<string, unknown> | undefined, b: Record<string, u
   return [...keys].filter((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
 }
 
-/** What changed from `prev` to `next`: added, removed and changed steps, params, components. */
-function describeChange(prev: CadRecipe | undefined, next: CadRecipe): string {
+/** A param value for the caption: a number, else the expression. */
+const paramValue = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** The bodies a recipe outputs (the last step's without `outputs`). */
+const shown = (r: CadRecipe) => r.outputs ?? r.steps.slice(-1).map((s) => s.id);
+
+/**
+ * What changed from `prev` to `next`: added, removed and changed steps, params with their new
+ * values (marked when they are the call's `paramOverrides`, which the stored model doesn't keep),
+ * the outputs shown, components, and any other recipe field by name. Empty when nothing did.
+ */
+function describeChange(prev: CadRecipe | undefined, next: CadRecipe, overrides: ReadonlySet<string>): string {
   const ops = (steps: CadRecipe["steps"]) => steps.map((s) => s.op);
   if (!prev) return `new: ${plural(next.steps.length, "step")} (${names(ops(next.steps))})`;
   const byId = (r: CadRecipe) => new Map(r.steps.map((s) => [s.id, s]));
@@ -58,12 +68,19 @@ function describeChange(prev: CadRecipe | undefined, next: CadRecipe): string {
   if (added.length) parts.push(`+${plural(added.length, "step")} (${names(ops(added))})`);
   if (removed.length) parts.push(`-${plural(removed.length, "step")} (${names(ops(removed))})`);
   if (changed.length) parts.push(`${plural(changed.length, "step")} changed (${names(ops(changed))})`);
-  const params = changedKeys(prev.params, next.params);
+  const params = changedKeys(prev.params, next.params).map((k) => {
+    const value = next.params?.[k];
+    if (value === undefined) return `${k} removed`;
+    return `${k} = ${paramValue(value)}${overrides.has(k) ? " (this call only)" : ""}`;
+  });
   if (params.length) parts.push(`params ${names(params)}`);
-  if (JSON.stringify(prev.outputs) !== JSON.stringify(next.outputs)) parts.push("outputs");
+  if (JSON.stringify(shown(prev)) !== JSON.stringify(shown(next))) parts.push(`shows: ${names(shown(next), 4)}`);
   const components = changedKeys(prev.components, next.components);
   if (components.length) parts.push(`${plural(components.length, "component")} (${names(components)})`);
-  return parts.join(", ") || "as built before";
+  const handled = new Set(["steps", "params", "outputs", "components"]);
+  const other = changedKeys(prev as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>).filter((k) => !handled.has(k));
+  if (other.length) parts.push(names(other));
+  return parts.join(", ");
 }
 
 /** Text cut to `maxChars` characters of the pixel font. */
@@ -154,7 +171,7 @@ async function main(): Promise<number> {
   const frames: Frame[] = [];
   const previous = new Map<string, CadRecipe>();
   let failed = 0;
-  for await (const { built } of replayBuilds(run.tool_calls ?? [])) {
+  for await (const { call, built } of replayBuilds(run.tool_calls ?? [])) {
     if (!built) {
       failed++;
       continue;
@@ -163,7 +180,10 @@ async function main(): Promise<number> {
     const last = frames[frames.length - 1];
     // A rebuild of the model just shown (an export, a preview) adds no frame
     if (last && last.modelId === built.modelId && JSON.stringify(last.recipe) === JSON.stringify(built.recipe)) continue;
-    const change = describeChange(previous.get(key), built.recipe);
+    const overrides = call.input?.paramOverrides;
+    const overridden = new Set(overrides && typeof overrides === "object" ? Object.keys(overrides) : []);
+    // Unchanged against this model's last build, but another model was shown in between
+    const change = describeChange(previous.get(key), built.recipe, overridden) || "back to this model, unchanged";
     frames.push({ recipe: built.recipe, modelId: built.modelId, change, failedBefore: failed });
     previous.set(key, built.recipe);
     failed = 0;

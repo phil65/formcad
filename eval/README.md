@@ -32,6 +32,7 @@ param check already runs for the agent. Suite 2 replaces it:
 | `trolley` | from scratch | Eleven parts: a deck with two axle carriers (bored, 1 mm play to the wheels), two axles, four wheels (a recess on the outer face: the two sides are mirror images) with four tyres. The prompt describes the product, not how to model it; groups would pay off (one wheel set, four copies) but are not required |
 | `sliding-lid` | from scratch | Suite 1's sliding lid, hardened: the prompt gives intent (clearance on every side) instead of the derived groove height, plus a half-round finger notch |
 | `invent` | open, since 0.27 | The agent designs something complex of its own choosing (three or more parts that fit, at least four params with ranges it must hold over) and checks it in the recipe. No reference geometry: graded on what holds without an LLM, plus a breadth profile; the point is the friction log. See below |
+| `engine` | from scratch, since 0.34 | A single-cylinder engine of seven parts (crankcase, crankshaft, rod, piston, pin, finned cylinder, head) whose moving parts follow one param, `crankAngle`: the piston where the rod really puts it (not `r cos θ + rod`: `reference/engine.wrong.json` makes that mistake and must fail), nothing overlapping at four angles and with other bore, stroke and rod values |
 
 Dropped: `plate`, `enclosure` and `box-lid` (one or two simple parts, passed in every run since
 0.8; their features live on in case-edit); `axle-wheels` (three parts, its placement drift is

@@ -1,0 +1,48 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+task_id: bracket-edit
+description: "Edit an L-bracket: a rib in the filleted bend, holes to slots, rounded rib edges, new size and hole rule"
+tags: [edit]
+initial_prompt: |
+  This is an L-bracket we made earlier. It is not open in formcad yet: first build this recipe unchanged as modelId "bracket", then change it. Its recipe:
+
+  ```json
+  {
+    "name": "bracket",
+    "params": { "base": 50, "width": 40, "height": 40, "thickness": 5, "bend": 5, "holeY": "width / 4" },
+    "steps": [
+      { "op": "box", "id": "foot", "size": ["base", "width", "thickness"], "center": [false, true, false] },
+      { "op": "box", "id": "upright", "size": ["thickness", "width", "height"], "center": [false, true, false] },
+      { "op": "union", "id": "angle", "bodies": ["foot", "upright"] },
+      { "op": "fillet", "id": "inner", "target": "angle", "radius": "bend",
+        "edges": { "and": [{ "axis": "y" }, { "atX": "thickness" }, { "atZ": "thickness" }] } },
+      { "op": "fillet", "id": "outer", "target": "inner", "radius": "bend + thickness",
+        "edges": { "and": [{ "axis": "y" }, { "atX": 0 }, { "atZ": 0 }] } },
+      { "op": "fillet", "id": "footCorners", "target": "outer", "radius": 6,
+        "edges": { "and": ["vertical", { "atX": "base" }] } },
+      { "op": "fillet", "id": "topCorners", "target": "footCorners", "radius": 6,
+        "edges": { "and": [{ "axis": "x" }, { "atZ": "height" }] } },
+      { "op": "hole", "id": "footHoles", "target": "topCorners", "face": "bottom", "diameter": 5.5,
+        "at": [["base - 12", "holeY"], ["base - 12", "-holeY"]] },
+      { "op": "hole", "id": "bracket", "target": "footHoles", "face": "left", "diameter": 5.5,
+        "at": [["holeY", "height - 12"], ["-holeY", "height - 12"]] }
+    ]
+  }
+  ```
+
+  Please add a stiffening rib in the inside bend: a triangular gusset 4 mm thick, centred on the bracket's width. Its sloped edge runs from 25 mm out along the top of the foot to 25 mm up the inner face of the upright, both measured from the inside corner (where the top of the foot and the inner face of the upright meet).
+
+  Change the model with formcad's tools and check it. The last successful build is the result.
+turns:
+  - |
+    The two holes in the upright should become slots, so the bracket can be adjusted up and down: as wide as the holes, 12 mm long overall with round ends, vertical, centred where the holes are now. And round the two long edges of the rib's sloped face with r 1.
+  - |
+    Make it 50 wide and 6 thick. All four screw positions should sit 10 mm in from the side edges; the foot holes stay 12 mm from the free end of the foot, the slots stay at their height.
+run_limits:
+  turn_timeout: 900
+  max_tool_calls: 40
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    timeout: 300
+    description: the grader of eval/tasks.ts, on the model of the last successful build

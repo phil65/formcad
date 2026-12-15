@@ -10,6 +10,14 @@ bun run eval run ../formcad/evals/versions.yaml --dry-run
 bun run eval run ../formcad/evals/versions.yaml
 ```
 
+- `versions.yaml`: did a release help? Two versions, one task, two models.
+- `suite.yaml`: every task against one release: where agents struggle.
+
+The task folders are written from the tasks of [`eval/tasks.ts`](../eval/tasks.ts) (prompt, follow-ups,
+limits), so both runners ask the same: change a task there, then `bun evals/gen-tasks.ts`
+(`--check` tells whether they are current). An edit task's agent first builds the start recipe its
+prompt shows: this runner starts the server itself, so no model is stored in it beforehand.
+
 The server keeps its models to itself, so `replay.ts` repeats the run's `build_recipe` calls with this
 checkout and gives the last model to the task's grader in [`eval/tasks.ts`](../eval/tasks.ts).
 [`eval/`](../eval/README.md) is the older benchmark with its own runner: more tasks, other models over

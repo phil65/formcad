@@ -1,0 +1,24 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+task_id: invent
+description: "Design something complex of your own choosing: several parts, ranges, checks"
+tags: [open]
+initial_prompt: |
+  Design something of your own choosing with formcad: a part or a small assembly that is genuinely complex and shows what formcad can do. Push it: pick something you are not sure formcad can do, not the safest thing.
+
+  - Several parts (at least three) that fit together in their assembled position: parts that turn, slide, clip or sit on each other, with real clearances where something moves.
+  - Parametric: the main sizes are params, and those a user would change (at least four) get ranges in `paramMeta`. The design must hold together over the whole range, not only at its default values.
+  - Use the formcad features that fit the design, as many kinds as make sense.
+  - Check it properly: write what you expect of the main parts (sizes, where they sit) into the recipe, and state how the parts fit together (gaps, parts that touch, wall thicknesses) so that every build checks it. Fix what the build, its checks and warnings or the param check report; don't stop at the first build that goes through.
+
+  When you are done, reply with what you built, its parameters and ranges, how you checked it, and what in formcad got in your way: errors you could not explain, things you had to work around, features you missed, docs that were unclear or wrong.
+
+  The last successful build is the result.
+run_limits:
+  turn_timeout: 1800
+  max_tool_calls: 80
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    timeout: 900
+    description: the grader of eval/tasks.ts, on the model of the last successful build

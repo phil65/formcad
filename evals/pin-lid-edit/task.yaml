@@ -1,0 +1,47 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+task_id: pin-lid-edit
+description: "Edit a base with a pinned lid (groups, instances): six pins, a grip pocket, new size"
+tags: [edit]
+initial_prompt: |
+  This is a base with a lid that sits on four dowel pins, a model we made earlier. It is not open in formcad yet: first build this recipe unchanged as modelId "pinned-lid", then change it. Its recipe:
+
+  ```json
+  {
+    "name": "pinned-lid",
+    "params": { "L": 60, "W": 40, "T": 8, "lid": 3, "pinD": 4, "pinL": 5, "inset": 8, "clear": 0.2 },
+    "steps": [
+      { "op": "box", "id": "block", "size": ["L", "W", "T"], "center": [true, true, false] },
+      { "op": "hole", "id": "drilled", "target": "block", "face": "top", "diameter": "pinD + 2 * clear", "depth": "pinL + 1",
+        "at": [["-L/2 + inset", "-W/2 + inset"], ["L/2 - inset", "-W/2 + inset"], ["-L/2 + inset", "W/2 - inset"], ["L/2 - inset", "W/2 - inset"]] },
+      { "op": "style", "id": "base", "target": "drilled", "name": "Base" },
+      { "op": "box", "id": "plate", "size": ["L", "W", "lid"], "center": [true, true, false] },
+      { "op": "style", "id": "lidPlate", "target": "plate", "name": "Lid" },
+      { "op": "cylinder", "id": "pinBody", "radius": "pinD / 2", "height": "pinL", "origin": ["-L/2 + inset", "-W/2 + inset", "-pinL"] },
+      { "op": "style", "id": "pin", "target": "pinBody", "name": "Dowel pin" },
+      { "op": "group", "id": "onePin", "members": ["pin"], "name": "Pin" },
+      { "op": "patternLinear", "id": "pins", "target": "onePin", "count": 2, "step": ["L - 2 * inset", 0, 0],
+        "count2": 2, "step2": [0, "W - 2 * inset", 0] },
+      { "op": "group", "id": "lidGroup", "members": ["lidPlate", "pins"], "name": "Lid assembly" },
+      { "op": "translate", "id": "lidOn", "target": "lidGroup", "offset": [0, 0, "T"] }
+    ],
+    "outputs": ["base", "lidOn"]
+  }
+  ```
+
+  Please add two more pins, one in the middle of each long side, so the lid sits on six pins. The base needs holes for them too.
+
+  Change the model with formcad's tools and check it. The last successful build is the result.
+turns:
+  - |
+    Make the lid 5 mm thick and give it a grip: a pocket in the middle of its top, 30 x 12 mm with 3 mm corner radii, 2 mm deep.
+  - |
+    The base becomes 80 x 50 x 10 (length x width x thickness). The pins stay 8 mm in from the edges, the middle ones in the middle of the long sides.
+run_limits:
+  turn_timeout: 900
+  max_tool_calls: 40
+success_criteria:
+  - type: run_command
+    command: bun check.ts
+    json: true
+    timeout: 300
+    description: the grader of eval/tasks.ts, on the model of the last successful build

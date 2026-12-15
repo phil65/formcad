@@ -62,10 +62,12 @@ function referenceOutputs(file: string, overrides: Record<string, number>): Soli
   return outs;
 }
 
+const openSentence = (modelId: string) => `It is open in formcad as modelId "${modelId}" (built and unchanged since). Its recipe:`;
+
 /** The first message of an edit task: the model, where it is, its recipe, then the request. */
 function editPrompt(intro: string, modelId: string, file: string, request: string[]) {
   return [
-    `${intro} It is open in formcad as modelId "${modelId}" (built and unchanged since). Its recipe:`,
+    `${intro} ${openSentence(modelId)}`,
     "",
     "```json",
     referenceText(file).trim(),
@@ -752,7 +754,153 @@ function fmtNum(x: number) {
   return String(Math.round(x * 1000) / 1000);
 }
 
-export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent];
+// ---------------------------------------------------------------------------------------------
+
+type EngineParams = { bore: number; stroke: number; rod: number; crankAngle: number; clearance: number };
+
+const ENGINE: EngineParams = { bore: 40, stroke: 36, rod: 70, crankAngle: 0, clearance: 0.2 };
+
+const ENGINE_PARTS: [string, RegExp][] = [
+  ["Crankcase", /^crank ?case$/i],
+  ["Crankshaft", /^crank ?shaft$/i],
+  ["Rod", /^(connecting )?rod$/i],
+  ["Piston", /^piston$/i],
+  ["Pin", /^(piston |gudgeon |wrist )?pin$/i],
+  ["Cylinder", /^cylinder$/i],
+  ["Head", /^(cylinder )?head$/i],
+];
+
+const engine: EvalTask = {
+  id: "engine",
+  title: "A single-cylinder engine of seven parts whose crank, rod and piston move with one param",
+  limits: { maxToolCalls: 80, timeoutS: 1800 },
+  prompt: [
+    "Model a small single-cylinder engine as separate parts in their assembled position. The crankshaft turns about the Y axis through the origin; the cylinder stands upright on the crankcase, its axis on Z.",
+    "",
+    "- Parameters: `bore` = 40, `stroke` = 36, `rod` = 70 (the connecting rod, centre to centre), `crankAngle` = 0 (degrees), `clearance` = 0.2 (mm). `crankAngle` turns the crankshaft about +Y (right-hand rule); at 0 the crank pin is straight above the axis (top dead centre). Changing `crankAngle` alone must move the crankshaft, rod, piston and pin to where they really are at that angle, at every angle from 0 to 360.",
+    "- Crankcase: a closed box 90 x 60 x 85 (X x Y x Z) from z = -45 to z = 40, centred in X and Y, walls 5 thick all round, with a round opening of diameter `bore` in its top wall over the axis. Bearing bores of diameter 16 + 2 * clearance through both side walls (±Y) for the crankshaft.",
+    "- Crankshaft, one piece: two round webs 8 thick, of diameter stroke + 28, centred on the axis, their inner faces at y = ±8; between them the crank pin, diameter 14, at stroke / 2 from the axis; on the outer face of each web a main journal of diameter 16 reaching to y = ±50 (through the bearing bores). Nothing between the webs except the crank pin.",
+    "- Rod: its big end a ring around the crank pin (bore 14 + 2 * clearance, outside diameter 26, 14 wide in Y, centred on y = 0), its small end a ring around the piston pin (bore 10 + 2 * clearance, outside diameter 18, same width), joined by a straight bar 10 wide and 8 thick. It lies in the XZ plane and leans with the crank.",
+    "- Piston: diameter bore - 2 * clearance, 30 high, the piston pin's axis 15 below its top. A slot 16 wide (in Y) through it from below, all the way across in X, up to 10 above the pin axis, makes room for the rod's small end. A bore of 10 + 2 * clearance across it in Y for the pin.",
+    "- Pin: a round pin of diameter 10 and length bore - 8, along Y, centred in the piston.",
+    "- Cylinder: a tube of inner diameter `bore` and outer diameter bore + 12, from the crankcase's top face up to the head, with six cooling fins: rings of outside diameter bore + 32, 2 thick, the lowest from z = 48, every 10 mm.",
+    "- Head: a square plate (bore + 20) x (bore + 20), 15 thick, on top of the cylinder, with a hole of diameter 12 through its centre for the spark plug. At top dead centre the piston's top is 2 mm below the head.",
+    "- Name the parts \"Crankcase\", \"Crankshaft\", \"Rod\", \"Piston\", \"Pin\", \"Cylinder\" and \"Head\" and output all seven. No two parts may overlap at any crank angle, or with other values of the params (stroke 30 to 40, rod 70 to 80, bore 36 to 46).",
+    "",
+    "Build it and check it, also at other crank angles. The last successful build is the result.",
+  ].join("\n"),
+  grade(recipe) {
+    const checks: Check[] = [];
+    if (!hasParams(checks, recipe, Object.keys(ENGINE))) return checks;
+    paramValues(checks, recipe, ENGINE);
+    const variants: Variant[] = [
+      { label: "top dead centre", overrides: {} },
+      { label: "crankAngle 90", overrides: { crankAngle: 90 } },
+      { label: "crankAngle 180", overrides: { crankAngle: 180 } },
+      { label: "crankAngle 250", overrides: { crankAngle: 250 } },
+      { label: "stroke 32, rod 76, crankAngle 120", overrides: { stroke: 32, rod: 76, crankAngle: 120 } },
+      { label: "bore 44, crankAngle 300", overrides: { bore: 44, crankAngle: 300 } },
+    ];
+    for (const [n, { label, overrides }] of variants.entries()) {
+      const p: EngineParams = { ...ENGINE, ...overrides };
+      const outs = build(recipe, label, n === 0 ? undefined : overrides, checks);
+      if (!outs) continue;
+      const parts = new Map(ENGINE_PARTS.map(([name, re]) => [name, outs.find((s) => re.test(s.name.trim()))]));
+      const missing = ENGINE_PARTS.map(([name]) => name).filter((name) => !parts.get(name));
+      checks.push({
+        name: `${label}: seven parts, named`,
+        pass: outs.length === 7 && missing.length === 0,
+        detail: `${outs.length} outputs: ${outs.map((s) => s.name).join(", ")}${missing.length ? `; missing ${missing.join(", ")}` : ""}`,
+      });
+      if (n === 0) for (const [name, s] of parts) if (s) healthy(checks, name, s);
+      const r = p.stroke / 2;
+      const a = (p.crankAngle * Math.PI) / 180;
+      const crankPin: Vec3 = [r * Math.sin(a), 0, r * Math.cos(a)];
+      const pinZ = r * Math.cos(a) + Math.sqrt(p.rod ** 2 - (r * Math.sin(a)) ** 2);
+      const deckZ = r + p.rod + 17;
+      // From the big end towards the small end
+      const dir: Vec3 = [-crankPin[0] / p.rod, 0, (pinZ - crankPin[2]) / p.rod];
+      const along = (from: Vec3, d: number): Vec3 => [from[0] + d * dir[0], from[1], from[2] + d * dir[2]];
+      const pistonR = p.bore / 2 - p.clearance;
+      const at = (name: string, fn: (s: Solid) => void) => {
+        const s = parts.get(name);
+        if (s) fn(s);
+      };
+      at("Crankcase", (s) => {
+        bounds(checks, `${label}: crankcase`, s, [-45, -30, -45], [45, 30, 40]);
+        probes(checks, `${label}: crankcase`, s, [
+          ["hollow", [0, 0, 0], "outside"],
+          ["top wall", [30, 0, 37.5], "inside"],
+          ["opening in the top wall", [0, 0, 37.5], "outside"],
+          ["bearing bore", [0, 27.5, 0], "outside"],
+          ["side wall around the bearing", [0, 27.5, 10], "inside"],
+        ]);
+      });
+      at("Crankshaft", (s) => {
+        bounds(checks, `${label}: crankshaft`, s, [-(r + 14), -50, -(r + 14)], [r + 14, 50, r + 14]);
+        probes(checks, `${label}: crankshaft`, s, [
+          ["crank pin", crankPin, "inside"],
+          ["nothing opposite the crank pin", [-crankPin[0], 0, -crankPin[2]], "outside"],
+          ["nothing on the axis between the webs", [0, 0, 0], "outside"],
+          ["web", [0, 12, r + 13], "inside"],
+          ["main journal", [0, 40, 0], "inside"],
+        ]);
+      });
+      at("Rod", (s) => {
+        probes(checks, `${label}: rod`, s, [
+          ["big end bore (crank pin centre)", crankPin, "outside"],
+          ["big end ring", along(crankPin, 10), "inside"],
+          ["big end ring, other side", along(crankPin, -10), "inside"],
+          ["small end bore (pin centre)", [0, 0, pinZ], "outside"],
+          ["small end ring", along([0, 0, pinZ], -7), "inside"],
+          ["bar half way", along(crankPin, p.rod / 2), "inside"],
+        ]);
+      });
+      at("Piston", (s) => {
+        bounds(checks, `${label}: piston`, s, [-pistonR, -pistonR, pinZ - 15], [pistonR, pistonR, pinZ + 15]);
+        probes(checks, `${label}: piston`, s, [
+          ["crown", [0, 0, pinZ + 12], "inside"],
+          ["slot", [0, 0, pinZ - 10], "outside"],
+          ["skirt beside the slot", [0, 12, pinZ - 10], "inside"],
+          ["pin bore", [0, 12, pinZ], "outside"],
+        ]);
+      });
+      at("Pin", (s) => bounds(checks, `${label}: pin`, s, [-5, -(p.bore / 2 - 4), pinZ - 5], [5, p.bore / 2 - 4, pinZ + 5]));
+      at("Cylinder", (s) => {
+        bounds(checks, `${label}: cylinder`, s, [-(p.bore / 2 + 16), -(p.bore / 2 + 16), 40], [p.bore / 2 + 16, p.bore / 2 + 16, deckZ]);
+        probes(checks, `${label}: cylinder`, s, [
+          ["bore", [0, 0, (40 + deckZ) / 2], "outside"],
+          ["wall", [p.bore / 2 + 3, 0, 44], "inside"],
+          ["lowest fin", [p.bore / 2 + 14, 0, 49], "inside"],
+          ["between the fins", [p.bore / 2 + 14, 0, 53], "outside"],
+          ["sixth fin", [p.bore / 2 + 14, 0, 99], "inside"],
+        ]);
+      });
+      at("Head", (s) => {
+        bounds(checks, `${label}: head`, s, [-(p.bore / 2 + 10), -(p.bore / 2 + 10), deckZ], [p.bore / 2 + 10, p.bore / 2 + 10, deckZ + 15]);
+        probes(checks, `${label}: head`, s, [["spark plug hole", [0, 0, deckZ + 7], "outside"], ["plate", [12, 0, deckZ + 7], "inside"]]);
+      });
+      allApart(checks, label, outs.map((s, i) => [`${s.name || "part"}#${i}`, s]));
+    }
+    return checks;
+  },
+};
+
+export const TASKS: readonly EvalTask[] = [caseEdit, bracketEdit, pinLidEdit, trolley, slidingLid, invent, engine];
+
+/**
+ * The first message of a task for a server that holds no start model (RepoDeck's runner starts
+ * the server itself): an edit task's agent builds the start recipe first.
+ */
+export function promptWithoutStart(task: EvalTask): string {
+  if (!task.start) return task.prompt;
+  const open = openSentence(task.start.modelId);
+  if (!task.prompt.includes(open)) throw new Error(`${task.id}: its prompt does not say where the model is`);
+  return task.prompt.replace(
+    open,
+    `It is not open in formcad yet: first build this recipe unchanged as modelId "${task.start.modelId}", then change it. Its recipe:`,
+  );
+}
 
 /** The reference recipe of a task, and for an edit task the one it starts from. */
 export function referenceFiles(task: EvalTask): { end: string; start?: string } {

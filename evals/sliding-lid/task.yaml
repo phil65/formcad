@@ -1,5 +1,6 @@
+# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
 task_id: sliding-lid
-description: Pencil box with a sliding lid in grooves and a finger notch
+description: "Pencil box with a sliding lid in grooves and a finger notch"
 tags: [from-scratch]
 initial_prompt: |
   Model a pencil box with a sliding lid, as two parts in their assembled position (lid closed).
@@ -18,4 +19,5 @@ success_criteria:
   - type: run_command
     command: bun check.ts
     json: true
-    description: geometry of box and lid, also with other params
+    timeout: 300
+    description: the grader of eval/tasks.ts, on the model of the last successful build

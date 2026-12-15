@@ -14,7 +14,7 @@ const only = process.argv[2]?.split(",");
 const read = (file: string) => JSON.parse(fs.readFileSync(new URL(`./reference/${file}`, import.meta.url), "utf8"));
 let failed = 0;
 /** References of other tasks that a task's grader must fail. */
-const MUST_FAIL: Record<string, string[]> = { invent: ["sliding-lid.json", "trolley.json"] };
+const MUST_FAIL: Record<string, string[]> = { invent: ["sliding-lid.json", "trolley.json"], engine: ["engine.wrong.json"] };
 
 function grade(label: string, task: EvalTask, recipe: unknown) {
   const t0 = performance.now();

@@ -3,7 +3,7 @@
  * interference, a comparison with a reference model). Every check measures the built geometry,
  * never how the recipe was written, so any modelling route to the right part passes.
  */
-import { type CadRecipe, checkInterference, diffSolids, runRecipe, type Solid } from "../ts/index.js";
+import { type CadRecipe, checkInterference, diffSolids, type OutputNode, runRecipe, type Solid } from "../ts/index.js";
 
 export interface Check {
   name: string;
@@ -197,4 +197,28 @@ export function allApart(checks: Check[], label: string, parts: [string, Solid][
     }
   }
   checks.push({ name: `${label}: no two parts overlap`, pass: hits.length === 0, detail: hits.length ? hits.join("; ") : undefined });
+}
+
+/**
+ * The names each output body goes by: its own, and those of the groups that hold only it (a part
+ * made by `use` with a `name` is such a group; the body inside keeps the component's name).
+ */
+export function partNames(tree: readonly OutputNode[], count: number): string[][] {
+  const names: string[][] = Array.from({ length: count }, () => []);
+  const walk = (node: OutputNode): number[] => {
+    if (node.kind === "body") {
+      return [node.index];
+    }
+    const inside = node.children.flatMap(walk);
+    if (inside.length === 1) names[inside[0]]?.push(node.name);
+    return inside;
+  };
+  for (const node of tree) walk(node);
+  return names;
+}
+
+/** The outputs with their names (own and part names) for matching parts by name. */
+export function namedOutputs(res: { outputs: Solid[]; tree: readonly OutputNode[] }): { solid: Solid; names: string[] }[] {
+  const parts = partNames(res.tree, res.outputs.length);
+  return res.outputs.map((solid, i) => ({ solid, names: [solid.name, ...(parts[i] ?? [])].map((n) => n.trim()) }));
 }

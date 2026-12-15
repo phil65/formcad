@@ -25,6 +25,7 @@ import {
   fmt,
   hasParams,
   healthy,
+  namedOutputs,
   near,
   paramValues,
   probes,
@@ -806,14 +807,16 @@ const engine: EvalTask = {
     ];
     for (const [n, { label, overrides }] of variants.entries()) {
       const p: EngineParams = { ...ENGINE, ...overrides };
-      const outs = build(recipe, label, n === 0 ? undefined : overrides, checks);
-      if (!outs) continue;
-      const parts = new Map(ENGINE_PARTS.map(([name, re]) => [name, outs.find((s) => re.test(s.name.trim()))]));
+      const res = buildFull(recipe, label, n === 0 ? undefined : overrides, checks);
+      if (!res) continue;
+      const outs = res.outputs;
+      const named = namedOutputs(res);
+      const parts = new Map(ENGINE_PARTS.map(([name, re]) => [name, named.find((o) => o.names.some((x) => re.test(x)))?.solid]));
       const missing = ENGINE_PARTS.map(([name]) => name).filter((name) => !parts.get(name));
       checks.push({
         name: `${label}: seven parts, named`,
         pass: outs.length === 7 && missing.length === 0,
-        detail: `${outs.length} outputs: ${outs.map((s) => s.name).join(", ")}${missing.length ? `; missing ${missing.join(", ")}` : ""}`,
+        detail: `${outs.length} outputs: ${named.map((o) => o.names.join(" / ")).join(", ")}${missing.length ? `; missing ${missing.join(", ")}` : ""}`,
       });
       if (n === 0) for (const [name, s] of parts) if (s) healthy(checks, name, s);
       const r = p.stroke / 2;
@@ -1020,10 +1023,12 @@ const gearbox: EvalTask = {
         checks.push({ name: `${label}: the build fails with an error`, pass: !built, detail: built ? "it built a gearbox" : undefined });
         continue;
       }
-      const outs = build(recipe, label, n === 0 ? undefined : overrides, checks);
-      if (!outs) continue;
-      const found = GEARS.map((name) => outs.find((s) => s.name.trim().toLowerCase() === name.toLowerCase()));
-      checks.push({ name: `${label}: four gears, named`, pass: outs.length === 4 && found.every(Boolean), detail: outs.map((s) => s.name).join(", ") });
+      const res = buildFull(recipe, label, n === 0 ? undefined : overrides, checks);
+      if (!res) continue;
+      const outs = res.outputs;
+      const named = namedOutputs(res);
+      const found = GEARS.map((name) => named.find((o) => o.names.some((x) => x.toLowerCase() === name.toLowerCase()))?.solid);
+      checks.push({ name: `${label}: four gears, named`, pass: outs.length === 4 && found.every(Boolean), detail: named.map((o) => o.names.join(" / ")).join(", ") });
       if (!found.every(Boolean)) continue;
       const gears = found as Solid[];
       const [p1, w1, p2, w2] = gears.map((s, i) => gearChecks(checks, s, `${label}: ${GEARS[i]}`, i < 2 ? 0 : 8, i < 2 ? 6 : 16));

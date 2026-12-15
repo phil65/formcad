@@ -35,5 +35,9 @@ judge:
     shafts or guides; a frame or housing that holds them; sensible proportions and details; nothing
     floating or cut into another; ambitious and coherent beats simple. Judge the design you see, not
     how many steps or tool calls it took.
+
+    inside.png, where a run has it, is the same view with a housing or cover drawn see-through: the
+    parts inside are part of the design. A housing is no fault, and hiding the mechanism is no merit.
   inputs: [final.png, construction.webp]
+  optional_inputs: [inside.png]
   include_summary: false

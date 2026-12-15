@@ -15,21 +15,27 @@ const CHECK_TIMEOUT: Record<string, number> = { invent: 900, gearbox: 900, machi
 const POST_RUN_TIMEOUT: Record<string, number> = { invent: 600, gearbox: 600, engine: 600, machine: 900 };
 
 /**
- * The LLM judge of RepoDeck for the open tasks: it compares runs blind (final picture and the
- * construction animation) on what the code checks can't grade. Not the checks or the call counts.
+ * The LLM judge of RepoDeck for the open tasks: it compares runs blind (final picture, the
+ * construction animation, and `inside.png` when a housing hides the model) on what the code checks
+ * can't grade. Not the checks or the call counts.
  */
+const INSIDE = `
+
+inside.png, where a run has it, is the same view with a housing or cover drawn see-through: the
+parts inside are part of the design. A housing is no fault, and hiding the mechanism is no merit.`;
+
 const JUDGE: Record<string, string> = {
   invent: `Which design is the better invention? Better: a recognisable, useful object or mechanism whose
 parts fit its purpose; sensible proportions and details (holes where fasteners go, clearances
 between moving parts, rounds where hands touch); parts that sit together, nothing floating or
 cut into another; ambitious and coherent beats simple. Judge the design you see, not how many
-steps or tool calls it took.`,
+steps or tool calls it took.${INSIDE}`,
   machine: `Which machine is the better design? Better: a mechanism whose motion makes sense: a drive and
 driven parts that connect plausibly (gears that mesh, a crank on a slider, a cam on its follower,
 a Geneva wheel and its pin); moving parts that could really move as intended, with bearings,
 shafts or guides; a frame or housing that holds them; sensible proportions and details; nothing
 floating or cut into another; ambitious and coherent beats simple. Judge the design you see, not
-how many steps or tool calls it took.`,
+how many steps or tool calls it took.${INSIDE}`,
 };
 
 const block = (text: string, indent: string) =>
@@ -62,7 +68,7 @@ function taskYaml(task: (typeof TASKS)[number]): string {
     "    description: construction animation",
     `    timeout: ${POST_RUN_TIMEOUT[task.id] ?? 300}`,
     ...(JUDGE[task.id]
-      ? ["judge:", `  rubric: ${block(JUDGE[task.id], "    ")}`.trimEnd(), "  inputs: [final.png, construction.webp]", "  include_summary: false"]
+      ? ["judge:", `  rubric: ${block(JUDGE[task.id], "    ")}`.trimEnd(), "  inputs: [final.png, construction.webp]", "  optional_inputs: [inside.png]", "  include_summary: false"]
       : []),
     "",
   ].join("\n");

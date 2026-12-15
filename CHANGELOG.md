@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Warning `UNUSED_BODY`: a body that no step reads, no `checks` entry names and that is no output is built for nothing. Most often `outputs` misses it: in two eval runs an agent copied a recipe without its `outputs`, so only the last step was output and the base was dropped without a word.
+
 ### Changed
 
 - `read_manual` with `sections`: names that are no section no longer fail the call when others are. It gives the sections that exist and a note on the rest (did you mean, sections about it). Before, one wrong name of 18 cost the whole call.

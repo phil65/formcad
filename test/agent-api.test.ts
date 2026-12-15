@@ -75,7 +75,7 @@ describe("warnings for what built but is most likely wrong", () => {
         { op: "mirror", id: "twin", target: "base", normal: [1, 0, 0], origin: [30, 0, 0], keepOriginal: true },
       ]),
     );
-    expect(res.warnings.map((w) => w.stepId)).toEqual(["both", "twin"]);
+    expect(res.warnings.filter((w) => w.code !== "UNUSED_BODY").map((w) => w.stepId)).toEqual(["both", "twin"]);
   });
 
   test("warnings survive the cache", async () => {
@@ -399,7 +399,9 @@ describe("regressions from the reviews", () => {
         { op: "hole", id: "h", target: "base", at: [100, 0, 10], diameter: 3 },
       ]),
     );
-    const byStep = Object.fromEntries(res.warnings.map((w) => [w.stepId, w.message]));
+    const byStep = Object.fromEntries(
+      res.warnings.filter((w) => w.code !== "UNUSED_BODY").map((w) => [w.stepId, w.message]),
+    );
     expect(byStep.p).toContain("removed nothing");
     expect(byStep.b).toContain("does not touch");
     expect(byStep.h).toContain("drilled nothing");

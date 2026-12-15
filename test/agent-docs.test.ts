@@ -303,11 +303,14 @@ function checkSolids(
   where: string,
   expectSizes: number[][] | undefined,
   expectSolids: number | undefined,
+  scaffold: ReadonlySet<string> = new Set(),
 ): void {
   using res = runRecipe(recipe, { assets: getExampleAssets() });
   expect({ where, outputs: res.outputs.length > 0 }).toEqual({ where, outputs: true });
-  // The manual's examples build without warnings (agents are told to fix them like errors)
-  expect({ where, warnings: res.warnings }).toEqual({ where, warnings: [] });
+  // The manual's examples build without warnings (agents are told to fix them like errors); the
+  // prelude a single step is built after is the test's, so its unused bodies are no warning here
+  const warnings = res.warnings.filter((w) => !(w.code === "UNUSED_BODY" && scaffold.has(w.stepId)));
+  expect({ where, warnings }).toEqual({ where, warnings: [] });
   if (expectSizes) {
     for (const size of expectSizes) expect({ where, size: size.length }).toEqual({ where, size: 3 });
     expect({ where, outputs: res.outputs.length }).toEqual({ where, outputs: expectSizes.length });
@@ -432,13 +435,13 @@ describe("Agent manual examples", () => {
           checkSolids(recipe, where, sizes, Number(attrs.solids ?? 1));
         }
       } else if (kind === "steps") {
-        // a bare list of steps (the prelude of the operation reference)
+        // a bare list of steps (the prelude of the operation reference): bodies for the examples
         const recipe = { steps: value } as CadRecipe;
         expect({ where, result: validateRecipe(recipe) }).toEqual({
           where,
           result: { valid: true, errors: [] },
         });
-        checkSolids(recipe, where, undefined, 1);
+        checkSolids(recipe, where, undefined, 1, new Set(recipe.steps.map((s) => s.id)));
       } else if (kind === "step") {
         const step = value as CadRecipe["steps"][number];
         const recipe = {
@@ -451,7 +454,8 @@ describe("Agent manual examples", () => {
           result: { valid: true, errors: [] },
         });
         // single steps may make several solids (patterns of pins, text), so only check when stated
-        checkSolids(recipe, where, undefined, attrs.solids ? Number(attrs.solids) : undefined);
+        const scaffold = new Set(recipe.steps.filter((s) => s !== step).map((s) => s.id));
+        checkSolids(recipe, where, undefined, attrs.solids ? Number(attrs.solids) : undefined, scaffold);
       } else {
         throw new Error(`${where}: unknown fence tag "${kind}"`);
       }

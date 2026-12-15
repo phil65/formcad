@@ -250,7 +250,8 @@ describe("where the warning shows", () => {
 describe("every warning has a code", () => {
   const codes = (recipe: CadRecipe, overrides?: Record<string, number>) => {
     using res = runRecipe(recipe, overrides ? { paramOverrides: overrides } : {});
-    return res.warnings.map((w) => [w.stepId, w.code]);
+    // The cases leave bodies unused on purpose (UNUSED_BODY has its own test)
+    return res.warnings.filter((w) => w.code !== "UNUSED_BODY").map((w) => [w.stepId, w.code]);
   };
 
   test("bodies that don't join: NOT_TOUCHING (union, boss, mirror)", () => {

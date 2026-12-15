@@ -112,6 +112,23 @@ const kernel = (): Kernel => (kernelFns ??= {
 });
 
 /**
+ * The steps whose body nothing uses: no step reads it, no `checks` entry names it, and it is no
+ * output. Built for nothing; most often `outputs` misses it (without `outputs` only the last step
+ * is output). A step switched off by `when` is not built, so it is left out.
+ */
+function unusedSteps(
+  steps: readonly RecipeStep[],
+  outputs: readonly string[],
+  checks: readonly RecipeCheck[] | undefined,
+  absent: ReadonlyMap<string, string>,
+): RecipeStep[] {
+  const used = new Set(outputs);
+  for (const step of steps) for (const dep of stepDependencies(step)) used.add(dep);
+  for (const check of checks ?? []) for (const id of checkSides(check).sides) used.add(id);
+  return steps.filter((step) => !used.has(step.id) && !absent.has(step.id));
+}
+
+/**
  * The steps whose body is only ever a cutter: every step that reads it subtracts it (`subtract`
  * `tool`) or carries it on to such a step (a move, a pattern, a union of cutters), and it is no
  * output. Separate solids are fine there, so `union` doesn't warn about them.
@@ -1968,6 +1985,20 @@ function* evaluateRecipe(
         },
       );
     }
+    const unused: RecipeWarning[] = unusedSteps(recipe.steps, requested, recipe.checks, absent).map((step) => {
+      const name = (step as { name?: unknown }).name;
+      return {
+        stepId: step.id,
+        op: step.op,
+        message: `"${step.id}"${typeof name === "string" ? ` (${name})` : ""} is built for nothing: no step reads it, no check names it, and it is no output (outputs: ${requested.join(", ")})`,
+        kind: "step",
+        code: "UNUSED_BODY",
+        hint: `Add it to \`outputs\` (without \`outputs\` only the last step is output), or remove the step.`,
+      };
+    });
+    const unusedMiss = strictFirst(unused);
+    if (unusedMiss) throw strictError(unusedMiss);
+    warnings.push(...unused);
     // A group outputs its tree; a body is called by its id unless named on purpose
     const outputNodes = outputIds.map((id): AsmNode => {
       if (isGroup(id)) return groups[id];

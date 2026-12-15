@@ -110,7 +110,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "array",
       items: { type: "string", minLength: 1 },
       description:
-        "Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output. No body may be output twice (by itself and in a group, or in two groups).",
+        "Ids of the bodies and groups the recipe produces, in order (several for an assembly or a part with a separate lid). A group outputs all its bodies, as a sub-assembly in STEP, 3MF and GLB. Default: the last step's id. Intermediate bodies are not output; a body that no step reads, no check names and that is no output is built for nothing and warns (`UNUSED_BODY`). No body may be output twice (by itself and in a group, or in two groups).",
     },
     requires: {
       type: "array",
@@ -128,7 +128,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "boolean",
       default: false,
       description:
-        "Make every warning an error with its code: a step that changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body), bodies that don't touch (`NOT_TOUCHING`), a hole drilled away from the body, a step's `expect` or a `checks` entry that doesn't hold, a param outside its range. Default false: they are warnings, since a recipe may mean a step to do nothing at some param values.",
+        "Make every warning an error with its code: a step that changes nothing (`STEP_NO_EFFECT`: a cut that misses, a hole beside the body), bodies that don't touch (`NOT_TOUCHING`), a body built for nothing (`UNUSED_BODY`), a hole drilled away from the body, a step's `expect` or a `checks` entry that doesn't hold, a param outside its range. Default false: they are warnings, since a recipe may mean a step to do nothing at some param values.",
     },
   },
   definitions: {

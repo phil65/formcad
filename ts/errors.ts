@@ -9,6 +9,8 @@
  * - `FAR_PICK`: a `near` selector picked an edge or face far from its point;
  * - `ANCHOR_TURN`: an `attach` whose anchors leave the part's turn open;
  * - `STEP_WARNING`: another warning of a step;
+ * - `UNUSED_BODY`: a step's body that nothing uses: no later step reads it, no `checks` entry
+ *   names it, and it is no output (most often `outputs` misses it);
  * - `EXPECT_MISS`: a step's `expect` doesn't hold (`kind: "expect"`);
  * - `CHECK_MISS`: a recipe `checks` entry doesn't hold (`kind: "check"`);
  * - `CHECK_UNMEASURABLE`: a `checks` entry can't be measured for its bodies: neither the kernel's
@@ -27,6 +29,7 @@ export const RECIPE_WARNING_CODES = [
   "FAR_PICK",
   "ANCHOR_TURN",
   "STEP_WARNING",
+  "UNUSED_BODY",
   "EXPECT_MISS",
   "CHECK_MISS",
   "CHECK_UNMEASURABLE",

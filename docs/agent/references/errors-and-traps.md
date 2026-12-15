@@ -160,6 +160,7 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `the original and its mirror image do not touch` (`mirror` `keepOriginal`) | `NOT_TOUCHING` | The mirror plane is off the body's face | Put the plane on the face the halves share |
 | `only one of the two anchors has \`x\`` (`attach`) | `ANCHOR_TURN` | The part's turn about the anchor direction is left open | Give `x` on both anchors, or `spin` |
 | any other step warning | `STEP_WARNING` | | |
+| `"base" (Base) is built for nothing: no step reads it, no check names it, and it is no output (outputs: lid)` | `UNUSED_BODY` | Nothing uses the body; most often `outputs` misses it (without `outputs` only the last step is output), e.g. after copying a recipe without its `outputs` | Add it to `outputs`, or remove the step |
 | a step's `expect` that doesn't hold | `EXPECT_MISS` | See [recipes.md](recipes.md#expected-numbers-in-the-recipe) | |
 | a `checks` entry that doesn't hold | `CHECK_MISS` | See [placement.md](placement.md#checks-between-parts) | |
 | a `checks` entry that can't be measured for its bodies (`can't check this pair: ...`) | `CHECK_UNMEASURABLE` | Neither the kernel's boolean nor the tessellation can measure the pair | Check it another way: a preview with `sectionPlane`, `inspect_model` measurements |

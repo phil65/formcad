@@ -78,7 +78,7 @@ describe("MCP inspect_model", () => {
     });
     // one 40 mm edge chamfered by 1 x 1: 20 mm³ off
     expect(res.solids.c.measure().volume).toBeCloseTo(40 * 30 * 5 - 20, 3);
-    expect(res.warnings).toEqual([]);
+    expect(res.warnings.filter((w) => w.code !== "UNUSED_BODY")).toEqual([]); // "h" is the plate's, unused here
   });
 
   test("body: an output, or a step's body by its id; the params of the last build", async () => {

@@ -23,7 +23,7 @@ A FormCAD recipe is a JSON document that describes a solid part as named paramet
 | `steps` | Required. The operations, run top to bottom. Each one is `{ "op": ..., "id": ..., ...fields }` and creates one body named `id`. |
 | `params` | Named numbers (mm, degrees, counts). Values are numbers or expressions over the other params, in any order. |
 | `paramMeta` | The range and label of params given as plain numbers: what the design allows (see [Parameter ranges](#parameter-ranges)). |
-| `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. |
+| `outputs` | Ids of the bodies (and groups) the recipe produces. Default: the last step's id. A body that no step reads, no check names and that is no output warns: `UNUSED_BODY`. |
 | `name` | Design name; tools use it for file names and drawing titles. |
 | `schemaVersion` | `1` (the only version; may be left out). |
 | `strict` | `true`: every warning fails the build with its code (a cut that changes nothing: `STEP_NO_EFFECT`; bodies that don't touch: `NOT_TOUCHING`; an `expect` or `checks` miss; see [errors-and-traps.md](errors-and-traps.md#strict-mode)). |

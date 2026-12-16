@@ -1788,6 +1788,21 @@ export class Solid {
   }
 
   /**
+   * @internal Puts every face name under `scope` (`scope/name`), in place: a component's part as
+   * the recipe that uses it sees it. Only for a body nobody else holds.
+   */
+  _scopeNames(scope: string): this {
+    wrapWasmCall("scopeNames", () => this._raw.scopeNames(scope));
+    this.#names = null;
+    return this;
+  }
+
+  /** @internal Each face's outer loop, record edge indices (`topology()` edges), from the kernel's record. */
+  _outerLoops(): number[][] {
+    return JSON.parse(wrapWasmCall("outerLoops", () => this._raw.outerLoopsJson())) as number[][];
+  }
+
+  /**
    * @internal Names every face that carries no names yet `name`, in place (`""` marks them as
    * having none: an import's); how many. Only for a body the current step just made.
    */

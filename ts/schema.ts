@@ -9,7 +9,7 @@ import { didYouMean, suggestName } from "./suggest.js";
 import { expressionNames, GRID_NAMES, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import { opsWithEffect } from "./ops.js";
 import { parseAnchorRef } from "./ops/attach.js";
-import { listedRoles, selectableRoles, targetRef } from "./ops/define.js";
+import { selectableRoles, targetRef } from "./ops/define.js";
 import { opDef, STEP_SCHEMAS } from "./ops/index.js";
 import type { CadRecipe } from "./recipe.js";
 
@@ -1031,7 +1031,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["feature"],
           additionalProperties: false,
           description:
-            "The faces an earlier step made, by its id and the face's role: `{ feature: \"boss.top\" }` (the boss's top face, wherever params move it), `{ feature: \"hole1.wall\" }`, `{ feature: \"fillet1\" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face's names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side`; pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs' names.",
+            "The faces an earlier step made, by its id and the face's role: `{ feature: \"boss.top\" }` (the boss's top face, wherever params move it), `{ feature: \"hole1.wall\" }`, `{ feature: \"fillet1\" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face's names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side` (`face`: a foot over the edge); pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs' names.",
           properties: {
             feature: {
               type: "string",
@@ -1880,11 +1880,10 @@ function featureRules(
       continue;
     }
     if (role !== undefined && !roles.includes(role)) {
-      const listed = listedRoles(def);
       const close = suggestName(role, roles);
       issues.push({
         path: at,
-        message: `"${name}": ${op} has no role "${role}"${close ? ` (did you mean "${stepId}.${close}"?)` : ""}; "${stepId}" names its faces ${listed.map((r) => `"${stepId}.${r}"`).join(", ")}`,
+        message: `"${name}": ${op} has no role "${role}"${close ? ` (did you mean "${stepId}.${close}"?)` : ""}; "${stepId}" names its faces ${roles.map((r) => `"${stepId}.${r}"`).join(", ")}`,
       });
     }
   }

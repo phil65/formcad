@@ -249,25 +249,35 @@ translate, compound, subtract), and every call would pay for the extra record.
   faces (a fillet on an import would call all of them `fillet1.face`).
 - Roles live in `OpDef.faces`: `{ roles, made }` (`made`: the role of the faces left unnamed,
   default `face`) or `false` for the ops that make no faces of their own (booleans, moves,
-  patterns, `offsetFaces`, `draft`, `style`, groups, `use`, `attach`). The runner calls
-  `name_unnamed(stepId.made)` after every body an op builds (also each copy or pass of a
-  `repeat`), never on a body an op passed through unchanged. Validation accepts the roles and the
-  `made` role, and lists the roles in its message (`made` only where the op has no others).
+  patterns, `offsetFaces`, `draft`, `style`, groups, `use`, `attach`; every op that builds
+  groups is one of them). The runner calls `name_unnamed(stepId.made)` after every body an op
+  builds (also each copy or pass of a `repeat`), never on a body an op passed through unchanged.
+  Validation accepts the roles, and the `made` role only where the op can leave faces to it (it
+  gives `made`, or has no roles): an op listing `roles` alone names every face it makes.
 - `hole` gets `made: "thread"`: the only faces a hole step leaves unnamed are those of a
   modelled thread, so they are `hole1.thread` already. The `thread` op has the default `face`.
 - The boss's prism foot is left unnamed (buried by the union); where it overhangs the face's
-  edge, the leftover gets `boss.face`.
+  edge, the leftover gets `boss.face` (`made: "face"`).
 - Fresh bodies are named in TypeScript from their topology (`ts/face-names.ts`): a box by its
   normals, a cylinder, an extrusion and the boss, pocket and hole tools as prisms along their
-  direction (caps across it, walls; `inner` for walls on the start cap's inner loops, the cap's
-  edges grouped into loops by shared ends, the farthest-reaching loop the outline).
+  direction (caps across it, walls). An extrusion's wall is `inner` when it stands on a start cap
+  edge off that cap's outer loop, which the bridge reads from the kernel's record (a record lists
+  a face's outer loop first: `outer_loops_json`), no geometry guessed.
+- A shell walling outward (`thickness > 0`): the offsets are the new outside and keep the outer
+  names they carry, the faces kept line the cavity and become `shell1.inner`.
+- A component's part (`use`) has its face names put under the component's name
+  (`bracket/plate.top`, `scope_names` on the clone the outer build takes; the component's name is
+  in the part's cache key). They never match a selector of the recipe using the part (its step
+  ids can repeat the component's), `inspect_model` shows them and offers `near` for those faces.
+  This is the storage form of stage 3's prefixes; selecting by them is stage 3.
 - `FaceInfo` does not gain `names`: `Solid.faceNames()` reads them (memoized per body, copied to
   its copies, reset by naming). Naming happens in place on a fresh body after its topology was
   read, and the topology memo is shared with copies, so names stay beside it.
 - `inspect_model`: a face's selector is a name that picks it alone, else
   `{ and: [{ feature }, { near }] }` (no radius then); an edge's `{ between }` for a pair of names
   that picks it alone, else the pair and its midpoint. A feature selector that matched nothing
-  lists the body's names in place of the geometric description.
+  lists the body's names, and the geometric description too unless every selector of the step
+  is by name.
 - Component (`use`) names are not prefixed yet (stage 3): a part's faces carry the component's
   own step names, and a selector outside the component that names them is a validation error
   pointing to `near`.

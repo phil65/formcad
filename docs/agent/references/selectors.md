@@ -34,10 +34,10 @@ The roles each op names faces by:
 | `box` | `top`, `bottom`, `front`, `back`, `left`, `right` (by outward normal, as the face keywords) |
 | `cylinder` | `top` (the end towards `axis`), `bottom`, `side` |
 | `extrude` | `start` (where it starts: on the sketch plane), `end`, `side`, `inner` (the walls of holes in the profile) |
-| `boss` | `top`, `side` (its foot is joined into the face) |
+| `boss` | `top`, `side` (its foot is joined into the face; where it overhangs the face's edge, `face`) |
 | `pocket` | `floor`, `wall` |
 | `hole` | `wall`, `floor` (blind holes), `counterbore`, `counterboreFloor`, `countersink`; `thread`: the faces of a modelled thread |
-| `shell` | `inner`: every inner wall (`inspect_model` shows which outer face each is the offset of) |
+| `shell` | `inner`: every wall of the cavity (walling inward, `inspect_model` shows which outer face each is the offset of; walling outward the faces kept line the cavity, and the new outside keeps the outer names) |
 | `fillet`, `chamfer` | `face`: every round or bevel it made |
 | `split` | `cut`: the cut face |
 | `offsetSolid` | `round`: the rounds at edges and corners |
@@ -48,7 +48,7 @@ The roles each op names faces by:
 - Faces merged into one (coplanar tops of a union) carry both names and match either.
 - A subtracted tool's faces keep the tool step's names (`{ "op": "subtract", "tool": "slot" }`: `slot.side`).
 - Pattern and repeat copies share their names: `{ "feature": "post.top" }` picks the top of every post.
-- STEP imports have no names: pick their faces by geometry. Names inside a component (`use`) are not reachable from outside yet: use `near`.
+- STEP imports have no names: pick their faces by geometry. A part's faces (`use`) carry the names from inside its component under the component's name (`bracket/plate.top`): `inspect_model` shows them, but no selector of the recipe using the part names them yet: use `near`.
 - A name of a later step, of a step that makes no faces of its own (`union`), or a role the op does not have is a validation error before anything builds (`"base.tpo": box has no role "tpo" (did you mean "base.top"?)`).
 
 ## How matching works

@@ -16,7 +16,7 @@ use solidcore_ops::pick;
 use solidcore_ops::prism;
 use solidcore_ops::split;
 use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
-use solidcore_record::brep::{Brep, Surface, part::compound};
+use solidcore_record::brep::{Brep, Loop, Surface, part::compound};
 
 use crate::export::{
     ProductItem, body_diagonal, export_step_multi, export_step_products as write_step_products,
@@ -1005,9 +1005,11 @@ impl CoreSolid {
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
     }
 
-    /// The shell; its inner faces (the offsets of the faces kept) are named `inner_name` alone
-    /// (an empty name: none), the names of the face each is the offset of kept as information.
-    /// Without that they would carry a copy of their outer face's names.
+    /// The shell; its inner faces are named `inner_name` alone (an empty name: none). Walling
+    /// inward (`thickness < 0`) they are the offsets of the faces kept, which would carry a copy of
+    /// their outer face's names: the names of the face each is the offset of are kept as
+    /// information. Walling outward the offsets are the new outside and keep that copy, and the
+    /// faces kept line the cavity.
     pub fn shell_faces(
         &self,
         open_face_indices: &[u32],
@@ -1036,6 +1038,12 @@ impl CoreSolid {
                 let offset = h.change == Change::Generated
                     && !h.origins.is_empty()
                     && h.origins.iter().all(|o| matches!(o, FaceOrigin::OffsetOf(_)));
+                if thickness > 0.0 {
+                    // the faces kept, now inside
+                    let kept = h.change != Change::Generated
+                        && h.origins.iter().all(|o| matches!(o, FaceOrigin::Face(_)));
+                    return kept.then(|| FaceNames::of(inner_name));
+                }
                 offset.then(|| FaceNames {
                     offset_of: carried.map(|c| c.names).unwrap_or_default(),
                     ..FaceNames::of(inner_name)
@@ -1224,6 +1232,41 @@ impl CoreSolid {
         let count = named.iter().filter(|n| n.is_some()).count();
         attach_names(&self.body, &order, named, "nameUnnamed")?;
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    /// Every name the faces carry put under `scope` (`scope/name`), in place: a component's part
+    /// as the recipe that uses it sees it. Only for a body nobody else holds yet.
+    pub fn scope_names(&self, scope: &str) -> Result<(), String> {
+        let order = self.body.own_order();
+        let scoped = |names: Vec<String>| names.into_iter().map(|n| format!("{scope}/{n}")).collect();
+        let now: Vec<Option<FaceNames>> = face_names(&self.body, &order, "scopeNames")?
+            .into_iter()
+            .map(|n| {
+                n.map(|n| FaceNames {
+                    names: scoped(n.names),
+                    offset_of: scoped(n.offset_of),
+                })
+            })
+            .collect();
+        attach_names(&self.body, &order, now, "scopeNames")
+    }
+
+    /// The record edges of each face's outer loop (the record lists it first), in record order:
+    /// `[[edge, ...], ...]`. Tells a profile's outline from its holes without measuring.
+    pub fn outer_loops_json(&self) -> Result<String, String> {
+        let (record, _order) = self
+            .body
+            .to_record()
+            .map_err(|e| err_geometry("outerLoops", e))?;
+        let loops: Vec<Vec<u32>> = record
+            .faces
+            .iter()
+            .map(|f| match f.loops.first() {
+                Some(Loop::Edges { edges }) => edges.iter().map(|u| u.edge).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        serde_json::to_string(&loops).map_err(|e| err_io("outerLoops", e))
     }
 
     /// The names of each face in record order (the topology's): `{ "faces": [names or null],

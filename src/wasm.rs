@@ -544,6 +544,18 @@ impl WasmSolid {
         self.inner.name_unnamed(name).map_err(to_js_err)
     }
 
+    /// Puts every face name under `scope` (`scope/name`), in place.
+    #[wasm_bindgen(js_name = "scopeNames")]
+    pub fn scope_names(&self, scope: &str) -> Result<(), JsError> {
+        self.inner.scope_names(scope).map_err(to_js_err)
+    }
+
+    /// The record edges of each face's outer loop: `[[edge, ...], ...]`.
+    #[wasm_bindgen(js_name = "outerLoopsJson")]
+    pub fn outer_loops_json(&self) -> Result<String, JsError> {
+        self.inner.outer_loops_json().map_err(to_js_err)
+    }
+
     #[wasm_bindgen(js_name = "faceNamesJson")]
     pub fn face_names_json(&self) -> Result<String, JsError> {
         self.inner.face_names_json().map_err(to_js_err)

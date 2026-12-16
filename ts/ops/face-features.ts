@@ -41,7 +41,7 @@ export const boss = defineOp<BossStep>({
   effect: "changes",
   label: "Boss",
   delta: true,
-  faces: { roles: ["top", "side"] },
+  faces: { roles: ["top", "side"], made: "face" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "face", "outer", "height"],

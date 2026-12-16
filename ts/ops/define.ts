@@ -250,20 +250,16 @@ export function madeRole(def: Pick<OpDef, "faces"> | undefined): string | undefi
 }
 
 /**
- * The roles a `{ feature }` selector may name of a step of this op: its `roles` and its `made`
- * role (none for an op without faces of its own).
+ * The roles a `{ feature }` selector may name of a step of this op: its `roles`, and its `made`
+ * role where it can leave faces to it (it gives one, or names no faces by role). An op that lists
+ * `roles` without `made` names every face it makes: the default role never shows up there.
  */
 export function selectableRoles(def: Pick<OpDef, "faces"> | undefined): string[] {
   if (def?.faces === false) return [];
-  const made = madeRole(def);
-  return [...new Set([...(def?.faces?.roles ?? []), ...(made ? [made] : [])])];
-}
-
-/** The roles to name in a message: the op's own, and its `made` role where it has no others or names it. */
-export function listedRoles(def: Pick<OpDef, "faces"> | undefined): string[] {
-  if (def?.faces === false) return [];
   const roles = def?.faces?.roles ?? [];
-  return roles.length > 0 && def?.faces?.made === undefined ? [...roles] : selectableRoles(def);
+  const made = madeRole(def);
+  const leaves = def?.faces?.made !== undefined || roles.length === 0;
+  return [...new Set([...roles, ...(leaves && made ? [made] : [])])];
 }
 
 /** What the build says of a step that changed nothing (`OpDef.noEffect`, `STEP_NO_EFFECT`). */

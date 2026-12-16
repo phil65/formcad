@@ -107,6 +107,9 @@ export const extrude = defineOp<ExtrudeStep>({
     };
     const made = k.Solid.extrude(profile, distance, opts);
     const dir = extrudeDirection(planeNormal(profile.plane), distance, opts);
-    return made._nameFaces(prismFaceNames(made.topology(), dir, step.id, { start: "start", end: "end", side: "side", inner: "inner" }));
+    const roles = { start: "start", end: "end", side: "side", inner: "inner" };
+    // A profile with holes: which walls stand on them, from the caps' loops in the kernel's record
+    const loops = profile.holes && profile.holes.length > 0 ? made._outerLoops() : undefined;
+    return made._nameFaces(prismFaceNames(made.topology(), dir, step.id, roles, loops));
   },
 });

@@ -94,6 +94,10 @@ export interface KernelSolidHandle {
   nameUnnamed(name: string): number;
   /** `{ faces: (string[] | null)[], offsetOf: (string[] | null)[] }`, in record (topology) order. */
   faceNamesJson(): string;
+  /** Puts every face name under `scope` (`scope/name`), in place: a component's part. */
+  scopeNames(scope: string): void;
+  /** The record edges of each face's outer loop, `[[edge, ...], ...]`. */
+  outerLoopsJson(): string;
   classifyPoint(x: number, y: number, z: number): string;
   checkJson(level?: string | null): string;
   tessellate(chordTolerance?: number | null): KernelMeshHandle;
@@ -570,6 +574,14 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
 
     faceNamesJson(): string {
       return call<{ value: string }>({ op: "faceNamesJson", handle: this.#handle }).value;
+    }
+
+    scopeNames(scope: string): void {
+      call({ op: "scopeNames", handle: this.#handle, scope });
+    }
+
+    outerLoopsJson(): string {
+      return call<{ value: string }>({ op: "outerLoopsJson", handle: this.#handle }).value;
     }
 
     classifyPoint(x: number, y: number, z: number): string {

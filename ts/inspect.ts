@@ -5,7 +5,7 @@
  */
 import { edgeDistance } from "./edge-distance.js";
 import { ValidationError } from "./errors.js";
-import { matchesFeature } from "./face-names.js";
+import { matchesFeature, selectableName } from "./face-names.js";
 import { EdgeQuery, FaceQuery } from "./selectors.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, EdgeKind, FaceInfo, FaceKind, Vec3 } from "./types.js";
@@ -184,7 +184,8 @@ function faceNamesText(solid: Solid, f: FaceInfo): string {
  */
 function faceSelectorFor(solid: Solid, all: FaceQuery, f: FaceInfo): string {
   const names = solid.faceNames();
-  const own = names[f.index] ?? [];
+  // a part's names from inside its component (`bracket/plate.top`) are no selector here
+  const own = (names[f.index] ?? []).filter(selectableName);
   for (const n of own) {
     if (names.every((other, i) => i === f.index || !other.includes(n))) return `{ "feature": "${n}" }`;
   }
@@ -202,7 +203,8 @@ function faceSelectorFor(solid: Solid, all: FaceQuery, f: FaceInfo): string {
 function edgeNamePairs(names: readonly (readonly string[])[], e: EdgeInfo): [string, string][] {
   const [f, g] = e.faces;
   if (f === undefined || g === undefined) return [];
-  return (names[f] ?? []).flatMap((a) => (names[g] ?? []).map((b): [string, string] => [a, b]));
+  const usable = (i: number) => (names[i] ?? []).filter(selectableName);
+  return usable(f).flatMap((a) => usable(g).map((b): [string, string] => [a, b]));
 }
 
 /** How many edges of `edges` lie between a face named `a` and one named `b`. */
@@ -211,7 +213,7 @@ function edgesBetween(names: readonly (readonly string[])[], edges: readonly Edg
   return edges.filter(({ faces: [f, g] }) => (is(f, a) && is(g, b)) || (is(f, b) && is(g, a))).length;
 }
 
-/** An edge's feature names in a row: ` (between boss.side and base.top)`; "" without. */
+/** An edge's feature names in a row: ` (between boss.side and base.top)`; "" without (or names a selector can't use). */
 function edgeNamesText(solid: Solid, e: EdgeInfo): string {
   const [pair] = edgeNamePairs(solid.faceNames(), e);
   return pair ? ` (between ${pair[0]} and ${pair[1]})` : "";
@@ -363,10 +365,13 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
     }
   }
   out.push("Selectors after each row find the same face or edge again; F/E indices change with every edit.");
-  if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.length > 0))) {
+  if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.some(selectableName)))) {
     out.push(
       "Names in brackets are feature names (`stepId.role`): `{ \"feature\": name }` picks the faces, `{ \"between\": [a, b] }` the edges where two meet; both follow the feature when params change.",
     );
+  }
+  if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.some((x) => !selectableName(x))))) {
+    out.push("Names `component/step.role` come from inside a part (`use`): no selector of this recipe names them yet, pick those faces with `near`.");
   }
   return out.join("\n");
 }

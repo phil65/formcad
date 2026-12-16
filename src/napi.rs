@@ -552,6 +552,13 @@ enum InvokeReq {
     FaceNamesJson {
         handle: u32,
     },
+    ScopeNames {
+        handle: u32,
+        scope: String,
+    },
+    OuterLoopsJson {
+        handle: u32,
+    },
     ClassifyPoint {
         handle: u32,
         x: f64,
@@ -800,6 +807,13 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
             }
             InvokeReq::FaceNamesJson { handle } => {
                 Ok(InvokeResp::Str { value: store.get(handle)?.face_names_json()? })
+            }
+            InvokeReq::ScopeNames { handle, scope } => {
+                store.get(handle)?.scope_names(&scope)?;
+                Ok(InvokeResp::U32 { values: Vec::new() })
+            }
+            InvokeReq::OuterLoopsJson { handle } => {
+                Ok(InvokeResp::Str { value: store.get(handle)?.outer_loops_json()? })
             }
             InvokeReq::ClassifyPoint { handle, x, y, z } => {
                 Ok(InvokeResp::Str { value: store.get(handle)?.classify_point(x, y, z)? })

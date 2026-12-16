@@ -20,6 +20,14 @@ export interface FaceNameInfo {
   readonly offsetOf: readonly (readonly string[])[];
 }
 
+/**
+ * Whether a recipe's selectors can name `name`: not a name from inside a component
+ * (`bracket/plate.top`), which the recipe using the part can't select by yet.
+ */
+export function selectableName(name: string): boolean {
+  return !name.includes("/");
+}
+
 /** The step id of a name: the part before its last dot (ids with dots keep working). */
 export function stepOfName(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -44,13 +52,13 @@ export function facesMatching(names: readonly (readonly string[])[], want: strin
 }
 
 /**
- * Every name a body carries, grouped by step in the order they first appear:
- * `base.top, base.bottom, ...; boss.top, boss.side; hole.wall` (`""` for none).
+ * Every name a body carries that a selector can name, grouped by step in the order they first
+ * appear: `base.top, base.bottom, ...; boss.top, boss.side; hole.wall` (`""` for none).
  */
 export function describeFaceNames(names: readonly (readonly string[])[]): string {
   const byStep = new Map<string, Set<string>>();
   for (const list of names) {
-    for (const n of list) {
+    for (const n of list.filter(selectableName)) {
       const step = stepOfName(n);
       let set = byStep.get(step);
       if (!set) byStep.set(step, (set = new Set()));
@@ -81,16 +89,28 @@ export interface PrismRoles {
 
 /**
  * Names for the faces of a fresh prism (an extrusion, a box, a cylinder) grown along `dir`:
- * `[face index, prefix.role]` for every face (but a start cap without a role). The caps are the planar faces across `dir`; a wall
- * is `inner` when it stands on one of the start cap's inner loops (a hole in the profile): the
- * cap's edges are grouped into loops by their shared ends, and the loop reaching farthest is the
- * outline.
+ * `[face index, prefix.role]` for every face (but a start cap without a role). The caps are the
+ * planar faces across `dir`; a wall is `inner` when it stands on an edge of a start cap that is
+ * not on that cap's outer loop (`outerLoops`: each face's outer loop edges, from the kernel's
+ * record, `Solid._outerLoops`), a hole in the profile. Without `outerLoops` every wall is `side`.
  */
-export function prismFaceNames(topo: TopologyInfo, dir: Vec3, prefix: string, roles: PrismRoles): [number, string][] {
+export function prismFaceNames(
+  topo: TopologyInfo,
+  dir: Vec3,
+  prefix: string,
+  roles: PrismRoles,
+  outerLoops?: readonly (readonly number[])[],
+): [number, string][] {
   const d = unit(dir);
   const cap = (f: FaceInfo) => f.kind === "plane" && f.normal !== undefined && Math.abs(dot(f.normal, d)) > 1 - 1e-6;
-  const startCaps = topo.faces.filter((f) => cap(f) && dot(f.normal as Vec3, d) < 0);
-  const inner = innerLoopEdges(topo, startCaps);
+  const inner = new Set<number>();
+  if (outerLoops) {
+    for (const f of topo.faces) {
+      if (!cap(f) || dot(f.normal as Vec3, d) >= 0) continue;
+      const outer = new Set(outerLoops[f.index] ?? []);
+      for (const e of f.edges) if (!outer.has(e)) inner.add(e);
+    }
+  }
   return topo.faces.flatMap((f): [number, string][] => {
     if (cap(f)) {
       const role = dot(f.normal as Vec3, d) < 0 ? roles.start : roles.end;
@@ -99,55 +119,6 @@ export function prismFaceNames(topo: TopologyInfo, dir: Vec3, prefix: string, ro
     const onHole = f.edges.some((e) => inner.has(e));
     return [[f.index, `${prefix}.${onHole ? (roles.inner ?? roles.side) : roles.side}`]];
   });
-}
-
-/** The edges of `caps` on loops other than the outline (the loop with the largest extent). */
-function innerLoopEdges(topo: TopologyInfo, caps: readonly FaceInfo[]): Set<number> {
-  const out = new Set<number>();
-  for (const face of caps) {
-    const edges = face.edges.map((i) => topo.edges[i]).filter((e) => e !== undefined);
-    if (edges.length < 2) continue;
-    // Loops: edges joined by a shared end point
-    const key = (p: readonly number[]) => p.map((v) => Math.round(v * 1e4)).join(",");
-    const parent = edges.map((_, i) => i);
-    const root = (i: number): number => {
-      while (parent[i] !== i) i = parent[i] = parent[parent[i]];
-      return i;
-    };
-    const at = new Map<string, number>();
-    edges.forEach((e, i) => {
-      for (const p of [e.start, e.end]) {
-        const k = key(p);
-        const j = at.get(k);
-        if (j === undefined) at.set(k, i);
-        else parent[root(i)] = root(j);
-      }
-    });
-    const loops = new Map<number, number[]>();
-    edges.forEach((_, i) => {
-      const r = root(i);
-      const l = loops.get(r);
-      if (l) l.push(i);
-      else loops.set(r, [i]);
-    });
-    if (loops.size < 2) continue;
-    const extent = (members: number[]) => {
-      const lo = [Infinity, Infinity, Infinity];
-      const hi = [-Infinity, -Infinity, -Infinity];
-      for (const i of members) {
-        for (const p of [edges[i].start, edges[i].midpoint, edges[i].end]) {
-          for (let k = 0; k < 3; k++) {
-            lo[k] = Math.min(lo[k], p[k]);
-            hi[k] = Math.max(hi[k], p[k]);
-          }
-        }
-      }
-      return Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-    };
-    const sorted = [...loops.values()].sort((a, b) => extent(b) - extent(a));
-    for (const loop of sorted.slice(1)) for (const i of loop) out.add(edges[i].index);
-  }
-  return out;
 }
 
 /** The normal of a sketch plane (`x × y`; the named planes as `NamedPlane` lists them). */

@@ -1089,10 +1089,11 @@ function useParams(step: UseStep, component: RecipeComponent, params: Record<str
 }
 
 /**
- * The cache key of a `use` step: the component's definition and all its resolved params (the
- * set ones and the defaults), not the step's id, so identical uses share one build.
+ * The cache key of a `use` step: the component's name and definition and all its resolved params
+ * (the set ones and the defaults), not the step's id, so identical uses share one build.
  */
 function useKey(
+  name: string,
   component: RecipeComponent,
   resolved: Record<string, number>,
   assets: Readonly<Record<string, string>> | undefined,
@@ -1101,18 +1102,21 @@ function useKey(
     const cacheText = opDef(s.op)?.cacheText;
     return cacheText ? [digestKey(cacheText(s, assets))] : [];
   });
-  return digestKey(JSON.stringify({ use: component, params: resolved, assetDigests }));
+  // The name too: the part's face names are put under it (`bracket/plate.top`)
+  return digestKey(JSON.stringify({ use: component, name, params: resolved, assetDigests }));
 }
 
 /**
  * A component's built output tree as nodes of the outer build: the bodies cloned (handed to
- * `own`), the definitions prefixed so they don't meet the outer recipe's (`body:hub` there and here).
+ * `own`), the definitions prefixed so they don't meet the outer recipe's (`body:hub` there and
+ * here), the face names put under `scope` (the component's name) for the same reason.
  */
 function asmFromTree(
   nodes: readonly OutputNode[],
   bodies: readonly Solid[],
   prefix: string,
   own: (s: Solid) => void,
+  scope: string,
 ): AsmNode[] {
   return nodes.map((n): AsmNode => {
     const common = {
@@ -1122,9 +1126,11 @@ function asmFromTree(
       placement: rigidFromMatrix(n.placement),
       ...(n.instance !== undefined ? { instance: n.instance } : {}),
     };
-    if (n.kind === "group") return { kind: "group", ...common, children: asmFromTree(n.children, bodies, prefix, own) };
+    if (n.kind === "group") return { kind: "group", ...common, children: asmFromTree(n.children, bodies, prefix, own, scope) };
     const solid = bodies[n.index].clone();
     own(solid);
+    // The component's face names, under its name: no selector of the recipe using it meets them
+    solid._scopeNames(scope);
     return { kind: "body", ...common, solid };
   });
 }
@@ -1859,7 +1865,7 @@ function* evaluateRecipe(
     const component = componentOf(recipe, step);
     const set = useParams(step, component, p);
     const resolved = resolveParams(component.params ?? {}, set);
-    const key = useKey(component, resolved, opts.assets);
+    const key = useKey(step.component, component, resolved, opts.assets);
     const definition = `use:${step.component}#${key.slice(0, 12)}`;
     const cached = storing ? partCache?.get(key) : partCache?.peek(key);
     const known = cached ?? builtParts.get(key);
@@ -1892,7 +1898,7 @@ function* evaluateRecipe(
       }
       const inner = next.value;
       try {
-        part = { children: asmFromTree(inner.tree, inner.outputs, `${definition}/`, own), warnings: inner.warnings };
+        part = { children: asmFromTree(inner.tree, inner.outputs, `${definition}/`, own, step.component), warnings: inner.warnings };
       } finally {
         inner.dispose();
       }
@@ -2043,12 +2049,13 @@ function* evaluateRecipe(
             const fields = step as unknown as Record<string, unknown>;
             const selectors = opDef(step.op)?.selectors ?? [];
             const near = selectors.flatMap(([field, entity]) => describeNearMisses(target, fields[field], entity, params));
-            const named = selectors.some(([field]) => usesFeatureNames(fields[field]))
-              ? describeFeatureNames(target, step.target)
-              : undefined;
+            const used = selectors.filter(([field]) => fields[field] !== undefined);
+            const named = used.some(([field]) => usesFeatureNames(fields[field])) ? describeFeatureNames(target, step.target) : undefined;
+            // The geometric description too, unless every selector of the step is by name
+            const geometric = !named || used.some(([field]) => !usesFeatureNames(fields[field]));
             e = new TopologySelectorError(err.entity, err.message, {
               op: err.op,
-              hint: [err.hint, ...near, named, named ? undefined : what].filter(Boolean).join(" "),
+              hint: [err.hint, ...near, named, geometric ? what : undefined].filter(Boolean).join(" "),
             });
           }
         }

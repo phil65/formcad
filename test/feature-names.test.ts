@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { inspectTopology } from "../ts/inspect.js";
 import { type CadRecipe, init, RecipeCache, runRecipe, type Solid, TopologySelectorError, validateRecipe } from "../ts/index.js";
+import { OP_LIST } from "../ts/ops/index.js";
 
 beforeAll(async () => {
   await init();
@@ -173,5 +174,142 @@ describe("feature names", () => {
     const edges = inspectTopology([{ label: "fillet1", solid: res.outputs[0] }], { kind: "circle", radius: 2 });
     expect(edges).toContain('(between boss.top and drilled.wall): { "between": ["boss.top", "drilled.wall"] }');
     expect(res.summary).toContain("= boss.top");
+  });
+});
+
+describe("feature names: the review's cases", () => {
+  /** The centres of the faces named `name`. */
+  const centres = (s: Solid, name: string) =>
+    s.faceNames().flatMap((n, i) => (n.includes(name) ? [s.topology().faces[i].center] : []));
+  const hexagon = (r: number) =>
+    Array.from({ length: 6 }, (_, k): [number, number] => [r * Math.cos((k * Math.PI) / 3), r * Math.sin((k * Math.PI) / 3)]);
+
+  test("extrude: the walls on profile holes are inner, the outline's side, by the kernel's outer loop", () => {
+    // a round outline around a hexagonal hole that reaches farther than its diameter's three points
+    using res = runRecipe({
+      steps: [
+        {
+          op: "extrude",
+          id: "ring",
+          profile: { outer: { kind: "circle", radius: 10 }, holes: [{ kind: "polygon", points: hexagon(8.5) }] },
+          distance: 5,
+        },
+        // the same on a tilted custom plane
+        {
+          op: "extrude",
+          id: "tilted",
+          profile: {
+            plane: { origin: [1.23455, 0.3, 0.7], x: [0.6, 0.8, 0], y: [0, 0, 1] },
+            outer: { kind: "rect", width: 30, height: 20 },
+            holes: [{ kind: "circle", radius: 3 }],
+          },
+          distance: 4,
+        },
+      ],
+      outputs: ["ring", "tilted"],
+    });
+    const ring = res.solids.ring;
+    expect(centres(ring, "ring.side").every((c) => Math.hypot(c[0], c[1]) > 5)).toBe(true);
+    expect(centres(ring, "ring.inner")).toHaveLength(6);
+    const tilted = res.solids.tilted;
+    expect(centres(tilted, "tilted.side")).toHaveLength(4);
+    expect(centres(tilted, "tilted.inner").length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("extrude: start is the cap on the sketch plane, on every named plane", () => {
+    for (const [plane, normal] of [
+      ["XY", [0, 0, 1]],
+      ["TOP", [0, 0, 1]],
+      ["XZ", [0, 1, 0]],
+      ["FRONT", [0, 1, 0]],
+      ["YZ", [1, 0, 0]],
+      ["RIGHT", [1, 0, 0]],
+    ] as const) {
+      for (const distance of [6, -6]) {
+        using res = runRecipe({ steps: [{ op: "extrude", id: "e", profile: { plane, outer: { kind: "rect", width: 10, height: 8 } }, distance }] });
+        const s = res.outputs[0];
+        const along = (name: string) => centres(s, name).map((c) => c[0] * normal[0] + c[1] * normal[1] + c[2] * normal[2]);
+        expect({ plane, distance, start: along("e.start"), end: along("e.end") }).toEqual({ plane, distance, start: [0], end: [distance] });
+      }
+    }
+  });
+
+  test("a component's names are under its name: they don't meet the outer recipe's, and inspect offers near", () => {
+    using res = runRecipe({
+      components: { pin: { steps: [{ op: "cylinder", id: "base", radius: 3, height: 6 }] } },
+      steps: [
+        { op: "box", id: "base", size: [40, 30, 10], center: [true, true, false] },
+        { op: "use", id: "p1", component: "pin" },
+        { op: "translate", id: "up", target: "p1", offset: [0, 0, 9] },
+        { op: "union", id: "u", bodies: ["base", "up"] },
+        { op: "offsetFaces", id: "raised", target: "u", faces: { feature: "base.top" }, distance: 1 },
+      ],
+    });
+    expect(count(res.solids.u, "pin/base.top")).toBe(1);
+    expect(count(res.solids.u, "base.top")).toBe(1);
+    // only the box's top moved: from 10 to 11 where the pin is not
+    expect(centres(res.solids.raised, "base.top").map((c) => c[2])).toEqual([11]);
+    const text = inspectTopology([{ label: "u", solid: res.solids.u }], { facing: "+z" });
+    expect(text).toContain("(pin/base.top): { \"near\"");
+    expect(text).not.toContain('"feature": "pin/');
+  });
+
+  test("an outward shell: the faces kept line the cavity and are inner, the new outside keeps the names", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "box", id: "base", size: [20, 20, 20], center: [true, true, false] },
+        { op: "shell", id: "s1", target: "base", openFaces: "top", thickness: 2 },
+      ],
+    });
+    const s = res.outputs[0];
+    expect(centres(s, "base.front").map((c) => c[1])).toEqual([-12]);
+    expect(centres(s, "base.bottom").map((c) => c[2])).toEqual([-2]);
+    expect(centres(s, "s1.inner").map((c) => Math.round(c[1]) + 0).sort((a, b) => a - b)).toEqual([-10, 0, 0, 0, 10]);
+  });
+
+  test("names in the cache key: identical steps under other ids get their own names", () => {
+    using cache = new RecipeCache(16);
+    const box = (id: string): CadRecipe => ({ steps: [{ op: "box", id, size: [10, 10, 40] }] });
+    using left = runRecipe(box("leftLeg"), { cache });
+    using right = runRecipe(box("rightLeg"), { cache });
+    expect(right.cacheStats.hits).toBe(0);
+    expect(namesOf(right.outputs[0])).toContain("rightLeg.top");
+    expect(namesOf(left.outputs[0])).toContain("leftLeg.top");
+  });
+
+  test("every op that builds groups makes no faces of its own (groups only move bodies)", () => {
+    for (const def of OP_LIST) if ("buildGroup" in def && def.buildGroup) expect({ op: def.op, faces: def.faces }).toEqual({ op: def.op, faces: false });
+  });
+
+  test("the default role only for ops that leave faces to it", () => {
+    const steps = (feature: string) => [
+      { op: "box", id: "base", size: [40, 30, 20], center: [true, true, false] },
+      { op: "boss", id: "boss", target: "base", face: "top", outer: { kind: "circle", radius: 6 }, height: 8 },
+      { op: "shell", id: "s", target: "boss", openFaces: { feature }, thickness: -1 },
+    ];
+    const box = validateRecipe({ steps: steps("base.face") });
+    expect(box.valid).toBe(false);
+    expect(box.errors[0].message).toBe(
+      '"base.face": box has no role "face"; "base" names its faces "base.top", "base.bottom", "base.front", "base.back", "base.left", "base.right"',
+    );
+    expect(validateRecipe({ steps: steps("boss.face") }).valid).toBe(true); // a foot over the edge
+  });
+
+  test("a step with a name selector and a geometric one keeps the geometric hint", () => {
+    let err: unknown;
+    try {
+      runRecipe({
+        steps: [
+          ...chain.steps.slice(0, 2),
+          { op: "chamfer", id: "c", target: "boss", edges: { between: ["boss.side", "base.top"] }, alongFaces: { atZ: 99 }, distance: 1, distance2: 0.5 },
+        ],
+      });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(TopologySelectorError);
+    const hint = (err as TopologySelectorError).hint ?? "";
+    expect(hint).toContain('"boss" has the feature names');
+    expect(hint).toContain("planar: F");
   });
 });

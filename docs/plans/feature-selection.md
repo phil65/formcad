@@ -258,22 +258,19 @@ and examples lead with feature selectors; eval suite 2 rerun (M2's "done").
 threads (with M1); instance names for patterns and mirror images; component prefixes; extrude
 side faces per segment; STEP imports (M5).
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-16)
 
-1. Selector form: `{ feature: "boss.top" }` (one string, copied as is from `inspect_model`) or
-   `{ from: "boss", role: "top" }` (as M2 sketches it)? Recommendation: the one string.
-2. A shell's inner faces: their own name only (`shell1.inner`, with "offset of `base.top`" shown
-   as information), or also the outer face's name? Recommendation: own name only.
-3. Pattern copies: one name for all instances in stage 1 (a selector picks every copy), instance
-   names later? Recommendation: yes.
-4. Names from inside a component: prefixed by the component (`wheel/tyre.top`) or by the `use`
-   step (`wheelFL/tyre.top`)? Recommendation: the component (instances stay one cached build).
-5. An extrude's caps: `start`/`end`, or `top`/`bottom` like the primitives? Recommendation:
-   `start`/`end` (an extrude can point any way); `boss` keeps `top`.
-6. Edges named only by their two faces, no edge names of their own? Recommendation: yes.
-7. STEP imports: no names in stage 1 (picks stay `near`), names for them with M5?
-   Recommendation: yes.
-8. `PICK_DRIFT`: a warning (an error under `strict`), like `FAR_PICK`? Recommendation: yes.
-9. Write face names into exported STEP files? Recommendation: no (nobody reads them back yet).
-10. File a solidcore issue for provenance through a record round trip? Recommendation: not now;
-    the bridge carries names over `compound` itself.
+All ten recommendations taken:
+
+1. Selector: one string, `{ feature: "boss.top" }`.
+2. A shell's inner faces have their own name only (`shell1.inner`); "offset of `base.top`" is
+   shown as information.
+3. Pattern copies share one name in stage 1; instance names later.
+4. Names inside a component are prefixed by the component (`wheel/tyre.top`).
+5. An extrude's caps are `start`/`end`; `boss` keeps `top`.
+6. Edges are named only by their two faces (`{ between: [a, b] }`).
+7. STEP imports get no names in stage 1; names for them come with M5.
+8. `PICK_DRIFT` is a warning, an error under `strict`, like `FAR_PICK`.
+9. Face names are not written into exported STEP files.
+10. No solidcore issue for provenance through a record round trip for now; the bridge carries
+    names over `compound` itself.

@@ -1,0 +1,114 @@
+# Kernel coverage: what solidcore offers that formcad doesn't use yet
+
+Written 2026-12-16 during the solidcore bump fffda8c -> 5ebc253. A proposal, not a decision:
+the owner picks the order. Built milestones move out of this file (CHANGELOG, `docs/kernel.md`).
+
+## Where formcad stands
+
+`solidcore-ops` (the kernel's application layer) has about 90 modules of plain functions (body
+in, body or answer out). formcad calls about 25 of those functions, the core of solid modelling:
+
+| Area | solidcore-ops | formcad |
+|---|---|---|
+| Primitives, transforms | `body`, `affine` | yes |
+| Solids from profiles | `sweep` (extrude, drafted extrude, revolve, path sweep, loft, screw sweep), `prism` | yes |
+| Booleans, split | `boolean`, `split` | yes |
+| Fillet, chamfer | `blend` | edges only (no `vertex_chamfer`) |
+| Shell, offset, draft | `offset` | yes |
+| Measure | `measure`, `probe`, `query`, `contact` | mass/box/point class; walls, clearances and holes on the tessellation |
+| Drawings | `hlr` | yes (SVG views) |
+| STEP | `step`, `step_assembly`, `heal` | read/write yes, `heal` no |
+| Face identity | `history` | no (picks by point or index) |
+| Threads | `threads` (catalogue: designations, tap drills, thread profiles) | no (own metric table, `screwSweep` by hand) |
+| Faces on curved walls | `cylinder_wall` (wrap frame), `emboss` | no |
+| Exact analysis | `offset_wall` (new), `pull_side`, `like_features`, `symmetry`, `wall_scan` | no |
+| Editing without history | `remove_blends`/`resize_blend` (new), delete/replace/move face | no |
+| Sheet metal | `develop` (flat patterns), `mid_sheet`, `bead`, `dome` | no |
+| Free-form | `curve`, `spline`, `surface`, `network`, `surface_cvs`, `morph`, `form_*` | no |
+| CAM | `swept_volume`, tool path sweep (new) | no |
+
+## How to rank
+
+1. **What agents trip over** (eval debriefs, `ideas-and-backlog.md` "Modelling features agents
+   asked for") before new territory.
+2. **Where the kernel now does the hard part**: a thin op over a kernel call beats a feature
+   formcad would have to compute itself.
+3. **Exact answers in the review tools**: people trust checks; tessellation numbers are close but
+   not exact, and the fallbacks hide kernel refusals.
+4. **New domains last**, and only those that fit a parametric recipe.
+
+## Milestones
+
+### M1: threads from the kernel's catalogue (small, first)
+
+Agents asked for thread/screw parts (backlog); every mechanical part has tapped holes.
+
+- `hole { thread: "M5x0.8" }` (any designation the catalogue knows): the tap drill comes from
+  `threads` instead of formcad's own metric table; `modelled: true` cuts the thread with the
+  catalogue's profile through `screw_sweep`. Cosmetic by default (the drill only, the thread in
+  the BOM / STEP metadata).
+- A `thread` on a cylinder (external, for bolts and studs) with the same catalogue.
+- `inspect_model` lists threaded holes; the catalogue's "whether a face takes a thread" gives the
+  warning for a thread on a wall that is too thin or the wrong size.
+- Done when: an eval task with a tapped mount builds with designations only, and the kernel's
+  tap drill matches the table it replaces for M2-M12.
+
+### M2: select by feature, through the kernel's face history (large, most valuable)
+
+`roadmap.md` "Selecting by feature" was blocked on the kernel reporting face origins. `history`
+(`recorded`, `recorded_into`) now does, per call: each result face and edge with the operand
+face it came from.
+
+- formcad chains it across steps: every face of a step's result carries `stepId.role`
+  (`boss.top`, `boss.side`, `fillet1.*`), surviving booleans, splits and merges.
+- Selectors `{ from: "boss", role: "top" }` beside `near` and indices; the step trace and
+  `inspect_model` name faces that way, so agents copy names instead of coordinates.
+- Picks then follow parameter changes by identity, not by nearest point (the drift the param
+  check catches today).
+- Design round first: role names per op, what a split face is called, cost of the tags.
+- Done when: the eval edit tasks (suite 2) pass with feature selectors and the param check finds
+  no pick drift on the reference parts.
+
+### M3: exact checks and analyses (medium, several small releases)
+
+Replace tessellation measurements where the kernel answers exactly; keep the mesh fallback only
+for kernel refusals, and say in the output which one answered.
+
+- `minWall` / `inspect_model` thickness: `offset_wall::offset_walls` (pairs of faces within the
+  largest thickness, least/mean/greatest thickness, certified for offset walls).
+- Clearance/touching/apart: `contact` (certified distance) before the mesh.
+- Holes and bosses grouped by size: `like_features` in `inspect_model` (a hole table) and in
+  the machinability check.
+- Draft against a pull direction: `pull_side` in `machinability` / `orient` and a moulding check.
+- `symmetry`: "mirror-symmetric in XZ" in the summary, so an agent can see a broken symmetry.
+
+### M4: features on curved faces (medium-large)
+
+Agents asked for pockets, bosses and text on a cylinder. `cylinder_wall` gives the frame a
+profile wraps in; `emboss` the pieces of a freeform face an emboss offsets.
+
+- `wrap` on sketch profiles: a profile placed on a cylinder face by height and angle, then
+  extruded radially (cut or join). Text on a cylinder follows.
+- Out of first scope: wrapping onto splines.
+
+### M5: brownfield STEP (medium)
+
+Imported parts are the case where picks and history are weakest.
+
+- `heal` after `import_step` (tolerance defects, gaps, seams), reported in the summary.
+- `defeature` op: `remove_blends` (take fillets off) and `resize_blend` (change a fillet's
+  radius) on a body with no history.
+- An eval task: mount a bracket on an imported part (already in the backlog under Eval).
+
+### M6: sheet metal flat pattern and DXF (later, new domain)
+
+`develop` lays developable faces flat; with the backlog's 2D DXF export that gives laser-cut parts
+from folded recipes. Needs a sheet metal op set (flange, bend) first: its own design round.
+
+## Not planned
+
+- **Free-form surfaces** (curve networks, control-point editing, subdivision `form_*`): an
+  interactive designer's tools; agents don't place control points well and a parametric recipe
+  gains little from them.
+- **CAM tool path sweeps**: toolpaths stay out like slicing does (see "Process checks").
+- **SolidCraft UI helpers** (sketch arc snaps, viewport and dialog queries): no use headless.

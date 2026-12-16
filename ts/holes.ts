@@ -4,10 +4,10 @@ import type { Vec3 } from "./types.js";
 /** The metric fastener sizes with hole presets in `METRIC_HOLES`. */
 export type MetricSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8";
 /**
- * Hole diameter for a metric size: `close`, `normal` or `loose` clearance for the screw, or `tap`
- * (the drill for cutting a thread).
+ * Hole diameter for a metric size: `close`, `normal` or `loose` clearance for the screw. A tapped
+ * hole is `thread` (`HoleOptions.thread`), not a fit.
  */
-export type HoleFit = "close" | "normal" | "loose" | "tap";
+export type HoleFit = "close" | "normal" | "loose";
 
 /** Hole dimensions for one metric size, in mm. */
 export interface MetricFastenerSpec {
@@ -17,7 +17,7 @@ export interface MetricFastenerSpec {
   normal: number;
   /** Loose clearance diameter. */
   loose: number;
-  /** Tap drill diameter. */
+  /** Tap drill diameter (for `hole('M3', 'tap')` in expressions and the hole hints of analyses; holes take `thread`). */
   tap: number;
   /** Standard socket-head cap screw counterbore diameter (mm). */
   cboreDiameter: number;
@@ -64,8 +64,16 @@ export interface HoleOptions {
   diameter?: number;
   /** Standard metric fastener size (e.g. `"M3"`, `"M4"`, `"M5"`). */
   size?: MetricSize;
-  /** Clearance/tap fit when `size` is specified (default `"normal"`). */
+  /** Clearance fit when `size` is specified (default `"normal"`). */
   fit?: HoleFit;
+  /**
+   * A tapped hole: a thread designation of the kernel's catalogue (`"M5"`, `"1/4-20 UNC"`). The
+   * hole is its tap drill; `countersink: true` chamfers to its major diameter; STEP exports name
+   * the hole's face (`Solid.stepFaceNames`). Not with `diameter`, `size`, `fit` or `counterbore`.
+   */
+  thread?: string;
+  /** How deep the thread goes from `at`, mm (default the hole's depth, or through). Needs `thread`. */
+  threadDepth?: number;
   /** Blind hole depth in mm. Omit for through-all. */
   depth?: number;
   /** Optional counterbore (`true` uses standard SHCS dimensions for `size`). */
@@ -79,6 +87,12 @@ export function resolveHoleDimensions(opts: HoleOptions): {
   counterbore?: CounterboreSpec;
   countersink?: { diameter: number; angleDeg: number };
 } {
+  if ((opts.fit as string | undefined) === "tap") {
+    throw new ValidationError(
+      `hole: \`fit: "tap"\` is gone: a tapped hole is \`thread\`. Write \`thread: "${opts.size ?? "M5"}"\` instead of \`size\` and \`fit\``,
+      { op: "hole" },
+    );
+  }
   const spec = opts.size ? METRIC_HOLES[opts.size] : undefined;
   if (opts.size && !spec) {
     throw new ValidationError(`hole: unknown metric size "${String(opts.size)}"`, { op: "hole" });

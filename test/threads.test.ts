@@ -9,6 +9,7 @@ import {
   type MetricSize,
   RecipeCache,
   runRecipe,
+  Solid,
   threadDesignations,
   threadFits,
   validateRecipe,
@@ -406,5 +407,20 @@ describe("second review", () => {
   test('fit: "tap" with thread is one error', () => {
     const res = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M4", fit: "tap" }] } as unknown as CadRecipe);
     expect(res.errors.map((e) => e.path)).toEqual(["$.steps[1].fit"]);
+  });
+});
+
+describe("Solid.hole in TypeScript", () => {
+  test("thread drills the tap drill and names the face in STEP; fit tap is an error naming thread", () => {
+    using plate = Solid.box(40, 30, 10);
+    using tapped = plate.hole({ at: [[10, 10, 10], [30, 10, 10]], thread: "M5", depth: 8 });
+    using through = plate.hole({ at: [20, 20, 10], thread: "M4" });
+    const named = (s: string) => [...s.matchAll(/ADVANCED_FACE\('([^']+)'/g)].map((m) => m[1]);
+    expect(named(tapped.toStep())).toEqual(["M5 tapped 8", "M5 tapped 8"]);
+    expect(named(through.toStep())).toEqual(["M4 tapped through"]);
+    // Two Ø4.2 (the M5 tap drill) holes 8 deep
+    expect(plate.measure().volume - tapped.measure().volume).toBeCloseTo(2 * Math.PI * 2.1 ** 2 * 8, 0);
+    expect(() => plate.hole({ at: [10, 10, 10], size: "M4", fit: "tap" as never })).toThrow(/`fit: "tap"` is gone.*thread: "M4"/);
+    expect(() => plate.hole({ at: [10, 10, 10], thread: "M4", size: "M4" })).toThrow(/leave out `size` with `thread`/);
   });
 });

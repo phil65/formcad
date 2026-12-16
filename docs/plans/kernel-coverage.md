@@ -53,8 +53,10 @@ Choices:
   the tapped hole it turns into. `thread` with `size`, `diameter`, `fit` or `counterbore` is a
   validation error saying which to drop; `countersink: true` with `thread` chamfers to the major
   diameter. `fit: "tap"` is retired (owner, 2026-12-16): a validation error that says to write
-  `thread: "<size>"`. The table's tap column stays: `hole('M3', 'tap')` in expressions, the hole
-  hints of `inspect_step` and the CNC check read it, and the TS API's `Solid.hole` keeps `fit: "tap"`.
+  `thread: "<size>"`; so is `Solid.hole`'s, which takes `thread` / `threadDepth` itself (the
+  catalogue's drill, the face named in STEP). The table's tap column stays: `hole('M3', 'tap')`
+  in expressions is evaluated without the engine, so it can't ask the catalogue; the hole hints
+  of `inspect_step` and the CNC check could, but the table stays for the expressions anyway.
 - The drill is the kernel's `default_tap_drill` (ISO 2306, the handbook's 75 % drill for unified
   threads, else the minor diameter). A series without the asked side (R in a hole, STI on a
   shaft) is an error.

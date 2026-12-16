@@ -30,6 +30,7 @@ import {
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
+import { findThread, threadFaceNames } from "./threads.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
 import { registerZlibInflateSync } from "./preview-metrics.js";
@@ -1200,11 +1201,58 @@ export class Solid {
   }
 
   /**
+   * A tapped hole (`HoleOptions.thread`): the catalogue's tap drill, and its face named in STEP
+   * exports. Names of this body's faces from before are not kept (the drilled body has new faces).
+   */
+  #tappedHole(opts: HoleOptions, designation: string): Solid {
+    for (const [field, what] of [["diameter", "the drill is the thread's tap drill"], ["size", "`size` is a clearance hole"], ["fit", "`fit` is the clearance of `size`"], ["counterbore", "a tapped hole takes no counterbore"]] as const) {
+      if (opts[field] !== undefined && opts[field] !== false) {
+        throw new ValidationError(`hole: ${what}: leave out \`${field}\` with \`thread\``, { op: "hole" });
+      }
+    }
+    const t = findThread(designation, "hole");
+    if (!t.internal || t.tapDrillMm === null) {
+      throw new ValidationError(`hole: "${designation}" takes no tapped hole (${t.itemName}${t.tapDrillMm === null ? ": no tap drill" : ": a shaft thread"})`, { op: "hole" });
+    }
+    if (opts.threadDepth !== undefined && opts.depth !== undefined && opts.threadDepth > opts.depth + 1e-9) {
+      throw new ValidationError(`hole: \`threadDepth\` ${opts.threadDepth} is deeper than the hole (\`depth\` ${opts.depth})`, { op: "hole" });
+    }
+    const countersink = opts.countersink === true ? { diameter: t.majorMm, angleDeg: 90 } : opts.countersink;
+    const drilled = this.hole({ ...opts, thread: undefined, threadDepth: undefined, diameter: t.tapDrillMm, countersink });
+    const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
+    const d0 = opts.direction ?? ([0, 0, -1] as Vec3);
+    const n = Math.hypot(d0[0], d0[1], d0[2]);
+    const d: Vec3 = [d0[0] / n, d0[1] / n, d0[2] / n];
+    const length = opts.threadDepth ?? opts.depth ?? Number.POSITIVE_INFINITY;
+    const records = positions.map((at) => ({
+      designation,
+      size: t.designation,
+      side: "internal" as const,
+      at,
+      direction: d,
+      diameter: t.tapDrillMm as number,
+      major: t.majorMm,
+      pitch: t.pitchMm,
+      length,
+      modelled: false,
+      exact: { origin: at, direction: d, radius: (t.tapDrillMm as number) / 2, length },
+      stepId: "",
+    }));
+    const names = threadFaceNames(drilled, records);
+    if (names.size > 0) drilled.stepFaceNames = names;
+    return drilled;
+  }
+
+  /**
    * Drills a through, blind, counterbored, or countersunk hole into this solid
    * (supports explicit `diameter` or standard metric fastener `size: "M2".."M8"`), or the same
    * hole at several positions: holes apart from each other are cut in one go.
    */
   hole(opts: HoleOptions): Solid {
+    if (opts.thread === undefined && opts.threadDepth !== undefined) {
+      throw new ValidationError('hole: `threadDepth` is for a tapped hole: it needs `thread` (e.g. `thread: "M5"`)', { op: "hole" });
+    }
+    if (opts.thread !== undefined) return this.#tappedHole(opts, opts.thread);
     const { diameter, counterbore, countersink } = resolveHoleDimensions(opts);
     const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
     if (positions.length === 0) throw new ValidationError("hole: `at` needs at least one position", { op: "hole" });

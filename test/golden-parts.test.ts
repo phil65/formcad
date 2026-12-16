@@ -85,8 +85,8 @@ describe("Golden mechanical CAD parts suite", () => {
       const s3 = standoff.translate(0, 32, 0);
       const s4 = standoff.translate(50, 32, 0);
       const withBosses = Solid.unionAll([shelled, standoff, s2, s3, s4])
-        .hole({ at: [-25, -16, 8], size: "M2.5", fit: "tap", depth: 5 })
-        .hole({ at: [25, -16, 8], size: "M2.5", fit: "tap", depth: 5 })
+        .hole({ at: [-25, -16, 8], thread: "M2.5", depth: 5 })
+        .hole({ at: [25, -16, 8], thread: "M2.5", depth: 5 })
         .withName("EnclosureBase")
         .withColor("#475569");
 

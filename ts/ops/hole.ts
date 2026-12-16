@@ -39,7 +39,7 @@ export type HoleStep = WithStepCommon<{
   diameter?: NumExpr;
   size?: MetricSize;
   /** Clearance class of `size` (a tapped hole is `thread`). */
-  fit?: Exclude<HoleFit, "tap">;
+  fit?: HoleFit;
   depth?: NumExpr;
   counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
   countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
@@ -199,7 +199,7 @@ export const hole = defineOp<HoleStep>({
       }
     });
     // With `thread` the fit is wrong anyway: NOT_WITH_THREAD says so, once
-    if (step.fit === "tap" && step.thread === undefined) {
+    if ((step.fit as unknown) === "tap" && step.thread === undefined) {
       const size = typeof step.size === "string" ? step.size : "<size>";
       issues.push({
         path: `${path}.fit`,

@@ -6,7 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
-- `hole` `fit: "tap"` is gone: write `thread: "M5"` (the validation error says so with the size); it drills the same tap drill and records the thread. `hole('M3', 'tap')` in expressions and `Solid.hole` in TypeScript keep the tap column.
+- `fit: "tap"` is gone, in recipes and in `Solid.hole`: write `thread: "M5"` (the error says so with the size); it drills the same tap drill and records the thread. `Solid.hole` takes `thread` (and `threadDepth`) with the kernel's catalogue and names the hole's face in STEP exports. `hole('M3', 'tap')` in expressions keeps the tap column.
 - solidcore fffda8c -> 5ebc253 (136 upstream merges). Shells that were refused before build: a rounded box with two bottom chamfers takes a thicker wall, a block with a half ball on a side face hollows, open-top slotted rounded plates. A shell that would come out with no cavity is now refused instead of returned unchanged, and a shell refused for folding names the thinnest wall the whole body allows. Fillets and chamfers build on more rims (a bored ball's, a pocket floor meeting corner rounds, a rim touching another edge is refused instead of built folded); booleans join a boss overhanging an edge by a hair, a ball onto a round post, a drafted side ending just inside a wall; lofts of two sections sharing an edge make a wedge; STEP import keeps faces running a little past their spline patch.
 
 ### Added

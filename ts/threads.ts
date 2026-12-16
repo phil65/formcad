@@ -213,7 +213,7 @@ export function describeThread(t: ThreadInfo): string {
 
 /** A thread's name for its face in STEP: `M5x0.8 tapped 8`, `M6 thread 14`. */
 export function threadFaceName(t: TraceThread): string {
-  const len = Number(t.length.toFixed(2)).toString();
+  const len = Number.isFinite(t.length) ? Number(t.length.toFixed(2)).toString() : "through";
   return `${t.designation} ${t.side === "internal" ? "tapped" : "thread"} ${len}`;
 }
 

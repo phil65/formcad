@@ -51,8 +51,12 @@ export interface WorkplaneHoleOptions {
   diameter?: number;
   /** Standard metric fastener size (`"M2"` .. `"M8"`). */
   size?: MetricSize;
-  /** Clearance or tap fit when `size` is given (default `"normal"`). */
+  /** Clearance fit when `size` is given (default `"normal"`). */
   fit?: HoleFit;
+  /** A tapped hole: a thread designation of the kernel's catalogue (`"M5"`), see `HoleOptions.thread`. */
+  thread?: string;
+  /** How deep the thread goes, mm (default the hole's depth). Needs `thread`. */
+  threadDepth?: number;
   /** Blind hole depth in mm; omit to drill through the whole part. */
   depth?: number;
   /** A counterbore (`true`: the standard socket-head size for `size`). */
@@ -372,6 +376,8 @@ export class Workplane {
       diameter: opts.diameter,
       size: opts.size,
       fit: opts.fit,
+      thread: opts.thread,
+      threadDepth: opts.threadDepth,
       depth: opts.depth,
       counterbore: opts.counterbore,
       countersink: opts.countersink,

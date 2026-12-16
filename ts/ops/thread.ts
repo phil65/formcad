@@ -6,11 +6,11 @@
  * @module
  * @internal
  */
-import { TopologySelectorError } from "../errors.js";
+import { TopologySelectorError, ValidationError } from "../errors.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { resolveFaceSpec } from "./select.js";
-import { checkModellable, openEnds, threadCutter, threadFace, threadFor, thinWallWarning, wallProbe } from "./threading.js";
+import { checkModellable, mergeThreadFaces, openEnds, threadCutter, threadFace, threadFor, thinWallWarning, wallProbe } from "./threading.js";
 import { type FaceSelectorSpec, round2, type WithStepCommon } from "./values.js";
 
 /** A thread on a cylinder face (a shaft, or a hole). */
@@ -79,14 +79,20 @@ export const thread = defineOp<ThreadStep>({
     }
     let result = target.clone();
     try {
-      for (const i of picked) {
-        const f = threadFace(target, topo, topo.faces[i], "thread");
+      // A cylinder split into several faces is one thread
+      for (const f of mergeThreadFaces(picked.map((i) => threadFace(target, topo, topo.faces[i], "thread")))) {
         const t = threadFor(k, step.thread, f.side, "thread");
         if (step.modelled) checkModellable(t, step.thread, "thread");
         const diameter = 2 * f.radius;
         const fit = k.threads.threadFits(step.thread, f.side, diameter);
         const where = `F${f.index} (Ø${round2(diameter)})`;
         if (!fit.fits) {
+          if (step.modelled) {
+            throw new ValidationError(
+              `thread: the ${f.side === "external" ? "shaft" : "hole"} ${where} does not take ${step.thread}, so its groove can't be cut there.${fit.size && fit.size !== t.designation ? ` It takes ${fit.size}: write \`thread: "${fit.size}"\`` : ""} Or make the face the thread's size, or leave out \`modelled\``,
+              { op: "thread" },
+            );
+          }
           const want = f.side === "external" ? `${round2(t.majorMm)} mm (its major diameter)` : `${round2(t.tapDrillMm ?? t.minorInternalMm ?? 0)} mm (its tap drill)`;
           const instead = fit.size && fit.size !== t.designation ? ` This ${f.side === "external" ? "shaft" : "hole"} takes ${fit.size}: write \`thread: "${fit.size}"\`, or make the face Ø${want.split(" ")[0]}` : "";
           warn(
@@ -96,12 +102,14 @@ export const thread = defineOp<ThreadStep>({
         // Material within the shaft's root, around the hole's root
         const margin = Math.max(0.5, t.pitchMm);
         if (f.side === "internal") {
-          const air = wallProbe(target, f.start, f.axis, f.length, t.majorMm / 2 + margin, t.pitchMm);
+          const air = wallProbe(target, f.start, f.axis, f.length, t.majorMm / 2 + margin);
           if (air) warn(thinWallWarning(`the ${step.thread} thread on ${where}`, t, f.start, air, margin));
         }
         if (step.modelled) {
-          const open = openEnds(target, f.start, f.axis, f.length, f.radius, t.pitchMm);
-          const cutter = threadCutter(k, step.thread, t, f.side, f.start, f.axis, f.length, f.radius, open);
+          // Probed within the band the groove cuts: between the face and the thread's root
+          const root = f.side === "external" ? (t.rootExternalMm ?? t.minorInternalMm ?? t.majorMm - t.pitchMm) / 2 : t.majorMm / 2;
+          const open = openEnds(target, f.start, f.axis, f.length, (f.radius + root) / 2, t.pitchMm);
+          const cutter = threadCutter(k, step.thread, t, f.side, f.start, f.axis, f.length, f.radius, open, "thread");
           try {
             const cut = result.subtract(cutter);
             result.dispose();

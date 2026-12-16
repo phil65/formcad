@@ -97,7 +97,7 @@ describe("tapped holes", () => {
     expect(b.solidCount).toBe(1);
     // Nothing below the thread's depth: the bottom stays at z = 2
     expect(modelled.outputs[0].classifyPoint([0, 2.9, 1.5])).toBe("inside");
-  });
+  }, 30_000);
 });
 
 describe("the thread op", () => {
@@ -148,5 +148,98 @@ describe("MCP inspect_model", () => {
     await call("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
     const text = await call("inspect_model", { modelId: "t", limit: 1 });
     expect(text).toContain("Threads (1):\n  M5x0.8 (catalogue M5) tapped hole, step \"tapped\": from [10, 0, 12] along [0, 0, -1], drill Ø4.2");
+  });
+});
+
+describe("settled review findings", () => {
+  const hole = (extra: object, steps: object[] = [block]) =>
+    ({ steps: [...steps, { op: "hole", id: "h", target: steps[steps.length - 1] === block ? "block" : "body", face: "top", at: [0, 0], ...extra }] }) as CadRecipe;
+
+  test("countersink: true with thread validates and chamfers to the major diameter", () => {
+    const recipe = hole({ thread: "M5", depth: 10, countersink: true });
+    expect(validateRecipe(recipe).errors).toEqual([]);
+    using plain = runRecipe(hole({ thread: "M5", depth: 10 }));
+    using sunk = runRecipe(recipe);
+    expect(sunk.outputs[0].measure().volume).toBeLessThan(plain.outputs[0].measure().volume - 1);
+  });
+
+  test("a left-hand modelled thread builds", () => {
+    using res = runRecipe(hole({ thread: "M6-LH", depth: 10, threadDepth: 6, modelled: true }));
+    const m = res.outputs[0].measure();
+    expect([m.isManifold, m.solidCount]).toEqual([true, 1]);
+  }, 30_000);
+
+  test("a thread deeper than the plate ends at the plate; the rest of the plate is no thin wall", () => {
+    for (const extra of [{ threadDepth: 20 }, { depth: 15 }]) {
+      using res = runRecipe(hole({ thread: "M6", ...extra }));
+      expect(res.threads[0].length).toBe(12);
+      expect(res.warnings).toEqual([]);
+    }
+  });
+
+  test("two tapped holes of one step too close together warn THREAD_WALL", () => {
+    using res = runRecipe(hole({ at: [[0, 0], [5.2, 0]], thread: "M5", depth: 8 }));
+    expect(res.warnings.map((w) => w.code)).toEqual(["THREAD_WALL", "THREAD_WALL"]);
+  });
+
+  test("a radial tapped hole into a round bar is no thin wall", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "cylinder", id: "bar", radius: 8, height: 30, axis: "y", origin: [0, -15, 0] },
+        { op: "hole", id: "h", target: "bar", at: [0, 0, 8], thread: "M6", depth: 6 },
+      ],
+    } as CadRecipe);
+    expect(res.warnings).toEqual([]);
+  });
+
+  test("a modelled thread on a face that does not take it is an error", () => {
+    const stud = [
+      block,
+      { op: "cylinder", id: "pin", radius: 3, height: 15, origin: [0, 0, 11] },
+      { op: "union", id: "joined", bodies: ["block", "pin"] },
+    ];
+    expect(() => runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M8", modelled: true }] } as CadRecipe)).toThrow(
+      /does not take M8, so its groove can't be cut there\. It takes M6/,
+    );
+  });
+
+  test("a modelled thread on a hollow boss stops at the base plate", () => {
+    using res = runRecipe({
+      steps: [
+        block,
+        { op: "cylinder", id: "boss", radius: 5, height: 13, origin: [0, 0, 11] },
+        { op: "union", id: "joined", bodies: ["block", "boss"] },
+        { op: "cylinder", id: "bore", radius: 3, height: 40, origin: [0, 0, -5] },
+        { op: "subtract", id: "body", target: "joined", tool: "bore" },
+        { op: "thread", id: "t", target: "body", face: { radius: 5 }, thread: "M10", modelled: true },
+      ],
+    } as CadRecipe);
+    expect(res.threads).toHaveLength(1);
+    // Just below the boss, in the groove's band: still the plate
+    for (const [x, y] of [[4.6, 0], [0, 4.6], [-4.6, 0], [0, -4.6]]) expect(res.outputs[0].classifyPoint([x, y, 11.7])).toBe("inside");
+  }, 30_000);
+});
+
+describe("thread helpers", () => {
+  test("grooveRun: open ends run a pitch out, closed ends stop at the section's own edge, too short is an error", async () => {
+    const { grooveRun } = await import("../ts/ops/threading.js");
+    const buttress: [number, number][] = [[1, -0.2], [2, -0.1], [2, 0.5], [1, 0.3]];
+    expect(grooveRun(buttress, 1, 10, [true, true], "t")).toEqual({ from: -1, to: 11 });
+    expect(grooveRun(buttress, 1, 10, [false, false], "t")).toEqual({ from: 0.2, to: 9.5 });
+    expect(() => grooveRun(buttress, 1, 0.8, [false, false], "t")).toThrow(/too short for a modelled thread/);
+  });
+
+  test("mergeThreadFaces: halves of one cylinder are one thread over both extents", async () => {
+    const { mergeThreadFaces } = await import("../ts/ops/threading.js");
+    const half = { radius: 3, side: "external" as const, length: 10 };
+    const merged = mergeThreadFaces([
+      { ...half, index: 1, axis: [0, 0, 1], start: [0, 0, 0] },
+      { ...half, index: 2, axis: [0, 0, -1], start: [0, 0, 12] },
+      { ...half, index: 3, axis: [0, 0, 1], start: [20, 0, 0] },
+    ]);
+    expect(merged.map((f) => [f.index, f.start, f.length])).toEqual([
+      [1, [0, 0, 0], 12],
+      [3, [20, 0, 0], 10],
+    ]);
   });
 });

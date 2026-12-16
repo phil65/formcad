@@ -78,11 +78,39 @@ export function checkModellable(t: ThreadInfo, designation: string, op: string):
 }
 
 /**
+ * Where the groove's centre runs along a thread's face (0 at `start`, `length` at its end), from
+ * its cutting section's axial extent: at an open end (a hole's entry, a shaft's free end) a pitch
+ * into the air, so the groove opens there; at a closed end (a blind hole's bottom, a shoulder)
+ * the section's own edge at the end, so it cuts nothing beyond. Each side of the section by its
+ * own extent (a buttress section is not symmetric).
+ *
+ * @throws ValidationError when closed ends leave less than a quarter turn of groove.
+ */
+export function grooveRun(
+  section: readonly (readonly [number, number])[],
+  pitch: number,
+  length: number,
+  open: readonly [boolean, boolean],
+  op: string,
+): { from: number; to: number } {
+  const zs = section.map((p) => p[1]);
+  const below = -Math.min(...zs);
+  const above = Math.max(...zs);
+  const from = open[0] ? -pitch : below;
+  const to = open[1] ? length + pitch : length - above;
+  if (!(to - from >= pitch / 4)) {
+    throw new ValidationError(
+      `${op}: the face is ${fmt(length)} mm long between closed ends: too short for a modelled thread groove (${fmt(below + above)} mm wide, pitch ${fmt(pitch)}). Leave out \`modelled\` (the thread is recorded) or make the face longer`,
+      { op },
+    );
+  }
+  return { from, to };
+}
+
+/**
  * The cutter of a modelled thread: the catalogue's groove swept along the helix of the thread,
- * from `start` along `d` for `length` mm. At an open end (a hole's entry, a shaft's free end) the
- * groove runs on a pitch into the air, so it opens there; at a closed end (a blind hole's bottom,
- * a shoulder) it stops half a groove short, so it cuts nothing beyond. A left-hand thread winds
- * the other way.
+ * from `start` along `d` for `length` mm, its ends as `grooveRun` places them. A left-hand thread
+ * winds the other way.
  */
 export function threadCutter(
   k: Kernel,
@@ -94,13 +122,11 @@ export function threadCutter(
   length: number,
   faceRadius: number,
   open: readonly [boolean, boolean],
+  op: string,
 ): Solid {
   const g = k.threads.threadGroove(designation, side, faceRadius);
   const pitch = g.pitch;
-  const zs = g.section.map((p) => p[1]);
-  const half = (Math.max(...zs) - Math.min(...zs)) / 2;
-  const from = open[0] ? -pitch : half;
-  const to = Math.max(from + pitch / 4, open[1] ? length + pitch : length - half);
+  const { from, to } = grooveRun(g.section, pitch, length, open, op);
   const turns = (to - from) / pitch;
   const [e1] = across(d);
   const leftHand = t.leftHand;
@@ -114,27 +140,18 @@ export function threadCutter(
 }
 
 /**
- * The first point around a thread's axis without material: eight points at `radius` around it,
- * at three depths along it (from `start` along `d`, `length` mm). Around a tapped hole the
- * thread's root needs material there; `undefined` where all eight times three have it.
+ * The first point around a thread's axis without material: sixteen points at `radius` around it,
+ * halfway along it (from `start` along `d`, `length` mm). Around a tapped hole the thread's root
+ * needs material there; `undefined` where all have it. Only halfway: near the ends a curved or
+ * slanted entry face recedes from the probes, and a wall too thin there is thin halfway too.
  */
-export function wallProbe(
-  target: Solid,
-  start: Vec3,
-  d: Vec3,
-  length: number,
-  radius: number,
-  pitch: number,
-): Vec3 | undefined {
+export function wallProbe(target: Solid, start: Vec3, d: Vec3, length: number, radius: number): Vec3 | undefined {
   if (!(length > 0) || !(radius > 0)) return undefined;
   const [e1, e2] = across(d);
-  const depths = [...new Set([Math.min(pitch, length / 2), length / 2, Math.max(length - pitch, length / 2)])];
-  for (const z of depths) {
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const p = add(add(add(start, d, z), e1, radius * Math.cos(a)), e2, radius * Math.sin(a));
-      if (target.classifyPoint(p) !== "inside") return p;
-    }
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    const p = add(add(add(start, d, length / 2), e1, radius * Math.cos(a)), e2, radius * Math.sin(a));
+    if (target.classifyPoint(p) !== "inside") return p;
   }
   return undefined;
 }
@@ -146,13 +163,49 @@ export function thinWallWarning(what: string, t: ThreadInfo, at: Vec3, air: Vec3
 
 /**
  * Whether the ends of a thread's face are open (air beyond them: a hole's entry or exit, a
- * shaft's free end) or closed (a blind hole's bottom, a shoulder), probed half a pitch beyond
- * each end at half the radius.
+ * shaft's free end) or closed (a blind hole's bottom, a shoulder): half a pitch beyond each end,
+ * eight points around the axis at `band`, a radius inside the band the groove cuts. An end is
+ * open where all eight are in the air.
  */
-export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, radius: number, pitch: number): [boolean, boolean] {
-  const [e1] = across(d);
-  const probe = (z: number) => target.classifyPoint(add(add(start, d, z), e1, radius / 2)) !== "inside";
-  return [probe(-pitch / 2), probe(length + pitch / 2)];
+export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, band: number, pitch: number): [boolean, boolean] {
+  const [e1, e2] = across(d);
+  const open = (z: number) => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const p = add(add(add(start, d, z), e1, band * Math.cos(a)), e2, band * Math.sin(a));
+      if (target.classifyPoint(p) === "inside") return false;
+    }
+    return true;
+  };
+  return [open(-pitch / 2), open(length + pitch / 2)];
+}
+
+/**
+ * The faces of one cylinder as one: a shaft or hole split into several faces (two half
+ * cylinders, as booleans, mirrors and STEP files make them) is threaded once, over the faces'
+ * joint extent along its axis. Faces of one cylinder share side, radius and axis line.
+ */
+export function mergeThreadFaces(faces: readonly ThreadFace[]): ThreadFace[] {
+  const out: ThreadFace[] = [];
+  for (const f of faces) {
+    const same = out.find((g) => {
+      if (g.side !== f.side || Math.abs(g.radius - f.radius) > 1e-6 || Math.abs(dot(g.axis, f.axis)) < 1 - 1e-9) return false;
+      const w: Vec3 = [f.start[0] - g.start[0], f.start[1] - g.start[1], f.start[2] - g.start[2]];
+      const off = add(w, g.axis, -dot(w, g.axis));
+      return Math.hypot(...off) <= 1e-6;
+    });
+    if (!same) {
+      out.push({ ...f });
+      continue;
+    }
+    // Both faces' ends on the kept face's axis
+    const end = add(f.start, f.axis, f.length);
+    const ts = [0, same.length, ...[f.start, end].map((p) => dot([p[0] - same.start[0], p[1] - same.start[1], p[2] - same.start[2]], same.axis))];
+    const t0 = Math.min(...ts);
+    same.start = add(same.start, same.axis, t0);
+    same.length = Math.max(...ts) - t0;
+  }
+  return out;
 }
 
 /** A cylinder face of a body as a thread sees it: axis, radius, side and its extent along the axis. */
@@ -193,9 +246,13 @@ export function threadFace(target: Solid, topo: TopologyInfo, f: FaceInfo, op: s
   const t1 = Math.max(...ts);
   const r = f.radius;
   const mid = add(o, a, (t0 + t1) / 2);
-  // The normal at the face's centre, made radial
+  if (!(t1 - t0 > 1e-6)) {
+    throw new ValidationError(`${op}: face F${f.index} has no length along its axis: no thread goes on it. Pick the cylinder's side face`, { op });
+  }
+  // The normal at the face's centre, made radial (any radial direction where it has none)
   const n0 = (f.normal ?? across(a)[0]) as Vec3;
-  const n = unit(add(n0, a, -dot(n0, a)));
+  const radial = add(n0, a, -dot(n0, a));
+  const n = Math.hypot(...radial) > 1e-9 ? unit(radial) : across(a)[0];
   const eps = Math.min(0.05, r * 0.2);
   const shaft =
     target.classifyPoint(add(mid, n, r - eps)) === "inside" && target.classifyPoint(add(mid, n, r + eps)) !== "inside";

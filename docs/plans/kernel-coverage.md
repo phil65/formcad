@@ -59,9 +59,12 @@ Choices:
 - A thread is a record, not a face attribute: cosmetic threads leave the body as drilled.
 - Warnings: `fits` false on a `thread` face (with `fit`'s size for that diameter); a tapped hole
   or threaded bore with air within a pitch (at least 0.5 mm) of its root (classify probes:
-  8 around, 3 depths).
+  16 around, halfway along the thread only, so a curved entry face gives no false alarm; on the
+  drilled body, so the step's other holes count).
 - `modelled: true`: `modelled_groove`'s `groove_section` swept by `screw_sweep` and subtracted, open
-  ends (entry, free shaft end) run a pitch into the air, closed ends stop half a groove short.
+  ends (entry, free shaft end, a through hole's exit) run a pitch into the air, closed ends stop
+  at the section's own edge. An end is open where the groove's band beyond it is all air. A
+  cylinder split into several faces is threaded once; a hole's thread ends at its wall.
   Multi-start and taper threads are refused (cosmetic only).
 
 Left out (follow-ups):
@@ -71,6 +74,9 @@ Left out (follow-ups):
 - A `length` for a thread on part of a cylinder face (today the whole face).
 - Classes (`6H`, `2B`): the designation may carry one, but the drill and groove are basic.
 - Modelled multi-start and taper threads.
+- A modelled groove on a face too short for a quarter turn between two closed ends (a neck
+  between shoulders) is refused, not cut; a modelled thread on a face that does not take it is
+  refused too (cosmetic: a `THREAD_FIT` warning).
 - An eval task with a tapped mount ("Done when" of the proposal) is not written yet.
 
 ### M2: select by feature, through the kernel's face history (large, most valuable)

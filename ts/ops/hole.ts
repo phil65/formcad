@@ -279,7 +279,8 @@ export const hole = defineOp<HoleStep>({
       const holeRadius = (diameter ?? (step.size ? METRIC_HOLES[step.size]?.[step.fit ?? "normal"] : undefined) ?? 0) / 2;
       // A through hole (no depth) cuts everything along its axis: tessellate once to find
       // the walls it passes, so drilling one wall of a hollow part through both is seen
-      const mesh = depth === undefined ? target.tessellate(0.2) : undefined;
+      // A tapped hole needs its wall too: its thread ends where the wall does
+      const mesh = depth === undefined || thread ? target.tessellate(0.2) : undefined;
       const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
       drilled(points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) })));
       for (const pt of points) {
@@ -298,21 +299,24 @@ export const hole = defineOp<HoleStep>({
           );
         }
         const walls = mesh && !drillsAway ? wallsAlong(target, mesh, pt, d) : undefined;
-        if (walls && walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
-        if (thread && step.thread !== undefined && !drillsAway) {
-          // Blind: as deep as asked; through: through the first wall
-          const start = walls?.[0]?.start ?? 0;
-          const length = threadDepth ?? depth ?? (walls?.[0] ? walls[0].end - start : 0);
+        if (walls && walls.length > 1 && depth === undefined) warn(throughWallsWarning(`the through hole at ${where}`, walls));
+        const wall = walls?.[0];
+        if (thread && step.thread !== undefined && !drillsAway && wall) {
+          // From where the drill enters the wall, as deep as asked, but not past the wall
+          const start = wall.start;
+          const end = Math.min(threadDepth ?? depth ?? Infinity, wall.end);
+          const length = end - start;
           if (!(length > 0)) continue;
+          // Open at the far end where the thread runs out of the wall (the drill goes at least as deep)
+          const exits = end >= wall.end - 1e-6;
           const entry: Vec3 = [pt[0] + d[0] * start, pt[1] + d[1] * start, pt[2] + d[2] * start];
           // Material needed around the thread's root: a pitch, at least 0.5 mm
           const margin = Math.max(0.5, thread.pitchMm);
-          const air = wallProbe(target, entry, d, length, thread.majorMm / 2 + margin, thread.pitchMm);
+          // On the drilled body: the step's other holes count as air
+          const air = wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin);
           if (air) warn(thinWallWarning(`the ${step.thread} tapped hole`, thread, pt, air, margin));
           if (step.modelled) {
-            // Open at the entry; at the far end only where it runs through the wall
-            const through = threadDepth === undefined && depth === undefined;
-            const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, through]);
+            const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, exits], "hole");
             try {
               const cut = result.subtract(cutter);
               if (result !== drilledBody) result.dispose();

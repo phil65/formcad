@@ -194,6 +194,9 @@ export function threadFits(designation: string, side: ThreadSide, diameter: numb
  * and the section a screw sweep carries from a face of radius `faceRadius` (default the crest).
  */
 export function threadGroove(designation: string, side: ThreadSide, faceRadius?: number): ThreadGroove {
+  if (faceRadius !== undefined && !(Number.isFinite(faceRadius) && faceRadius > 0)) {
+    throw new ValidationError(`thread: the face radius must be a number above 0 (got ${faceRadius})`, { op: "thread" });
+  }
   const a = ask<{ groove: ThreadGroove }>({ kind: "groove", designation, side, face_radius: faceRadius ?? null });
   if (!a.ok) throw new ValidationError(`thread: no modelled thread: ${refusalText(designation, a.refusal)}`, { op: "thread" });
   return a.groove;

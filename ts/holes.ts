@@ -69,7 +69,7 @@ export interface HoleOptions {
   /**
    * A tapped hole: a thread designation of the kernel's catalogue (`"M5"`, `"1/4-20 UNC"`). The
    * hole is its tap drill; `countersink: true` chamfers to its major diameter; STEP exports name
-   * the hole's face (`Solid.stepFaceNames`). Not with `diameter`, `size`, `fit` or `counterbore`.
+   * the hole's face; the result records the thread (`Solid.threads`). Not with `diameter`, `size`, `fit` or `counterbore`.
    */
   thread?: string;
   /** How deep the thread goes from `at`, mm (default the hole's depth, or through). Needs `thread`. */

@@ -60,13 +60,16 @@ Choices:
 - The drill is the kernel's `default_tap_drill` (ISO 2306, the handbook's 75 % drill for unified
   threads, else the minor diameter). A series without the asked side (R in a hole, STI on a
   shaft) is an error.
-- A thread is a record, not a face attribute: cosmetic threads leave the body as drilled. STEP
-  exports name the thread's face (`M5x0.8 tapped 8`, `M6 thread 14`: `ADVANCED_FACE` names,
-  through solidcore's `bodies_with_face_names` / `products_with_face_names`, also for
-  `Solid.toStep`): `runRecipe` gives each output body the threads of the steps it is made from and
-  matches them on their unrounded `exact` axis, radius and interval to its cylinder faces of the
-  same side (a bore of another body on the axis stays unnamed); modelled threads name nothing.
-  Rigid moves keep the face order, so a placed group's product keeps its body's names.
+- A thread is a record, not a face attribute: cosmetic threads leave the body as drilled. The
+  record lives on the body: `Solid.threads` (owner, 2026-12-16), written by `Solid.hole({ thread })`
+  and the recipe ops `hole` / `thread`. Copies keep it; rigid moves (`translate`, `rotate`,
+  `mirror`, patterns, placed groups) move its unrounded `exact` axis with the body; every other
+  operation (booleans, fillets, shells, splits, offsets, drafts) carries the inputs' records and
+  keeps, when read, those whose face still exists (a cylinder face of the radius on the axis line,
+  the thread's side, overlapping its interval); scaling drops them. STEP exports name the faces of
+  the body's cosmetic threads from that list (`M5x0.8 tapped 8`, `M6 thread 14`; `ADVANCED_FACE`
+  names through solidcore's `*_with_face_names` writers, also `Solid.toStep`), so recipes and the TS
+  API share one mechanism. `RecipeResult.threads` stays the build's list by step.
 - `thread` takes `length` and `from: "start" | "end"`: the ends are named along the face's axis
   turned towards +X, +Y or +Z (start = lower), so they don't depend on how the kernel orients a
   face; without `from` the thread starts at the face's one free end (a stud's tip), and a face
@@ -93,9 +96,6 @@ Choices:
 Left out (follow-ups):
 
 - Threads in the BOM (per body, no feature rows).
-- STEP names of threads on bodies moved after the thread step (a `translate`, a pattern, a group
-  output): the recorded axis no longer lies on the face. Needs the face identity carried through
-  the moves (M2's face history would give it).
 - Classes (`6H`, `2B`): the designation may carry one, but the drill and groove are basic.
 - Modelled multi-start and taper threads.
 - A modelled groove on a face too short for a quarter turn between two closed ends (a neck

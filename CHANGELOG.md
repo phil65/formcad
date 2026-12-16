@@ -11,9 +11,14 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Added
 
+- `Solid.threads`: a body's threads (tapped holes, threaded shafts) as records, written by `hole({ thread })` and the recipe ops `hole` and `thread`. They follow the body: moves and patterns move them, booleans, fillets and the like keep those whose face is still there, scaling drops them. STEP exports name the faces of its cosmetic threads from this list, also for moved and patterned bodies.
 - Threads from the kernel's thread catalogue (2,204 threads of 30 series: ISO metric, UNC/UNF, pipe threads G/R/Rc/Rp/NPT, Tr, Acme, Whitworth, ...): `hole` takes `thread: "M5"` (any designation the catalogue reads) and drills its tap drill, with `threadDepth` for a thread shorter than a blind hole; the new `thread` op puts a thread on a cylinder face (a bolt or stud, or a hole cut some other way; the side comes from the body). Cosmetic by default: the thread is recorded in the step trace (`thread M4 tapped 8 long ×2`), in `inspect_model` and in `RecipeResult.threads`; `modelled: true` cuts the groove with the catalogue's profile (single-start parallel threads). Warnings for a shaft whose diameter does not take the thread (naming the size it takes) and for a tapped hole whose wall is too thin around the thread. An unknown designation is an error with the closest ones. In TypeScript: `findThread`, `threadFits`, `threadGroove`, `threadDesignations`. `threadWall` sets the least material around a thread's root before `THREAD_WALL` warns (default one pitch, at least 0.5 mm). `thread` takes `length` and `from: "start" | "end"` for a partly threaded shaft (default the whole face; with `length` it starts at the face's free end). STEP exports name the faces of cosmetic threads (`M5x0.8 tapped 8`), from `Solid.stepFaceNames`, which `runRecipe` sets on its outputs.
 - See-through parts in previews: `opacity`, a map from output to opacity in (0, 1] (`{ "frame": 0.3 }`), draws those outputs as ghosts and the rest opaque, so a mechanism inside its housing shows. In `render_preview_png` (also its turntable), `build_recipe`'s and `inspect_step`'s `preview`, the CLI (`formcad build ... -o x.png --opacity frame=0.3`, repeatable), `renderPreviewPng` and `renderTurntableApng` (with `tree` for group names). An unknown name or a value outside (0, 1] is an error that lists the outputs.
 - Eval `post_run` (`evals/animate.ts`): when one part hides most of the rest (a housing around a mechanism), also `inside.png`: the same view with that part see-through.
+
+### Fixed
+
+- A mirrored cylinder is reported as a cylinder again (the kernel makes it a cone of half angle 0): `"cylindrical"` and `{ radius }` selectors, `inspect_model` and threads see a mirrored part as the original.
 
 ## [0.34.2] - 2026-12-15
 

@@ -336,7 +336,8 @@ describe("second review", () => {
       outputs: ["t", "m"],
     } as CadRecipe);
     try {
-      expect([res.outputs[0], res.outputs[1]].map((o) => [...(o.stepFaceNames?.values() ?? [])])).toEqual([["M6 thread 20"], []]);
+      const named = (step: string) => [...step.matchAll(/ADVANCED_FACE\('([^']+)'/g)].map((m) => m[1]);
+      expect([res.outputs[0], res.outputs[1]].map((o) => named(o.toStep()))).toEqual([["M6 thread 20"], []]);
     } finally {
       res.dispose();
     }
@@ -422,5 +423,46 @@ describe("Solid.hole in TypeScript", () => {
     expect(plate.measure().volume - tapped.measure().volume).toBeCloseTo(2 * Math.PI * 2.1 ** 2 * 8, 0);
     expect(() => plate.hole({ at: [10, 10, 10], size: "M4", fit: "tap" as never })).toThrow(/`fit: "tap"` is gone.*thread: "M4"/);
     expect(() => plate.hole({ at: [10, 10, 10], thread: "M4", size: "M4" })).toThrow(/leave out `size` with `thread`/);
+  });
+});
+
+describe("Solid.threads", () => {
+  const named = (step: string) => [...step.matchAll(/ADVANCED_FACE\('([^']+)'/g)].map((m) => m[1]).sort();
+
+  test("a tapped hole records its threads; moves move them, booleans keep those whose face survives, scaling drops them", () => {
+    using plate = Solid.box(40, 30, 10);
+    using tapped = plate.hole({ at: [[10, 10, 10], [30, 10, 10]], thread: "M5", depth: 8 });
+    expect(tapped.threads.map((t) => [t.designation, t.at, t.length])).toEqual([
+      ["M5", [10, 10, 10], 8],
+      ["M5", [30, 10, 10], 8],
+    ]);
+    using moved = tapped.translate(5, 0, 0);
+    expect(moved.threads.map((t) => t.at)).toEqual([[15, 10, 10], [35, 10, 10]]);
+    using turned = tapped.rotate([0, 0, 1], 90);
+    expect(named(turned.toStep())).toEqual(["M5 tapped 8", "M5 tapped 8"]);
+    using mirrored = tapped.mirror([1, 0, 0]);
+    expect(named(mirrored.toStep())).toEqual(["M5 tapped 8", "M5 tapped 8"]);
+    using cutter = Solid.box(10, 30, 20, { origin: [25, 0, -5] });
+    using cut = tapped.subtract(cutter);
+    expect(cut.threads.map((t) => t.at)).toEqual([[10, 10, 10]]);
+    using filleted = tapped.filletByPoints([[0, 0, 5], [40, 30, 5]], 2);
+    expect(filleted.threads).toHaveLength(2);
+    using scaled = tapped.scale(2);
+    expect(scaled.threads).toEqual([]);
+    using patterned = tapped.patternLinear(2, [0, 40, 0]);
+    expect(named(patterned.toStep())).toHaveLength(4);
+  });
+
+  test("a recipe's moved and patterned threaded bodies keep their STEP names", () => {
+    using res = runRecipe({
+      steps: [
+        block,
+        { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M5", depth: 8 },
+        { op: "translate", id: "moved", target: "h", offset: [100, 0, 0] },
+        { op: "patternLinear", id: "row", target: "moved", count: 3, step: [60, 0, 0] },
+      ],
+    } as CadRecipe);
+    expect(res.outputs[0].threads.map((t) => t.at[0]).sort((a, b) => a - b)).toEqual([100, 160, 220]);
+    expect(named(exportStepAssembly(res.outputs))).toEqual(["M5 tapped 8", "M5 tapped 8", "M5 tapped 8"]);
   });
 });

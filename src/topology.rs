@@ -166,6 +166,18 @@ pub fn extract_topology(body: &Body, record: &Brep, order: &Order) -> Result<Top
                 Some(*radius),
                 None,
             ),
+            // A mirror makes a cylinder a cone of half angle 0 (with its NURBS form): a cylinder
+            Surface::Cone {
+                frame,
+                radius_at_origin,
+                half_angle,
+            } if half_angle.abs() <= 1e-12 => (
+                "cylinder",
+                Some(frame.origin),
+                Some(frame_axis(frame)),
+                Some(*radius_at_origin),
+                None,
+            ),
             Surface::Cone {
                 frame,
                 radius_at_origin,

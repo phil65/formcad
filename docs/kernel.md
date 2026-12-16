@@ -26,7 +26,9 @@ Before that, formcad met these as kernel bugs or slowness:
 - Extruded arcs were spline surfaces, and `offsetFaces` on an extruded round wall was refused. They are
   cylinders now; `src/analytic.rs` still recognises splines that are cylinders (STEP files have them).
 
-No kernel bug is known at solidcore 5ebc253.
+No kernel bug is known at solidcore 5ebc253. One quirk: `mirror` turns a cylinder into a cone of half
+angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
+face as a cylinder, so selectors, `inspect_model` and threads see the mirrored part as the original.
 
 ## Where build time goes
 

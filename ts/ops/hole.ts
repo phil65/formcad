@@ -9,6 +9,7 @@ import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
 import { type HoleFit, METRIC_HOLES, type MetricSize } from "../holes.js";
 import type { RecipeValidationIssue } from "../schema.js";
+import type { TraceThread } from "../recipe.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { faceFrame, onFrame } from "./select.js";
@@ -287,6 +288,12 @@ export const hole = defineOp<HoleStep>({
           : step.countersink;
     const drilledBody = target.hole({ at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink });
     let result = drilledBody;
+    // The threads made: in the trace, and on the result (`Solid.threads`)
+    const made: TraceThread[] = [];
+    const record = (r: TraceThread[]) => {
+      made.push(...r);
+      threaded(r);
+    };
     try {
       const d = unit(dir ?? [0, 0, -1]);
       // The hole's radius, to tell a hole started in the air from one enlarging a bore
@@ -344,7 +351,7 @@ export const hole = defineOp<HoleStep>({
               cutter.dispose();
             }
           }
-          threaded([
+          record([
             {
               designation: step.thread,
               size: thread.designation,
@@ -362,7 +369,7 @@ export const hole = defineOp<HoleStep>({
         }
       }
       if (result !== drilledBody) drilledBody.dispose();
-      return result;
+      return result._recordThreads(made);
     } catch (err) {
       if (result !== drilledBody) result.dispose();
       drilledBody.dispose();

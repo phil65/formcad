@@ -2074,26 +2074,6 @@ function* evaluateRecipe(
     });
     const outputs: Solid[] = [];
     const tree = publishAsm(outputNodes, outputs);
-    // Cosmetic threads name their faces in STEP exports (the body itself has the plain drill):
-    // each output body gets the threads of the steps it is made from. Group outputs are placed
-    // copies, so their threads' positions don't hold: not named
-    if (allThreads.some((t) => !t.modelled)) {
-      const byId = new Map(recipe.steps.map((s) => [s.id, s]));
-      for (const id of outputIds) {
-        if (isGroup(id) || !Object.hasOwn(solids, id)) continue;
-        const from = new Set<string>();
-        const todo = [id];
-        while (todo.length > 0) {
-          const at = todo.pop() as string;
-          if (from.has(at)) continue;
-          from.add(at);
-          const step = byId.get(at);
-          if (step) todo.push(...stepDependencies(step));
-        }
-        const names = threads.threadFaceNames(solids[id], allThreads.filter((t) => from.has(t.stepId)));
-        if (names.size > 0) solids[id].stepFaceNames = names;
-      }
-    }
     const groupResults: Record<string, RecipeGroup> = {};
     for (const [id, g] of Object.entries(groups)) {
       const bodies: Solid[] = [];

@@ -8,6 +8,7 @@
  */
 import { TopologySelectorError, ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
+import type { TraceThread } from "../recipe.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { resolveFaceSpec } from "./select.js";
@@ -106,6 +107,12 @@ export const thread = defineOp<ThreadStep>({
       throw new TopologySelectorError("face", "thread: face selector matched 0 faces", { op: "thread" });
     }
     let result = target.clone();
+    // The threads made: in the trace, and on the result (`Solid.threads`)
+    const made: TraceThread[] = [];
+    const record = (r: TraceThread[]) => {
+      made.push(...r);
+      threaded(r);
+    };
     try {
       // A cylinder split into several faces is one thread
       for (const f of mergeThreadFaces(picked.map((i) => threadFace(target, topo, topo.faces[i], "thread")))) {
@@ -149,7 +156,7 @@ export const thread = defineOp<ThreadStep>({
             cutter.dispose();
           }
         }
-        threaded([
+        record([
           {
             designation: step.thread,
             size: t.designation,
@@ -165,7 +172,7 @@ export const thread = defineOp<ThreadStep>({
           },
         ]);
       }
-      return result;
+      return result._recordThreads(made);
     } catch (err) {
       result.dispose();
       throw err;

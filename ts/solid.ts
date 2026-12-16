@@ -30,7 +30,8 @@ import {
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
-import { findThread, threadFaceNames } from "./threads.js";
+import type { TraceThread } from "./recipe.js";
+import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
 import { registerZlibInflateSync } from "./preview-metrics.js";
@@ -604,6 +605,10 @@ export class Solid {
   #disposed = false;
   /** Shared with the copies of this body; `null` once disposed. */
   #memo: GeometryMemo | null = newMemo();
+  /** Thread records this body carries (`threads`), possibly not yet checked against its faces. */
+  #threadsIn: readonly TraceThread[] = [];
+  /** Whether `#threadsIn` was checked against this body's faces. */
+  #threadsChecked = true;
 
   /** @internal */
   constructor(raw: KernelSolidHandle) {
@@ -876,7 +881,7 @@ export class Solid {
   /** Solids apart from each other as one body; bodies the kernel can't put together so are unioned. */
   static #sideBySide([first, ...others]: readonly Solid[]): Solid {
     try {
-      return new Solid(wrapWasmCall("union", () => first._raw.beside(others.map((s) => s._raw.clone_solid()))));
+      return Solid.#carry(new Solid(wrapWasmCall("union", () => first._raw.beside(others.map((s) => s._raw.clone_solid())))), [first, ...others]);
     } catch (err) {
       if (!(err instanceof GeometryError)) throw err;
       return Solid.#unionInTurn([first, ...others]);
@@ -909,10 +914,46 @@ export class Solid {
   // ---------------------------------------------------------------------------
 
   /**
-   * Names STEP exports give faces of this body, by face index: a recipe's outputs carry their
-   * cosmetic threads here (`M5x0.8 tapped 8` on a tapped hole's face). Not kept by copies.
+   * The threads of this body (tapped holes, threaded shafts), cosmetic or modelled: what
+   * `hole({ thread })` and the recipe ops `hole` / `thread` record on their result. The list
+   * follows the body: copies keep it, moves (`translate`, `rotate`, `mirror`, patterns, placed
+   * groups) move it, and the other operations (booleans, fillets, shells, ...) keep each thread
+   * whose face still exists (a hole cut away by a later boolean drops its thread). Scaling drops
+   * it (the sizes no longer hold). STEP exports name the faces of its cosmetic threads.
    */
-  stepFaceNames?: ReadonlyMap<number, string>;
+  get threads(): readonly TraceThread[] {
+    if (!this.#threadsChecked) {
+      this.#threadsIn = threadsOnFaces(this, this.#threadsIn);
+      this.#threadsChecked = true;
+    }
+    return this.#threadsIn;
+  }
+
+  /** @internal This body with `records` added to its threads (made on it: not checked again). */
+  _recordThreads(records: readonly TraceThread[]): this {
+    if (records.length > 0) this.#threadsIn = [...this.#threadsIn, ...records];
+    return this;
+  }
+
+  /** `result` (made from `sources`) with their threads, kept where their faces survive (checked when read). */
+  static #carry(result: Solid, sources: readonly Solid[]): Solid {
+    const list = sources.flatMap((x) => x.#threadsIn);
+    if (list.length > 0) {
+      result.#threadsIn = list;
+      result.#threadsChecked = false;
+    }
+    return result;
+  }
+
+  /** `result`, this body moved rigidly, with its threads moved the same way. */
+  #moved(result: Solid, point: (p: Vec3) => Vec3, dir: (d: Vec3) => Vec3): Solid {
+    if (this.#threadsIn.length > 0) {
+      result.#threadsIn = this.#threadsIn.map((t) => moveThread(t, point, dir));
+      result.#threadsChecked = this.#threadsChecked;
+    }
+    return result;
+  }
+
 
   /** The body's name (`""` when unset): used by exports, BOMs and assemblies. */
   get name(): string {
@@ -947,6 +988,8 @@ export class Solid {
   /** `copy` (a kernel copy of this body: same geometry, same order) sharing this body's memo. */
   #sameGeometry(copy: Solid): Solid {
     copy.#memo = this.#live();
+    copy.#threadsIn = this.#threadsIn;
+    copy.#threadsChecked = this.#threadsChecked;
     return copy;
   }
 
@@ -995,17 +1038,17 @@ export class Solid {
    * keeps this solid's name and color.
    */
   union(other: Solid): Solid {
-    return new Solid(wrapWasmCall("union", () => this._raw.union(other._raw)));
+    return Solid.#carry(new Solid(wrapWasmCall("union", () => this._raw.union(other._raw))), [this, other]);
   }
 
   /** This solid with `other` cut away. */
   subtract(other: Solid): Solid {
-    return new Solid(wrapWasmCall("subtract", () => this._raw.subtract(other._raw)));
+    return Solid.#carry(new Solid(wrapWasmCall("subtract", () => this._raw.subtract(other._raw))), [this, other]);
   }
 
   /** The volume shared by this solid and `other`. */
   intersect(other: Solid): Solid {
-    return new Solid(wrapWasmCall("intersect", () => this._raw.intersect(other._raw)));
+    return Solid.#carry(new Solid(wrapWasmCall("intersect", () => this._raw.intersect(other._raw))), [this, other]);
   }
 
   // ---------------------------------------------------------------------------
@@ -1053,10 +1096,13 @@ export class Solid {
     if (indices.length === 0) {
       throw new TopologySelectorError("edge", "fillet: selector matched 0 edges", { op: "fillet" });
     }
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("fillet", () =>
         this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1065,10 +1111,13 @@ export class Solid {
    * edges by position instead of by selector or index.
    */
   filletByPoints(points: readonly Vec3[], radius: number, tolerance = 1.0): Solid {
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("filletByPoints", () =>
         this._raw.filletByPoints(JSON.stringify(points), radius, tolerance),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1087,10 +1136,13 @@ export class Solid {
         op: "chamfer",
       });
     }
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("chamfer", () =>
         this._raw.chamferEdges(new Uint32Array(indices), distance, options.followTangent ?? false),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1137,7 +1189,8 @@ export class Solid {
       });
     }
     const secondVal = mode === "angle" ? second * DEG_TO_RAD : second;
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("chamferAsymmetric", () =>
         this._raw.chamferAsymmetric(
           new Uint32Array(edgeIdx),
@@ -1147,6 +1200,8 @@ export class Solid {
           mode,
         ),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1158,7 +1213,7 @@ export class Solid {
     const halves = wrapWasmCall("split", () =>
       this._raw.splitByPlane(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
     );
-    return [new Solid(halves[0]), new Solid(halves[1])];
+    return [Solid.#carry(new Solid(halves[0]), [this]), Solid.#carry(new Solid(halves[1]), [this])];
   }
 
   /** Splits this solid by a plane and keeps only the `"positive"` (`+normal`) or `"negative"` (`-normal`) half. */
@@ -1236,11 +1291,8 @@ export class Solid {
       length,
       modelled: false,
       exact: { origin: at, direction: d, radius: (t.tapDrillMm as number) / 2, length },
-      stepId: "",
     }));
-    const names = threadFaceNames(drilled, records);
-    if (names.size > 0) drilled.stepFaceNames = names;
-    return drilled;
+    return drilled._recordThreads(records);
   }
 
   /**
@@ -1362,10 +1414,13 @@ export class Solid {
 
   /** Chamfers the edges nearest to `points`, like `filletByPoints`. */
   chamferByPoints(points: readonly Vec3[], distance: number, tolerance = 1.0): Solid {
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("chamferByPoints", () =>
         this._raw.chamferByPoints(JSON.stringify(points), distance, tolerance),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1382,8 +1437,11 @@ export class Solid {
         hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
       });
     }
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("shell", () => this._raw.shellFaces(new Uint32Array(indices), thickness)),
+      ),
+      [this],
     );
   }
 
@@ -1399,8 +1457,11 @@ export class Solid {
         op: "offsetFaces",
       });
     }
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("offsetFaces", () => this._raw.offsetFaces(new Uint32Array(indices), distance)),
+      ),
+      [this],
     );
   }
 
@@ -1412,7 +1473,7 @@ export class Solid {
    * keeping sharp edges.
    */
   offsetSolid(distance: number, round = true): Solid {
-    return new Solid(wrapWasmCall("offsetSolid", () => this._raw.offsetSolid(distance, round)));
+    return Solid.#carry(new Solid(wrapWasmCall("offsetSolid", () => this._raw.offsetSolid(distance, round))), [this]);
   }
 
   /**
@@ -1432,7 +1493,8 @@ export class Solid {
     const o = options.neutralOrigin ?? [0, 0, 0];
     const n = options.neutralNormal ?? [0, 0, 1];
     const p = options.pull ?? [0, 0, 1];
-    return new Solid(
+    return Solid.#carry(
+      new Solid(
       wrapWasmCall("draft", () =>
         this._raw.draftFaces(
           new Uint32Array(indices),
@@ -1448,6 +1510,8 @@ export class Solid {
           angleDeg * DEG_TO_RAD,
         ),
       ),
+      ),
+      [this],
     );
   }
 
@@ -1457,14 +1521,18 @@ export class Solid {
 
   /** A copy moved by `[dx, dy, dz]` mm. */
   translate(dx: number, dy: number, dz: number): Solid {
-    return new Solid(wrapWasmCall("translate", () => this._raw.translate(dx, dy, dz)));
+    return this.#moved(
+      new Solid(wrapWasmCall("translate", () => this._raw.translate(dx, dy, dz))),
+      (p) => [p[0] + dx, p[1] + dy, p[2] + dz],
+      (d) => d,
+    );
   }
 
   /**
    * A copy rotated by `angleDeg` (right-hand rule) around the axis through `origin` along `axis`.
    */
   rotate(axis: Vec3, angleDeg: number, origin: Vec3 = [0, 0, 0]): Solid {
-    return new Solid(
+    const turned = new Solid(
       wrapWasmCall("rotate", () =>
         this._raw.rotate(
           origin[0],
@@ -1476,6 +1544,23 @@ export class Solid {
           angleDeg * DEG_TO_RAD,
         ),
       ),
+    );
+    // Rodrigues: v cos + (k x v) sin + k (k . v)(1 - cos)
+    const n = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+    const k: Vec3 = [axis[0] / n, axis[1] / n, axis[2] / n];
+    const [c, sn] = [Math.cos(angleDeg * DEG_TO_RAD), Math.sin(angleDeg * DEG_TO_RAD)];
+    const turn = (v: Vec3): Vec3 => {
+      const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+      const x: Vec3 = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+      return [0, 1, 2].map((i) => v[i] * c + x[i] * sn + k[i] * kv * (1 - c)) as unknown as Vec3;
+    };
+    return this.#moved(
+      turned,
+      (p) => {
+        const r = turn([p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]);
+        return [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]];
+      },
+      turn,
     );
   }
 
@@ -1510,10 +1595,24 @@ export class Solid {
 
   /** The mirror image across the plane through `origin` with `normal`. */
   mirror(normal: Vec3, origin: Vec3 = [0, 0, 0]): Solid {
-    return new Solid(
+    const image = new Solid(
       wrapWasmCall("mirror", () =>
         this._raw.mirror(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2]),
       ),
+    );
+    const n0 = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+    const n: Vec3 = [normal[0] / n0, normal[1] / n0, normal[2] / n0];
+    const reflect = (v: Vec3): Vec3 => {
+      const k = 2 * (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]);
+      return [v[0] - k * n[0], v[1] - k * n[1], v[2] - k * n[2]];
+    };
+    return this.#moved(
+      image,
+      (p) => {
+        const r = reflect([p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]);
+        return [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]];
+      },
+      reflect,
     );
   }
 
@@ -1719,10 +1818,11 @@ export class Solid {
 
   /** Exports exact ISO 10303-21 AP242 B-Rep STEP text. */
   toStep(name?: string): string {
-    if (this.stepFaceNames && this.stepFaceNames.size > 0) {
+    const names = this.threads.length > 0 ? threadFaceNames(this) : undefined;
+    if (names && names.size > 0) {
       // Named faces go through the writer that names them: the same one product and body
       const label = name || this.name || "Part";
-      const entries = [{ name: label, brepJson: this.toBrepJson(), color: this.color, faceNames: [...this.stepFaceNames] }];
+      const entries = [{ name: label, brepJson: this.toBrepJson(), color: this.color, faceNames: [...names] }];
       const kernel = ensureInit("exportStep");
       return wrapWasmCall("exportStep", () => kernel.exportStepAssembly(JSON.stringify(entries), `${label}.step`));
     }
@@ -1792,11 +1892,16 @@ export function exportStepAssembly(solids: readonly Solid[], fileName = "assembl
     name: s.name || `Body${idx + 1}`,
     brepJson: s.toBrepJson(),
     color: s.color,
-    faceNames: [...(s.stepFaceNames ?? [])],
+    faceNames: [...stepNames(s)],
   }));
   return wrapWasmCall("exportStepAssembly", () =>
     kernel.exportStepAssembly(JSON.stringify(entries), fileName),
   );
+}
+
+/** The STEP names of a body's faces: its cosmetic threads (`Solid.threads`). */
+function stepNames(s: Solid): Map<number, string> {
+  return s.threads.length > 0 ? threadFaceNames(s) : new Map();
 }
 
 /** A product of a STEP product tree (`exportStepProducts`). */
@@ -1829,7 +1934,7 @@ export function exportStepProducts(
       name: s.name || `Body${idx + 1}`,
       brepJson: s.toBrepJson(),
       color: s.color,
-      faceNames: [...(s.stepFaceNames ?? [])],
+      faceNames: [...stepNames(s)],
     })),
     children: p.children.map((c) => {
       if (c.placement.length !== 16) {

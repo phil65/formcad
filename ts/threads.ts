@@ -8,6 +8,7 @@
  */
 import { ValidationError } from "./errors.js";
 import type { TraceThread } from "./recipe.js";
+import type { Vec3 } from "./types.js";
 import { type Solid, threadRequest } from "./solid.js";
 import { threadFace } from "./ops/threading.js";
 import { closestNames } from "./suggest.js";
@@ -218,22 +219,18 @@ export function threadFaceName(t: TraceThread): string {
 }
 
 /**
- * The faces of `solid` that carry a cosmetic thread of `threads` (the body's own: the caller
- * picks them), named for STEP (`threadFaceName`): its cylinder faces of the thread's radius on
- * the thread's axis line, on the thread's side (a bore is not a shaft), whose extent along the
- * axis overlaps the thread's. Matched on the unrounded `exact` record. Modelled threads are
- * geometry and name nothing. A body moved after the step that made the thread no longer matches:
- * its faces stay unnamed.
+ * Which faces of `solid` carry which of `threads`: its cylinder faces of a thread's radius on the
+ * thread's axis line, on the thread's side (a bore is not a shaft), whose extent along the axis
+ * overlaps the thread's, matched on the unrounded `exact` record. A face carries one thread.
  */
-export function threadFaceNames(solid: Solid, threads: readonly TraceThread[]): Map<number, string> {
-  const names = new Map<number, string>();
-  const cosmetic = threads.filter((t) => !t.modelled);
-  if (cosmetic.length === 0) return names;
+export function threadFaces(solid: Solid, threads: readonly TraceThread[]): Map<number, TraceThread> {
+  const found = new Map<number, TraceThread>();
+  if (threads.length === 0) return found;
   const tol = 1e-4;
   const topo = solid.topology();
   for (const f of topo.faces) {
     if (f.kind !== "cylinder" || !f.axis || !f.origin || f.radius === undefined) continue;
-    for (const t of cosmetic) {
+    for (const t of threads) {
       const { origin, direction: d, radius, length } = t.exact;
       if (Math.abs(f.radius - radius) > tol) continue;
       if (Math.abs(f.axis[0] * d[0] + f.axis[1] * d[1] + f.axis[2] * d[2]) < 1 - 1e-9) continue;
@@ -242,7 +239,7 @@ export function threadFaceNames(solid: Solid, threads: readonly TraceThread[]): 
       if (Math.hypot(o[0] - along * d[0], o[1] - along * d[1], o[2] - along * d[2]) > tol) continue;
       let face: ReturnType<typeof threadFace>;
       try {
-        face = threadFace(solid, topo, f, "export");
+        face = threadFace(solid, topo, f, "thread");
       } catch {
         continue; // not a whole shaft or hole: no thread's face
       }
@@ -252,9 +249,40 @@ export function threadFaceNames(solid: Solid, threads: readonly TraceThread[]): 
         (p) => (p[0] - origin[0]) * d[0] + (p[1] - origin[1]) * d[1] + (p[2] - origin[2]) * d[2],
       );
       if (Math.min(Math.max(...ts), length) - Math.max(Math.min(...ts), 0) <= tol) continue;
-      names.set(f.index, threadFaceName(t));
+      found.set(f.index, t);
       break;
     }
   }
+  return found;
+}
+
+/** The threads of `threads` that still have a face on `solid` (`threadFaces`), in their order. */
+export function threadsOnFaces(solid: Solid, threads: readonly TraceThread[]): TraceThread[] {
+  if (threads.length === 0) return [];
+  const kept = new Set(threadFaces(solid, threads).values());
+  return threads.filter((t) => kept.has(t));
+}
+
+/**
+ * The STEP names of `solid`'s faces from its cosmetic threads (`Solid.threads`): `M5x0.8 tapped
+ * 8` on a tapped hole's face. Modelled threads are geometry and name nothing.
+ */
+export function threadFaceNames(solid: Solid, threads: readonly TraceThread[] = solid.threads): Map<number, string> {
+  const names = new Map<number, string>();
+  const cosmetic = threads.filter((t) => !t.modelled);
+  for (const [face, t] of threadFaces(solid, cosmetic)) names.set(face, threadFaceName(t));
   return names;
+}
+
+/** A thread record moved with its body: `point` maps a point, `dir` a direction (unit stays unit). */
+export function moveThread(t: TraceThread, point: (p: Vec3) => Vec3, dir: (d: Vec3) => Vec3): TraceThread {
+  const origin = point(t.exact.origin);
+  const direction = dir(t.exact.direction);
+  const r2 = (v: number) => Math.round(v * 100) / 100 || 0;
+  return {
+    ...t,
+    at: [r2(origin[0]), r2(origin[1]), r2(origin[2])],
+    direction: [r2(direction[0]), r2(direction[1]), r2(direction[2])],
+    exact: { ...t.exact, origin, direction },
+  };
 }

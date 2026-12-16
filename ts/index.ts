@@ -282,6 +282,7 @@ export type {
   SubtractStep,
   SweepStep,
   TextStep,
+  ThreadStep,
   TorusStep,
   TranslateStep,
   UnionStep,

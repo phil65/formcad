@@ -323,3 +323,12 @@ All ten recommendations taken:
 9. Face names are not written into exported STEP files.
 10. No solidcore issue for provenance through a record round trip for now; the bridge carries
     names over `compound` itself.
+
+Later decisions (owner, 2026-12-16, after stage 1):
+
+11. A shell walling outward: `shell1.inner` is the cavity side (the faces kept); the new outside keeps
+    the outer names, the same rule as inward.
+12. Stage 2: `inspect_model` offers the name alone (`{ feature: "boss.side" }`) when all of a
+    name's faces lie on one surface (a cylinder the kernel splits at its seam), not name + `near`.
+13. A component part's names are stored with the component prefix (`pin/base.top`); selecting by
+    them stays stage 3. `between` takes names only until an eval shows the need for more.

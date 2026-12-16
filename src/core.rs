@@ -8,7 +8,10 @@ use solidcore_ops::body::{
 };
 use solidcore_ops::boolean::{self, BooleanOp};
 use solidcore_ops::check::CheckLevel;
+use solidcore_ops::history::{self, Change, FaceOrigin, Made};
 use solidcore_ops::offset;
+use solidcore_ops::order::Order;
+use solidcore_ops::provenance::{Carrier, FIRST_ID, Provenance};
 use solidcore_ops::pick;
 use solidcore_ops::prism;
 use solidcore_ops::split;
@@ -151,6 +154,79 @@ fn check_non_zero_vec3(op: &str, name: &str, v: [f64; 3]) -> Result<(), String> 
         ));
     }
     Ok(())
+}
+
+/// The feature names a face carries (`docs/plans/feature-selection.md`): `stepId.role` strings,
+/// sorted, as formcad's own provenance on the kernel's attribute store. The kernel's edits carry
+/// them: a piece of a split face keeps them, faces merged or found lying on each other carry both
+/// lists. `offset_of` is information only (a shell's inner face: the names of the face it is the
+/// offset of), never matched by a selector. An empty `names` marks a face known to have no name (a
+/// STEP import's), so naming the unnamed faces after a step leaves it alone.
+#[derive(Clone, Debug, PartialEq, Default)]
+struct FaceNames {
+    names: Vec<String>,
+    offset_of: Vec<String>,
+}
+
+impl FaceNames {
+    fn of(name: &str) -> Self {
+        Self {
+            names: if name.is_empty() { Vec::new() } else { vec![name.to_string()] },
+            offset_of: Vec::new(),
+        }
+    }
+
+    fn joined(&self, other: &Self) -> Self {
+        let union = |a: &[String], b: &[String]| {
+            let mut v: Vec<String> = a.iter().chain(b).cloned().collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        Self {
+            names: union(&self.names, &other.names),
+            offset_of: union(&self.offset_of, &other.offset_of),
+        }
+    }
+}
+
+impl Provenance for FaceNames {
+    const ID: u64 = FIRST_ID;
+    fn split(&self, child: Option<&Self>) -> Option<Self> {
+        Some(child.map_or_else(|| self.clone(), |c| self.joined(c)))
+    }
+    fn merge(&self, result: Option<&Self>) -> Option<Self> {
+        Some(result.map_or_else(|| self.clone(), |r| self.joined(r)))
+    }
+    fn coincident(&self, onto: Option<&Self>) -> Option<Self> {
+        Some(onto.map_or_else(|| self.clone(), |o| self.joined(o)))
+    }
+}
+
+/// The names each face of `body` carries, in `order`'s face list.
+fn face_names(body: &Body, order: &Order, op: &str) -> Result<Vec<Option<FaceNames>>, String> {
+    Ok(body
+        .carried::<FaceNames>(order)
+        .map_err(|e| err_geometry(op, e))?
+        .faces)
+}
+
+/// Attaches `names` (one per face of `order`, `None` left as it is) to `body`'s faces.
+fn attach_names(
+    body: &Body,
+    order: &Order,
+    names: Vec<Option<FaceNames>>,
+    op: &str,
+) -> Result<(), String> {
+    let data: Vec<(Carrier, FaceNames)> = names
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, n)| n.map(|n| (Carrier::Face(i), n)))
+        .collect();
+    if data.is_empty() {
+        return Ok(());
+    }
+    body.attach(order, data).map_err(|e| err_geometry(op, e))
 }
 
 /// Tessellated triangle mesh + B-Rep face tags and edge polylines.
@@ -559,15 +635,27 @@ impl CoreSolid {
     /// without booleans (whose time grows with every solid there is, however far apart). The caller
     /// checks that they are apart: material that overlaps or touches needs `union`.
     pub fn beside(&self, others: &[&CoreSolid]) -> Result<Self, String> {
-        let records = std::iter::once(self)
-            .chain(others.iter().copied())
-            .map(|s| s.body.to_record().map(|(record, _)| record))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| err_geometry("union", e))?;
+        // The record round trip drops the kernel's provenance: each input's face names are read
+        // in its record order and attached again through the compound's numbering
+        let mut records = Vec::with_capacity(others.len() + 1);
+        let mut names = Vec::new();
+        for s in std::iter::once(self).chain(others.iter().copied()) {
+            let (record, order) = s.body.to_record().map_err(|e| err_geometry("union", e))?;
+            names.extend(face_names(&s.body, &order, "union")?);
+            records.push(record);
+        }
         let all =
             compound(&records.iter().collect::<Vec<_>>()).map_err(|e| err_geometry("union", e))?;
         // Trusted: the records are the kernel's own, so its healer has nothing to mend
-        let (body, _) = Body::from_record(&all.brep, true).map_err(|e| err_geometry("union", e))?;
+        let (body, order) =
+            Body::from_record(&all.brep, true).map_err(|e| err_geometry("union", e))?;
+        // `all.faces[k]`: the input face (numbered one input after another) record face k is
+        let carried: Vec<Option<FaceNames>> = all
+            .faces
+            .iter()
+            .map(|&old| names.get(old as usize).cloned().flatten())
+            .collect();
+        attach_names(&body, &order, carried, "union")?;
         Ok(Self::with_meta(body, self.name.clone(), self.color))
     }
 
@@ -917,7 +1005,15 @@ impl CoreSolid {
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
     }
 
-    pub fn shell_faces(&self, open_face_indices: &[u32], thickness: f64) -> Result<Self, String> {
+    /// The shell; its inner faces (the offsets of the faces kept) are named `inner_name` alone
+    /// (an empty name: none), the names of the face each is the offset of kept as information.
+    /// Without that they would carry a copy of their outer face's names.
+    pub fn shell_faces(
+        &self,
+        open_face_indices: &[u32],
+        thickness: f64,
+        inner_name: &str,
+    ) -> Result<Self, String> {
         check_finite("shell", "thickness", thickness)?;
         if thickness.abs() <= 1e-9 {
             return Err(err_validation("shell", "thickness must be non-zero"));
@@ -925,7 +1021,28 @@ impl CoreSolid {
         let copy = self.cloned_body("shell")?;
         let (_record, order) = copy.to_record().map_err(|e| err_geometry("shell", e))?;
         let open: Vec<usize> = open_face_indices.iter().map(|&i| i as usize).collect();
-        offset::shell(&copy, &order, &open, thickness).map_err(|e| err_geometry("shell", e))?;
+        let made = history::recorded(&copy, &order, Made::Offset, || {
+            offset::shell(&copy, &order, &open, thickness)
+        })
+        .map_err(|e| err_geometry("shell", e))?;
+        // The history is in the result's record order
+        let (_record, out) = copy.to_record().map_err(|e| err_geometry("shell", e))?;
+        let now = face_names(&copy, &out, "shell")?;
+        let renamed: Vec<Option<FaceNames>> = made
+            .faces
+            .iter()
+            .zip(now)
+            .map(|(h, carried)| {
+                let offset = h.change == Change::Generated
+                    && !h.origins.is_empty()
+                    && h.origins.iter().all(|o| matches!(o, FaceOrigin::OffsetOf(_)));
+                offset.then(|| FaceNames {
+                    offset_of: carried.map(|c| c.names).unwrap_or_default(),
+                    ..FaceNames::of(inner_name)
+                })
+            })
+            .collect();
+        attach_names(&copy, &out, renamed, "shell")?;
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
     }
 
@@ -1066,6 +1183,72 @@ impl CoreSolid {
     // -------------------------------------------------------------------------
     // Measurement, Topology, Tessellation
     // -------------------------------------------------------------------------
+
+    // -------------------------------------------------------------------------
+    // Feature names (the kernel's provenance)
+    // -------------------------------------------------------------------------
+
+    /// Names faces in place: `pairs_json` is `[[record face index, name], ...]`; each named face
+    /// carries that name alone (several pairs for one face: all of them). Only for a body nobody
+    /// else holds yet (the step that made it).
+    pub fn name_faces(&self, pairs_json: &str) -> Result<(), String> {
+        let pairs: Vec<(usize, String)> =
+            serde_json::from_str(pairs_json).map_err(|e| err_validation("nameFaces", e))?;
+        let (_record, order) = self
+            .body
+            .to_record()
+            .map_err(|e| err_geometry("nameFaces", e))?;
+        let mut names: Vec<Option<FaceNames>> = vec![None; order.faces.len()];
+        for (i, name) in pairs {
+            let slot = names.get_mut(i).ok_or_else(|| {
+                err_validation(
+                    "nameFaces",
+                    format!("face {i} is not a face of the body ({} faces)", order.faces.len()),
+                )
+            })?;
+            let one = FaceNames::of(&name);
+            *slot = Some(slot.as_ref().map_or_else(|| one.clone(), |n| n.joined(&one)));
+        }
+        attach_names(&self.body, &order, names, "nameFaces")
+    }
+
+    /// Names every face that carries no names yet `name`, in place (an empty name marks them as
+    /// known to have none); how many it named. Only for a body nobody else holds yet.
+    pub fn name_unnamed(&self, name: &str) -> Result<u32, String> {
+        let order = self.body.own_order();
+        let now = face_names(&self.body, &order, "nameUnnamed")?;
+        let named: Vec<Option<FaceNames>> = now
+            .iter()
+            .map(|n| n.is_none().then(|| FaceNames::of(name)))
+            .collect();
+        let count = named.iter().filter(|n| n.is_some()).count();
+        attach_names(&self.body, &order, named, "nameUnnamed")?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    /// The names of each face in record order (the topology's): `{ "faces": [names or null],
+    /// "offsetOf": [names or null] }`, `null` for a face that carries none.
+    pub fn face_names_json(&self) -> Result<String, String> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Out {
+            faces: Vec<Option<Vec<String>>>,
+            offset_of: Vec<Option<Vec<String>>>,
+        }
+        let (_record, order) = self
+            .body
+            .to_record()
+            .map_err(|e| err_geometry("faceNames", e))?;
+        let now = face_names(&self.body, &order, "faceNames")?;
+        let out = Out {
+            offset_of: now
+                .iter()
+                .map(|n| n.as_ref().filter(|n| !n.offset_of.is_empty()).map(|n| n.offset_of.clone()))
+                .collect(),
+            faces: now.into_iter().map(|n| n.map(|n| n.names)).collect(),
+        };
+        serde_json::to_string(&out).map_err(|e| err_io("faceNames", e))
+    }
 
     pub fn measure_json(&self) -> Result<String, String> {
         let info = extract_measure(&self.body).map_err(|e| err_geometry("measure", e))?;

@@ -476,6 +476,8 @@ enum InvokeReq {
         handle: u32,
         open_face_indices: Vec<u32>,
         thickness: f64,
+        #[serde(default)]
+        inner_name: String,
     },
     OffsetFaces {
         handle: u32,
@@ -537,6 +539,17 @@ enum InvokeReq {
         handle: u32,
     },
     TopologyJson {
+        handle: u32,
+    },
+    NameFaces {
+        handle: u32,
+        pairs_json: String,
+    },
+    NameUnnamed {
+        handle: u32,
+        name: String,
+    },
+    FaceNamesJson {
         handle: u32,
     },
     ClassifyPoint {
@@ -734,8 +747,8 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
                 let s = store.get(handle)?.chamfer_by_points(&points_json, distance, tolerance)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
-            InvokeReq::ShellFaces { handle, open_face_indices, thickness } => {
-                let s = store.get(handle)?.shell_faces(&open_face_indices, thickness)?;
+            InvokeReq::ShellFaces { handle, open_face_indices, thickness, inner_name } => {
+                let s = store.get(handle)?.shell_faces(&open_face_indices, thickness, &inner_name)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
             InvokeReq::OffsetFaces { handle, face_indices, distance } => {
@@ -777,6 +790,16 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
             }
             InvokeReq::TopologyJson { handle } => {
                 Ok(InvokeResp::Str { value: store.get(handle)?.topology_json()? })
+            }
+            InvokeReq::NameFaces { handle, pairs_json } => {
+                store.get(handle)?.name_faces(&pairs_json)?;
+                Ok(InvokeResp::U32 { values: Vec::new() })
+            }
+            InvokeReq::NameUnnamed { handle, name } => {
+                Ok(InvokeResp::U32 { values: vec![store.get(handle)?.name_unnamed(&name)?] })
+            }
+            InvokeReq::FaceNamesJson { handle } => {
+                Ok(InvokeResp::Str { value: store.get(handle)?.face_names_json()? })
             }
             InvokeReq::ClassifyPoint { handle, x, y, z } => {
                 Ok(InvokeResp::Str { value: store.get(handle)?.classify_point(x, y, z)? })

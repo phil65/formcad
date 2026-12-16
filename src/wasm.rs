@@ -418,9 +418,10 @@ impl WasmSolid {
         &self,
         open_face_indices: &[u32],
         thickness: f64,
+        inner_name: Option<String>,
     ) -> Result<WasmSolid, JsError> {
         self.inner
-            .shell_faces(open_face_indices, thickness)
+            .shell_faces(open_face_indices, thickness, inner_name.as_deref().unwrap_or(""))
             .map(Self::wrap)
             .map_err(to_js_err)
     }
@@ -529,6 +530,23 @@ impl WasmSolid {
     #[wasm_bindgen(js_name = "topologyJson")]
     pub fn topology_json(&self) -> Result<String, JsError> {
         self.inner.topology_json().map_err(to_js_err)
+    }
+
+    /// Names faces in place: `[[record face index, name], ...]` (`CoreSolid::name_faces`).
+    #[wasm_bindgen(js_name = "nameFaces")]
+    pub fn name_faces(&self, pairs_json: &str) -> Result<(), JsError> {
+        self.inner.name_faces(pairs_json).map_err(to_js_err)
+    }
+
+    /// Names the faces that carry no names yet, in place; how many.
+    #[wasm_bindgen(js_name = "nameUnnamed")]
+    pub fn name_unnamed(&self, name: &str) -> Result<u32, JsError> {
+        self.inner.name_unnamed(name).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "faceNamesJson")]
+    pub fn face_names_json(&self) -> Result<String, JsError> {
+        self.inner.face_names_json().map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "classifyPoint")]

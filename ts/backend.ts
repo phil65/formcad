@@ -49,7 +49,8 @@ export interface KernelSolidHandle {
     nz: number,
   ): KernelSolidHandle[];
   chamferByPoints(pointsJson: string, distance: number, tolerance: number): KernelSolidHandle;
-  shellFaces(openFaceIndices: Uint32Array, thickness: number): KernelSolidHandle;
+  /** The shell; its inner faces named `innerName` alone (empty or absent: no name). */
+  shellFaces(openFaceIndices: Uint32Array, thickness: number, innerName?: string | null): KernelSolidHandle;
   offsetFaces(faceIndices: Uint32Array, distance: number): KernelSolidHandle;
   offsetSolid(distance: number, round: boolean): KernelSolidHandle;
   draftFaces(
@@ -87,6 +88,12 @@ export interface KernelSolidHandle {
   ): KernelSolidHandle;
   measureJson(): string;
   topologyJson(): string;
+  /** Names faces in place, `[[record face index, name], ...]`: only on a body nobody else holds yet. */
+  nameFaces(pairsJson: string): void;
+  /** Names the faces that carry no names yet, in place (`""`: marks them nameless); how many. */
+  nameUnnamed(name: string): number;
+  /** `{ faces: (string[] | null)[], offsetOf: (string[] | null)[] }`, in record (topology) order. */
+  faceNamesJson(): string;
   classifyPoint(x: number, y: number, z: number): string;
   checkJson(level?: string | null): string;
   tessellate(chordTolerance?: number | null): KernelMeshHandle;
@@ -411,12 +418,13 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    shellFaces(openFaceIndices: Uint32Array, thickness: number): KernelSolidHandle {
+    shellFaces(openFaceIndices: Uint32Array, thickness: number, innerName?: string | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "shellFaces",
         handle: this.#handle,
         open_face_indices: Array.from(openFaceIndices),
         thickness,
+        inner_name: innerName ?? "",
       });
       return new NativeSolid(handle);
     }
@@ -550,6 +558,18 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
 
     topologyJson(): string {
       return call<{ value: string }>({ op: "topologyJson", handle: this.#handle }).value;
+    }
+
+    nameFaces(pairsJson: string): void {
+      call({ op: "nameFaces", handle: this.#handle, pairs_json: pairsJson });
+    }
+
+    nameUnnamed(name: string): number {
+      return call<{ values: number[] }>({ op: "nameUnnamed", handle: this.#handle, name }).values[0];
+    }
+
+    faceNamesJson(): string {
+      return call<{ value: string }>({ op: "faceNamesJson", handle: this.#handle }).value;
     }
 
     classifyPoint(x: number, y: number, z: number): string {

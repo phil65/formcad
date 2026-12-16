@@ -37,7 +37,7 @@ Threads come from the kernel's catalogue: 2,204 threads of 30 standard series (I
 - **Cosmetic by default**: the body keeps the plain drill hole or cylinder; the thread is a record: the step trace says `thread M4 tapped 8 long ×2`, `inspect_model` lists every thread with where it starts. That is what drawings and CNC need, and builds fast.
 - **`modelled: true`** cuts the helical groove with the catalogue's profile: for renders and 3D-printed coarse threads (M6 and up print; fine ones don't). Single-start parallel threads only, and each thread is a screw sweep and a boolean: slow on many holes.
 - A tapped hole with less than a pitch (at least 0.5 mm) of material around its thread's root gets a warning (`THREAD_WALL`): the thread would break out of the wall. `threadWall` sets that margin, `threadWall: 0` turns it off.
-- A partly threaded shaft: `thread` with `length` (mm) starts at the face's free end (a stud's tip); `from: "start"` or `"end"` picks the end where both or neither are free (`start` is the lower end along the face's axis turned towards +X, +Y or +Z).
+- A partly threaded shaft: `thread` with `length` (mm) starts at the face's free end (a stud's tip; a chamfered or rounded tip is no free end); `from: "start"` or `"end"` picks the end where both or neither are free (`start` is the lower end along the face's axis turned towards +X, +Y or +Z).
 - STEP exports name each cosmetic thread's face (`M4 tapped 8`), so CAD programs that read face names show the thread.
 
 ```json recipe size=50x30x26

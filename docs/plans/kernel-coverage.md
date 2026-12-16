@@ -60,10 +60,11 @@ Choices:
   shaft) is an error.
 - A thread is a record, not a face attribute: cosmetic threads leave the body as drilled. STEP
   exports name the thread's face (`M5x0.8 tapped 8`, `M6 thread 14`: `ADVANCED_FACE` names,
-  through solidcore's `bodies_with_face_names` / `products_with_face_names`): `runRecipe` matches
-  each output's cylinder faces to its threads by radius and axis line and sets
-  `Solid.stepFaceNames`. A body moved after its thread step (a pattern, a placed group) no longer
-  matches: its faces stay unnamed.
+  through solidcore's `bodies_with_face_names` / `products_with_face_names`, also for
+  `Solid.toStep`): `runRecipe` gives each output body the threads of the steps it is made from and
+  matches them on their unrounded `exact` axis, radius and interval to its cylinder faces of the
+  same side (a bore of another body on the axis stays unnamed); modelled threads name nothing.
+  Rigid moves keep the face order, so a placed group's product keeps its body's names.
 - `thread` takes `length` and `from: "start" | "end"`: the ends are named along the face's axis
   turned towards +X, +Y or +Z (start = lower), so they don't depend on how the kernel orients a
   face; without `from` the thread starts at the face's one free end (a stud's tip), and a face
@@ -73,18 +74,26 @@ Choices:
   the step that makes the thread and is measured around its root, while `checks` `minWall` is a
   whole body's thinnest wall on the tessellation.
 - Warnings: `fits` false on a `thread` face (with `fit`'s size for that diameter); a tapped hole
-  or threaded bore with air within a pitch (at least 0.5 mm) of its root (classify probes:
-  16 around, halfway along the thread only, so a curved entry face gives no false alarm; on the
-  drilled body, so the step's other holes count).
+  or threaded bore with air within a pitch (at least 0.5 mm) of its root (classify probes: 16
+  around, halfway along the thread and a pitch from each closed end, not near an open end, where
+  a curved entry or exit face recedes; on the drilled body, so the step's other holes count).
+- A tapped hole's wall is found along a line in the thread's band (between drill and root, so a
+  coaxial pilot hole or recess doesn't hide it) on the 0.2 mm mesh, its ends then bisected on the
+  exact body; without a wall there the thread is the drilled depth as asked.
 - `modelled: true`: `modelled_groove`'s `groove_section` swept by `screw_sweep` and subtracted, open
   ends (entry, free shaft end, a through hole's exit) run a pitch into the air, closed ends stop
-  at the section's own edge. An end is open where the groove's band beyond it is all air. A
-  cylinder split into several faces is threaded once; a hole's thread ends at its wall.
+  at the section's own edge. An end is open where the groove's band 0.05 mm beyond it is all air
+  (a thin floor or flange is closed; so is a chamfered or rounded tip). Faces of one cylinder
+  whose extents touch are threaded once; coaxial faces apart (a clevis) are separate threads; a
+  hole's thread ends at its wall.
   Multi-start and taper threads are refused (cosmetic only).
 
 Left out (follow-ups):
 
 - Threads in the BOM (per body, no feature rows).
+- STEP names of threads on bodies moved after the thread step (a `translate`, a pattern, a group
+  output): the recorded axis no longer lies on the face. Needs the face identity carried through
+  the moves (M2's face history would give it).
 - Classes (`6H`, `2B`): the designation may carry one, but the drill and groove are basic.
 - Modelled multi-start and taper threads.
 - A modelled groove on a face too short for a quarter turn between two closed ends (a neck

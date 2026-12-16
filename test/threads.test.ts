@@ -297,3 +297,114 @@ describe("owner's decisions", () => {
     expect(step).toContain("ADVANCED_FACE('M4x0.7 tapped 8'");
   });
 });
+
+describe("second review", () => {
+  const stepOf = (steps: object[]) => {
+    const res = runRecipe({ steps } as CadRecipe);
+    try {
+      return { step: exportStepAssembly(res.outputs), threads: res.threads, warnings: res.warnings.map((w) => w.code), res };
+    } finally {
+      res.dispose();
+    }
+  };
+  const named = (step: string) => [...step.matchAll(/ADVANCED_FACE\('([^']+)'/g)].map((m) => m[1]);
+
+  test("STEP names: an inch thread off the grid, a partial thread, a short blind thread", () => {
+    const s = 7.0710678;
+    const { step } = stepOf([
+      block,
+      { op: "hole", id: "a", target: "block", face: "top", at: [s, s], thread: "1/4-20 UNC", depth: 8 },
+      { op: "hole", id: "b", target: "a", face: "top", at: [-15, 0], thread: "M5", depth: 11, threadDepth: 5 },
+      { op: "cylinder", id: "pin", radius: 3, height: 15, origin: [15, 0, 11] },
+      { op: "union", id: "joined", bodies: ["b", "pin"] },
+      { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 4 },
+    ]);
+    expect(named(step).sort()).toEqual(["1/4-20 UNC tapped 8", "M5 tapped 5", "M6 thread 4"]);
+  });
+
+  test("STEP names: a bore of another body on the axis, and modelled threads, name nothing", () => {
+    const res = runRecipe({
+      steps: [
+        { op: "cylinder", id: "stud", radius: 3, height: 20 },
+        { op: "thread", id: "t", target: "stud", face: { radius: 3 }, thread: "M6" },
+        { op: "box", id: "plate", size: [20, 20, 4], center: [true, true, false], origin: [0, 0, 5] },
+        { op: "cylinder", id: "c", radius: 3, height: 10, origin: [0, 0, 2] },
+        { op: "subtract", id: "bored", target: "plate", tool: "c" },
+        { op: "hole", id: "m", target: "bored", face: "top", at: [6, 0], thread: "M4", depth: 3, modelled: true },
+      ],
+      outputs: ["t", "m"],
+    } as CadRecipe);
+    try {
+      expect([res.outputs[0], res.outputs[1]].map((o) => [...(o.stepFaceNames?.values() ?? [])])).toEqual([["M6 thread 20"], []]);
+    } finally {
+      res.dispose();
+    }
+  }, 30_000);
+
+  test("single-body toStep keeps the names; a rigid move keeps the face order", () => {
+    using res = runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M5", depth: 8 }] } as CadRecipe);
+    expect(named(res.outputs[0].toStep())).toEqual(["M5 tapped 8"]);
+    const body = res.outputs[0];
+    using turned = body.rotate([1, 1, 0], 30, [0, 0, 0]);
+    using moved = turned.translate(5, -3, 2);
+    const sig = (b: typeof body) => b.topology().faces.map((f) => [f.kind, Number(f.area.toFixed(6))]);
+    expect(sig(moved)).toEqual(sig(body));
+  });
+
+  test("coaxial faces apart are separate threads (a clevis)", () => {
+    const { threads, warnings } = stepOf([
+      { op: "box", id: "u", size: [20, 20, 30], center: [true, true, false] },
+      { op: "box", id: "gap", size: [30, 30, 20], origin: [-25, -15, 5] },
+      { op: "subtract", id: "clevis", target: "u", tool: "gap" },
+      { op: "cylinder", id: "pin", radius: 2.5, height: 40, origin: [0, 0, -5] },
+      { op: "subtract", id: "bored", target: "clevis", tool: "pin" },
+      { op: "thread", id: "t", target: "bored", face: { radius: 2.5 }, thread: "M6" },
+    ]);
+    expect(threads.map((t) => [t.at[2], t.length]).sort()).toEqual([[0, 5], [25, 5]]);
+    expect(warnings).toEqual([]);
+  });
+
+  test("a tapped hole over a coaxial pilot hole keeps its thread", () => {
+    const { threads } = stepOf([
+      block,
+      { op: "hole", id: "pilot", target: "block", face: "top", at: [0, 0], diameter: 2 },
+      { op: "hole", id: "h", target: "pilot", face: "top", at: [0, 0], thread: "M5", depth: 8 },
+    ]);
+    expect(threads.map((t) => [t.at, t.length])).toEqual([[[0, 0, 12], 8]]);
+  });
+
+  test("a pocket beside a blind thread's bottom warns THREAD_WALL", () => {
+    const { warnings } = stepOf([
+      block,
+      { op: "box", id: "p", size: [10, 10, 4], origin: [3.5, -5, -1] },
+      { op: "subtract", id: "pocketed", target: "block", tool: "p" },
+      { op: "hole", id: "h", target: "pocketed", face: "top", at: [0, 0], thread: "M6", depth: 10 },
+    ]);
+    expect(warnings).toEqual(["THREAD_WALL"]);
+  });
+
+  test("a modelled thread in a blind bore keeps its thin floor", () => {
+    using res = runRecipe({
+      steps: [
+        block,
+        { op: "cylinder", id: "c", radius: 4.25, height: 15, origin: [0, 0, 0.6] },
+        { op: "subtract", id: "bored", target: "block", tool: "c" },
+        { op: "thread", id: "t", target: "bored", face: { radius: 4.25 }, thread: "M10", modelled: true },
+      ],
+    } as CadRecipe);
+    for (const [x, y] of [[4.6, 0], [0, 4.6], [-4.6, 0], [0, -4.6], [0, 0]]) expect(res.outputs[0].classifyPoint([x, y, 0.3])).toBe("inside");
+  }, 30_000);
+
+  test("a 45° axis names its ends the same way whatever its last bit", async () => {
+    const { threadSpan } = await import("../ts/ops/threading.js");
+    const face = (axis: [number, number, number]) => ({ index: 0, axis, start: [0, 0, 0] as [number, number, number], length: 10, radius: 3, side: "external" as const });
+    const a = threadSpan(face([-0.7071067811865476, 0.7071067811865475, 0]), [true, true], undefined, undefined, "t");
+    const b = threadSpan(face([-0.7071067811865475, 0.7071067811865476, 0]), [true, true], undefined, undefined, "t");
+    expect(a.start.map((v) => v.toFixed(6))).toEqual(b.start.map((v) => v.toFixed(6)));
+  });
+
+  test('fit: "tap" with thread is one error', () => {
+    const res = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M4", fit: "tap" }] } as unknown as CadRecipe);
+    expect(res.errors.map((e) => e.path)).toEqual(["$.steps[1].fit"]);
+  });
+});

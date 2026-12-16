@@ -129,13 +129,14 @@ export const thread = defineOp<ThreadStep>({
         }
         // The face's ends, probed within the band the groove cuts: between the face and the thread's root
         const root = f.side === "external" ? (t.rootExternalMm ?? t.minorInternalMm ?? t.majorMm - t.pitchMm) / 2 : t.majorMm / 2;
-        const faceOpen = openEnds(target, f.start, f.axis, f.length, (f.radius + root) / 2, t.pitchMm);
+        const faceOpen = openEnds(target, f.start, f.axis, f.length, (f.radius + root) / 2);
         const length = step.length !== undefined ? evalNumber(step.length, p) : undefined;
         const span = threadSpan(f, faceOpen, length, step.from, "thread");
         // Material around a hole's thread root
         const margin = wallMargin(step.threadWall, t, p, "thread");
         if (f.side === "internal") {
-          const air = margin > 0 ? wallProbe(target, span.start, span.axis, span.length, t.majorMm / 2 + margin) : undefined;
+          const closed: [boolean, boolean] = [!span.open[0], !span.open[1]];
+          const air = margin > 0 ? wallProbe(target, span.start, span.axis, span.length, t.majorMm / 2 + margin, t.pitchMm, closed) : undefined;
           if (air) warn(thinWallWarning(`the ${step.thread} thread on ${where}`, t, span.start, air, margin));
         }
         if (step.modelled) {
@@ -160,6 +161,7 @@ export const thread = defineOp<ThreadStep>({
             pitch: t.pitchMm,
             length: round2(span.length),
             modelled: step.modelled === true,
+            exact: { origin: span.start, direction: span.axis, radius: f.radius, length: span.length },
           },
         ]);
       }

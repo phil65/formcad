@@ -9,6 +9,7 @@
 import { ValidationError } from "./errors.js";
 import type { TraceThread } from "./recipe.js";
 import { type Solid, threadRequest } from "./solid.js";
+import { threadFace } from "./ops/threading.js";
 import { closestNames } from "./suggest.js";
 
 /** Which of two mating threads: a tapped hole or nut (`internal`), a bolt or stud (`external`). */
@@ -217,28 +218,40 @@ export function threadFaceName(t: TraceThread): string {
 }
 
 /**
- * The faces of `solid` that carry a thread of `threads`, named for STEP (`threadFaceName`): its
- * cylinder faces of the thread's radius on the thread's axis, centred within its length. A body
- * moved after the step that made the thread no longer matches: its faces stay unnamed.
+ * The faces of `solid` that carry a cosmetic thread of `threads` (the body's own: the caller
+ * picks them), named for STEP (`threadFaceName`): its cylinder faces of the thread's radius on
+ * the thread's axis line, on the thread's side (a bore is not a shaft), whose extent along the
+ * axis overlaps the thread's. Matched on the unrounded `exact` record. Modelled threads are
+ * geometry and name nothing. A body moved after the step that made the thread no longer matches:
+ * its faces stay unnamed.
  */
 export function threadFaceNames(solid: Solid, threads: readonly TraceThread[]): Map<number, string> {
   const names = new Map<number, string>();
-  if (threads.length === 0) return names;
-  const tol = 1e-3;
-  for (const f of solid.topology().faces) {
+  const cosmetic = threads.filter((t) => !t.modelled);
+  if (cosmetic.length === 0) return names;
+  const tol = 1e-4;
+  const topo = solid.topology();
+  for (const f of topo.faces) {
     if (f.kind !== "cylinder" || !f.axis || !f.origin || f.radius === undefined) continue;
-    for (const t of threads) {
-      const d = t.direction;
-      if (Math.abs(f.radius - t.diameter / 2) > tol) continue;
-      if (Math.abs(f.axis[0] * d[0] + f.axis[1] * d[1] + f.axis[2] * d[2]) < 1 - 1e-6) continue;
-      // The face's axis point and its centre, relative to where the thread starts
-      const rel = (p: readonly number[]) => [p[0] - t.at[0], p[1] - t.at[1], p[2] - t.at[2]];
-      const o = rel(f.origin);
+    for (const t of cosmetic) {
+      const { origin, direction: d, radius, length } = t.exact;
+      if (Math.abs(f.radius - radius) > tol) continue;
+      if (Math.abs(f.axis[0] * d[0] + f.axis[1] * d[1] + f.axis[2] * d[2]) < 1 - 1e-9) continue;
+      const o = [f.origin[0] - origin[0], f.origin[1] - origin[1], f.origin[2] - origin[2]];
       const along = o[0] * d[0] + o[1] * d[1] + o[2] * d[2];
       if (Math.hypot(o[0] - along * d[0], o[1] - along * d[1], o[2] - along * d[2]) > tol) continue;
-      const c = rel(f.center);
-      const mid = c[0] * d[0] + c[1] * d[1] + c[2] * d[2];
-      if (mid < -tol || mid > t.length + tol) continue;
+      let face: ReturnType<typeof threadFace>;
+      try {
+        face = threadFace(solid, topo, f, "export");
+      } catch {
+        continue; // not a whole shaft or hole: no thread's face
+      }
+      if (face.side !== t.side) continue;
+      // The face's extent on the thread's axis overlaps the thread
+      const ts = [face.start, [0, 1, 2].map((i) => face.start[i] + face.axis[i] * face.length)].map(
+        (p) => (p[0] - origin[0]) * d[0] + (p[1] - origin[1]) * d[1] + (p[2] - origin[2]) * d[2],
+      );
+      if (Math.min(Math.max(...ts), length) - Math.max(Math.min(...ts), 0) <= tol) continue;
       names.set(f.index, threadFaceName(t));
       break;
     }

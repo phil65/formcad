@@ -141,20 +141,54 @@ export function threadCutter(
 }
 
 /**
- * The first point around a thread's axis without material: sixteen points at `radius` around it,
- * halfway along it (from `start` along `d`, `length` mm). Around a tapped hole the thread's root
- * needs material there; `undefined` where all have it. Only halfway: near the ends a curved or
- * slanted entry face recedes from the probes, and a wall too thin there is thin halfway too.
+ * The first point around a thread's axis without material: sixteen points at `radius` around
+ * it, halfway along it (from `start` along `d`, `length` mm), and a pitch from each closed end (a
+ * blind hole's bottom: a pocket or cross hole beside it). Around a tapped hole the thread's root
+ * needs material there; `undefined` where all have it. Not near an open end: a curved or slanted
+ * entry or exit face recedes from the probes there, and a wall too thin all along is thin
+ * halfway too.
  */
-export function wallProbe(target: Solid, start: Vec3, d: Vec3, length: number, radius: number): Vec3 | undefined {
+export function wallProbe(
+  target: Solid,
+  start: Vec3,
+  d: Vec3,
+  length: number,
+  radius: number,
+  pitch: number,
+  closed: readonly [boolean, boolean],
+): Vec3 | undefined {
   if (!(length > 0) || !(radius > 0)) return undefined;
   const [e1, e2] = across(d);
-  for (let i = 0; i < 16; i++) {
-    const a = (i * Math.PI) / 8;
-    const p = add(add(add(start, d, length / 2), e1, radius * Math.cos(a)), e2, radius * Math.sin(a));
-    if (target.classifyPoint(p) !== "inside") return p;
+  const depths = [length / 2];
+  if (closed[0]) depths.push(Math.min(pitch, length / 2));
+  if (closed[1]) depths.push(Math.max(length - pitch, length / 2));
+  for (const z of new Set(depths)) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      const p = add(add(add(start, d, z), e1, radius * Math.cos(a)), e2, radius * Math.sin(a));
+      if (target.classifyPoint(p) !== "inside") return p;
+    }
   }
   return undefined;
+}
+
+/**
+ * Where material starts or ends along a line near `t` (from `from` along `d`), to 1e-4 mm on the
+ * exact body: bisection between two points `reach` mm either side that the body classifies
+ * differently. `t` itself where they don't differ (the mesh's answer stands).
+ */
+export function exactCrossing(target: Solid, from: Vec3, d: Vec3, t: number, reach = 0.3): number {
+  const inside = (u: number) => target.classifyPoint(add(from, d, u)) === "inside";
+  let lo = t - reach;
+  let hi = t + reach;
+  const atLo = inside(lo);
+  if (atLo === inside(hi)) return t;
+  while (hi - lo > 1e-4) {
+    const mid = (lo + hi) / 2;
+    if (inside(mid) === atLo) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 /** The `threadWall` field of `hole` and `thread`. */
@@ -179,11 +213,11 @@ export function thinWallWarning(what: string, t: ThreadInfo, at: Vec3, air: Vec3
 
 /**
  * Whether the ends of a thread's face are open (air beyond them: a hole's entry or exit, a
- * shaft's free end) or closed (a blind hole's bottom, a shoulder): half a pitch beyond each end,
- * eight points around the axis at `band`, a radius inside the band the groove cuts. An end is
- * open where all eight are in the air.
+ * shaft's free end) or closed (a blind hole's bottom, a shoulder, a chamfered tip): 0.05 mm
+ * beyond each end, so a thin floor or flange counts, eight points around the axis at `band`, a
+ * radius inside the band the groove cuts. An end is open where all eight are in the air.
  */
-export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, band: number, pitch: number): [boolean, boolean] {
+export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, band: number): [boolean, boolean] {
   const [e1, e2] = across(d);
   const open = (z: number) => {
     for (let i = 0; i < 8; i++) {
@@ -193,7 +227,7 @@ export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, ba
     }
     return true;
   };
-  return [open(-pitch / 2), open(length + pitch / 2)];
+  return [open(-0.05), open(length + 0.05)];
 }
 
 /** Where a thread runs on its face (`threadSpan`): from `start` along `axis` for `length`, with its ends open or closed. */
@@ -218,7 +252,9 @@ export function threadSpan(
   from: "start" | "end" | undefined,
   op: string,
 ): ThreadSpan {
-  const big = [0, 1, 2].reduce((a, i) => (Math.abs(f.axis[i]) > Math.abs(f.axis[a]) ? i : a), 0);
+  // The first component within 1e-9 of the largest: a 45° axis is decided the same way every time
+  const most = Math.max(...f.axis.map(Math.abs));
+  const big = [0, 1, 2].find((i) => Math.abs(f.axis[i]) >= most - 1e-9) ?? 0;
   const flip = f.axis[big] < 0;
   const start = flip ? add(f.start, f.axis, f.length) : f.start;
   const axis: Vec3 = flip ? [-f.axis[0], -f.axis[1], -f.axis[2]] : f.axis;
@@ -247,27 +283,41 @@ export function threadSpan(
 /**
  * The faces of one cylinder as one: a shaft or hole split into several faces (two half
  * cylinders, as booleans, mirrors and STEP files make them) is threaded once, over the faces'
- * joint extent along its axis. Faces of one cylinder share side, radius and axis line.
+ * joint extent along its axis. Faces of one cylinder share side, radius and axis line, and their
+ * extents touch or overlap: coaxial faces apart (two walls of a clevis, a shaft each side of a
+ * collar) stay separate threads.
  */
 export function mergeThreadFaces(faces: readonly ThreadFace[]): ThreadFace[] {
-  const out: ThreadFace[] = [];
+  // Faces of one axis line, side and radius, each as an interval along the first one's axis
+  const lines: { base: ThreadFace; spans: { t0: number; t1: number; f: ThreadFace }[] }[] = [];
   for (const f of faces) {
-    const same = out.find((g) => {
+    const line = lines.find(({ base: g }) => {
       if (g.side !== f.side || Math.abs(g.radius - f.radius) > 1e-6 || Math.abs(dot(g.axis, f.axis)) < 1 - 1e-9) return false;
       const w: Vec3 = [f.start[0] - g.start[0], f.start[1] - g.start[1], f.start[2] - g.start[2]];
-      const off = add(w, g.axis, -dot(w, g.axis));
-      return Math.hypot(...off) <= 1e-6;
+      return Math.hypot(...add(w, g.axis, -dot(w, g.axis))) <= 1e-6;
     });
-    if (!same) {
-      out.push({ ...f });
-      continue;
+    const base = line?.base ?? f;
+    const ts = [f.start, add(f.start, f.axis, f.length)].map((p) => dot([p[0] - base.start[0], p[1] - base.start[1], p[2] - base.start[2]], base.axis));
+    const span = { t0: Math.min(...ts), t1: Math.max(...ts), f };
+    if (line) line.spans.push(span);
+    else lines.push({ base, spans: [span] });
+  }
+  const out: ThreadFace[] = [];
+  for (const { base, spans } of lines) {
+    spans.sort((x, y) => x.t0 - y.t0);
+    let cur: { t0: number; t1: number; f: ThreadFace } | undefined;
+    const flush = () => {
+      if (cur) out.push({ ...cur.f, axis: base.axis, start: add(base.start, base.axis, cur.t0), length: cur.t1 - cur.t0 });
+    };
+    for (const sp of spans) {
+      if (cur && sp.t0 <= cur.t1 + 1e-6) {
+        cur.t1 = Math.max(cur.t1, sp.t1);
+      } else {
+        flush();
+        cur = { ...sp };
+      }
     }
-    // Both faces' ends on the kept face's axis
-    const end = add(f.start, f.axis, f.length);
-    const ts = [0, same.length, ...[f.start, end].map((p) => dot([p[0] - same.start[0], p[1] - same.start[1], p[2] - same.start[2]], same.axis))];
-    const t0 = Math.min(...ts);
-    same.start = add(same.start, same.axis, t0);
-    same.length = Math.max(...ts) - t0;
+    flush();
   }
   return out;
 }

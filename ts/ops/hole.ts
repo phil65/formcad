@@ -23,7 +23,7 @@ import {
   type Vec3Expr,
   type WithStepCommon,
 } from "./values.js";
-import { checkModellable, THREAD_WALL_FIELD, threadCutter, threadFor, thinWallWarning, wallMargin, wallProbe } from "./threading.js";
+import { across, checkModellable, exactCrossing, THREAD_WALL_FIELD, threadCutter, threadFor, thinWallWarning, wallMargin, wallProbe } from "./threading.js";
 import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** Drills holes into a body. */
@@ -61,6 +61,8 @@ const NOT_WITH_THREAD: Record<string, string> = {
   counterbore:
     "a tapped hole takes no counterbore: drill the counterbore as its own `hole` step (`diameter` and `depth`) at the same points",
 };
+
+const add3 = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 
 export const hole = defineOp<HoleStep>({
   op: "hole",
@@ -196,8 +198,9 @@ export const hole = defineOp<HoleStep>({
         });
       }
     });
-    if (step.fit === "tap") {
-      const size = typeof step.size === "string" ? step.size : "M5";
+    // With `thread` the fit is wrong anyway: NOT_WITH_THREAD says so, once
+    if (step.fit === "tap" && step.thread === undefined) {
+      const size = typeof step.size === "string" ? step.size : "<size>";
       issues.push({
         path: `${path}.fit`,
         message: `\`fit: "tap"\` is gone: a tapped hole is \`thread\`. Write \`thread: "${size}"\` instead of \`size\` and \`fit\` (it drills the tap drill and records the thread)`,
@@ -311,19 +314,25 @@ export const hole = defineOp<HoleStep>({
         }
         const walls = mesh && !drillsAway ? wallsAlong(target, mesh, pt, d) : undefined;
         if (walls && walls.length > 1 && depth === undefined) warn(throughWallsWarning(`the through hole at ${where}`, walls));
-        const wall = walls?.[0];
-        if (thread && step.thread !== undefined && !drillsAway && wall) {
-          // From where the drill enters the wall, as deep as asked, but not past the wall
-          const start = wall.start;
-          const end = Math.min(threadDepth ?? depth ?? Infinity, wall.end);
+        if (thread && step.thread !== undefined && !drillsAway) {
+          // The wall the thread is cut in, along a line in the band the thread cuts (between the
+          // drill and the root, so a coaxial pilot hole or recess doesn't hide it), its ends on
+          // the exact body; without one (nothing found on the mesh) the drilled depth as asked
+          const rb = ((diameter as number) / 2 + thread.majorMm / 2) / 2;
+          const band = add3(pt, across(d)[0], rb);
+          const found = mesh ? wallsAlong(target, mesh, band, d)[0] : undefined;
+          const wall = found && { start: exactCrossing(target, band, d, found.start), end: exactCrossing(target, band, d, found.end) };
+          const start = wall && wall.start > 1e-6 ? wall.start : 0;
+          const asked = threadDepth ?? depth;
+          const end = wall ? Math.min(asked ?? Infinity, wall.end) : (asked ?? 0);
           const length = end - start;
           if (!(length > 0)) continue;
           // Open at the far end where the thread runs out of the wall (the drill goes at least as deep)
-          const exits = end >= wall.end - 1e-6;
+          const exits = wall !== undefined && end >= wall.end - 1e-6;
           const entry: Vec3 = [pt[0] + d[0] * start, pt[1] + d[1] * start, pt[2] + d[2] * start];
           const margin = wallMargin(step.threadWall, thread, p, "hole");
           // On the drilled body: the step's other holes count as air
-          const air = margin > 0 ? wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin) : undefined;
+          const air = margin > 0 ? wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin, thread.pitchMm, [false, !exits]) : undefined;
           if (air) warn(thinWallWarning(`the ${step.thread} tapped hole`, thread, pt, air, margin));
           if (step.modelled) {
             const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, exits], "hole");
@@ -347,6 +356,7 @@ export const hole = defineOp<HoleStep>({
               pitch: thread.pitchMm,
               length: round2(length),
               modelled: step.modelled === true,
+              exact: { origin: entry, direction: d, radius: (diameter as number) / 2, length },
             },
           ]);
         }

@@ -1671,6 +1671,13 @@ export class Solid {
 
   /** Exports exact ISO 10303-21 AP242 B-Rep STEP text. */
   toStep(name?: string): string {
+    if (this.stepFaceNames && this.stepFaceNames.size > 0) {
+      // Named faces go through the writer that names them: the same one product and body
+      const label = name || this.name || "Part";
+      const entries = [{ name: label, brepJson: this.toBrepJson(), color: this.color, faceNames: [...this.stepFaceNames] }];
+      const kernel = ensureInit("exportStep");
+      return wrapWasmCall("exportStep", () => kernel.exportStepAssembly(JSON.stringify(entries), `${label}.step`));
+    }
     return wrapWasmCall("exportStep", () => this._raw.exportStep(name));
   }
 

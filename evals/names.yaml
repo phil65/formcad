@@ -1,0 +1,12 @@
+# Do face names (M2: `{ feature }`, `{ between }`, PICK_DRIFT) help agents edit parts? In RepoDeck: bun run eval run <this file>
+# The edit tasks against the last release and a local build of main (`bun run build:ts` first).
+# 3 tasks x 2 servers x 2 repeats = 12 Haiku runs.
+experiment_id: names
+server_name: formcad
+tasks: [case-edit, bracket-edit, pin-lid-edit]
+repeats: 2
+servers:
+  - { id: "0.35.0", command: npx, args: [-y, formcad@0.35.0, mcp] }
+  - { id: names, command: bun, args: [../dist/cli.js, mcp] }
+variants:
+  - { variant_id: haiku, agent: { type: claude-code, model: haiku } }

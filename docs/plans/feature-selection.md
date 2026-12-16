@@ -360,3 +360,13 @@ Later decisions (owner, 2026-12-16, after stage 1):
     name's faces lie on one surface (a cylinder the kernel splits at its seam), not name + `near`.
 13. A component part's names are stored with the component prefix (`pin/base.top`); selecting by
     them stays stage 3. `between` takes names only until an eval shows the need for more.
+
+## Eval (2026-12-17, `evals/names.yaml`)
+
+The three edit tasks, Haiku, 2 repeats, formcad 0.35.0 against main with stages 1+2: passed 5/6 ->
+6/6, tool calls 39 -> 37, tool output +8 %, cost about the same; every per-task difference
+"unclear". Haiku wrote `feature` or `between` in none of the 6 final recipes and no `PICK_DRIFT`
+fired: in these tasks it already selects by params (`{ radius: 3.5 }`, `atZ: "wall"`, `near` with
+expressions), so nothing drifts. No regression, but no evidence for names either. Owner: release
+(0.36.0), then a pick-heavy edit task (a start recipe with plain-number `near` picks that a param
+change moves off their face, or many similar faces) to measure M2 where it should matter.

@@ -66,6 +66,7 @@ face it came from.
 - Picks then follow parameter changes by identity, not by nearest point (the drift the param
   check catches today).
 - Design round first: role names per op, what a split face is called, cost of the tags.
+  Done: [feature-selection.md](feature-selection.md) (probe results, design, stages, open questions).
 - Done when: the eval edit tasks (suite 2) pass with feature selectors and the param check finds
   no pick drift on the reference parts.
 

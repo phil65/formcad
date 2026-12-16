@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore fffda8c -> 5ebc253 (136 upstream merges). Shells that were refused before build: a rounded box with two bottom chamfers takes a thicker wall, a block with a half ball on a side face hollows, open-top slotted rounded plates. A shell that would come out with no cavity is now refused instead of returned unchanged, and a shell refused for folding names the thinnest wall the whole body allows. Fillets and chamfers build on more rims (a bored ball's, a pocket floor meeting corner rounds, a rim touching another edge is refused instead of built folded); booleans join a boss overhanging an edge by a hair, a ball onto a round post, a drafted side ending just inside a wall; lofts of two sections sharing an edge make a wedge; STEP import keeps faces running a little past their spline patch.
+
 ### Added
 
 - See-through parts in previews: `opacity`, a map from output to opacity in (0, 1] (`{ "frame": 0.3 }`), draws those outputs as ghosts and the rest opaque, so a mechanism inside its housing shows. In `render_preview_png` (also its turntable), `build_recipe`'s and `inspect_step`'s `preview`, the CLI (`formcad build ... -o x.png --opacity frame=0.3`, repeatable), `renderPreviewPng` and `renderTurntableApng` (with `tree` for group names). An unknown name or a value outside (0, 1] is an error that lists the outputs.

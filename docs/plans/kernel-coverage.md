@@ -39,19 +39,39 @@ in, body or answer out). formcad calls about 25 of those functions, the core of 
 
 ## Milestones
 
-### M1: threads from the kernel's catalogue (small, first)
+### M1: threads from the kernel's catalogue (built 2026-12-16, see CHANGELOG)
 
-Agents asked for thread/screw parts (backlog); every mechanical part has tapped holes.
+Built: the bridge `threadJson` (`src/threads.rs`, napi and wasm; `ts/threads.ts`: `findThread`,
+`threadFits`, `threadGroove`, `threadDesignations`), `hole { thread, threadDepth, modelled }` and
+the `thread` op on a cylinder face (side from the body), recorded as `TraceThread` in the step
+trace, `RecipeResult.threads` and `inspect_model`. The kernel's tap drill matches the table it
+replaces for M2-M12 (`test/threads.test.ts`).
 
-- `hole { thread: "M5x0.8" }` (any designation the catalogue knows): the tap drill comes from
-  `threads` instead of formcad's own metric table; `modelled: true` cuts the thread with the
-  catalogue's profile through `screw_sweep`. Cosmetic by default (the drill only, the thread in
-  the BOM / STEP metadata).
-- A `thread` on a cylinder (external, for bolts and studs) with the same catalogue.
-- `inspect_model` lists threaded holes; the catalogue's "whether a face takes a thread" gives the
-  warning for a thread on a wall that is too thin or the wrong size.
-- Done when: an eval task with a tapped mount builds with designations only, and the kernel's
-  tap drill matches the table it replaces for M2-M12.
+Choices:
+
+- `thread` is its own field beside `size`: `size` stays the clearance hole a screw passes, `thread`
+  the tapped hole it turns into. `thread` with `size`, `diameter`, `fit` or `counterbore` is a
+  validation error saying which to drop; `countersink: true` with `thread` chamfers to the major
+  diameter. `size` + `fit: "tap"` stays (same drills for M2-M8).
+- The drill is the kernel's `default_tap_drill` (ISO 2306, the handbook's 75 % drill for unified
+  threads, else the minor diameter). A series without the asked side (R in a hole, STI on a
+  shaft) is an error.
+- A thread is a record, not a face attribute: cosmetic threads leave the body as drilled.
+- Warnings: `fits` false on a `thread` face (with `fit`'s size for that diameter); a tapped hole
+  or threaded bore with air within a pitch (at least 0.5 mm) of its root (classify probes:
+  8 around, 3 depths).
+- `modelled: true`: `modelled_groove`'s `groove_section` swept by `screw_sweep` and subtracted, open
+  ends (entry, free shaft end) run a pitch into the air, closed ends stop half a groove short.
+  Multi-start and taper threads are refused (cosmetic only).
+
+Left out (follow-ups):
+
+- Thread metadata in STEP (no place in formcad's writer yet) and in the BOM (per body, no feature
+  rows).
+- A `length` for a thread on part of a cylinder face (today the whole face).
+- Classes (`6H`, `2B`): the designation may carry one, but the drill and groove are basic.
+- Modelled multi-start and taper threads.
+- An eval task with a tapped mount ("Done when" of the proposal) is not written yet.
 
 ### M2: select by feature, through the kernel's face history (large, most valuable)
 

@@ -58,14 +58,27 @@ pub fn export_step_single(
         .map_err(|e| format!("STEP export failed: {e}"))
 }
 
+/// The name of face `face` of body `body` from per-body `(face index, name)` lists; empty for
+/// an unnamed face (the writer leaves it unnamed).
+fn face_name(names: &[&[(usize, String)]], body: usize, face: usize) -> String {
+    names
+        .get(body)
+        .and_then(|list| list.iter().find(|(i, _)| *i == face))
+        .map(|(_, n)| n.clone())
+        .unwrap_or_default()
+}
+
+/// Bodies of one product, each with its colour and its named faces (`(face index, name)`: a
+/// cosmetic thread's hole or shaft face, `M5x0.8 tapped 8`).
 pub fn export_step_multi(
-    items: &[(&str, &Brep, Option<[u8; 3]>)],
+    items: &[(&str, &Brep, Option<[u8; 3]>, &[(usize, String)])],
     file_name: &str,
 ) -> Result<String, String> {
+    let names: Vec<&[(usize, String)]> = items.iter().map(|(_, _, _, n)| *n).collect();
     let bodies: Vec<ExportBody<'_>> = items
         .iter()
         .enumerate()
-        .map(|(i, (name, record, color))| ExportBody {
+        .map(|(i, (name, record, color, _))| ExportBody {
             name: if name.is_empty() {
                 format!("Body{}", i + 1)
             } else {
@@ -92,15 +105,19 @@ pub fn export_step_multi(
         preprocessor_version: "solidcore".to_string(),
         ..Header::default()
     };
-    solidcore_step::write::product::bodies(bodies, &header)
-        .map_err(|e| format!("STEP assembly export failed: {e}"))
+    solidcore_step::write::product::bodies_with_face_names(bodies, &header, |body, face| {
+        face_name(&names, body, face)
+    })
+    .map(|written| written.text)
+    .map_err(|e| format!("STEP assembly export failed: {e}"))
 }
 
 /// One product of an assembly tree: its name, its own bodies (in its frame) and its placed
 /// children (child product index, column-major rigid 4x4 placement, occurrence name).
 pub struct ProductItem {
     pub name: String,
-    pub bodies: Vec<(String, Brep, Option<[u8; 3]>)>,
+    /// (name, record, colour, named faces as `(face index, name)`).
+    pub bodies: Vec<(String, Brep, Option<[u8; 3]>, Vec<(usize, String)>)>,
     pub children: Vec<(usize, [[f64; 4]; 4], String)>,
 }
 
@@ -127,7 +144,7 @@ pub fn export_step_products(
                 .bodies
                 .iter()
                 .enumerate()
-                .map(|(i, (name, record, color))| ExportBody {
+                .map(|(i, (name, record, color, _))| ExportBody {
                     name: if name.is_empty() {
                         format!("Body{}", i + 1)
                     } else {
@@ -153,8 +170,16 @@ pub fn export_step_products(
         preprocessor_version: "solidcore".to_string(),
         ..Header::default()
     };
-    solidcore_step::write::product::products(&products, root, &header)
-        .map_err(|e| format!("STEP product tree export failed: {e}"))
+    solidcore_step::write::product::products_with_face_names(&products, root, &header, |product, body, face| {
+        items
+            .get(product)
+            .and_then(|p| p.bodies.get(body))
+            .and_then(|(_, _, _, names)| names.iter().find(|(i, _)| *i == face))
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default()
+    })
+    .map(|written| written.text)
+    .map_err(|e| format!("STEP product tree export failed: {e}"))
 }
 
 /// Where the product structure places each read solid (by its entity id), when the file is an

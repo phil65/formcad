@@ -12,7 +12,8 @@ import type { Solid } from "../solid.js";
 import type { ThreadInfo, ThreadSide } from "../threads.js";
 import type { FaceInfo, TopologyInfo, Vec3 } from "../types.js";
 import type { Kernel } from "./define.js";
-import { round2, unit } from "./values.js";
+import { evalNumber } from "../expr.js";
+import { type NumExpr, round2, unit } from "./values.js";
 
 const add = (a: Vec3, b: Vec3, s = 1): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -156,6 +157,21 @@ export function wallProbe(target: Solid, start: Vec3, d: Vec3, length: number, r
   return undefined;
 }
 
+/** The `threadWall` field of `hole` and `thread`. */
+export const THREAD_WALL_FIELD = {
+  $ref: "#/definitions/numExpr",
+  description:
+    "The least material around a hole's thread root, mm, before the build warns `THREAD_WALL` (default one pitch, at least 0.5 mm; 0 turns the warning off). Needs `thread`.",
+} as const;
+
+/** The material a hole's thread needs around its root: `threadWall`, or one pitch (at least 0.5 mm). */
+export function wallMargin(field: NumExpr | undefined, t: ThreadInfo, p: Record<string, number>, op: string): number {
+  if (field === undefined) return Math.max(0.5, t.pitchMm);
+  const v = evalNumber(field, p);
+  if (!Number.isFinite(v) || v < 0) throw new ValidationError(`${op}: \`threadWall\` must be >= 0 mm (got ${v})`, { op });
+  return v;
+}
+
 /** The warning for a tapped hole whose wall is too thin for its thread. */
 export function thinWallWarning(what: string, t: ThreadInfo, at: Vec3, air: Vec3, margin: number): string {
   return `${what} at ${where(at)} has less than ${fmt(margin)} mm of material around its thread root (Ø${fmt(t.majorMm)}): at ${where(air)} is air, so the thread breaks out of the wall or leaves it too thin to hold. Move the hole away from the edge or the next hole, or take a smaller thread`;
@@ -178,6 +194,54 @@ export function openEnds(target: Solid, start: Vec3, d: Vec3, length: number, ba
     return true;
   };
   return [open(-pitch / 2), open(length + pitch / 2)];
+}
+
+/** Where a thread runs on its face (`threadSpan`): from `start` along `axis` for `length`, with its ends open or closed. */
+export interface ThreadSpan {
+  start: Vec3;
+  axis: Vec3;
+  length: number;
+  open: [boolean, boolean];
+}
+
+/**
+ * The stretch of a face a thread runs on: the whole face, or `length` from one end. The ends are
+ * named along the face's axis turned towards +X, +Y or +Z (its largest component positive):
+ * `start` is the lower end (a vertical stud's bottom), `end` the upper. Without `from`, a thread
+ * of `length` starts at the face's one open end (a stud's free end); with both ends open or both
+ * closed `from` is needed. Its inner end lies in the face: closed.
+ */
+export function threadSpan(
+  f: ThreadFace,
+  open: readonly [boolean, boolean],
+  length: number | undefined,
+  from: "start" | "end" | undefined,
+  op: string,
+): ThreadSpan {
+  const big = [0, 1, 2].reduce((a, i) => (Math.abs(f.axis[i]) > Math.abs(f.axis[a]) ? i : a), 0);
+  const flip = f.axis[big] < 0;
+  const start = flip ? add(f.start, f.axis, f.length) : f.start;
+  const axis: Vec3 = flip ? [-f.axis[0], -f.axis[1], -f.axis[2]] : f.axis;
+  const ends: [boolean, boolean] = flip ? [open[1], open[0]] : [open[0], open[1]];
+  if (length === undefined) return { start, axis, length: f.length, open: ends };
+  if (!Number.isFinite(length) || length <= 0) throw new ValidationError(`${op}: \`length\` must be > 0 (got ${length})`, { op });
+  if (length > f.length + 1e-6) {
+    throw new ValidationError(
+      `${op}: \`length\` ${fmt(length)} is longer than the face F${f.index} (${fmt(f.length)} mm). Leave out \`length\` for the whole face, or give at most ${fmt(f.length)}`,
+      { op },
+    );
+  }
+  if (length >= f.length - 1e-6) return { start, axis, length: f.length, open: ends };
+  const side = from ?? (ends[0] !== ends[1] ? (ends[1] ? "end" : "start") : undefined);
+  if (!side) {
+    throw new ValidationError(
+      `${op}: with \`length\`, say which end of face F${f.index} the thread starts at: \`from: "start"\` (the lower end along its axis ${where(axis)}, at ${where(start)}) or \`from: "end"\`. Both ends are ${ends[0] ? "free" : "closed"}, so neither is the obvious one`,
+      { op },
+    );
+  }
+  return side === "start"
+    ? { start, axis, length, open: [ends[0], false] }
+    : { start: add(start, axis, f.length - length), axis, length, open: [false, ends[1]] };
 }
 
 /**

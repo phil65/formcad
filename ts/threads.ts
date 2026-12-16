@@ -7,7 +7,8 @@
  * @module
  */
 import { ValidationError } from "./errors.js";
-import { threadRequest } from "./solid.js";
+import type { TraceThread } from "./recipe.js";
+import { type Solid, threadRequest } from "./solid.js";
 import { closestNames } from "./suggest.js";
 
 /** Which of two mating threads: a tapped hole or nut (`internal`), a bolt or stud (`external`). */
@@ -207,4 +208,40 @@ export function describeThread(t: ThreadInfo): string {
   const r = (v: number) => Number(v.toFixed(3)).toString();
   const drill = t.tapDrillMm !== null ? `, tap drill ${r(t.tapDrillMm)}` : "";
   return `${t.designation} (major ${r(t.majorMm)}, pitch ${r(t.pitchMm)}${drill} mm)`;
+}
+
+/** A thread's name for its face in STEP: `M5x0.8 tapped 8`, `M6 thread 14`. */
+export function threadFaceName(t: TraceThread): string {
+  const len = Number(t.length.toFixed(2)).toString();
+  return `${t.designation} ${t.side === "internal" ? "tapped" : "thread"} ${len}`;
+}
+
+/**
+ * The faces of `solid` that carry a thread of `threads`, named for STEP (`threadFaceName`): its
+ * cylinder faces of the thread's radius on the thread's axis, centred within its length. A body
+ * moved after the step that made the thread no longer matches: its faces stay unnamed.
+ */
+export function threadFaceNames(solid: Solid, threads: readonly TraceThread[]): Map<number, string> {
+  const names = new Map<number, string>();
+  if (threads.length === 0) return names;
+  const tol = 1e-3;
+  for (const f of solid.topology().faces) {
+    if (f.kind !== "cylinder" || !f.axis || !f.origin || f.radius === undefined) continue;
+    for (const t of threads) {
+      const d = t.direction;
+      if (Math.abs(f.radius - t.diameter / 2) > tol) continue;
+      if (Math.abs(f.axis[0] * d[0] + f.axis[1] * d[1] + f.axis[2] * d[2]) < 1 - 1e-6) continue;
+      // The face's axis point and its centre, relative to where the thread starts
+      const rel = (p: readonly number[]) => [p[0] - t.at[0], p[1] - t.at[1], p[2] - t.at[2]];
+      const o = rel(f.origin);
+      const along = o[0] * d[0] + o[1] * d[1] + o[2] * d[2];
+      if (Math.hypot(o[0] - along * d[0], o[1] - along * d[1], o[2] - along * d[2]) > tol) continue;
+      const c = rel(f.center);
+      const mid = c[0] * d[0] + c[1] * d[1] + c[2] * d[2];
+      if (mid < -tol || mid > t.length + tol) continue;
+      names.set(f.index, threadFaceName(t));
+      break;
+    }
+  }
+  return names;
 }

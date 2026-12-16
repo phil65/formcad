@@ -2069,6 +2069,13 @@ function* evaluateRecipe(
     });
     const outputs: Solid[] = [];
     const tree = publishAsm(outputNodes, outputs);
+    // Cosmetic threads name their faces in STEP exports (the body itself has the plain drill)
+    if (allThreads.length > 0) {
+      for (const out of outputs) {
+        const names = threads.threadFaceNames(out, allThreads);
+        if (names.size > 0) out.stepFaceNames = names;
+      }
+    }
     const groupResults: Record<string, RecipeGroup> = {};
     for (const [id, g] of Object.entries(groups)) {
       const bodies: Solid[] = [];

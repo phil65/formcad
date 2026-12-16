@@ -907,6 +907,12 @@ export class Solid {
   // Metadata
   // ---------------------------------------------------------------------------
 
+  /**
+   * Names STEP exports give faces of this body, by face index: a recipe's outputs carry their
+   * cosmetic threads here (`M5x0.8 tapped 8` on a tapped hole's face). Not kept by copies.
+   */
+  stepFaceNames?: ReadonlyMap<number, string>;
+
   /** The body's name (`""` when unset): used by exports, BOMs and assemblies. */
   get name(): string {
     return this._raw.name;
@@ -1731,6 +1737,7 @@ export function exportStepAssembly(solids: readonly Solid[], fileName = "assembl
     name: s.name || `Body${idx + 1}`,
     brepJson: s.toBrepJson(),
     color: s.color,
+    faceNames: [...(s.stepFaceNames ?? [])],
   }));
   return wrapWasmCall("exportStepAssembly", () =>
     kernel.exportStepAssembly(JSON.stringify(entries), fileName),
@@ -1763,7 +1770,12 @@ export function exportStepProducts(
   const kernel = ensureInit("exportStepProducts");
   const entries = products.map((p) => ({
     name: p.name,
-    bodies: p.bodies.map((s, idx) => ({ name: s.name || `Body${idx + 1}`, brepJson: s.toBrepJson(), color: s.color })),
+    bodies: p.bodies.map((s, idx) => ({
+      name: s.name || `Body${idx + 1}`,
+      brepJson: s.toBrepJson(),
+      color: s.color,
+      faceNames: [...(s.stepFaceNames ?? [])],
+    })),
     children: p.children.map((c) => {
       if (c.placement.length !== 16) {
         throw new ValidationError(`exportStepProducts: a placement has 16 numbers (got ${c.placement.length})`, {

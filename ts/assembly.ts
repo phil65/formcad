@@ -579,7 +579,11 @@ export function exportStepTree(
       // The definition's shape in its own frame: the body moved back from where it sits
       const body = outputs[node.index];
       const local = isIdentityRotation(world) && isZero(world.t) ? body : applyRigid(body, invertRigid(world));
-      if (local !== body) temporary.push(local);
+      if (local !== body) {
+        temporary.push(local);
+        // A rigid move keeps the faces and their order
+        if (body.stepFaceNames) local.stepFaceNames = body.stepFaceNames;
+      }
       product = { name: node.name, bodies: [local], children: [] };
     } else {
       product = {

@@ -23,7 +23,7 @@ import {
   type Vec3Expr,
   type WithStepCommon,
 } from "./values.js";
-import { checkModellable, threadCutter, threadFor, thinWallWarning, wallProbe } from "./threading.js";
+import { checkModellable, THREAD_WALL_FIELD, threadCutter, threadFor, thinWallWarning, wallMargin, wallProbe } from "./threading.js";
 import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** Drills holes into a body. */
@@ -38,7 +38,8 @@ export type HoleStep = WithStepCommon<{
   direction?: Vec3Expr;
   diameter?: NumExpr;
   size?: MetricSize;
-  fit?: HoleFit;
+  /** Clearance class of `size` (a tapped hole is `thread`). */
+  fit?: Exclude<HoleFit, "tap">;
   depth?: NumExpr;
   counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
   countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
@@ -48,6 +49,8 @@ export type HoleStep = WithStepCommon<{
   threadDepth?: NumExpr;
   /** Cut the thread with its profile (default false: the tap drill hole, the thread recorded). */
   modelled?: boolean;
+  /** The least material around the thread's root before `THREAD_WALL` warns, mm (default one pitch, at least 0.5). */
+  threadWall?: NumExpr;
 }>;
 
 /** The fields a tapped hole (`thread`) takes no part of: the drill is the catalogue's. */
@@ -170,6 +173,7 @@ export const hole = defineOp<HoleStep>({
         description:
           "Cut the thread into the wall with the catalogue's profile (a helical groove) instead of only recording it. Slower and heavier: for renders and 3D prints of coarse threads. Single-start parallel threads only. Needs `thread`.",
       },
+      threadWall: THREAD_WALL_FIELD,
     },
   },
   rules(step, path) {
@@ -192,12 +196,19 @@ export const hole = defineOp<HoleStep>({
         });
       }
     });
+    if (step.fit === "tap") {
+      const size = typeof step.size === "string" ? step.size : "M5";
+      issues.push({
+        path: `${path}.fit`,
+        message: `\`fit: "tap"\` is gone: a tapped hole is \`thread\`. Write \`thread: "${size}"\` instead of \`size\` and \`fit\` (it drills the tap drill and records the thread)`,
+      });
+    }
     if (step.thread !== undefined) {
       for (const [field, message] of Object.entries(NOT_WITH_THREAD)) {
         if (step[field] !== undefined && step[field] !== false) issues.push({ path: `${path}.${field}`, message });
       }
     } else {
-      for (const field of ["threadDepth", "modelled"]) {
+      for (const field of ["threadDepth", "modelled", "threadWall"]) {
         if (step[field] !== undefined) {
           issues.push({ path: `${path}.${field}`, message: `\`${field}\` is for a tapped hole: it needs \`thread\` (e.g. \`thread: "M5"\`)` });
         }
@@ -310,10 +321,9 @@ export const hole = defineOp<HoleStep>({
           // Open at the far end where the thread runs out of the wall (the drill goes at least as deep)
           const exits = end >= wall.end - 1e-6;
           const entry: Vec3 = [pt[0] + d[0] * start, pt[1] + d[1] * start, pt[2] + d[2] * start];
-          // Material needed around the thread's root: a pitch, at least 0.5 mm
-          const margin = Math.max(0.5, thread.pitchMm);
+          const margin = wallMargin(step.threadWall, thread, p, "hole");
           // On the drilled body: the step's other holes count as air
-          const air = wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin);
+          const air = margin > 0 ? wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin) : undefined;
           if (air) warn(thinWallWarning(`the ${step.thread} tapped hole`, thread, pt, air, margin));
           if (step.modelled) {
             const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, exits], "hole");

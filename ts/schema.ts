@@ -420,14 +420,13 @@ export const CAD_RECIPE_SCHEMA = {
     },
     holeFit: {
       type: "string",
-      enum: ["close", "normal", "loose", "tap"],
+      enum: ["close", "normal", "loose"],
       enumDescriptions: [
         "ISO 273 close clearance (M3: 3.2 mm)",
         "ISO 273 normal clearance (M3: 3.4 mm)",
         "ISO 273 loose clearance (M3: 3.6 mm)",
-        "tap drill for cutting or forming a thread (M3: 2.5 mm)",
       ],
-      description: "Which diameter a metric `size` gives.",
+      description: "Which clearance diameter a metric `size` gives. A tapped hole is `thread` (`thread: \"M3\"`), not a fit.",
     },
     colorSpec: {
       oneOf: [
@@ -1849,6 +1848,18 @@ function stepsRules(
  * unique, references to earlier bodies, outputs, components and their uses), without building
  * it. `runRecipe` does the same first unless told not to.
  */
+/**
+ * Adds an op's rule issues; a rule that words a value the schema's enum refuses (`fit: "tap"`
+ * says what to write instead) replaces the enum's plain `Expected one of` at its path.
+ */
+function pushRuled(errors: RecipeValidationIssue[], ruled: readonly RecipeValidationIssue[]): void {
+  const paths = new Set(ruled.map((i) => i.path));
+  for (let i = errors.length - 1; i >= 0; i--) {
+    if (paths.has(errors[i].path) && errors[i].message.startsWith("Expected one of")) errors.splice(i, 1);
+  }
+  errors.push(...ruled);
+}
+
 export function validateRecipe(input: unknown): RecipeValidationResult {
   const errors: RecipeValidationIssue[] = [];
   validateNode(CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, CAD_RECIPE_SCHEMA as unknown as JsonSchemaNode, input, "$", errors);
@@ -1867,7 +1878,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
       errors.push(...anchors.issues);
       if (Array.isArray(comp.steps)) {
         const { issues, groups } = stepsRules(comp, `$.components.${name}`, undefined);
-        errors.push(...issues);
+        pushRuled(errors, issues);
         const last = comp.steps[comp.steps.length - 1] as { id?: unknown } | undefined;
         const outs = Array.isArray(comp.outputs) && comp.outputs.length > 0 ? comp.outputs : [last?.id];
         const out = outs[0];
@@ -1890,7 +1901,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         });
       }
     }
-    if (Array.isArray(rec.steps)) errors.push(...stepsRules(rec, "$", components).issues);
+    if (Array.isArray(rec.steps)) pushRuled(errors, stepsRules(rec, "$", components).issues);
     if (Array.isArray(rec.checks) && Array.isArray(rec.steps)) errors.push(...checkRules(rec.checks, rec.steps));
     if (Array.isArray(rec.requires)) errors.push(...requirementRules(rec.requires));
   }

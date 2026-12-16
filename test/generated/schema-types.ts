@@ -74,8 +74,8 @@ export const splitOnlyInType: None<Exclude<keyof Step<"split">, "op" | "id" | "w
 export const splitOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "origin" | "normal" | "keep", keyof Step<"split">>> = true;
 export const splitExample0 = {"op":"split","id":"upper","target":"base","origin":[0,0,5],"normal":[0,0,1],"keep":"positive"} as const satisfies RecipeStep;
 // hole
-export const holeOnlyInType: None<Exclude<keyof Step<"hole">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink" | "thread" | "threadDepth" | "modelled">> = true;
-export const holeOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink" | "thread" | "threadDepth" | "modelled", keyof Step<"hole">>> = true;
+export const holeOnlyInType: None<Exclude<keyof Step<"hole">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink" | "thread" | "threadDepth" | "modelled" | "threadWall">> = true;
+export const holeOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "at" | "direction" | "diameter" | "size" | "fit" | "depth" | "counterbore" | "countersink" | "thread" | "threadDepth" | "modelled" | "threadWall", keyof Step<"hole">>> = true;
 export const holeExample0 = {"op":"hole","id":"drilled","target":"base","face":"top","at":[[-12,0],[12,0]],"size":"M3","counterbore":true} as const satisfies RecipeStep;
 export const holeExample1 = {"op":"hole","id":"sideHole","target":"base","face":"front","at":[0,5],"diameter":4,"depth":6} as const satisfies RecipeStep;
 export const holeExample2 = {"op":"hole","id":"worldHole","target":"base","at":[0,0,10],"diameter":3} as const satisfies RecipeStep;
@@ -174,8 +174,8 @@ export const importStepOnlyInType: None<Exclude<keyof Step<"importStep">, "op" |
 export const importStepOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "asset" | "stepText" | "bodyIndex" | "bodyName" | "combine", keyof Step<"importStep">>> = true;
 export const importStepExample0 = {"op":"importStep","id":"imported","asset":"part.step"} as const satisfies RecipeStep;
 // thread
-export const threadOnlyInType: None<Exclude<keyof Step<"thread">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "thread" | "modelled">> = true;
-export const threadOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "thread" | "modelled", keyof Step<"thread">>> = true;
+export const threadOnlyInType: None<Exclude<keyof Step<"thread">, "op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "thread" | "modelled" | "length" | "from" | "threadWall">> = true;
+export const threadOnlyInSchema: None<Exclude<"op" | "id" | "when" | "repeat" | "expect" | "target" | "face" | "thread" | "modelled" | "length" | "from" | "threadWall", keyof Step<"thread">>> = true;
 export const threadExample0 = {"op":"thread","id":"stud","target":"tool","face":{"radius":4},"thread":"M8"} as const satisfies RecipeStep;
 
 export const opsOnlyInType: None<Exclude<RecipeStep["op"], "box" | "cylinder" | "cone" | "sphere" | "torus" | "extrude" | "revolve" | "sweep" | "loft" | "screwSweep" | "union" | "subtract" | "intersect" | "fillet" | "chamfer" | "split" | "hole" | "boss" | "pocket" | "shell" | "offsetFaces" | "offsetSolid" | "draft" | "translate" | "rotate" | "scale" | "mirror" | "align" | "stack" | "patternLinear" | "patternCircular" | "part" | "text" | "style" | "group" | "use" | "attach" | "importStep" | "thread">> = true;

@@ -412,6 +412,7 @@ Drills round holes: through, blind, counterbored or countersunk, by metric size,
 | `thread` | string |  |  | A tapped hole: the thread's designation as its standard writes it, from the kernel's catalogue of 2,204 threads (`M5`, `M5x0.8`, `M8x1`, `1/4-20 UNC`, `#10-32 UNF`, `G 1/4`, `Rp 1/8`, `Tr 12x3`). The hole is the catalogue's tap drill (M5: 4.2 mm); the thread is recorded (step trace, `inspect_model`), not cut, unless `modelled`. Not with `size`, `diameter`, `fit` or `counterbore`. |
 | `threadDepth` | [number \| expr](#numexpr) |  |  | How deep the thread goes from `at`, mm, at most `depth` (default: the whole hole; a through hole: through the first wall). Needs `thread`. |
 | `modelled` | boolean |  | `false` | Cut the thread into the wall with the catalogue's profile (a helical groove) instead of only recording it. Slower and heavier: for renders and 3D prints of coarse threads. Single-start parallel threads only. Needs `thread`. |
+| `threadWall` | [number \| expr](#numexpr) |  |  | The least material around a hole's thread root, mm, before the build warns `THREAD_WALL` (default one pitch, at least 0.5 mm; 0 turns the warning off). Needs `thread`. |
 
 Examples:
 
@@ -458,7 +459,7 @@ Examples:
 
 ### `thread`
 
-Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length. Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.
+Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length, or `length` from one end (`from`). Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -466,6 +467,14 @@ Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a 
 | `face` | [face selector](#faceselector) | yes |  | The cylinder face(s) to thread: `{ radius: r }`, `"cylindrical"`, `{ near: [x, y, z] }`. |
 | `thread` | string | yes |  | The designation as its standard writes it (`M6`, `M6x0.75`, `1/4-20 UNC`, `G 1/2`, `Tr 20x4`). A shaft takes it at its major diameter (M6: 6 mm), a hole at its tap drill (M6: 5 mm). |
 | `modelled` | boolean |  | `false` | Cut the thread's helical groove with the catalogue's profile (single-start parallel threads). Default false: the thread is recorded only. |
+| `length` | [number \| expr](#numexpr) |  |  | Thread only this long, mm, from one end of the face (default: the whole face): a partly threaded shaft. |
+| `from` | `"start"` \| `"end"` |  |  | With `length`: the end the thread starts at. Default: the face's one free end (a stud's tip); a face free at both ends or at neither needs it. |
+| `threadWall` | [number \| expr](#numexpr) |  |  | The least material around a hole's thread root, mm, before the build warns `THREAD_WALL` (default one pitch, at least 0.5 mm; 0 turns the warning off). Needs `thread`. |
+
+`from` values:
+
+- `"start"`: the face's lower end along its axis turned towards +X, +Y or +Z (a vertical stud's bottom)
+- `"end"`: the upper end (a vertical stud's top)
 
 Example:
 
@@ -1179,12 +1188,11 @@ ISO metric screw size; picks the hole diameter by `fit` and the standard counter
 
 ### holeFit
 
-Which diameter a metric `size` gives.
+Which clearance diameter a metric `size` gives. A tapped hole is `thread` (`thread: "M3"`), not a fit.
 
 - `"close"`: ISO 273 close clearance (M3: 3.2 mm)
 - `"normal"`: ISO 273 normal clearance (M3: 3.4 mm)
 - `"loose"`: ISO 273 loose clearance (M3: 3.6 mm)
-- `"tap"`: tap drill for cutting or forming a thread (M3: 2.5 mm)
 
 ### colorSpec
 

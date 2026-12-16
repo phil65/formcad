@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   type CadRecipe,
+  exportStepAssembly,
   findThread,
   formatStepTrace,
   init,
@@ -241,5 +242,58 @@ describe("thread helpers", () => {
       [1, [0, 0, 0], 12],
       [3, [20, 0, 0], 10],
     ]);
+  });
+});
+
+describe("owner's decisions", () => {
+  test('fit: "tap" is gone: the error says to write thread', () => {
+    const res = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], size: "M4", fit: "tap" }] } as unknown as CadRecipe);
+    expect(res.errors.map((e) => e.message)).toEqual([
+      '`fit: "tap"` is gone: a tapped hole is `thread`. Write `thread: "M4"` instead of `size` and `fit` (it drills the tap drill and records the thread)',
+    ]);
+  });
+
+  test("threadWall sets the THREAD_WALL margin; 0 turns it off", () => {
+    const at = (threadWall?: number) =>
+      runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [21, 0], thread: "M5", depth: 8, ...(threadWall === undefined ? {} : { threadWall }) }] } as CadRecipe);
+    using byDefault = at();
+    using looser = at(0.3);
+    using off = at(0);
+    using stricter = at(2);
+    expect([byDefault, looser, off, stricter].map((r) => r.warnings.map((w) => w.code))).toEqual([[], [], [], ["THREAD_WALL"]]);
+  });
+
+  const stud = [
+    block,
+    { op: "cylinder", id: "pin", radius: 3, height: 15, origin: [0, 0, 11] },
+    { op: "union", id: "joined", bodies: ["block", "pin"] },
+  ];
+
+  test("thread length from the free end by default, or from the end `from` names", () => {
+    using free = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 8 }] } as CadRecipe);
+    expect(free.threads[0]).toMatchObject({ at: [0, 0, 18], direction: [0, 0, 1], length: 8 });
+    using low = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 5, from: "start" }] } as CadRecipe);
+    expect(low.threads[0]).toMatchObject({ at: [0, 0, 12], length: 5 });
+    expect(() => runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 20 }] } as CadRecipe)).toThrow(
+      /longer than the face/,
+    );
+    const lone = validateRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", from: "end" }] } as CadRecipe);
+    expect(lone.errors.map((e) => e.message).join()).toContain("give `length` too");
+  });
+
+  test("a modelled partial thread stays within its length", () => {
+    using res = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 6, modelled: true }] } as CadRecipe);
+    const body = res.outputs[0];
+    // The lower part of the stud keeps its full radius all round
+    for (const [x, y] of [[2.9, 0], [0, 2.9], [-2.9, 0], [0, -2.9]]) expect(body.classifyPoint([x, y, 15])).toBe("inside");
+  }, 30_000);
+
+  test("cosmetic threads are the names of their faces in STEP", () => {
+    using res = runRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6" }, { op: "hole", id: "h", target: "t", face: { near: [15, 0, 12] }, at: [15, 0], thread: "M4x0.7", depth: 8 }],
+    } as CadRecipe);
+    const step = exportStepAssembly(res.outputs);
+    expect(step).toContain("ADVANCED_FACE('M6 thread 14'");
+    expect(step).toContain("ADVANCED_FACE('M4x0.7 tapped 8'");
   });
 });

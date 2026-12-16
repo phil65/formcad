@@ -126,7 +126,7 @@ This recipe takes several seconds: the fillet-then-shell is the slow part.
     { "op": "subtract", "id": "boreD", "target": "boreRound", "tool": "flatBlock" },
     { "op": "subtract", "id": "bored", "target": "gripped", "tool": "boreD" },
     { "op": "hole", "id": "setScrew", "target": "bored", "at": ["-(R - 1)", 0, 6], "direction": [1, 0, 0],
-      "size": "M3", "fit": "tap", "depth": "R - 1" },
+      "thread": "M3", "depth": "R - 1" },
     { "op": "sphere", "id": "dimple", "radius": 1.5, "center": [0, "R - 6", "H + 0.8"] },
     { "op": "subtract", "id": "marked", "target": "setScrew", "tool": "dimple" },
     { "op": "style", "id": "knob", "target": "marked", "name": "Knob", "color": "#f97316" }
@@ -139,7 +139,7 @@ Order and why:
 - The outline is revolved in one step: a path from the axis out to the radius, up, and back to the axis, with the top edge rounded by the path fillet (cheaper and more reliable than a 3D fillet on a revolved edge).
 - 18 groove cutters are made by one circular pattern and subtracted once. The X size is 29.86, not 30: grooves at 0° and 180° cut the extremes on X.
 - The D-shaped bore is built as its own body (a cylinder minus a box that leaves the flat), then subtracted. Building cutters separately keeps each boolean simple.
-- The set-screw hole is drilled from the side (`direction` +X), blind to the centre, tap size. It sits at 180°, where a groove cuts the surface: `at` is on the groove floor (x = -(R - 1)), not at x = -R, which is in the air there (the build warns `starts in the air`).
+- The set-screw hole is drilled from the side (`direction` +X), blind to the centre, tapped M3 (`thread`: the catalogue's tap drill, the thread recorded). It sits at 180°, where a groove cuts the surface: `at` is on the groove floor (x = -(R - 1)), not at x = -R, which is in the air there (the build warns `starts in the air`).
 
 ## Swept handle
 
@@ -162,7 +162,7 @@ Order and why:
     { "op": "patternLinear", "id": "pads", "target": "pad", "count": 2, "step": [80, 0, 0] },
     { "op": "union", "id": "joined", "bodies": ["grip", "pads"] },
     { "op": "hole", "id": "tapped", "target": "joined", "at": [[0, 0, 0], [80, 0, 0]], "direction": [0, 0, 1],
-      "size": "M4", "fit": "tap", "depth": 12 },
+      "thread": "M4", "depth": 12 },
     { "op": "style", "id": "handle", "target": "tapped", "name": "Handle", "color": "#a3a3a3" }
   ]
 }

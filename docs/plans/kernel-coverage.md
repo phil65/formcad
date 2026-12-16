@@ -42,8 +42,8 @@ in, body or answer out). formcad calls about 25 of those functions, the core of 
 ### M1: threads from the kernel's catalogue (built 2026-12-16, see CHANGELOG)
 
 Built: the bridge `threadJson` (`src/threads.rs`, napi and wasm; `ts/threads.ts`: `findThread`,
-`threadFits`, `threadGroove`, `threadDesignations`), `hole { thread, threadDepth, modelled }` and
-the `thread` op on a cylinder face (side from the body), recorded as `TraceThread` in the step
+`threadFits`, `threadGroove`, `threadDesignations`), `hole { thread, threadDepth, modelled, threadWall }` and
+the `thread` op on a cylinder face (side from the body; `length`, `from`), recorded as `TraceThread` in the step
 trace, `RecipeResult.threads` and `inspect_model`. The kernel's tap drill matches the table it
 replaces for M2-M12 (`test/threads.test.ts`).
 
@@ -52,11 +52,26 @@ Choices:
 - `thread` is its own field beside `size`: `size` stays the clearance hole a screw passes, `thread`
   the tapped hole it turns into. `thread` with `size`, `diameter`, `fit` or `counterbore` is a
   validation error saying which to drop; `countersink: true` with `thread` chamfers to the major
-  diameter. `size` + `fit: "tap"` stays (same drills for M2-M8).
+  diameter. `fit: "tap"` is retired (owner, 2026-12-16): a validation error that says to write
+  `thread: "<size>"`. The table's tap column stays: `hole('M3', 'tap')` in expressions, the hole
+  hints of `inspect_step` and the CNC check read it, and the TS API's `Solid.hole` keeps `fit: "tap"`.
 - The drill is the kernel's `default_tap_drill` (ISO 2306, the handbook's 75 % drill for unified
   threads, else the minor diameter). A series without the asked side (R in a hole, STI on a
   shaft) is an error.
-- A thread is a record, not a face attribute: cosmetic threads leave the body as drilled.
+- A thread is a record, not a face attribute: cosmetic threads leave the body as drilled. STEP
+  exports name the thread's face (`M5x0.8 tapped 8`, `M6 thread 14`: `ADVANCED_FACE` names,
+  through solidcore's `bodies_with_face_names` / `products_with_face_names`): `runRecipe` matches
+  each output's cylinder faces to its threads by radius and axis line and sets
+  `Solid.stepFaceNames`. A body moved after its thread step (a pattern, a placed group) no longer
+  matches: its faces stay unnamed.
+- `thread` takes `length` and `from: "start" | "end"`: the ends are named along the face's axis
+  turned towards +X, +Y or +Z (start = lower), so they don't depend on how the kernel orients a
+  face; without `from` the thread starts at the face's one free end (a stud's tip), and a face
+  free at both ends or neither needs `from`.
+- The `THREAD_WALL` margin is the step field `threadWall` on `hole` and `thread` (default one pitch,
+  at least 0.5 mm; 0 turns it off). A step field, not a `checks` entry: the warning belongs to
+  the step that makes the thread and is measured around its root, while `checks` `minWall` is a
+  whole body's thinnest wall on the tessellation.
 - Warnings: `fits` false on a `thread` face (with `fit`'s size for that diameter); a tapped hole
   or threaded bore with air within a pitch (at least 0.5 mm) of its root (classify probes:
   16 around, halfway along the thread only, so a curved entry face gives no false alarm; on the
@@ -69,9 +84,7 @@ Choices:
 
 Left out (follow-ups):
 
-- Thread metadata in STEP (no place in formcad's writer yet) and in the BOM (per body, no feature
-  rows).
-- A `length` for a thread on part of a cylinder face (today the whole face).
+- Threads in the BOM (per body, no feature rows).
 - Classes (`6H`, `2B`): the designation may carry one, but the drill and groove are basic.
 - Modelled multi-start and taper threads.
 - A modelled groove on a face too short for a quarter turn between two closed ends (a neck

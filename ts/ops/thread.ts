@@ -7,11 +7,12 @@
  * @internal
  */
 import { TopologySelectorError, ValidationError } from "../errors.js";
+import { evalNumber } from "../expr.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { resolveFaceSpec } from "./select.js";
-import { checkModellable, mergeThreadFaces, openEnds, threadCutter, threadFace, threadFor, thinWallWarning, wallProbe } from "./threading.js";
-import { type FaceSelectorSpec, round2, type WithStepCommon } from "./values.js";
+import { checkModellable, mergeThreadFaces, openEnds, THREAD_WALL_FIELD, threadCutter, threadFace, threadFor, thinWallWarning, threadSpan, wallMargin, wallProbe } from "./threading.js";
+import { type FaceSelectorSpec, type NumExpr, round2, type WithStepCommon } from "./values.js";
 
 /** A thread on a cylinder face (a shaft, or a hole). */
 export type ThreadStep = WithStepCommon<{
@@ -24,6 +25,12 @@ export type ThreadStep = WithStepCommon<{
   thread: string;
   /** Cut the thread with its profile (default false: recorded only). */
   modelled?: boolean;
+  /** Thread only this long, mm, from the end `from` names (default the whole face). */
+  length?: NumExpr;
+  /** Which end of the face the thread starts at: `start` (lower along its axis) or `end` (default: the face's free end). */
+  from?: "start" | "end";
+  /** The least material around a hole's thread root before `THREAD_WALL` warns, mm (default one pitch, at least 0.5). */
+  threadWall?: NumExpr;
 }>;
 
 const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0];
@@ -40,7 +47,7 @@ export const thread = defineOp<ThreadStep>({
     required: ["op", "id", "target", "face", "thread"],
     additionalProperties: false,
     description:
-      "Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length. Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.",
+      "Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length, or `length` from one end (`from`). Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.",
     examples: [
       { op: "thread", id: "stud", target: "tool", face: { radius: 4 }, thread: "M8" },
     ],
@@ -67,7 +74,28 @@ export const thread = defineOp<ThreadStep>({
         description:
           "Cut the thread's helical groove with the catalogue's profile (single-start parallel threads). Default false: the thread is recorded only.",
       },
+      length: {
+        $ref: "#/definitions/numExpr",
+        description:
+          "Thread only this long, mm, from one end of the face (default: the whole face): a partly threaded shaft.",
+      },
+      from: {
+        type: "string",
+        enum: ["start", "end"],
+        enumDescriptions: [
+          "the face's lower end along its axis turned towards +X, +Y or +Z (a vertical stud's bottom)",
+          "the upper end (a vertical stud's top)",
+        ],
+        description:
+          "With `length`: the end the thread starts at. Default: the face's one free end (a stud's tip); a face free at both ends or at neither needs it.",
+      },
+      threadWall: THREAD_WALL_FIELD,
     },
+  },
+  rules(step, path) {
+    return step.from !== undefined && step.length === undefined
+      ? [{ path: `${path}.from`, message: "`from` names the end a thread of `length` starts at: give `length` too, or leave out `from` for the whole face" }]
+      : [];
   },
   selectors: [["face", "face"]],
   build(step, { p, input, warn, threaded, k }) {
@@ -99,17 +127,19 @@ export const thread = defineOp<ThreadStep>({
             `the ${f.side === "external" ? "shaft" : "hole"} ${where} does not take ${step.thread}: ${f.side === "external" ? "a shaft" : "a hole"} for it is Ø${want}.${instead}`,
           );
         }
-        // Material within the shaft's root, around the hole's root
-        const margin = Math.max(0.5, t.pitchMm);
+        // The face's ends, probed within the band the groove cuts: between the face and the thread's root
+        const root = f.side === "external" ? (t.rootExternalMm ?? t.minorInternalMm ?? t.majorMm - t.pitchMm) / 2 : t.majorMm / 2;
+        const faceOpen = openEnds(target, f.start, f.axis, f.length, (f.radius + root) / 2, t.pitchMm);
+        const length = step.length !== undefined ? evalNumber(step.length, p) : undefined;
+        const span = threadSpan(f, faceOpen, length, step.from, "thread");
+        // Material around a hole's thread root
+        const margin = wallMargin(step.threadWall, t, p, "thread");
         if (f.side === "internal") {
-          const air = wallProbe(target, f.start, f.axis, f.length, t.majorMm / 2 + margin);
-          if (air) warn(thinWallWarning(`the ${step.thread} thread on ${where}`, t, f.start, air, margin));
+          const air = margin > 0 ? wallProbe(target, span.start, span.axis, span.length, t.majorMm / 2 + margin) : undefined;
+          if (air) warn(thinWallWarning(`the ${step.thread} thread on ${where}`, t, span.start, air, margin));
         }
         if (step.modelled) {
-          // Probed within the band the groove cuts: between the face and the thread's root
-          const root = f.side === "external" ? (t.rootExternalMm ?? t.minorInternalMm ?? t.majorMm - t.pitchMm) / 2 : t.majorMm / 2;
-          const open = openEnds(target, f.start, f.axis, f.length, (f.radius + root) / 2, t.pitchMm);
-          const cutter = threadCutter(k, step.thread, t, f.side, f.start, f.axis, f.length, f.radius, open, "thread");
+          const cutter = threadCutter(k, step.thread, t, f.side, span.start, span.axis, span.length, f.radius, span.open, "thread");
           try {
             const cut = result.subtract(cutter);
             result.dispose();
@@ -123,12 +153,12 @@ export const thread = defineOp<ThreadStep>({
             designation: step.thread,
             size: t.designation,
             side: f.side,
-            at: r3(f.start),
-            direction: r3(f.axis),
+            at: r3(span.start),
+            direction: r3(span.axis),
             diameter: round2(diameter),
             major: t.majorMm,
             pitch: t.pitchMm,
-            length: round2(f.length),
+            length: round2(span.length),
             modelled: step.modelled === true,
           },
         ]);

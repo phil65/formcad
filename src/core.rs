@@ -1281,6 +1281,9 @@ struct StepAssemblyEntry {
     brep_json: String,
     #[serde(default)]
     color: Option<[u8; 3]>,
+    /// Named faces, `[face index, name]` (cosmetic threads), written as the faces' STEP names.
+    #[serde(default)]
+    face_names: Vec<(usize, String)>,
 }
 
 pub fn export_step_assembly(
@@ -1289,15 +1292,16 @@ pub fn export_step_assembly(
 ) -> Result<String, String> {
     let entries: Vec<StepAssemblyEntry> =
         serde_json::from_str(entries_json).map_err(|e| err_validation("exportStepAssembly", e))?;
-    let mut parsed: Vec<(String, Brep, Option<[u8; 3]>)> = Vec::with_capacity(entries.len());
+    let mut parsed: Vec<(String, Brep, Option<[u8; 3]>, Vec<(usize, String)>)> =
+        Vec::with_capacity(entries.len());
     for e in entries {
         let brep: Brep = serde_json::from_str(&e.brep_json)
             .map_err(|err| err_validation("exportStepAssembly", err))?;
-        parsed.push((e.name, brep, e.color));
+        parsed.push((e.name, brep, e.color, e.face_names));
     }
-    let refs: Vec<(&str, &Brep, Option<[u8; 3]>)> = parsed
+    let refs: Vec<(&str, &Brep, Option<[u8; 3]>, &[(usize, String)])> = parsed
         .iter()
-        .map(|(n, b, c)| (n.as_str(), b, *c))
+        .map(|(n, b, c, f)| (n.as_str(), b, *c, f.as_slice()))
         .collect();
     export_step_multi(&refs, file_name.unwrap_or("assembly.step"))
         .map_err(|e| err_io("exportStepAssembly", e))
@@ -1354,7 +1358,7 @@ pub fn export_step_products(
         for b in p.bodies {
             let brep: Brep = serde_json::from_str(&b.brep_json)
                 .map_err(|err| err_validation("exportStepProducts", err))?;
-            bodies.push((b.name, brep, b.color));
+            bodies.push((b.name, brep, b.color, b.face_names));
         }
         items.push(ProductItem {
             name: p.name,

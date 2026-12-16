@@ -71,7 +71,7 @@ import {
   setSelectorNotes,
   usesFeatureNames,
 } from "./ops/select.js";
-import { betweenNamesFor, edgeNamePairs, featureNameFor, selectableName } from "./face-names.js";
+import { betweenNamesFor, featureNameFor, selectableName } from "./face-names.js";
 import { type EdgeSelectorSpec, evalVec3, type ExpectVec3, type FaceSelectorSpec, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
 import type { BoundsInfo, Vec3 } from "./types.js";
 
@@ -796,6 +796,7 @@ export class RecipeCache {
   readonly #warnings = new Map<string, string[]>();
   readonly #holes = new Map<string, TraceHole[]>();
   readonly #threads = new Map<string, TraceThread[]>();
+  readonly #picks = new Map<string, RecipePick[]>();
   readonly #maxEntries: number;
   /** For a read-through view (`readThrough`): the cache it reads; it stores nothing itself. */
   #base: RecipeCache | undefined;
@@ -870,9 +871,16 @@ export class RecipeCache {
     return this.#threads.get(key);
   }
 
+  /** The step's picks by geometry when it was built (`RecipeResult.picks`). */
+  picksFor(key: string): RecipePick[] | undefined {
+    if (this.#base) return this.#base.picksFor(key);
+    return this.#picks.get(key);
+  }
+
   /**
-   * Stores a step body (the cache takes ownership) with the warnings it had and the holes it
-   * drilled. A read-through view stores nothing: it disposes `solid`.
+   * Stores a step body (the cache takes ownership) with the warnings it had, the holes it
+   * drilled, the threads it made and its picks by geometry. A read-through view stores nothing:
+   * it disposes `solid`.
    */
   set(
     key: string,
@@ -880,6 +888,7 @@ export class RecipeCache {
     warnings: readonly string[] = [],
     holes?: readonly TraceHole[],
     threads?: readonly TraceThread[],
+    picks?: readonly RecipePick[],
   ): void {
     if (this.#base) {
       solid.dispose();
@@ -891,6 +900,8 @@ export class RecipeCache {
     else this.#holes.delete(key);
     if (threads && threads.length > 0) this.#threads.set(key, [...threads]);
     else this.#threads.delete(key);
+    if (picks && picks.length > 0) this.#picks.set(key, [...picks]);
+    else this.#picks.delete(key);
     // The cache owns its entries: an enclosing `withScope()` must not dispose them on exit.
     releaseFromScopes(solid);
     const existing = this.#entries.get(key);
@@ -907,6 +918,7 @@ export class RecipeCache {
       this.#warnings.delete(oldestKey);
       this.#holes.delete(oldestKey);
       this.#threads.delete(oldestKey);
+      this.#picks.delete(oldestKey);
       oldest?.dispose();
     }
   }
@@ -921,6 +933,7 @@ export class RecipeCache {
     this.#warnings.clear();
     this.#holes.clear();
     this.#threads.clear();
+    this.#picks.clear();
   }
 
   /** Same as `clear()`. */
@@ -1520,11 +1533,16 @@ function* evaluateRecipe(
   let stepThreads: TraceThread[] | undefined;
   const allThreads: (TraceThread & { stepId: string })[] = [];
   const picks: RecipePick[] = [];
-  /** The step's picks by geometry, with the names of what they picked (`RecipeResult.picks`). */
-  const recordPicks = (step: RecipeStep) => {
+  /**
+   * The step's picks by geometry, with the names of what they picked (`RecipeResult.picks`), read
+   * again on its target after it built: kept with the step's body in the cache.
+   */
+  const picksOf = (step: RecipeStep): RecipePick[] => {
+    const out: RecipePick[] = [];
     const selectors = opDef(step.op)?.selectors;
     const target = "target" in step && typeof step.target === "string" ? step.target : undefined;
-    if (!selectors || target === undefined) return;
+    if (!selectors || target === undefined) return out;
+    setSelectorNotes(undefined); // reading the picks again notes nothing
     const fields = step as unknown as Record<string, unknown>;
     let body: Solid | undefined;
     for (const [field, entity] of selectors) {
@@ -1538,12 +1556,15 @@ function* evaluateRecipe(
             ? resolveFaceSpec(topo, spec as FaceSelectorSpec, params, body).resolve()
             : resolveEdgeSpec(topo, spec as EdgeSelectorSpec, params, body).resolve();
         const names = body.faceNames();
-        const listed =
-          entity === "face"
-            ? picked.flatMap((i) => (names[i] ?? []).filter(selectableName))
-            : picked.flatMap((i) => edgeNamePairs(names, topo.edges[i]).map((p) => [...p].sort().join(" | ")));
+        // every name, a component's too (`pin/base.top`): a pick that moves between them drifts
+        // as well, though only a selectable name can be offered as the fix
+        const pairs = (i: number) => {
+          const [f, g] = topo.edges[i].faces;
+          return f === undefined || g === undefined ? [] : (names[f] ?? []).flatMap((a) => (names[g] ?? []).map((b) => [a, b].sort().join(" | ")));
+        };
+        const listed = entity === "face" ? picked.flatMap((i) => names[i] ?? []) : picked.flatMap(pairs);
         const whole = entity === "face" ? featureNameFor(topo, names, picked) : betweenNamesFor(topo, names, picked);
-        picks.push({
+        out.push({
           stepId: step.id,
           op: step.op,
           field,
@@ -1556,6 +1577,7 @@ function* evaluateRecipe(
         // a pick that can't be read again has its own error at its step
       }
     }
+    return out;
   };
   /** How many copies (or passes) the current step made, when it has `repeat`. */
   let stepCount: number | undefined;
@@ -1637,7 +1659,8 @@ function* evaluateRecipe(
     const of = (s: Solid) => new Set(s.faceNames().flat().filter(selectableName));
     try {
       const now = of(solids[step.id]);
-      const input = deps.length > 0 && Object.hasOwn(solids, deps[0]) ? of(solids[deps[0]]) : new Set<string>();
+      // a group of one body counts as that body, as for the step itself
+      const input = deps.length > 0 ? of(getSolid(deps[0], step.id)) : new Set<string>();
       const added = [...now].filter((n) => !input.has(n)).sort();
       const removed = [...input].filter((n) => !now.has(n)).sort();
       return added.length + removed.length > 0 ? { names: { added, removed } } : {};
@@ -2116,8 +2139,7 @@ function* evaluateRecipe(
             stepWarnings.push(...cache.warningsFor(cacheKey));
             stepHoles = cache.holesFor(cacheKey);
             stepThreads = cache.threadsFor(cacheKey);
-            setSelectorNotes(undefined); // reading its picks again notes nothing
-            recordPicks(eff);
+            picks.push(...(cache.picksFor(cacheKey) ?? []));
             finishStep(eff, () => copy.measure(), true, started);
             continue;
           }
@@ -2130,15 +2152,14 @@ function* evaluateRecipe(
         if (count === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
+        // A repeated step's passes read other bodies: its picks are not compared
+        const stepPicks = count === undefined ? picksOf(eff) : [];
+        picks.push(...stepPicks);
         if (storing) {
-          cache?.set(cacheKey, result.clone(), stepWarnings, stepHoles, stepThreads);
+          cache?.set(cacheKey, result.clone(), stepWarnings, stepHoles, stepThreads, stepPicks);
         }
         solids[step.id] = result;
         const built = result;
-        if (count === undefined) {
-          setSelectorNotes(undefined); // reading its picks again notes nothing
-          recordPicks(eff);
-        }
         finishStep(eff, () => built.measure(), false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim

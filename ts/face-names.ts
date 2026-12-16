@@ -187,14 +187,33 @@ const onAxis = (o: readonly number[], axis: readonly number[], p: readonly numbe
   return Math.hypot(d[0] - u[0] * along, d[1] - u[1] * along, d[2] - u[2] * along) <= tol;
 };
 
+/** Whether `items` form one piece, two joined where `touch` says they do. */
+function connected<T>(items: readonly T[], touch: (a: T, b: T) => boolean): boolean {
+  if (items.length < 2) return true;
+  const reached = new Set<number>([0]);
+  const queue = [0];
+  while (queue.length > 0) {
+    const i = queue.pop() as number;
+    items.forEach((x, j) => {
+      if (!reached.has(j) && touch(items[i], x)) {
+        reached.add(j);
+        queue.push(j);
+      }
+    });
+  }
+  return reached.size === items.length;
+}
+
 /**
- * Whether `faces` all lie on one surface: one plane, or one cylinder, cone, sphere or torus (a
- * cylinder the kernel splits at its seam is two faces on one surface). Then a feature name they
- * share picks that surface whole, which is what a selector means by it.
+ * Whether `faces` are pieces of one face: on one surface (one plane, or one cylinder, cone, sphere
+ * or torus) and joined edge to edge (a cylinder the kernel splits at its seam is two faces). Then a
+ * feature name they share picks that face whole, which is what a selector means by it; the floors
+ * of two holes on one plane are two faces, not one.
  */
 export function onOneSurface(faces: readonly FaceInfo[], tol = 1e-6): boolean {
   const [first, ...rest] = faces;
   if (!first) return false;
+  if (!connected(faces, (a, b) => a.edges.some((e) => b.edges.includes(e)))) return false;
   return rest.every((f) => {
     if (f.kind !== first.kind) return false;
     switch (f.kind) {
@@ -208,14 +227,16 @@ export function onOneSurface(faces: readonly FaceInfo[], tol = 1e-6): boolean {
       case "cylinder":
       case "cone":
       case "torus":
+        // a cylinder is the same anywhere along its axis; a cone or a torus only at its origin
+        // (a cone's radius is the one there: the same origin, radius and axis way is one cone)
         return (
           f.axis !== undefined &&
           first.axis !== undefined &&
           f.origin !== undefined &&
           first.origin !== undefined &&
-          parallel(f.axis, first.axis) &&
-          onAxis(first.origin, first.axis, f.origin, tol) &&
-          (f.kind === "cone" || Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol) &&
+          (f.kind === "cylinder" ? parallel(f.axis, first.axis) : dot(unit(f.axis), unit(first.axis)) > 1 - 1e-9) &&
+          (f.kind === "cylinder" ? onAxis(first.origin, first.axis, f.origin, tol) : near3(f.origin, first.origin, tol)) &&
+          Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol &&
           Math.abs((f.minorRadius ?? 0) - (first.minorRadius ?? 0)) <= tol
         );
       case "sphere":
@@ -227,12 +248,14 @@ export function onOneSurface(faces: readonly FaceInfo[], tol = 1e-6): boolean {
 }
 
 /**
- * Whether `edges` all lie on one curve: one circle (a ring the kernel splits at a seam is two
- * arcs) or one line.
+ * Whether `edges` are pieces of one curve: on one circle (a ring the kernel splits at a seam is two
+ * arcs) or one line, and joined end to end (the rims of two holes on one circle line are not).
  */
 export function onOneCurve(edges: readonly EdgeInfo[], tol = 1e-6): boolean {
   const [first, ...rest] = edges;
   if (!first) return false;
+  const ends = (e: EdgeInfo) => [e.start, e.end];
+  if (!connected(edges, (a, b) => ends(a).some((p) => ends(b).some((q) => near3(p, q, tol))))) return false;
   return rest.every((e) => {
     if (e.kind !== first.kind) return false;
     if (e.kind === "circle") {

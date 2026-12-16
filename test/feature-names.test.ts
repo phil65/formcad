@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { inspectTopology } from "../ts/inspect.js";
 import { type CadRecipe, checkParams, formatStepTrace, init, RecipeCache, runRecipe, type Solid, TopologySelectorError, validateRecipe } from "../ts/index.js";
 import { OP_LIST } from "../ts/ops/index.js";
+import { pickedByGeometry } from "../ts/ops/select.js";
+import { createMcpHandler } from "../ts/mcp.js";
 
 beforeAll(async () => {
   await init();
@@ -352,7 +354,7 @@ describe("feature names, stage 2", () => {
     const drift = r.issues.find((i) => i.code === "PICK_DRIFT")!;
     expect(drift.kind).toBe("error");
     expect(drift.message).toStartWith(
-      'the build fails: [PICK_DRIFT] step "grown" (offsetFaces): `faces` {"near":[-5,0,22]} picks base.top here, boss.side at the given values: no feature name picks it alone (boss.side names more): write the point with the params\' expressions',
+      '[PICK_DRIFT] step "grown" (offsetFaces): `faces` {"near":[-5,0,22]} picks base.top here, boss.side at the given values: no feature name picks it alone (boss.side: names more, or one from inside a part): write the point with the params\' expressions',
     );
   });
 
@@ -387,5 +389,90 @@ describe("feature names, stage 2", () => {
     expect(text).not.toContain('{ "and": [{ "feature": "boss.side" }');
     const rims = inspectTopology([{ label: "boss", solid: res.outputs[0] }], { kind: "circle", atZ: 28 });
     expect(rims).toMatch(/\(between boss\.(side|top) and boss\.(side|top)\): \{ "between": \["boss\.(side|top)", "boss\.(side|top)"\] \}/);
+  });
+});
+
+describe("feature names: the stage 2 review's cases", () => {
+  test("a name is offered alone only for pieces of one face: not two chamfers, two fillets or two hole floors", () => {
+    using res = runRecipe({
+      steps: [
+        { op: "cylinder", id: "rod", radius: 8, height: 20 },
+        { op: "chamfer", id: "ch", target: "rod", edges: "circles", distance: 1 },
+        { op: "cylinder", id: "rod2", radius: 8, height: 20, origin: [30, 0, 0] },
+        { op: "fillet", id: "fl", target: "rod2", edges: "circles", radius: 2 },
+        { op: "box", id: "plate", size: [40, 20, 10], center: [true, true, false], origin: [0, 40, 0] },
+        { op: "hole", id: "holes", target: "plate", face: "top", at: [[-10, 40], [10, 40]], diameter: 6, depth: 4 },
+      ],
+      outputs: ["ch", "fl", "holes"],
+    });
+    const rows = (s: Solid, kind: string) => inspectTopology([{ label: "x", solid: s }], { kind, faces: true });
+    expect(rows(res.solids.ch, "cone")).not.toMatch(/: \{ "feature": "ch\.face" \}$/m);
+    expect(rows(res.solids.ch, "cone")).toContain('(ch.face): { "and": [{ "feature": "ch.face" }');
+    expect(rows(res.solids.fl, "blend")).not.toMatch(/: \{ "feature": "fl\.face" \}$/m);
+    expect(rows(res.solids.fl, "blend")).toContain("Faces (kind blend): 2 match");
+    const floors = inspectTopology([{ label: "x", solid: res.solids.holes }], { facing: "+z", atZ: 6 });
+    expect(floors).toContain('(holes.floor): { "and": [{ "feature": "holes.floor" }');
+  });
+
+  test("PICK_DRIFT through the MCP build, and a pick that lands on a part's face", async () => {
+    using mcp = createMcpHandler();
+    const call = async (args: Record<string, unknown>) => {
+      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: args } });
+      return (r?.result as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
+    };
+    const recipe: CadRecipe = {
+      params: { bx: 0 },
+      components: { pin: { steps: [{ op: "cylinder", id: "c", radius: 4, height: 8 }] } },
+      steps: [
+        { op: "box", id: "base", size: [40, 30, 20], center: [true, true, false] },
+        { op: "use", id: "p1", component: "pin" },
+        { op: "translate", id: "up", target: "p1", offset: ["bx", 0, 19.5] },
+        { op: "union", id: "u", bodies: ["base", "up"] },
+        { op: "offsetFaces", id: "raised", target: "u", faces: { near: [0, 0, 27.5] }, distance: 1 },
+      ],
+    };
+    const text = await call({ modelId: "m", recipe, paramCheck: { bx: 14 } });
+    expect(text).toContain(
+      'step "raised" (offsetFaces): `faces` {"near":[0,0,27.5]} picks base.top here, pin/c.top at the given values: no feature name picks it alone (pin/c.top: names more, or one from inside a part): write the point',
+    );
+  });
+
+  test("picks are kept with the step in the cache, and a repeated step's are never compared", () => {
+    using cache = new RecipeCache(32);
+    const recipe: CadRecipe = {
+      steps: [
+        ...chain.steps.slice(0, 2),
+        { op: "offsetFaces", id: "raised", target: "boss", faces: { near: [3, 0, 28] }, distance: 0.5 },
+        { op: "offsetFaces", id: "twice", target: "raised", faces: [0], distance: 0.1, repeat: 2 },
+      ],
+    };
+    using cold = runRecipe(recipe, { cache });
+    using warm = runRecipe(recipe, { cache });
+    expect(warm.cacheStats.misses).toBe(0);
+    expect(warm.picks).toEqual(cold.picks);
+    expect(cold.picks.map((p) => p.stepId)).toEqual(["raised"]);
+  });
+
+  test("a point inside an `or`, a `not` or beside a step id is a pick that can drift; beside a full name it is pinned", () => {
+    expect(pickedByGeometry({ or: [{ feature: "boss.top" }, { near: [1, 0, 0] }] })).toBe(true);
+    expect(pickedByGeometry({ and: [{ not: { feature: "base.bottom" } }, { near: [1, 0, 0] }] })).toBe(true);
+    expect(pickedByGeometry({ and: [{ feature: "boss" }, { near: [1, 0, 0] }] })).toBe(true);
+    expect(pickedByGeometry({ and: [{ feature: "boss.top" }, { near: [1, 0, 0] }] })).toBe(false);
+    expect(pickedByGeometry({ and: [{ between: ["a.x", "b.y"] }, { near: [1, 0, 0] }] })).toBe(false);
+    expect(pickedByGeometry({ normal: [0, 0, 1] })).toBe(false);
+  });
+
+  test("the trace reads a group of one body as its input", () => {
+    using res = runRecipe(
+      {
+        steps: [
+          { op: "box", id: "base", size: [40, 30, 20] },
+          { op: "group", id: "g", members: ["base"] },
+          { op: "fillet", id: "f1", target: "g", edges: { between: ["base.top", "base.front"] }, radius: 2 },
+        ],
+      },
+      { trace: true },
+    );
+    expect(res.stepTrace!.find((t) => t.id === "f1")!.names).toEqual({ added: ["f1.face"], removed: [] });
   });
 });

@@ -308,10 +308,14 @@ but the eval rerun (the coordinator runs it), with these choices:
   `near` point or an index list and no feature name, read again on the step's target after the
   step built (`near` faces reuse the target's memoized surfaces, so this is one more pass, no
   tessellation), with the names of what it picked (faces: their names; edges: the name pairs they
-  lie between) and the feature selector that picks the same as a whole, when one does. Keywords
+  lie between; a part's `pin/c.top` too) and the feature selector that picks the same as a whole,
+  when one does (selectable names only). The picks are kept with the step's body in the cache; a
+  repeated step's are not recorded. A point beside a full name or a `between` in an `and` is
+  pinned and not recorded; one in an `or`, a `not` or beside a step id alone is. Keywords
   (`"top"`) and other geometric forms are not recorded: the doc names `near` and indices.
+  `checkParams`' `base.picks` is required, so a caller can't leave the check out by accident.
 - The param check compares the base build's picks with each variant's by step and field: other
-  names is a `PICK_DRIFT` issue (`kind: "drift"`, `code: "PICK_DRIFT"`). A strict recipe makes it
+  names (also a named face against an unnamed one) is a `PICK_DRIFT` issue (`kind: "drift"`, `code: "PICK_DRIFT"`). A strict recipe makes it
   `kind: "error"` with the `[PICK_DRIFT]` code, as a warning in a strict variant already is: the
   param check never fails the build itself, so "an error under strict" is an error line of the
   check, not a thrown error. A drift whose pick no name picks alone (one wall of a square boss: all
@@ -320,9 +324,11 @@ but the eval rerun (the coordinator runs it), with these choices:
   whose pick hits `FAR_PICK` under strict reports that first.
 - The trace entry has `names: { added, removed }` against the step's first input; the line shows
   them by step (`+base.back,bottom,front,left,right,top`, `+half.cut -base.right`).
-- Decision 12: a name picks a face "as a whole" when no other face carries it or all its faces lie
-  on one surface (same plane; same cylinder, cone or torus axis and radius; same sphere); an edge
-  pair when no other edge lies between them or all those edges lie on one circle or line.
+- Decision 12: a name picks a face "as a whole" when no other face carries it, or all its faces are
+  pieces of one face: joined edge to edge, on one surface (same plane; same cylinder axis and
+  radius; a cone or torus with the same origin, axis and radii; same sphere). An edge pair the same
+  way: no other edge lies between them, or all those edges join end to end on one circle or line.
+  The floors of two holes on one plane are two faces: no name alone.
   `inspect_model` offers those alone; the drift message uses the same test.
 
 **Stage 3:** roles for `revolve`, `sweep`, `loft`, `text`, `part` kinds, `offsetSolid`,

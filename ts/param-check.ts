@@ -65,8 +65,8 @@ export interface ParamCheckOptions {
      * output that stayed is reported.
      */
     readonly tree?: readonly OutputNode[];
-    /** The base build's picks by geometry (`RecipeResult.picks`): without them no `PICK_DRIFT`. */
-    readonly picks?: readonly RecipePick[];
+    /** The base build's picks by geometry (`RecipeResult.picks`), what `PICK_DRIFT` compares the variants' with. */
+    readonly picks: readonly RecipePick[];
   };
   /**
    * Time the variant builds may take in all, ms. A variant is not started when the time so far
@@ -642,27 +642,32 @@ function matchByName(a: readonly Solid[], b: readonly Solid[]): [Solid[], Solid[
  * build's. A warning; in a strict recipe an error, as a warning in a strict variant is.
  */
 function pickDrifts(
-  base: readonly RecipePick[] | undefined,
+  base: readonly RecipePick[],
   variant: readonly RecipePick[],
   strict: boolean,
 ): Omit<ParamCheckIssue, "variant">[] {
-  if (!base) return [];
   const issues: Omit<ParamCheckIssue, "variant">[] = [];
   for (const b of base) {
     const v = variant.find((x) => x.stepId === b.stepId && x.field === b.field);
-    if (!v || b.names.length === 0 || v.names.length === 0) continue;
+    // Faces without names on both sides (an import's) say nothing; named on one side only, the
+    // pick moved to another feature too
+    if (!v || (b.names.length === 0 && v.names.length === 0)) continue;
     if (b.names.length === v.names.length && b.names.every((n, i) => n === v.names[i])) continue;
     const what = (names: readonly string[]) =>
-      b.entity === "face" ? names.join(", ") : `the edges between ${names.join("; ").replaceAll(" | ", " and ")}`;
+      names.length === 0
+        ? `${b.entity === "face" ? "a face" : "an edge"} without feature names`
+        : b.entity === "face"
+          ? names.join(", ")
+          : `the edges between ${names.join("; ").replaceAll(" | ", " and ")}`;
     // A name that picks it whole follows the feature; where its name has other faces too (the
     // walls of a box-shaped boss are all `side`), the point has to follow the params
     const fix = b.feature
       ? `write ${b.feature} to keep the pick on its feature`
-      : `no feature name picks it alone (${b.names.join(", ")} names more): write the point with the params' expressions so it moves with the feature`;
+      : `no feature name picks it alone${b.names.length > 0 ? ` (${b.names.join(", ")}: names more, or one from inside a part)` : ""}: write the point with the params' expressions so it moves with the feature`;
     const message = `step "${b.stepId}" (${b.op}): \`${b.field}\` ${b.selector} picks ${what(v.names)} here, ${what(b.names)} at the given values: ${fix} (PICK_DRIFT)`;
     issues.push(
       strict
-        ? { kind: "error", code: "PICK_DRIFT", message: `the build fails: [PICK_DRIFT] ${message} (strict: a warning is an error)` }
+        ? { kind: "error", code: "PICK_DRIFT", message: `[PICK_DRIFT] ${message} (strict: a warning is an error)` }
         : { kind: "drift", code: "PICK_DRIFT", message },
     );
   }

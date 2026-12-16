@@ -189,7 +189,7 @@ describe("checkParams with the base build's cache", () => {
     using cache = new RecipeCache(64);
     using res = runRecipe(recipe, { cache });
     const size = cache.size;
-    const base = { outputs: res.outputs, warnings: res.warnings, skipped: res.skipped, tree: res.tree };
+    const base = { outputs: res.outputs, warnings: res.warnings, skipped: res.skipped, tree: res.tree, picks: res.picks };
     const cylinder = spyOn(Solid, "cylinder");
     try {
       const cold = checkParams(recipe, { base });

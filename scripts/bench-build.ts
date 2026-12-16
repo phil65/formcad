@@ -50,7 +50,7 @@ console.log(`warm rebuild: ${ms(warmMs)} (${warm.cacheStats.hits} hits), checkGe
 warm.dispose();
 
 if (!args.includes("--no-param-check")) {
-  const base = { outputs: res.outputs, warnings: res.warnings, skipped: res.skipped, tree: res.tree };
+  const base = { outputs: res.outputs, warnings: res.warnings, skipped: res.skipped, tree: res.tree, picks: res.picks };
   const [cold, coldMs] = time(() => checkParams(recipe, { base }));
   const size = cache.size;
   const [cached, cachedMs] = time(() => checkParams(recipe, { base, cache }));

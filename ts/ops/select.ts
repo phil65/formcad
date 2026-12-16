@@ -402,16 +402,26 @@ export function resolveFaceSpec(
  * change (`PICK_DRIFT`).
  */
 export function pickedByGeometry(spec: unknown): boolean {
-  if (usesFeatureNames(spec)) return false;
-  const visit = (x: unknown): boolean => {
-    if (Array.isArray(x)) return x.length > 0 && x.every((v) => typeof v === "number");
+  // A full name (`boss.top`) or a pair beside the point in an `and` pins it to that feature; a
+  // step id alone (`boss`), an `or` or a `not` leave the point free to drift
+  const pins = (x: unknown): boolean => {
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
+    const o = x as Record<string, unknown>;
+    return (typeof o.feature === "string" && o.feature.includes(".")) || Array.isArray(o.between);
+  };
+  const visit = (x: unknown, pinned: boolean): boolean => {
+    if (Array.isArray(x)) return !pinned && x.length > 0 && x.every((v) => typeof v === "number");
     if (typeof x !== "object" || x === null) return false;
     const o = x as Record<string, unknown>;
-    if ("near" in o) return true;
-    for (const key of ["and", "or"]) if (Array.isArray(o[key]) && (o[key] as unknown[]).some(visit)) return true;
-    return visit(o.not) || visit(o.of);
+    if ("near" in o) return !pinned;
+    if (Array.isArray(o.and)) {
+      const parts = o.and as unknown[];
+      return parts.some((y) => visit(y, pinned || parts.some(pins)));
+    }
+    if (Array.isArray(o.or)) return o.or.some((y) => visit(y, pinned));
+    return visit(o.not, pinned) || visit(o.of, pinned);
   };
-  return visit(spec);
+  return visit(spec, false);
 }
 
 /** Whether a selector spec uses face names (`{ feature }`, `{ between }`) anywhere in it. */

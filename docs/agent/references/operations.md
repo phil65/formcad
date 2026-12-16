@@ -1351,7 +1351,7 @@ How the profile is oriented as it moves along the path.
 
 ### edgeSelector
 
-Chooses edges of the target body by geometry. Matching nothing is an error (`selector matched 0 edges`). Positions compare edge start, midpoint and end; for a closed circle the midpoint is the point opposite its start, not its centre.
+Chooses edges of the target body by geometry, or by the features whose faces meet there (`between`). Matching nothing is an error (`selector matched 0 edges`). Positions compare edge start, midpoint and end; for a closed circle the midpoint is the point opposite its start, not its centre.
 
 | Form | Matches |
 | --- | --- |
@@ -1377,13 +1377,14 @@ Chooses edges of the target body by geometry. Matching nothing is an error (`sel
 | `{ radius: n, tol?: number }` | Circles and arcs of a radius. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ near: [x, y, z], maxDistance?: n }` | Without `maxDistance`: the one edge whose midpoint is nearest the point. With it: every edge whose midpoint lies within that distance. `maxDistance`: Radius around the point, mm. |
 | `{ within: [[x, y, z], [x, y, z]] }` | Edges whose midpoint lies inside an axis-aligned box. |
+| `{ between: array }` | The edges where a face of one feature meets a face of the other: `{ between: ["boss.side", "base.top"] }` is the boss's foot. Each is a feature name as `{ feature }` takes it (a step's role, or a step id for every face it named); follows the faces when params change. |
 | `{ and: [selector, ...] }` | Edges matched by every selector in the list (intersection). |
 | `{ or: [selector, ...] }` | Edges matched by any selector in the list (union). |
 | `{ not: selector }` | Every edge the selector does not match. |
 
 ### faceSelector
 
-Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).
+Chooses faces of the target body by the feature that made them (`{ feature: "boss.top" }`) or by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).
 
 | Form | Matches |
 | --- | --- |
@@ -1405,6 +1406,7 @@ Chooses faces of the target body by geometry. The named sides (`top` ... `right`
 | `{ atZ: n, tol?: number }` | Faces whose centre lies at a height (any kind and orientation). `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ radius: n, tol?: number }` | Cylinder (and other round) faces of a radius. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ near: [x, y, z], maxDistance?: n }` | Measures the distance from the point to the face itself (its surface within its edges; a point on the face is at 0), exact on planes, cylinders and spheres, else within the meshing tolerance (about 1/1000 of the body's size). Without `maxDistance`: the one nearest face (a tie within 0.001 mm, e.g. a point on an edge, goes to the face whose centre is nearer). With it: every face within that distance. `maxDistance`: Radius around the point, mm. |
+| `{ feature: string }` | The faces an earlier step made, by its id and the face's role: `{ feature: "boss.top" }` (the boss's top face, wherever params move it), `{ feature: "hole1.wall" }`, `{ feature: "fillet1" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face's names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side`; pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs' names. |
 | `{ and: [selector, ...] }` | Faces matched by every selector in the list (intersection). |
 | `{ or: [selector, ...] }` | Faces matched by any selector in the list (union). Use this to open several faces of a shell. |
 | `{ not: selector }` | Every face the selector does not match. |

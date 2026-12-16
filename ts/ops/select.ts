@@ -9,6 +9,7 @@
 import { edgeDistance } from "../edge-distance.js";
 import { TopologySelectorError, ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
+import { describeFaceNames, matchesFeature } from "../face-names.js";
 import { checkTopologyIndices, EdgeQuery, FaceQuery } from "../selectors.js";
 import type { Solid } from "../solid.js";
 import type { EdgeInfo, FaceInfo, TopologyInfo, Vec2, Vec3 } from "../types.js";
@@ -292,6 +293,15 @@ export function resolveEdgeSpec(
   if ("within" in spec) {
     return all.within(evalVec3(spec.within[0], params), evalVec3(spec.within[1], params));
   }
+  if ("between" in spec) {
+    const [a, b] = spec.between;
+    const names = featureNames(solid, "between");
+    const is = (f: number | undefined, want: string) => f !== undefined && matchesFeature(names[f] ?? [], want);
+    return all.where((e) => {
+      const [f, g] = e.faces;
+      return (is(f, a) && is(g, b)) || (is(f, b) && is(g, a));
+    });
+  }
   if ("and" in spec) {
     return spec.and.reduce<EdgeQuery>(
       (acc, sub, i) =>
@@ -364,6 +374,10 @@ export function resolveFaceSpec(
     if (f) noteFarPick("face", p, i, all.distanceTo(f, p), topo, f.kind);
     return picked;
   }
+  if ("feature" in spec) {
+    const names = featureNames(solid, "feature");
+    return all.where((f) => matchesFeature(names[f.index] ?? [], spec.feature));
+  }
   if ("and" in spec) {
     return spec.and.reduce<FaceQuery>(
       (acc, sub, i) =>
@@ -380,6 +394,31 @@ export function resolveFaceSpec(
   }
   if ("not" in spec) return resolveFaceSpec(topo, spec.not, params, solid).not();
   throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
+}
+
+/** Whether a selector spec uses face names (`{ feature }`, `{ between }`) anywhere in it. */
+export function usesFeatureNames(spec: unknown): boolean {
+  if (Array.isArray(spec) || typeof spec !== "object" || spec === null) return false;
+  const o = spec as Record<string, unknown>;
+  if ("feature" in o || "between" in o) return true;
+  return Object.values(o).some((v) => (Array.isArray(v) ? v.some(usesFeatureNames) : usesFeatureNames(v)));
+}
+
+/**
+ * For a selector by feature name that matched nothing: the names the body has, grouped by step
+ * (`"drilled" has base.top, base.bottom, ...; boss.top, boss.side; hole.wall.`).
+ */
+export function describeFeatureNames(target: Solid, label: string): string {
+  const listed = describeFaceNames(target.faceNames());
+  return listed
+    ? `"${label}" has the feature names ${listed}.`
+    : `"${label}" has no feature names (a STEP import, or a body from outside the recipe): pick its faces by geometry (\`near\`).`;
+}
+
+/** The face names of the body a `{ feature }` or `{ between }` selector reads. */
+function featureNames(solid: Solid | undefined, form: string): readonly (readonly string[])[] {
+  if (!solid) throw new ValidationError(`The \`${form}\` selector needs a body`, { op: "selector" });
+  return solid.faceNames();
 }
 
 /** Where selector notes of the step being built go (its warnings), or undefined between steps. */

@@ -9,7 +9,7 @@ import { didYouMean, suggestName } from "./suggest.js";
 import { expressionNames, GRID_NAMES, REPEAT_NAMES, RESERVED_NAMES } from "./expr.js";
 import { opsWithEffect } from "./ops.js";
 import { parseAnchorRef } from "./ops/attach.js";
-import { targetRef } from "./ops/define.js";
+import { listedRoles, selectableRoles, targetRef } from "./ops/define.js";
 import { opDef, STEP_SCHEMAS } from "./ops/index.js";
 import type { CadRecipe } from "./recipe.js";
 
@@ -747,7 +747,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     edgeSelector: {
       description:
-        "Chooses edges of the target body by geometry. Matching nothing is an error (`selector matched 0 edges`). Positions compare edge start, midpoint and end; for a closed circle the midpoint is the point opposite its start, not its centre.",
+        "Chooses edges of the target body by geometry, or by the features whose faces meet there (`between`). Matching nothing is an error (`selector matched 0 edges`). Positions compare edge start, midpoint and end; for a closed circle the midpoint is the point opposite its start, not its centre.",
       oneOf: [
         {
           type: "string",
@@ -887,6 +887,22 @@ export const CAD_RECIPE_SCHEMA = {
         },
         {
           type: "object",
+          required: ["between"],
+          additionalProperties: false,
+          description:
+            "The edges where a face of one feature meets a face of the other: `{ between: [\"boss.side\", \"base.top\"] }` is the boss's foot. Each is a feature name as `{ feature }` takes it (a step's role, or a step id for every face it named); follows the faces when params change.",
+          properties: {
+            between: {
+              type: "array",
+              minItems: 2,
+              maxItems: 2,
+              items: { type: "string", minLength: 1 },
+              description: "The two feature names: `[\"fillet1.face\", \"boss.side\"]`.",
+            },
+          },
+        },
+        {
+          type: "object",
           required: ["and"],
           additionalProperties: false,
           description: "Edges matched by every selector in the list (intersection).",
@@ -914,7 +930,7 @@ export const CAD_RECIPE_SCHEMA = {
     },
     faceSelector: {
       description:
-        "Chooses faces of the target body by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
+        "Chooses faces of the target body by the feature that made them (`{ feature: \"boss.top\" }`) or by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
       oneOf: [
         {
           type: "string",
@@ -1008,6 +1024,20 @@ export const CAD_RECIPE_SCHEMA = {
           properties: {
             near: { $ref: "#/definitions/vec3Expr", description: "World point." },
             maxDistance: { $ref: "#/definitions/numExpr", description: "Radius around the point, mm." },
+          },
+        },
+        {
+          type: "object",
+          required: ["feature"],
+          additionalProperties: false,
+          description:
+            "The faces an earlier step made, by its id and the face's role: `{ feature: \"boss.top\" }` (the boss's top face, wherever params move it), `{ feature: \"hole1.wall\" }`, `{ feature: \"fillet1\" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face's names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side`; pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs' names.",
+          properties: {
+            feature: {
+              type: "string",
+              minLength: 1,
+              description: "`stepId.role` (`boss.top`), or a step id for every face that step named.",
+            },
           },
         },
         {
@@ -1789,6 +1819,78 @@ function attachRules(
   return issues;
 }
 
+/** The feature names (`{ feature }`, `{ between }`) a selector spec names, each with its JSON path. */
+function featureNamesIn(spec: unknown, path: string, out: [string, string][]): void {
+  if (Array.isArray(spec) || typeof spec !== "object" || spec === null) return;
+  const o = spec as Record<string, unknown>;
+  if (typeof o.feature === "string") out.push([o.feature, `${path}.feature`]);
+  if (Array.isArray(o.between)) {
+    o.between.forEach((n, i) => {
+      if (typeof n === "string") out.push([n, `${path}.between[${i}]`]);
+    });
+  }
+  if ("of" in o) featureNamesIn(o.of, `${path}.of`, out);
+  if ("not" in o) featureNamesIn(o.not, `${path}.not`, out);
+  for (const key of ["and", "or"] as const) {
+    const list = o[key];
+    if (Array.isArray(list)) list.forEach((x, i) => featureNamesIn(x, `${path}.${key}[${i}]`, out));
+  }
+}
+
+/**
+ * The feature names a step's selectors name (`{ feature: "boss.top" }`, `{ between: [...] }`):
+ * each must be an earlier step's id, or such an id and one of the roles its op names faces by.
+ * `ops` maps the earlier steps' ids to their ops, `all` holds every step id of the list.
+ */
+function featureRules(
+  step: Record<string, unknown>,
+  path: string,
+  ops: ReadonlyMap<string, string>,
+  all: ReadonlySet<string>,
+): RecipeValidationIssue[] {
+  const found: [string, string][] = [];
+  for (const [field] of opDef(step.op)?.selectors ?? []) featureNamesIn(step[field], `${path}.${field}`, found);
+  const issues: RecipeValidationIssue[] = [];
+  const self = String(step.id ?? "");
+  for (const [name, at] of found) {
+    const dot = name.lastIndexOf(".");
+    const stepId = ops.has(name) || dot < 0 ? name : name.slice(0, dot);
+    const role = stepId === name ? undefined : name.slice(dot + 1);
+    const op = ops.get(stepId);
+    if (op === undefined) {
+      const later = stepId === self ? "this step" : all.has(stepId) ? "a later step" : undefined;
+      issues.push({
+        path: at,
+        message: later
+          ? `"${name}" names ${later} ("${stepId}"): a selector sees the body as it is before this step, so it picks faces of earlier steps only`
+          : `"${name}" names no earlier step "${stepId}"${didYouMean(stepId, ops.keys())}: write \`stepId.role\` (\`boss.top\`) or a step id`,
+      });
+      continue;
+    }
+    const def = opDef(op);
+    const roles = selectableRoles(def);
+    if (roles.length === 0) {
+      issues.push({
+        path: at,
+        message:
+          op === "use"
+            ? `"${name}": the faces of a part (\`use\`) keep the names of the component's own steps, which a selector outside the component can't name yet: pick them with \`near\``
+            : `"${name}": "${stepId}" (${op}) gives faces no names of its own; they keep the names of its inputs' steps: name those (\`inspect_model\` lists each face's names)`,
+      });
+      continue;
+    }
+    if (role !== undefined && !roles.includes(role)) {
+      const listed = listedRoles(def);
+      const close = suggestName(role, roles);
+      issues.push({
+        path: at,
+        message: `"${name}": ${op} has no role "${role}"${close ? ` (did you mean "${stepId}.${close}"?)` : ""}; "${stepId}" names its faces ${listed.map((r) => `"${stepId}.${r}"`).join(", ")}`,
+      });
+    }
+  }
+  return issues;
+}
+
 /**
  * The rules a schema can't express, for the steps of a recipe or of a component (`base` is the
  * path of either): unique ids, references to earlier steps, field rules, groups, outputs,
@@ -1802,6 +1904,10 @@ function stepsRules(
   const errors: RecipeValidationIssue[] = [];
   const steps = owner.steps as unknown[];
   const defined = new Set<string>();
+  const opsById = new Map<string, string>();
+  const allIds = new Set(
+    steps.flatMap((s) => (s && typeof s === "object" && typeof (s as { id?: unknown }).id === "string" ? [(s as { id: string }).id] : [])),
+  );
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (!s || typeof s !== "object" || Array.isArray(s)) continue;
@@ -1817,11 +1923,13 @@ function stepsRules(
     errors.push(...(opDef(stepObj.op)?.rules?.(stepObj, path) ?? []));
     errors.push(...controlRules(stepObj, path));
     errors.push(...useRules(stepObj, path, components));
+    errors.push(...featureRules(stepObj, path, opsById, allIds));
     if (typeof stepObj.id === "string" && stepObj.id.length > 0) {
       if (defined.has(stepObj.id)) {
         errors.push({ path: `${path}.id`, message: `Duplicate step id "${stepObj.id}"` });
       }
       defined.add(stepObj.id);
+      if (typeof stepObj.op === "string" && !opsById.has(stepObj.id)) opsById.set(stepObj.id, stepObj.op);
     }
   }
   const groups = groupRules(steps, owner.outputs, base, components ?? new Map());

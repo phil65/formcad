@@ -45,7 +45,7 @@ import * as threads from "./threads.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
-import { type BuildContext, changedNothing, type GroupContext, type Kernel, NO_EFFECT_DEFAULT, type NoEffectText } from "./ops/define.js";
+import { type BuildContext, changedNothing, type GroupContext, type Kernel, madeRole, NO_EFFECT_DEFAULT, type NoEffectText } from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
 import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
@@ -61,7 +61,7 @@ import {
   repeatCount,
   resolveParams,
 } from "./expr.js";
-import { describeNearMisses, describeTopology, setSelectorNotes } from "./ops/select.js";
+import { describeFeatureNames, describeNearMisses, describeTopology, setSelectorNotes, usesFeatureNames } from "./ops/select.js";
 import { evalVec3, type ExpectVec3, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
 import type { BoundsInfo, Vec3 } from "./types.js";
 
@@ -1642,7 +1642,28 @@ function* evaluateRecipe(
   const buildBody = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): Solid => {
     const def = opDef(step.op);
     if (!def?.build) throw new Error(`unreachable: "${step.op}" makes no body (group steps are built by buildGroupStep, \`use\` on its own)`);
-    return def.build(step, bodyContext(step, p, input));
+    const read: Solid[] = [];
+    const made = def.build(
+      step,
+      bodyContext(step, p, (id) => {
+        const s = input(id);
+        read.push(s);
+        return s;
+      }),
+    );
+    // Feature names: the faces the step made without a name of their own get its default role
+    // (a fillet's rounds `fillet1.face`), in place on the body it just made (never on an input
+    // it passed through unchanged)
+    const role = madeRole(def);
+    if (role !== undefined && !read.includes(made)) {
+      try {
+        made._nameUnnamed(role === "" ? "" : `${step.id}.${role}`);
+      } catch (err) {
+        made.dispose();
+        throw err;
+      }
+    }
+    return made;
   };
 
   /** Steps left out of this build, by id: the step whose `when` (or `repeat`) started it, and why. */
@@ -2020,12 +2041,14 @@ function* evaluateRecipe(
           if (target && !target.isDisposed) {
             const what = describeTopology(target.topology(), err.entity);
             const fields = step as unknown as Record<string, unknown>;
-            const near = (opDef(step.op)?.selectors ?? []).flatMap(([field, entity]) =>
-              describeNearMisses(target, fields[field], entity, params),
-            );
+            const selectors = opDef(step.op)?.selectors ?? [];
+            const near = selectors.flatMap(([field, entity]) => describeNearMisses(target, fields[field], entity, params));
+            const named = selectors.some(([field]) => usesFeatureNames(fields[field]))
+              ? describeFeatureNames(target, step.target)
+              : undefined;
             e = new TopologySelectorError(err.entity, err.message, {
               op: err.op,
-              hint: [err.hint, ...near, what].filter(Boolean).join(" "),
+              hint: [err.hint, ...near, named, named ? undefined : what].filter(Boolean).join(" "),
             });
           }
         }

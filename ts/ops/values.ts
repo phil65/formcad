@@ -75,6 +75,7 @@ export type EdgeSelectorSpec =
   | { radius: NumExpr; tol?: number }
   | { near: Vec3Expr; maxDistance?: NumExpr }
   | { within: [Vec3Expr, Vec3Expr] }
+  | { between: [string, string] }
   | { and: EdgeSelectorSpec[] }
   | { or: EdgeSelectorSpec[] }
   | { not: EdgeSelectorSpec };
@@ -102,6 +103,7 @@ export type FaceSelectorSpec =
   | { atZ: NumExpr; tol?: number }
   | { radius: NumExpr; tol?: number }
   | { near: Vec3Expr; maxDistance?: NumExpr }
+  | { feature: string }
   | { and: FaceSelectorSpec[] }
   | { or: FaceSelectorSpec[] }
   | { not: FaceSelectorSpec };

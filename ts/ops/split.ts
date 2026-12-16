@@ -23,6 +23,7 @@ export const split = defineOp<SplitStep>({
   effect: "changes",
   label: "Split",
   delta: true,
+  faces: { made: "cut" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "origin", "normal", "keep"],

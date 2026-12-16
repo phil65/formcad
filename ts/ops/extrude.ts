@@ -6,6 +6,7 @@
  */
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
+import { extrudeDirection, planeNormal, prismFaceNames } from "../face-names.js";
 import type { RecipeValidationIssue } from "../schema.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
 import { type NumExpr, type RecipeProfileSpec, type RepeatCopies, resolveProfile, type WithStepCommon } from "./values.js";
@@ -28,6 +29,7 @@ export const extrude = defineOp<ExtrudeStep>({
   effect: "makes",
   label: "Extrude",
   delta: false,
+  faces: { roles: ["start", "end", "side", "inner"] },
   schema: {
     type: "object",
     required: ["op", "id", "profile"],
@@ -95,15 +97,16 @@ export const extrude = defineOp<ExtrudeStep>({
     if (step.distance === undefined && (start === undefined || end === undefined)) {
       throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
     }
-    return k.Solid.extrude(
-      resolveProfile(step.profile, p),
-      step.distance !== undefined ? evalNumber(step.distance, p) : (end as number) - (start as number),
-      {
-        start,
-        end,
-        symmetric: o.symmetric,
-        draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, p) : undefined,
-      },
-    );
+    const profile = resolveProfile(step.profile, p);
+    const distance = step.distance !== undefined ? evalNumber(step.distance, p) : (end as number) - (start as number);
+    const opts = {
+      start,
+      end,
+      symmetric: o.symmetric,
+      draftDeg: o.draftDeg !== undefined ? evalNumber(o.draftDeg, p) : undefined,
+    };
+    const made = k.Solid.extrude(profile, distance, opts);
+    const dir = extrudeDirection(planeNormal(profile.plane), distance, opts);
+    return made._nameFaces(prismFaceNames(made.topology(), dir, step.id, { start: "start", end: "end", side: "side", inner: "inner" }));
   },
 });

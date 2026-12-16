@@ -29,6 +29,7 @@ export const chamfer = defineOp<ChamferStep>({
   effect: "changes",
   label: "Chamfer",
   delta: true,
+  faces: { made: "face" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "edges", "distance"],

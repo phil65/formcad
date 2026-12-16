@@ -44,6 +44,7 @@ export const align = defineOp<AlignStep>({
   effect: "moves",
   label: "Align",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "to"],
@@ -96,6 +97,7 @@ export const stack = defineOp<StackStep>({
   effect: "moves",
   label: "Stack",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "on", "side"],

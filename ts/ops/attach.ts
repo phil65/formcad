@@ -100,6 +100,7 @@ export const attach = defineOp<AttachStep>({
   effect: "moves",
   label: "Attach",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "anchor", "to"],

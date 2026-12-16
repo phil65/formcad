@@ -6,6 +6,7 @@
  */
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
+import { prismFaceNames } from "../face-names.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { faceFrame, onFrame } from "./select.js";
@@ -40,6 +41,7 @@ export const boss = defineOp<BossStep>({
   effect: "changes",
   label: "Boss",
   delta: true,
+  faces: { roles: ["top", "side"] },
   schema: {
     type: "object",
     required: ["op", "id", "target", "face", "outer", "height"],
@@ -76,6 +78,8 @@ export const boss = defineOp<BossStep>({
       height,
       { start: -0.05, end: height },
     );
+    // Its foot is buried by the union (one over the face's edge gets the default role)
+    feature._nameFaces(prismFaceNames(feature.topology(), frame.normal, step.id, { end: "top", side: "side" }));
     try {
       return target.union(feature);
     } finally {
@@ -102,6 +106,7 @@ export const pocket = defineOp<PocketStep>({
   effect: "changes",
   label: "Pocket",
   delta: true,
+  faces: { roles: ["floor", "wall"] },
   schema: {
     type: "object",
     required: ["op", "id", "target", "face", "outer"],
@@ -147,6 +152,8 @@ export const pocket = defineOp<PocketStep>({
       -(depth + 0.5),
       { start: -depth, end: 0.5 },
     );
+    // The cap 0.5 outside the face is cut away with the material above it
+    tool._nameFaces(prismFaceNames(tool.topology(), frame.normal, step.id, { start: "floor", end: "wall", side: "wall" }));
     try {
       if (step.depth === undefined) {
         // Through everything behind the face: in a hollow part also the far wall

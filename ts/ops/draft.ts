@@ -27,6 +27,7 @@ export const draft = defineOp<DraftStep>({
   effect: "changes",
   label: "Draft",
   delta: true,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "faces", "angleDeg"],

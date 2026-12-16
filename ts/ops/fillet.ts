@@ -25,6 +25,7 @@ export const fillet = defineOp<FilletStep>({
   effect: "changes",
   label: "Fillet",
   delta: true,
+  faces: { made: "face" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "edges", "radius"],

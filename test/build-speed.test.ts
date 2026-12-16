@@ -121,9 +121,10 @@ describe("runRecipe", () => {
     const topology = spyOn(Solid.prototype, "topology");
     try {
       using res = runRecipe(pinInTube());
-      expect(topology).toHaveBeenCalledTimes(0);
+      // the build reads the topology of the fresh bodies it names faces on (their roles), the summary that of each output
+      const built = topology.mock.calls.length;
       const summary = res.summary;
-      expect(topology).toHaveBeenCalledTimes(res.outputs.length);
+      expect(topology).toHaveBeenCalledTimes(built + res.outputs.length);
       expect(summary).toBe(
         [summarizeScene(res.outputs, { tree: res.tree }), formatWarnings(res.warnings)].filter(Boolean).join("\n\n"),
       );

@@ -208,6 +208,13 @@ export interface OpDef<S extends AnyStep = AnyStep> {
   quietAsCutter?: readonly string[];
   /** Whether it reads `id` as a cutter (`subtract`'s `tool`). */
   cutsWith?(step: S, id: string): boolean;
+  /**
+   * The feature names it gives faces (`{ feature: "boss.top" }`): `roles` it names the faces of
+   * the bodies it makes by (`top`, `wall`), and `made` the role of every face it leaves without a
+   * name (the rounds of a fillet; default `face`; `""` marks them as having none: an import's).
+   * `false`: it makes no faces of its own (a boolean, a move): they keep their inputs' names.
+   */
+  faces?: FaceRoles | false;
   /** Its selector fields with what they select, for the hint of a selector that matched nothing. */
   selectors?: readonly (readonly [field: string, entity: "edge" | "face"])[];
   /** Input text outside the recipe that its body depends on (a STEP asset): part of its cache key. */
@@ -226,6 +233,37 @@ export interface OpDef<S extends AnyStep = AnyStep> {
    * step that may change nothing (a `union` of one body: `when` switched the others off).
    */
   noEffect?: NoEffectText | ((step: S) => NoEffectText | undefined);
+}
+
+/** The roles an op names faces by (`OpDef.faces`). */
+export interface FaceRoles {
+  /** The roles it names the faces it makes by, as a selector writes them (`boss.top`). */
+  roles?: readonly string[];
+  /** The role of the faces it leaves without a name (default `face`; `""`: marked as having none). */
+  made?: string;
+}
+
+/** The role an op gives the faces it leaves unnamed, or undefined when it names none (`faces: false`). */
+export function madeRole(def: Pick<OpDef, "faces"> | undefined): string | undefined {
+  if (def?.faces === false) return undefined;
+  return def?.faces?.made ?? "face";
+}
+
+/**
+ * The roles a `{ feature }` selector may name of a step of this op: its `roles` and its `made`
+ * role (none for an op without faces of its own).
+ */
+export function selectableRoles(def: Pick<OpDef, "faces"> | undefined): string[] {
+  if (def?.faces === false) return [];
+  const made = madeRole(def);
+  return [...new Set([...(def?.faces?.roles ?? []), ...(made ? [made] : [])])];
+}
+
+/** The roles to name in a message: the op's own, and its `made` role where it has no others or names it. */
+export function listedRoles(def: Pick<OpDef, "faces"> | undefined): string[] {
+  if (def?.faces === false) return [];
+  const roles = def?.faces?.roles ?? [];
+  return roles.length > 0 && def?.faces?.made === undefined ? [...roles] : selectableRoles(def);
 }
 
 /** What the build says of a step that changed nothing (`OpDef.noEffect`, `STEP_NO_EFFECT`). */

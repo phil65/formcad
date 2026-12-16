@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Select by feature (M2, stage 1): every face a recipe builds carries names `stepId.role` (`base.top`, `boss.side`, `drilled.wall`, `fillet1.face`, `shell1.inner`), carried by the kernel's provenance through later steps, the cache, patterns and several holes cut at once. `{ "feature": "boss.top" }` picks faces by name (`{ "feature": "boss" }` every face of that step), `{ "between": ["boss.side", "base.top"] }` the edges where two meet; both follow the feature when params move it. Names are checked against each op's roles before the build (a misspelled role or a later step is a validation error with "did you mean"). `inspect_model` shows each face's names and offers the feature selector to copy, the build summary lists the names after each face, a feature selector that matches nothing lists the names the body has, and `Solid.faceNames()` reads them. The roles per op are in the manual's selector chapter.
+
 ## [0.35.0] - 2026-12-16
 
 ### Changed

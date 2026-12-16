@@ -29,6 +29,7 @@ import {
 } from "./errors.js";
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type BuildAxis, turnToAxis } from "./axis.js";
+import { type FaceNameInfo, prismFaceNames } from "./face-names.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import type { TraceThread } from "./recipe.js";
 import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
@@ -609,6 +610,8 @@ export class Solid {
   #threadsIn: readonly TraceThread[] = [];
   /** Whether `#threadsIn` was checked against this body's faces. */
   #threadsChecked = true;
+  /** The faces' feature names (`faceNames`), read once; shared with copies, reset by naming. */
+  #names: FaceNameInfo | null = null;
 
   /** @internal */
   constructor(raw: KernelSolidHandle) {
@@ -988,6 +991,7 @@ export class Solid {
   /** `copy` (a kernel copy of this body: same geometry, same order) sharing this body's memo. */
   #sameGeometry(copy: Solid): Solid {
     copy.#memo = this.#live();
+    copy.#names = this.#names;
     copy.#threadsIn = this.#threadsIn;
     copy.#threadsChecked = this.#threadsChecked;
     return copy;
@@ -1259,7 +1263,7 @@ export class Solid {
    * A tapped hole (`HoleOptions.thread`): the catalogue's tap drill, and its face named in STEP
    * exports. Names of this body's faces from before are not kept (the drilled body has new faces).
    */
-  #tappedHole(opts: HoleOptions, designation: string): Solid {
+  #tappedHole(opts: HoleOptions, designation: string, feature: string | undefined): Solid {
     for (const [field, what] of [["diameter", "the drill is the thread's tap drill"], ["size", "`size` is a clearance hole"], ["fit", "`fit` is the clearance of `size`"], ["counterbore", "a tapped hole takes no counterbore"]] as const) {
       if (opts[field] !== undefined && opts[field] !== false) {
         throw new ValidationError(`hole: ${what}: leave out \`${field}\` with \`thread\``, { op: "hole" });
@@ -1273,7 +1277,7 @@ export class Solid {
       throw new ValidationError(`hole: \`threadDepth\` ${opts.threadDepth} is deeper than the hole (\`depth\` ${opts.depth})`, { op: "hole" });
     }
     const countersink = opts.countersink === true ? { diameter: t.majorMm, angleDeg: 90 } : opts.countersink;
-    const drilled = this.hole({ ...opts, thread: undefined, threadDepth: undefined, diameter: t.tapDrillMm, countersink });
+    const drilled = this._hole({ ...opts, thread: undefined, threadDepth: undefined, diameter: t.tapDrillMm, countersink }, feature);
     const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
     const d0 = opts.direction ?? ([0, 0, -1] as Vec3);
     const n = Math.hypot(d0[0], d0[1], d0[2]);
@@ -1301,10 +1305,18 @@ export class Solid {
    * hole at several positions: holes apart from each other are cut in one go.
    */
   hole(opts: HoleOptions): Solid {
+    return this._hole(opts, undefined);
+  }
+
+  /**
+   * @internal `hole`, its faces named `feature.wall`, `.floor`, `.counterbore`,
+   * `.counterboreFloor`, `.countersink` (a recipe step's; none without `feature`).
+   */
+  _hole(opts: HoleOptions, feature: string | undefined): Solid {
     if (opts.thread === undefined && opts.threadDepth !== undefined) {
       throw new ValidationError('hole: `threadDepth` is for a tapped hole: it needs `thread` (e.g. `thread: "M5"`)', { op: "hole" });
     }
-    if (opts.thread !== undefined) return this.#tappedHole(opts, opts.thread);
+    if (opts.thread !== undefined) return this.#tappedHole(opts, opts.thread, feature);
     const { diameter, counterbore, countersink } = resolveHoleDimensions(opts);
     const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
     if (positions.length === 0) throw new ValidationError("hole: `at` needs at least one position", { op: "hole" });
@@ -1315,13 +1327,18 @@ export class Solid {
     const leadIn = 0.5; // start slightly above the surface to avoid coplanar tangency
     const r = diameter * 0.5;
 
+    // Each piece of the cutter named for the faces it leaves in the body (the caps at the lead-in
+    // are cut away with the material above them)
+    const name = (piece: Solid, roles: { start: string; end: string; side: string }): Solid =>
+      feature === undefined ? piece : piece._nameFaces(prismFaceNames(piece.topology(), [0, 0, 1], feature, roles));
     // Build cutter along +Z from z = -leadIn to z = depth, then orient +Z -> dir
-    let cutter = Solid.cylinder(r, depth + leadIn, { origin: [0, 0, -leadIn] });
+    let cutter = name(Solid.cylinder(r, depth + leadIn, { origin: [0, 0, -leadIn] }), { start: "wall", end: "floor", side: "wall" });
     try {
       if (counterbore) {
-        const cb = Solid.cylinder(counterbore.diameter * 0.5, counterbore.depth + leadIn, {
-          origin: [0, 0, -leadIn],
-        });
+        const cb = name(
+          Solid.cylinder(counterbore.diameter * 0.5, counterbore.depth + leadIn, { origin: [0, 0, -leadIn] }),
+          { start: "counterbore", end: "counterboreFloor", side: "counterbore" },
+        );
         try {
           const merged = cutter.union(cb);
           cutter.dispose();
@@ -1336,8 +1353,9 @@ export class Solid {
         if (rTop > r) {
           const coneH = (rTop - r) / Math.tan(halfRad);
           // At z=0 radius is rTop, at z=coneH radius is r; also add leadIn cylinder above z=0
-          const cone = Solid.cone(rTop, r, coneH, { origin: [0, 0, 0] });
-          const cap = Solid.cylinder(rTop, leadIn + 0.05, { origin: [0, 0, -leadIn] });
+          const sink = { start: "countersink", end: "countersink", side: "countersink" };
+          const cone = name(Solid.cone(rTop, r, coneH, { origin: [0, 0, 0] }), sink);
+          const cap = name(Solid.cylinder(rTop, leadIn + 0.05, { origin: [0, 0, -leadIn] }), sink);
           try {
             const m1 = cutter.union(cone);
             cutter.dispose();
@@ -1429,6 +1447,11 @@ export class Solid {
    * Negative `thickness` walls inward (standard enclosure); positive walls outward.
    */
   shell(openFaces: number[] | FaceSelectorFn, thickness: number): Solid {
+    return this._shell(openFaces, thickness, "");
+  }
+
+  /** @internal `shell`, its inner faces named `innerName` (`""`: none). */
+  _shell(openFaces: number[] | FaceSelectorFn, thickness: number, innerName: string): Solid {
     const indices = resolveFaceIndices(this.topology(), openFaces, () => this.faceSurfaces());
     // A selector that finds nothing would silently make a closed hollow; `[]` asks for one
     if (indices.length === 0 && !Array.isArray(openFaces)) {
@@ -1439,7 +1462,7 @@ export class Solid {
     }
     return Solid.#carry(
       new Solid(
-      wrapWasmCall("shell", () => this._raw.shellFaces(new Uint32Array(indices), thickness)),
+      wrapWasmCall("shell", () => this._raw.shellFaces(new Uint32Array(indices), thickness, innerName)),
       ),
       [this],
     );
@@ -1719,6 +1742,59 @@ export class Solid {
       );
     }
     return memo.measure;
+  }
+
+  /**
+   * The feature names of each face, in `topology()` order: `stepId.role` (`"boss.top"`,
+   * `"hole1.wall"`) for a body a recipe built, sorted; an empty list for a face without one (a
+   * STEP import, a body made with this API). The kernel carries them through later steps: a face
+   * split in pieces keeps its names on every piece, faces merged into one carry both. Read once
+   * and cached; frozen.
+   */
+  faceNames(): readonly (readonly string[])[] {
+    return this.#faceNameInfo().faces;
+  }
+
+  /** @internal The faces' names and, for a shell's inner face, the names of the face it is the offset of. */
+  _faceNameInfo(): FaceNameInfo {
+    return this.#faceNameInfo();
+  }
+
+  #faceNameInfo(): FaceNameInfo {
+    this.#live();
+    if (!this.#names) {
+      const raw = JSON.parse(wrapWasmCall("faceNames", () => this._raw.faceNamesJson())) as {
+        faces: (string[] | null)[];
+        offsetOf: (string[] | null)[];
+      };
+      this.#names = deepFreeze({
+        faces: raw.faces.map((n) => n ?? []),
+        named: raw.faces.map((n) => n !== null),
+        offsetOf: raw.offsetOf.map((n) => n ?? []),
+      });
+    }
+    return this.#names;
+  }
+
+  /**
+   * @internal Names faces in place, `[face index, name]` (each named face carries its names
+   * alone): only for a body the current step just made and nobody else holds.
+   */
+  _nameFaces(pairs: readonly (readonly [number, string])[]): this {
+    if (pairs.length === 0) return this;
+    wrapWasmCall("nameFaces", () => this._raw.nameFaces(JSON.stringify(pairs)));
+    this.#names = null;
+    return this;
+  }
+
+  /**
+   * @internal Names every face that carries no names yet `name`, in place (`""` marks them as
+   * having none: an import's); how many. Only for a body the current step just made.
+   */
+  _nameUnnamed(name: string): number {
+    const n = wrapWasmCall("nameUnnamed", () => this._raw.nameUnnamed(name));
+    if (n > 0) this.#names = null;
+    return n;
   }
 
   /**

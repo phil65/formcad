@@ -117,6 +117,10 @@ face it came from.
   check catches today).
 - Design round first: role names per op, what a split face is called, cost of the tags.
   Done: [feature-selection.md](feature-selection.md) (probe results, design, stages, open questions).
+- Stage 1 built (2026-12-16): names on faces through the kernel's provenance, `{ feature:
+  "boss.top" }` and `{ between: [a, b] }` (the owner chose one string over `{ from, role }`),
+  validated against each op's roles, shown by `inspect_model` and the summary. Stage 2
+  (`PICK_DRIFT`, the trace's names, the eval rerun) and stage 3 are open.
 - Done when: the eval edit tasks (suite 2) pass with feature selectors and the param check finds
   no pick drift on the reference parts.
 

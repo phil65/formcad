@@ -164,6 +164,7 @@ export const patternLinear = defineOp<PatternLinearStep>({
   effect: "copies",
   label: "Linear pattern",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "count", "step"],
@@ -219,6 +220,7 @@ export const patternCircular = defineOp<PatternCircularStep>({
   effect: "copies",
   label: "Circular pattern",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "count"],

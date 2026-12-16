@@ -19,6 +19,7 @@ export const shell = defineOp<ShellStep>({
   effect: "changes",
   label: "Shell",
   delta: true,
+  faces: { roles: ["inner"] },
   schema: {
     type: "object",
     required: ["op", "id", "target", "openFaces", "thickness"],
@@ -56,6 +57,6 @@ export const shell = defineOp<ShellStep>({
         hint: "Fix the face selector (read the face list), or pass `openFaces: []` for a closed hollow body.",
       });
     }
-    return target.shell(faces, evalNumber(step.thickness, p));
+    return target._shell(faces, evalNumber(step.thickness, p), `${step.id}.inner`);
   },
 });

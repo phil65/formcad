@@ -71,6 +71,7 @@ export const hole = defineOp<HoleStep>({
   effect: "changes",
   label: "Hole",
   delta: true,
+  faces: { roles: ["wall", "floor", "counterbore", "counterboreFloor", "countersink"], made: "thread" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "at"],
@@ -286,7 +287,10 @@ export const hole = defineOp<HoleStep>({
         : step.countersink === true && thread
           ? { diameter: thread.majorMm, angleDeg: 90 }
           : step.countersink;
-    const drilledBody = target.hole({ at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink });
+    const drilledBody = target._hole(
+      { at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink },
+      step.id,
+    );
     let result = drilledBody;
     // The threads made: in the trace, and on the result (`Solid.threads`)
     const made: TraceThread[] = [];

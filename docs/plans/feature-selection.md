@@ -1,8 +1,9 @@
 # Selecting by feature: face names from the kernel's provenance
 
-Status: design, 2026-12-16 (M2 of [kernel-coverage.md](kernel-coverage.md)). Nothing built. The
-facts below come from a probe against solidcore 5ebc253 (all `UpstreamFixes` on, as formcad's
-`setup_kernel`), run once and deleted; the open questions at the end need the owner.
+Status: stage 1 built, 2026-12-16 (M2 of [kernel-coverage.md](kernel-coverage.md)); stages 2 and 3
+open. The facts below come from a probe against solidcore 5ebc253 (all `UpstreamFixes` on, as
+formcad's `setup_kernel`), run once and deleted; the owner's decisions are at the end, what stage 1
+did differently under "Build plan".
 
 Goal: agents pick "the top face of `boss`" or "the faces `fillet1` made" instead of a point or an
 index, and those picks follow parameter changes by identity.
@@ -238,7 +239,45 @@ translate, compound, subtract), and every call would pay for the extra record.
 
 ## Build plan
 
-**Stage 1, smallest useful:** names on the faces and a selector that uses them.
+**Stage 1, smallest useful:** names on the faces and a selector that uses them. **Built**
+(2026-12-16), as planned, with these choices:
+
+- `FaceNames` carries a second list, `offset_of`, for information only: a shell's inner face is
+  `shell1.inner` alone and shows "offset of `base.top`" in `inspect_model`.
+- An empty name list means "known to have no name": `importStep` marks its faces so (its `made`
+  role is `""`). Without it rule 2 would name an import's faces after the next step that makes
+  faces (a fillet on an import would call all of them `fillet1.face`).
+- Roles live in `OpDef.faces`: `{ roles, made }` (`made`: the role of the faces left unnamed,
+  default `face`) or `false` for the ops that make no faces of their own (booleans, moves,
+  patterns, `offsetFaces`, `draft`, `style`, groups, `use`, `attach`). The runner calls
+  `name_unnamed(stepId.made)` after every body an op builds (also each copy or pass of a
+  `repeat`), never on a body an op passed through unchanged. Validation accepts the roles and the
+  `made` role, and lists the roles in its message (`made` only where the op has no others).
+- `hole` gets `made: "thread"`: the only faces a hole step leaves unnamed are those of a
+  modelled thread, so they are `hole1.thread` already. The `thread` op has the default `face`.
+- The boss's prism foot is left unnamed (buried by the union); where it overhangs the face's
+  edge, the leftover gets `boss.face`.
+- Fresh bodies are named in TypeScript from their topology (`ts/face-names.ts`): a box by its
+  normals, a cylinder, an extrusion and the boss, pocket and hole tools as prisms along their
+  direction (caps across it, walls; `inner` for walls on the start cap's inner loops, the cap's
+  edges grouped into loops by shared ends, the farthest-reaching loop the outline).
+- `FaceInfo` does not gain `names`: `Solid.faceNames()` reads them (memoized per body, copied to
+  its copies, reset by naming). Naming happens in place on a fresh body after its topology was
+  read, and the topology memo is shared with copies, so names stay beside it.
+- `inspect_model`: a face's selector is a name that picks it alone, else
+  `{ and: [{ feature }, { near }] }` (no radius then); an edge's `{ between }` for a pair of names
+  that picks it alone, else the pair and its midpoint. A feature selector that matched nothing
+  lists the body's names in place of the geometric description.
+- Component (`use`) names are not prefixed yet (stage 3): a part's faces carry the component's
+  own step names, and a selector outside the component that names them is a validation error
+  pointing to `near`.
+
+Kernel work per call, in words (not measured): naming a fresh primitive or tool body reads its
+topology once (one record of a small body); `name_unnamed` after each step is one pass over the
+faces' attributes, no record; `face_names_json` one record (memoized beside `topology()`);
+`beside` reads each input's names with the records it made anyway; `shell` runs inside
+`history::recorded` (tags on every face and edge, one record more) and records the result once
+more to rename the inner faces.
 
 - Bridge: `FaceNames`, `name_faces`, `name_unnamed`, `face_names_json`, `beside` keeping names,
   `shell` with `recorded`.

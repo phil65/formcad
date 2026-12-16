@@ -44,6 +44,7 @@ export const translate = defineOp<TranslateStep>({
   effect: "moves",
   label: "Translate",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "offset"],
@@ -79,6 +80,7 @@ export const rotate = defineOp<RotateStep>({
   effect: "moves",
   label: "Rotate",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "axis", "angleDeg"],
@@ -124,6 +126,7 @@ export const scale = defineOp<ScaleStep>({
   effect: "changes",
   label: "Scale",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "factor"],
@@ -154,6 +157,7 @@ export const mirror = defineOp<MirrorStep>({
   effect: "moves",
   label: "Mirror",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "normal"],

@@ -5,7 +5,9 @@
  * @internal
  */
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
+import { axisVector } from "../axis.js";
 import { evalNumber } from "../expr.js";
+import { boxFaceNames, prismFaceNames } from "../face-names.js";
 import { type BuildAxisExpr, evalBuildAxis, evalVec3, type NumExpr, type RepeatCopies, type Vec3Expr, type WithStepCommon } from "./values.js";
 
 /** An axis-aligned box. */
@@ -62,6 +64,7 @@ export const box = defineOp<BoxStep>({
   effect: "makes",
   label: "Box",
   delta: false,
+  faces: { roles: ["top", "bottom", "front", "back", "left", "right"] },
   schema: {
     type: "object",
     required: ["op", "id", "size"],
@@ -94,10 +97,11 @@ export const box = defineOp<BoxStep>({
   },
   build(step, { p, k }) {
     const [dx, dy, dz] = evalVec3(step.size, p);
-    return k.Solid.box(dx, dy, dz, {
+    const made = k.Solid.box(dx, dy, dz, {
       center: step.center,
       origin: step.origin ? evalVec3(step.origin, p) : undefined,
     });
+    return made._nameFaces(boxFaceNames(made.topology(), step.id));
   },
 });
 
@@ -107,6 +111,7 @@ export const cylinder = defineOp<CylinderStep>({
   effect: "makes",
   label: "Cylinder",
   delta: false,
+  faces: { roles: ["top", "bottom", "side"] },
   schema: {
     type: "object",
     required: ["op", "id", "radius", "height"],
@@ -143,11 +148,15 @@ export const cylinder = defineOp<CylinderStep>({
     },
   },
   build(step, { p, k }) {
-    return k.Solid.cylinder(evalNumber(step.radius, p), evalNumber(step.height, p), {
+    const axis = evalBuildAxis(step.axis, p);
+    const made = k.Solid.cylinder(evalNumber(step.radius, p), evalNumber(step.height, p), {
       center: step.center,
       origin: step.origin ? evalVec3(step.origin, p) : undefined,
-      axis: evalBuildAxis(step.axis, p),
+      axis,
     });
+    return made._nameFaces(
+      prismFaceNames(made.topology(), axisVector(axis ?? "z", "cylinder"), step.id, { start: "bottom", end: "top", side: "side" }),
+    );
   },
 });
 

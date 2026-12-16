@@ -40,6 +40,7 @@ export const group = defineOp<GroupStep>({
   effect: "makes",
   label: "Group",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "members"],
@@ -100,6 +101,7 @@ export const use = defineOp<UseStep>({
   effect: "makes",
   label: "Component",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "component"],

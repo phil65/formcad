@@ -55,6 +55,7 @@ export const importStep = defineOp<ImportStepStep>({
   effect: "makes",
   label: "STEP import",
   delta: false,
+  faces: { made: "" },
   schema: {
     type: "object",
     required: ["op", "id"],

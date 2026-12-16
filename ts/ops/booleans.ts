@@ -36,6 +36,7 @@ export const union = defineOp<UnionStep>({
   effect: "makes",
   label: "Union",
   delta: true,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "bodies"],
@@ -101,6 +102,7 @@ export const subtract = defineOp<SubtractStep>({
   effect: "changes",
   label: "Subtract",
   delta: true,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "tool"],
@@ -169,6 +171,7 @@ export const intersect = defineOp<IntersectStep>({
   effect: "makes",
   label: "Intersect",
   delta: true,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "a", "b"],

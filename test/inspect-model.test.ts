@@ -33,7 +33,8 @@ describe("MCP inspect_model", () => {
     using _ = mcp;
     const text = await inspect({ limit: 3 });
     expect(text).toStartWith('Model "p", all outputs:\n"h": 8 faces, 18 edges\nFaces: 8 match\n');
-    expect(text).toContain('  F0 plane n=[0, 1, 0] centre [0, 15, 2.5] area 200 mm²: { "near": [0, 15, 2.5] }');
+    // each row with its feature names and the selector to copy: the name when it picks the face alone
+    expect(text).toContain('  F0 plane n=[0, 1, 0] centre [0, 15, 2.5] area 200 mm² (b.back): { "feature": "b.back" }');
     expect(text).toContain("  ... 5 more (narrow with near, kind, facing, atZ, radius, or raise limit)");
     expect(text).toContain("Edges: 18 match\n  E0 line 5 mm from");
   });
@@ -46,11 +47,14 @@ describe("MCP inspect_model", () => {
     expect(top).not.toContain("Edges:");
     const holes = await inspect({ kind: "cylinder" });
     expect(holes).toContain("Faces (kind cylinder): 2 match");
-    expect(holes).toMatch(/cylinder r=2 axis \[0, 0, -1\] through \[10, 5, [\d.]+\] area 62\.8 mm²: \{ "and": \[\{ "radius": 2 \}, \{ "near": /);
+    // both holes are "h.wall": the name and a point on the one
+    expect(holes).toMatch(/cylinder r=2 axis \[0, 0, -1\] through \[10, 5, [\d.]+\] area 62\.8 mm² \(h\.wall\): \{ "and": \[\{ "feature": "h\.wall" \}, \{ "near": /);
     const rims = await inspect({ kind: "circle", atZ: 5 });
     expect(rims).toContain("Edges (kind circle, at z = 5): 2 match");
     expect(rims).toContain('  E');
-    expect(rims).toContain('circle r=2 around [10, 5, 5] axis [0, 0, -1]: { "and": [{ "radius": 2 }, { "near": [8, 5, 5] }] }');
+    expect(rims).toContain(
+      'circle r=2 around [10, 5, 5] axis [0, 0, -1] (between b.top and h.wall): { "and": [{ "between": ["b.top", "h.wall"] }, { "near": [8, 5, 5] }] }',
+    );
     expect(rims).not.toContain("Faces");
     expect(await inspect({ radius: 2, faces: true, edges: true })).toContain("Edges (radius 2): 4 match");
     expect(await inspect({ facing: "top", edges: true })).toContain("Edges: `facing` only applies to faces");
@@ -62,7 +66,9 @@ describe("MCP inspect_model", () => {
     const text = await inspect({ near: [10, 5, 5], limit: 2 });
     expect(text).toContain("Faces: 8 match, nearest [10, 5, 5] first\n  F");
     // in the hole's mouth: the hole's wall and the top face are 2 mm away, its rim right there
-    expect(text).toMatch(/Edges: 18 match, nearest \[10, 5, 5\] first\n {2}E\d+ circle r=2 around \[10, 5, 5\] axis \[0, 0, -1\], 2 mm away/);
+    expect(text).toMatch(
+      /Edges: 18 match, nearest \[10, 5, 5\] first\n {2}E\d+ circle r=2 around \[10, 5, 5\] axis \[0, 0, -1\] \(between b\.top and h\.wall\), 2 mm away/,
+    );
   });
 
   test("the selectors it prints pick that face and edge in a recipe", async () => {
@@ -70,7 +76,7 @@ describe("MCP inspect_model", () => {
     using _ = mcp;
     const edgeLine = (await inspect({ kind: "line", atZ: 5, near: [0, -15, 5], limit: 1 })).split("\n").find((l) => l.startsWith("  E"))!;
     const edgeSel = JSON.parse(edgeLine.slice(edgeLine.indexOf(": {") + 2));
-    expect(edgeSel).toEqual({ near: [0, -15, 5] });
+    expect(edgeSel).toEqual({ between: ["b.front", "b.top"] });
     using res = runRecipe({
       ...plate,
       steps: [...plate.steps, { op: "chamfer", id: "c", target: "b", edges: edgeSel, distance: 1 }],

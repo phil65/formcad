@@ -68,9 +68,12 @@ export function summarizeSolid(solid: Solid, options: SummaryOptions = {}): stri
     const maxEdges = options.maxEdges ?? 24;
 
     if (topo.faces.length > 0) {
-      lines.push("  faces:");
+      const names = solid.faceNames();
+      const anyNames = names.some((n) => n.length > 0);
+      lines.push(anyNames ? '  faces (feature names after "=", pick with { "feature": name }):' : "  faces:");
       for (const f of topo.faces.slice(0, maxFaces)) {
-        lines.push(`    ${summarizeFace(f)}`);
+        const own = names[f.index] ?? [];
+        lines.push(`    ${summarizeFace(f)}${own.length > 0 ? ` = ${own.join(", ")}` : ""}`);
       }
       if (topo.faces.length > maxFaces) {
         lines.push(`    ... +${topo.faces.length - maxFaces} more faces (raise maxFaces to list them)`);

@@ -17,6 +17,7 @@ export const style = defineOp<StyleStep>({
   effect: "describes",
   label: "Style",
   delta: false,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target"],

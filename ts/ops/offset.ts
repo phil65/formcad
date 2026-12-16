@@ -22,6 +22,7 @@ export const offsetFaces = defineOp<OffsetFacesStep>({
   effect: "changes",
   label: "Offset faces",
   delta: true,
+  faces: false,
   schema: {
     type: "object",
     required: ["op", "id", "target", "faces", "distance"],
@@ -56,6 +57,7 @@ export const offsetSolid = defineOp<OffsetSolidStep>({
   effect: "changes",
   label: "Offset solid",
   delta: true,
+  faces: { made: "round" },
   schema: {
     type: "object",
     required: ["op", "id", "target", "distance"],

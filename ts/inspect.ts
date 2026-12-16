@@ -5,6 +5,7 @@
  */
 import { edgeDistance } from "./edge-distance.js";
 import { ValidationError } from "./errors.js";
+import { matchesFeature } from "./face-names.js";
 import { EdgeQuery, FaceQuery } from "./selectors.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, EdgeKind, FaceInfo, FaceKind, Vec3 } from "./types.js";
@@ -164,19 +165,73 @@ function describeEdge(e: EdgeInfo): string {
     : `E${e.index} ${e.kind} ${fmt(e.length)} mm from ${fmtPoint(e.start)} to ${fmtPoint(e.end)}`;
 }
 
-/** The selector text for a face: the first point on it that picks it alone, else its index. */
+/**
+ * A face's feature names in a row: ` (boss.top)`, a shell's inner face with the face it is the
+ * offset of (` (shell1.inner, offset of base.top)`); "" for a face without names.
+ */
+function faceNamesText(solid: Solid, f: FaceInfo): string {
+  const info = solid._faceNameInfo();
+  const names = info.faces[f.index] ?? [];
+  const offset = info.offsetOf[f.index] ?? [];
+  const parts = [...names, ...(offset.length > 0 ? [`offset of ${offset.join(" + ")}`] : [])];
+  return parts.length > 0 ? ` (${parts.join(", ")})` : "";
+}
+
+/**
+ * The selector text for a face: a feature name that picks it alone (`{ "feature": "boss.top" }`);
+ * else the first point on it that picks it alone, with its first name when it has one; else its
+ * index.
+ */
 function faceSelectorFor(solid: Solid, all: FaceQuery, f: FaceInfo): string {
+  const names = solid.faceNames();
+  const own = names[f.index] ?? [];
+  for (const n of own) {
+    if (names.every((other, i) => i === f.index || !other.includes(n))) return `{ "feature": "${n}" }`;
+  }
   for (const p of solid.faceSurfaces().pointsOn(f.index)) {
     const q = round2(p);
     const picked = all.near(q).resolve();
-    if (picked.length === 1 && picked[0] === f.index) return faceNearSelector(f, q);
+    if (picked.length === 1 && picked[0] === f.index) {
+      return own.length > 0 ? `{ "and": [{ "feature": "${own[0]}" }, { "near": ${fmtPoint(q)} }] }` : faceNearSelector(f, q);
+    }
   }
   return `[${f.index}] (no point picks it alone: an index, valid for this build only)`;
 }
 
-function edgeSelectorFor(all: EdgeQuery, e: EdgeInfo): string {
+/** The pairs of feature names an edge lies between (one name of each of its two faces). */
+function edgeNamePairs(names: readonly (readonly string[])[], e: EdgeInfo): [string, string][] {
+  const [f, g] = e.faces;
+  if (f === undefined || g === undefined) return [];
+  return (names[f] ?? []).flatMap((a) => (names[g] ?? []).map((b): [string, string] => [a, b]));
+}
+
+/** How many edges of `edges` lie between a face named `a` and one named `b`. */
+function edgesBetween(names: readonly (readonly string[])[], edges: readonly EdgeInfo[], [a, b]: [string, string]): number {
+  const is = (f: number | undefined, n: string) => f !== undefined && matchesFeature(names[f] ?? [], n);
+  return edges.filter(({ faces: [f, g] }) => (is(f, a) && is(g, b)) || (is(f, b) && is(g, a))).length;
+}
+
+/** An edge's feature names in a row: ` (between boss.side and base.top)`; "" without. */
+function edgeNamesText(solid: Solid, e: EdgeInfo): string {
+  const [pair] = edgeNamePairs(solid.faceNames(), e);
+  return pair ? ` (between ${pair[0]} and ${pair[1]})` : "";
+}
+
+/**
+ * The selector text for an edge: the pair of feature names that picks it alone
+ * (`{ "between": ["boss.side", "base.top"] }`); else its midpoint when that picks it alone, with
+ * its first pair of names when it has one; else its index.
+ */
+function edgeSelectorFor(solid: Solid, all: EdgeQuery, e: EdgeInfo): string {
+  const names = solid.faceNames();
+  const pairs = edgeNamePairs(names, e);
+  const between = (p: [string, string]) => `{ "between": ["${p[0]}", "${p[1]}"] }`;
+  const alone = pairs.find((p) => edgesBetween(names, all.items, p) === 1);
+  if (alone) return between(alone);
   const picked = all.near(round2(e.midpoint)).resolve();
-  if (picked.length === 1 && picked[0] === e.index) return edgeNearSelector(e);
+  if (picked.length === 1 && picked[0] === e.index) {
+    return pairs.length > 0 ? `{ "and": [${between(pairs[0])}, { "near": ${fmtPoint(e.midpoint)} }] }` : edgeNearSelector(e);
+  }
   return `[${e.index}] (its midpoint is shared: an index, valid for this build only)`;
 }
 
@@ -284,10 +339,10 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
       if (what === "faces") {
         const f = topo.faces[r.index];
         const all = new FaceQuery(topo.faces, topo.faces, () => solid.faceSurfaces());
-        lines.push(`  ${describeFace(f)}${on}${dist}: ${faceSelectorFor(solid, all, f)}`);
+        lines.push(`  ${describeFace(f)}${faceNamesText(solid, f)}${on}${dist}: ${faceSelectorFor(solid, all, f)}`);
       } else {
         const e = topo.edges[r.index];
-        lines.push(`  ${describeEdge(e)}${on}${dist}: ${edgeSelectorFor(new EdgeQuery(topo.edges), e)}`);
+        lines.push(`  ${describeEdge(e)}${edgeNamesText(solid, e)}${on}${dist}: ${edgeSelectorFor(solid, new EdgeQuery(topo.edges), e)}`);
       }
     }
     if (rows.length > shown.length) {
@@ -308,6 +363,11 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
     }
   }
   out.push("Selectors after each row find the same face or edge again; F/E indices change with every edit.");
+  if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.length > 0))) {
+    out.push(
+      "Names in brackets are feature names (`stepId.role`): `{ \"feature\": name }` picks the faces, `{ \"between\": [a, b] }` the edges where two meet; both follow the feature when params change.",
+    );
+  }
   return out.join("\n");
 }
 

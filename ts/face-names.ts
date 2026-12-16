@@ -8,7 +8,7 @@
  * @module
  * @internal
  */
-import type { ExtrudeOptions, FaceInfo, PlaneSpec, TopologyInfo, Vec3 } from "./types.js";
+import type { EdgeInfo, ExtrudeOptions, FaceInfo, PlaneSpec, TopologyInfo, Vec3 } from "./types.js";
 
 /** A body's face names (`Solid._faceNameInfo`), in topology order. */
 export interface FaceNameInfo {
@@ -174,4 +174,152 @@ export function boxFaceNames(topo: TopologyInfo, prefix: string): [number, strin
 /** Every face of a fresh body named `prefix.role`. */
 export function allFaceNames(topo: TopologyInfo, prefix: string, role: string): [number, string][] {
   return topo.faces.map((f): [number, string] => [f.index, `${prefix}.${role}`]);
+}
+
+const near3 = (a: readonly number[], b: readonly number[], tol: number) =>
+  Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol && Math.abs(a[2] - b[2]) <= tol;
+const parallel = (a: readonly number[], b: readonly number[]) => Math.abs(dot(unit(a), unit(b))) > 1 - 1e-9;
+/** Whether `p` lies on the line through `o` along `axis`. */
+const onAxis = (o: readonly number[], axis: readonly number[], p: readonly number[], tol: number) => {
+  const d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+  const u = unit(axis);
+  const along = dot(d, u);
+  return Math.hypot(d[0] - u[0] * along, d[1] - u[1] * along, d[2] - u[2] * along) <= tol;
+};
+
+/**
+ * Whether `faces` all lie on one surface: one plane, or one cylinder, cone, sphere or torus (a
+ * cylinder the kernel splits at its seam is two faces on one surface). Then a feature name they
+ * share picks that surface whole, which is what a selector means by it.
+ */
+export function onOneSurface(faces: readonly FaceInfo[], tol = 1e-6): boolean {
+  const [first, ...rest] = faces;
+  if (!first) return false;
+  return rest.every((f) => {
+    if (f.kind !== first.kind) return false;
+    switch (f.kind) {
+      case "plane":
+        return (
+          f.normal !== undefined &&
+          first.normal !== undefined &&
+          near3(f.normal, first.normal, 1e-9) &&
+          Math.abs(dot(f.center, f.normal) - dot(first.center, first.normal)) <= tol
+        );
+      case "cylinder":
+      case "cone":
+      case "torus":
+        return (
+          f.axis !== undefined &&
+          first.axis !== undefined &&
+          f.origin !== undefined &&
+          first.origin !== undefined &&
+          parallel(f.axis, first.axis) &&
+          onAxis(first.origin, first.axis, f.origin, tol) &&
+          (f.kind === "cone" || Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol) &&
+          Math.abs((f.minorRadius ?? 0) - (first.minorRadius ?? 0)) <= tol
+        );
+      case "sphere":
+        return f.origin !== undefined && first.origin !== undefined && near3(f.origin, first.origin, tol) && Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol;
+      default:
+        return false;
+    }
+  });
+}
+
+/**
+ * Whether `edges` all lie on one curve: one circle (a ring the kernel splits at a seam is two
+ * arcs) or one line.
+ */
+export function onOneCurve(edges: readonly EdgeInfo[], tol = 1e-6): boolean {
+  const [first, ...rest] = edges;
+  if (!first) return false;
+  return rest.every((e) => {
+    if (e.kind !== first.kind) return false;
+    if (e.kind === "circle") {
+      return (
+        e.center !== undefined &&
+        first.center !== undefined &&
+        e.axis !== undefined &&
+        first.axis !== undefined &&
+        near3(e.center, first.center, tol) &&
+        parallel(e.axis, first.axis) &&
+        Math.abs((e.radius ?? 0) - (first.radius ?? 0)) <= tol
+      );
+    }
+    if (e.kind === "line") {
+      const dir = [first.end[0] - first.start[0], first.end[1] - first.start[1], first.end[2] - first.start[2]];
+      return onAxis(first.start, dir, e.start, tol) && onAxis(first.start, dir, e.end, tol);
+    }
+    return false;
+  });
+}
+
+/**
+ * Names in a few words, by step: `boss.top,side fillet1.face` (`max` roles per step, then
+ * `+N`); for the step trace's added and removed names.
+ */
+export function compactNames(names: readonly string[], max = 6): string {
+  const byStep = new Map<string, string[]>();
+  for (const n of names) {
+    const step = stepOfName(n);
+    const role = n.slice(step.length + 1);
+    byStep.set(step, [...(byStep.get(step) ?? []), role]);
+  }
+  return [...byStep]
+    .map(([step, roles]) => `${step}.${roles.slice(0, max).join(",")}${roles.length > max ? `,+${roles.length - max}` : ""}`)
+    .join(" ");
+}
+
+/** The pairs of names an edge lies between (one name of each of its two faces), selectable ones only. */
+export function edgeNamePairs(names: readonly (readonly string[])[], e: EdgeInfo): [string, string][] {
+  const [f, g] = e.faces;
+  if (f === undefined || g === undefined) return [];
+  const usable = (i: number) => (names[i] ?? []).filter(selectableName);
+  return usable(f).flatMap((a) => usable(g).map((b): [string, string] => [a, b]));
+}
+
+/** The edges of `edges` that lie between a face named `a` and one named `b`. */
+export function edgesBetween(names: readonly (readonly string[])[], edges: readonly EdgeInfo[], [a, b]: readonly [string, string]): EdgeInfo[] {
+  const is = (f: number | undefined, n: string) => f !== undefined && matchesFeature(names[f] ?? [], n);
+  return edges.filter(({ faces: [f, g] }) => (is(f, a) && is(g, b)) || (is(f, b) && is(g, a)));
+}
+
+/**
+ * The feature name that picks the faces `picked` (indices) as a whole: one they all carry that no
+ * other face carries, or that only faces on their one surface carry (a cylinder split at its
+ * seam). `undefined` when no name does.
+ */
+export function featureNameFor(topo: TopologyInfo, names: readonly (readonly string[])[], picked: readonly number[]): string | undefined {
+  if (picked.length === 0) return undefined;
+  const set = new Set(picked);
+  const common = (names[picked[0]] ?? []).filter((n) => selectableName(n) && picked.every((i) => (names[i] ?? []).includes(n)));
+  return common.find((n) => {
+    const all = names.flatMap((list, i) => (list.includes(n) ? [i] : []));
+    if (all.length === set.size && all.every((i) => set.has(i))) return true;
+    return onOneSurface(all.map((i) => topo.faces[i]));
+  });
+}
+
+/**
+ * The pair of names that picks the edges `picked` (indices) as a whole (`{ between }`): one they
+ * all lie between, and no other edge does, or only edges on their one curve do (a ring split at a
+ * seam). `undefined` when no pair does.
+ */
+export function betweenNamesFor(
+  topo: TopologyInfo,
+  names: readonly (readonly string[])[],
+  picked: readonly number[],
+): [string, string] | undefined {
+  const first = picked[0] !== undefined ? topo.edges[picked[0]] : undefined;
+  if (!first) return undefined;
+  const set = new Set(picked);
+  const key = ([a, b]: readonly [string, string]) => [a, b].sort().join("|");
+  const shared = edgeNamePairs(names, first).filter((p) =>
+    picked.every((i) => edgeNamePairs(names, topo.edges[i]).some((q) => key(q) === key(p))),
+  );
+  return shared.find((p) => {
+    const all = edgesBetween(names, topo.edges, p);
+    if (all.length === set.size && all.every((e) => set.has(e.index))) return true;
+    return all.every((e) => e.faces.length === 2) && onOneCurve(all);
+  });
 }

@@ -61,8 +61,18 @@ import {
   repeatCount,
   resolveParams,
 } from "./expr.js";
-import { describeFeatureNames, describeNearMisses, describeTopology, setSelectorNotes, usesFeatureNames } from "./ops/select.js";
-import { evalVec3, type ExpectVec3, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
+import {
+  describeFeatureNames,
+  describeNearMisses,
+  describeTopology,
+  resolveEdgeSpec,
+  pickedByGeometry,
+  resolveFaceSpec,
+  setSelectorNotes,
+  usesFeatureNames,
+} from "./ops/select.js";
+import { betweenNamesFor, edgeNamePairs, featureNameFor, selectableName } from "./face-names.js";
+import { type EdgeSelectorSpec, evalVec3, type ExpectVec3, type FaceSelectorSpec, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
 import type { BoundsInfo, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
@@ -664,12 +674,39 @@ export interface StepTraceEntry {
   /** For a step with `repeat`: how many copies (or passes) it made. */
   repeat?: number;
   /**
+   * The feature names the step's body has that its first input had not (`added`: a box's six, a
+   * fillet's `fillet1.face`) and those it lost (`removed`: a face cut away whole), sorted; left out
+   * when both are empty.
+   */
+  names?: { added: string[]; removed: string[] };
+  /**
    * For a step the build left out: why (`when: withLid = 0`, `"lid" is absent (step "lid", when:
    * withLid = 0)`). Volume, bounds and solids are then those of the target it passed through.
    */
   skipped?: string;
   /** A skipped step with no body (it makes one, or needs an absent one): volume, bounds and solids are 0. */
   absent?: boolean;
+}
+
+/**
+ * A pick by geometry of a build (`RecipeResult.picks`): a selector field with a `near` point or
+ * indices and no feature name, and the feature names of what it picked.
+ */
+export interface RecipePick {
+  stepId: string;
+  op: string;
+  /** The selector field (`edges`, `face`, `openFaces`, ...). */
+  field: string;
+  entity: "edge" | "face";
+  /** The selector as written, JSON. */
+  selector: string;
+  /**
+   * The names of what it picked, sorted: the faces' feature names, or for edges the pairs of names
+   * they lie between (`base.top | boss.side`); empty where they carry none.
+   */
+  names: string[];
+  /** The feature selector that picks the same as a whole in this build, JSON, when one does. */
+  feature?: string;
 }
 
 /** A step a build left out: its `when` was false, its `repeat` below 1, or a step it needs was left out. */
@@ -722,6 +759,12 @@ export interface RecipeResult {
   stepTrace?: StepTraceEntry[];
   /** The threads of the build (tapped holes, threaded shafts), each with the step that made it. */
   threads: (TraceThread & { stepId: string })[];
+  /**
+   * The build's picks by geometry (a `near` or index selector, without a feature name in it),
+   * each with the feature names of what it picked: `checkParams` compares them between builds
+   * (`PICK_DRIFT`: a pick that lands on another feature at other param values).
+   */
+  picks: RecipePick[];
   /**
    * Where a traced build's time went (`trace: true`), ms, for what the step trace's `durationMs`
    * don't cover. `validateMs`: before the first step (validation, params); `stepsMs`: all steps,
@@ -1476,6 +1519,44 @@ function* evaluateRecipe(
   /** The threads the current step made, for the trace and `RecipeResult.threads`. */
   let stepThreads: TraceThread[] | undefined;
   const allThreads: (TraceThread & { stepId: string })[] = [];
+  const picks: RecipePick[] = [];
+  /** The step's picks by geometry, with the names of what they picked (`RecipeResult.picks`). */
+  const recordPicks = (step: RecipeStep) => {
+    const selectors = opDef(step.op)?.selectors;
+    const target = "target" in step && typeof step.target === "string" ? step.target : undefined;
+    if (!selectors || target === undefined) return;
+    const fields = step as unknown as Record<string, unknown>;
+    let body: Solid | undefined;
+    for (const [field, entity] of selectors) {
+      const spec = fields[field];
+      if (spec === undefined || !pickedByGeometry(spec)) continue;
+      try {
+        body ??= getSolid(target, step.id);
+        const topo = body.topology();
+        const picked =
+          entity === "face"
+            ? resolveFaceSpec(topo, spec as FaceSelectorSpec, params, body).resolve()
+            : resolveEdgeSpec(topo, spec as EdgeSelectorSpec, params, body).resolve();
+        const names = body.faceNames();
+        const listed =
+          entity === "face"
+            ? picked.flatMap((i) => (names[i] ?? []).filter(selectableName))
+            : picked.flatMap((i) => edgeNamePairs(names, topo.edges[i]).map((p) => [...p].sort().join(" | ")));
+        const whole = entity === "face" ? featureNameFor(topo, names, picked) : betweenNamesFor(topo, names, picked);
+        picks.push({
+          stepId: step.id,
+          op: step.op,
+          field,
+          entity,
+          selector: JSON.stringify(spec),
+          names: [...new Set(listed)].sort(),
+          ...(whole ? { feature: typeof whole === "string" ? `{ "feature": "${whole}" }` : `{ "between": ["${whole[0]}", "${whole[1]}"] }` } : {}),
+        });
+      } catch {
+        // a pick that can't be read again has its own error at its step
+      }
+    }
+  };
   /** How many copies (or passes) the current step made, when it has `repeat`. */
   let stepCount: number | undefined;
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
@@ -1545,7 +1626,23 @@ function* evaluateRecipe(
         ...(stepThreads ? { threads: stepThreads } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
         ...(stepCount !== undefined ? { repeat: stepCount } : {}),
+        ...namesChange(step, deps),
       });
+    }
+  };
+
+  /** The names a step's body gained and lost against its first input, for the trace. */
+  const namesChange = (step: RecipeStep, deps: readonly string[]): { names?: { added: string[]; removed: string[] } } => {
+    if (opDef(step.op)?.collects || !Object.hasOwn(solids, step.id)) return {};
+    const of = (s: Solid) => new Set(s.faceNames().flat().filter(selectableName));
+    try {
+      const now = of(solids[step.id]);
+      const input = deps.length > 0 && Object.hasOwn(solids, deps[0]) ? of(solids[deps[0]]) : new Set<string>();
+      const added = [...now].filter((n) => !input.has(n)).sort();
+      const removed = [...input].filter((n) => !now.has(n)).sort();
+      return added.length + removed.length > 0 ? { names: { added, removed } } : {};
+    } catch {
+      return {};
     }
   };
 
@@ -2019,6 +2116,8 @@ function* evaluateRecipe(
             stepWarnings.push(...cache.warningsFor(cacheKey));
             stepHoles = cache.holesFor(cacheKey);
             stepThreads = cache.threadsFor(cacheKey);
+            setSelectorNotes(undefined); // reading its picks again notes nothing
+            recordPicks(eff);
             finishStep(eff, () => copy.measure(), true, started);
             continue;
           }
@@ -2036,6 +2135,10 @@ function* evaluateRecipe(
         }
         solids[step.id] = result;
         const built = result;
+        if (count === undefined) {
+          setSelectorNotes(undefined); // reading its picks again notes nothing
+          recordPicks(eff);
+        }
         finishStep(eff, () => built.measure(), false, started);
       } catch (err) {
         // A selector that found nothing: say what the body has, so the next try can aim
@@ -2146,6 +2249,7 @@ function* evaluateRecipe(
       warnings,
       ...(trace ? { stepTrace: trace } : {}),
       threads: allThreads,
+      picks,
       ...(timings ? { timings } : {}),
       skipped,
       get summary(): string {

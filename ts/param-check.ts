@@ -15,6 +15,7 @@ import {
   type CadRecipe,
   type NumExpr,
   RecipeCache,
+  type RecipePick,
   type RecipeStep,
   type RecipeWarning,
   resolveParams,
@@ -64,6 +65,8 @@ export interface ParamCheckOptions {
      * output that stayed is reported.
      */
     readonly tree?: readonly OutputNode[];
+    /** The base build's picks by geometry (`RecipeResult.picks`): without them no `PICK_DRIFT`. */
+    readonly picks?: readonly RecipePick[];
   };
   /**
    * Time the variant builds may take in all, ms. A variant is not started when the time so far
@@ -84,10 +87,16 @@ export interface ParamCheckIssue {
    * `overlap`: two outputs that were apart now intersect; `relation`: two outputs whose
    * bounds lined up (or one on an origin plane) no longer do, where a coordinate stayed put;
    * `unchanged`: an output stayed exactly as it was while the others changed, although a
-   * changed param reaches it.
+   * changed param reaches it; `drift`: a pick by geometry lands on another feature (`code`).
    */
-  kind: "error" | "outputs" | "check" | "warning" | "overlap" | "relation" | "unchanged";
+  kind: "error" | "outputs" | "check" | "warning" | "overlap" | "relation" | "unchanged" | "drift";
   message: string;
+  /**
+   * `PICK_DRIFT` for `kind: "drift"`: a `near` or index pick that lands on a face (or an edge
+   * between faces) of other feature names here than at the given values. In a strict recipe it
+   * is `kind: "error"` with the same code.
+   */
+  code?: "PICK_DRIFT";
   /** The variant it was found in (`ParamCheckVariant.name`). */
   variant: string;
 }
@@ -627,6 +636,39 @@ function matchByName(a: readonly Solid[], b: readonly Solid[]): [Solid[], Solid[
   return [left, right];
 }
 
+/**
+ * The picks by geometry that land on other features in the variant (`PICK_DRIFT`): the same
+ * step's selector picks faces (or edges between faces) whose feature names differ from the base
+ * build's. A warning; in a strict recipe an error, as a warning in a strict variant is.
+ */
+function pickDrifts(
+  base: readonly RecipePick[] | undefined,
+  variant: readonly RecipePick[],
+  strict: boolean,
+): Omit<ParamCheckIssue, "variant">[] {
+  if (!base) return [];
+  const issues: Omit<ParamCheckIssue, "variant">[] = [];
+  for (const b of base) {
+    const v = variant.find((x) => x.stepId === b.stepId && x.field === b.field);
+    if (!v || b.names.length === 0 || v.names.length === 0) continue;
+    if (b.names.length === v.names.length && b.names.every((n, i) => n === v.names[i])) continue;
+    const what = (names: readonly string[]) =>
+      b.entity === "face" ? names.join(", ") : `the edges between ${names.join("; ").replaceAll(" | ", " and ")}`;
+    // A name that picks it whole follows the feature; where its name has other faces too (the
+    // walls of a box-shaped boss are all `side`), the point has to follow the params
+    const fix = b.feature
+      ? `write ${b.feature} to keep the pick on its feature`
+      : `no feature name picks it alone (${b.names.join(", ")} names more): write the point with the params' expressions so it moves with the feature`;
+    const message = `step "${b.stepId}" (${b.op}): \`${b.field}\` ${b.selector} picks ${what(v.names)} here, ${what(b.names)} at the given values: ${fix} (PICK_DRIFT)`;
+    issues.push(
+      strict
+        ? { kind: "error", code: "PICK_DRIFT", message: `the build fails: [PICK_DRIFT] ${message} (strict: a warning is an error)` }
+        : { kind: "drift", code: "PICK_DRIFT", message },
+    );
+  }
+  return issues;
+}
+
 /** Builds one variant and compares it with the base build; the recipe's message when it refuses the values. */
 function checkVariant(
   recipe: CadRecipe,
@@ -666,6 +708,7 @@ function checkVariant(
         message: w.op === "params" ? `params: ${w.message}` : `step "${w.stepId}" (${w.op}): ${w.message}`,
       });
     }
+    issues.push(...pickDrifts(base.picks, res.picks, recipe.strict === true));
     // A variant that switches steps on or off (`when`, `repeat`) has other outputs by design:
     // compare the outputs both builds have, by name, and don't count the ones switched
     const absentIds = (list: readonly SkippedStep[] | undefined) =>

@@ -123,8 +123,9 @@ describe("step trace", () => {
     const text = formatStepTrace(res.stepTrace!);
     const lines = text.split("\n");
     expect(lines.length).toBe(plate.steps.length + 1);
-    expect(lines[1]).toMatch(/^ {2}#0 base \(box\): 40 x 30 x 10 at \[-20, -15, 0\], 12000 mm³, \d+ ms$/);
-    expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\), \d+ ms$/);
+    // with the feature names each step added (a subtract adds its tool's)
+    expect(lines[1]).toMatch(/^ {2}#0 base \(box\): 40 x 30 x 10 at \[-20, -15, 0\], 12000 mm³ \+base\.back,bottom,front,left,right,top, \d+ ms$/);
+    expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\)( \+\S+)*, \d+ ms$/);
   });
 
   test("formatStepTrace: every step with its time, a cached one marked", () => {

@@ -218,6 +218,7 @@ export {
   type RecipePlaneSpec,
   type RecipeProfileSpec,
   type RecipeGroup,
+  type RecipePick,
   type RecipeResult,
   type RecipeStep,
   type RecipeWarning,

@@ -1,5 +1,6 @@
 import { formatOutputTree, type OutputNode, treeBodyLabels, treeHasGroups } from "./assembly.js";
 import type { StepTraceEntry, TraceThread } from "./recipe.js";
+import { compactNames } from "./face-names.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, FaceInfo } from "./types.js";
 
@@ -143,7 +144,7 @@ export function formatThreadList(threads: readonly (TraceThread & { stepId: stri
 /**
  * One short line per step of a build trace (`runRecipe(recipe, { trace: true }).stepTrace`):
  * size, min corner, volume and the volume change against the step's first input, the solid
- * count when it is not 1, a mark on steps with warnings, and the step's time (`cached` for a step
+ * count when it is not 1, the feature names it added and removed (`+boss.top,side -base.right`), a mark on steps with warnings, and the step's time (`cached` for a step
  * taken from the cache); a repeated step with its count, a skipped one with its reason. Meant for agents: it shows which step added or removed how much,
  * without a picture.
  */
@@ -169,6 +170,11 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
       parts.push(`holes ${diameters} at ${at}${more}`);
     }
     if (t.threads && t.threads.length > 0) parts.push(formatThreads(t.threads));
+    // the feature names it added and removed, by step: `+boss.top,side -base.right`
+    if (t.names && t.skipped === undefined) {
+      if (t.names.added.length > 0) parts.push(`+${compactNames(t.names.added).replaceAll(" ", " +")}`);
+      if (t.names.removed.length > 0) parts.push(`-${compactNames(t.names.removed).replaceAll(" ", " -")}`);
+    }
     if (t.noEffect) parts.push("NO EFFECT");
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}, ${t.cached ? "cached" : fmtSeconds(t.durationMs)}`;

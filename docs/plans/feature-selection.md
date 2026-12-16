@@ -1,9 +1,9 @@
 # Selecting by feature: face names from the kernel's provenance
 
-Status: stage 1 built, 2026-12-16 (M2 of [kernel-coverage.md](kernel-coverage.md)); stages 2 and 3
-open. The facts below come from a probe against solidcore 5ebc253 (all `UpstreamFixes` on, as
+Status: stages 1 and 2 built, 2026-12-17 (M2 of [kernel-coverage.md](kernel-coverage.md)); the
+eval rerun (M2's "done") and stage 3 open. The facts below come from a probe against solidcore 5ebc253 (all `UpstreamFixes` on, as
 formcad's `setup_kernel`), run once and deleted; the owner's decisions are at the end, what stage 1
-did differently under "Build plan".
+and stage 2 did differently under "Build plan".
 
 Goal: agents pick "the top face of `boss`" or "the faces `fillet1` made" instead of a point or an
 index, and those picks follow parameter changes by identity.
@@ -301,7 +301,29 @@ more to rename the inner faces.
   moved boss that a `near` pick loses.
 
 **Stage 2:** the param check's `PICK_DRIFT`; the step trace's added/removed names; the manual
-and examples lead with feature selectors; eval suite 2 rerun (M2's "done").
+and examples lead with feature selectors; eval suite 2 rerun (M2's "done"). **Built** (2026-12-17)
+but the eval rerun (the coordinator runs it), with these choices:
+
+- Every build records its picks by geometry (`RecipeResult.picks`): each selector field with a
+  `near` point or an index list and no feature name, read again on the step's target after the
+  step built (`near` faces reuse the target's memoized surfaces, so this is one more pass, no
+  tessellation), with the names of what it picked (faces: their names; edges: the name pairs they
+  lie between) and the feature selector that picks the same as a whole, when one does. Keywords
+  (`"top"`) and other geometric forms are not recorded: the doc names `near` and indices.
+- The param check compares the base build's picks with each variant's by step and field: other
+  names is a `PICK_DRIFT` issue (`kind: "drift"`, `code: "PICK_DRIFT"`). A strict recipe makes it
+  `kind: "error"` with the `[PICK_DRIFT]` code, as a warning in a strict variant already is: the
+  param check never fails the build itself, so "an error under strict" is an error line of the
+  check, not a thrown error. A drift whose pick no name picks alone (one wall of a square boss: all
+  four are `boss.side`) says so and asks for the point as an expression instead of offering a
+  name + `near` (an `and` with the same point would drift too). A variant whose build fails or
+  whose pick hits `FAR_PICK` under strict reports that first.
+- The trace entry has `names: { added, removed }` against the step's first input; the line shows
+  them by step (`+base.back,bottom,front,left,right,top`, `+half.cut -base.right`).
+- Decision 12: a name picks a face "as a whole" when no other face carries it or all its faces lie
+  on one surface (same plane; same cylinder, cone or torus axis and radius; same sphere); an edge
+  pair when no other edge lies between them or all those edges lie on one circle or line.
+  `inspect_model` offers those alone; the drift message uses the same test.
 
 **Stage 3:** roles for `revolve`, `sweep`, `loft`, `text`, `part` kinds, `offsetSolid`,
 threads (with M1); instance names for patterns and mirror images; component prefixes; extrude

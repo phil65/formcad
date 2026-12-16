@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { inspectTopology } from "../ts/inspect.js";
-import { type CadRecipe, init, RecipeCache, runRecipe, type Solid, TopologySelectorError, validateRecipe } from "../ts/index.js";
+import { type CadRecipe, checkParams, formatStepTrace, init, RecipeCache, runRecipe, type Solid, TopologySelectorError, validateRecipe } from "../ts/index.js";
 import { OP_LIST } from "../ts/ops/index.js";
 
 beforeAll(async () => {
@@ -311,5 +311,81 @@ describe("feature names: the review's cases", () => {
     const hint = (err as TopologySelectorError).hint ?? "";
     expect(hint).toContain('"boss" has the feature names');
     expect(hint).toContain("planar: F");
+  });
+});
+
+describe("feature names, stage 2", () => {
+  /** A boss that `bx` moves aside, and a hole drilled into the face a `near` point picks. */
+  const moved = (face: unknown, strict = false): CadRecipe => ({
+    params: { bx: 0 },
+    ...(strict ? { strict: true } : {}),
+    steps: [
+      { op: "box", id: "base", size: [40, 30, 20], center: [true, true, false] },
+      { op: "boss", id: "boss", target: "base", face: "top", outer: { kind: "circle", radius: 4, center: ["bx", 0] }, height: 8 },
+      { op: "hole", id: "drilled", target: "boss", face: face as never, at: [["bx", 0]], diameter: 2, depth: 4 },
+    ],
+  });
+
+  test("PICK_DRIFT: a near pick that lands on another feature in a variant, with the feature selector to write", () => {
+    const r = checkParams(moved({ near: [0, 0, 28] }), { values: { bx: 14 } })!;
+    const drift = r.issues.find((i) => i.code === "PICK_DRIFT")!;
+    expect(drift.kind).toBe("drift");
+    expect(drift.message).toBe(
+      'step "drilled" (hole): `face` {"near":[0,0,28]} picks base.top here, boss.top at the given values: write { "feature": "boss.top" } to keep the pick on its feature (PICK_DRIFT)',
+    );
+    // the feature selector doesn't drift
+    expect(checkParams(moved({ feature: "boss.top" }), { values: { bx: 14 } })!.issues.filter((i) => i.code === "PICK_DRIFT")).toEqual([]);
+  });
+
+  test("PICK_DRIFT is an error in a strict recipe", () => {
+    // a point near enough in both builds that no FAR_PICK fails the variant first
+    const recipe: CadRecipe = {
+      params: { bx: 0 },
+      strict: true,
+      steps: [
+        moved({}).steps[0],
+        { op: "boss", id: "boss", target: "base", face: "top", outer: { kind: "rect", width: 8, height: 8, center: ["bx", 0] }, height: 8 },
+        { op: "offsetFaces", id: "grown", target: "boss", faces: { near: [-5, 0, 22] }, distance: 0.5 },
+      ],
+    };
+    const r = checkParams(recipe, { values: { bx: 6 } })!;
+    const drift = r.issues.find((i) => i.code === "PICK_DRIFT")!;
+    expect(drift.kind).toBe("error");
+    expect(drift.message).toStartWith(
+      'the build fails: [PICK_DRIFT] step "grown" (offsetFaces): `faces` {"near":[-5,0,22]} picks base.top here, boss.side at the given values: no feature name picks it alone (boss.side names more): write the point with the params\' expressions',
+    );
+  });
+
+  test("the build records its picks by geometry with the names they picked", () => {
+    using res = runRecipe(moved({ near: [0, 0, 28] }));
+    expect(res.picks).toEqual([
+      {
+        stepId: "drilled",
+        op: "hole",
+        field: "face",
+        entity: "face",
+        selector: '{"near":[0,0,28]}',
+        names: ["boss.top"],
+        feature: '{ "feature": "boss.top" }',
+      },
+    ]);
+  });
+
+  test("the step trace shows the names each step added and removed", () => {
+    using res = runRecipe(chain, { trace: true });
+    const text = formatStepTrace(res.stepTrace!);
+    expect(text).toContain("+base.back,bottom,front,left,right,top");
+    expect(text).toContain("+boss.side,top");
+    expect(text).toContain("+fillet1.face");
+    expect(text).toMatch(/#6 half \(split\).* \+half\.cut -base\.right/);
+  });
+
+  test("inspect_model offers the name alone for a cylinder split at its seam", () => {
+    using res = runRecipe({ steps: chain.steps.slice(0, 2) });
+    const text = inspectTopology([{ label: "boss", solid: res.outputs[0] }], { kind: "cylinder" });
+    expect(text).toContain('(boss.side): { "feature": "boss.side" }');
+    expect(text).not.toContain('{ "and": [{ "feature": "boss.side" }');
+    const rims = inspectTopology([{ label: "boss", solid: res.outputs[0] }], { kind: "circle", atZ: 28 });
+    expect(rims).toMatch(/\(between boss\.(side|top) and boss\.(side|top)\): \{ "between": \["boss\.(side|top)", "boss\.(side|top)"\] \}/);
   });
 });

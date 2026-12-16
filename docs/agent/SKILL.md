@@ -25,7 +25,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 - the features in build order: base solid, additions (overlapping 0.5 mm), outside fillets, shell, inside features, holes and cuts, text, `style`;
 - the expected bounding box, and roughly the volume (write them into the recipe as `expect`, see [recipes.md](references/recipes.md#expected-numbers-in-the-recipe): the build then checks them);
 - the fits between parts (a lid's clearance in its case, wheels touching the frame) and the thinnest wall a part may have (`minWall`): write them as `checks`, so every build and the param check test them ([placement.md](references/placement.md#checks-between-parts));
-- the world point of every hole and every edge or face you will select.
+- the world point of every hole, and how you select each edge or face: by the feature that made it (`{ "feature": "boss.top" }`, `{ "between": ["boss.side", "base.top"] }`), by a keyword (`"top"`, `"vertical"`) on a simple body, a `near` point only for what no name picks.
 
 **Build** in stages, a few steps at a time for anything non-trivial: base and additions, then fillets and shell, then holes and patterns. A failing step names itself (`Step "x" (op): ...`): fix that step, don't rewrite the recipe.
 
@@ -137,8 +137,8 @@ The message names the step and the operation (`Step "rounded" (fillet): ...`). T
 | "Fillet everything at the end" | Outside fillets before `shell`, fillets before holes. After a fillet, `vertical`/`lines` also catch its tangent seam lines (`no blend (Smooth)`): add `"sharp"` (`{ "and": ["sharp", ...] }`). |
 | "Union the boss, it touches the plate" | Embed it 0.5 mm (`stack` `offset: -0.5`). Line contact gives `solids: 2`. |
 | "The hole is at the top of the part" | Drill on a `face` (`"face": "top", "at": [[u, v]]`): it goes into the material by itself. A through hole also drills every wall behind: give `depth` in hollow parts. |
-| "After the boss I pocket the `top` face" | `top` is the highest face, now the boss's top. Pick the face with `{ "near": [x, y, z] }`. |
-| "Select the edge by index" | Indices change with every edit. Use `top`, `{ radius }`, `{ atZ }`, `{ within }`, combined with `and`. |
+| "After the boss I pocket the `top` face" | `top` is the highest face, now the boss's top. Pick the face by the step that made it: `{ "feature": "base.top" }`. |
+| "Select the edge by index" or "by a `near` point" | Indices change with every edit, and a point stays where it is when a param moves the feature. Pick by feature name: `{ "feature": "boss.top" }` for faces, `{ "between": ["boss.side", "base.top"] }` for the edges where two meet (`inspect_model` lists the names); `near` for what no name picks alone. |
 | "`openFaces: ['top', 'front']`" | Not a selector: `{ "or": ["top", "front"] }`. A selector that matches nothing is an error; `openFaces: []` makes a closed hollow. |
 | "Make the label say MOTOR CONTROLLER BOARD V3" | Text costs about a second per letter. Keep it short. |
 | "`shell` the loft" | Fails on lofts: subtract a smaller loft. |

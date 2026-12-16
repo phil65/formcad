@@ -5,7 +5,7 @@
  */
 import { edgeDistance } from "./edge-distance.js";
 import { ValidationError } from "./errors.js";
-import { matchesFeature, selectableName } from "./face-names.js";
+import { betweenNamesFor, edgeNamePairs, featureNameFor, selectableName } from "./face-names.js";
 import { EdgeQuery, FaceQuery } from "./selectors.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, EdgeKind, FaceInfo, FaceKind, Vec3 } from "./types.js";
@@ -178,17 +178,16 @@ function faceNamesText(solid: Solid, f: FaceInfo): string {
 }
 
 /**
- * The selector text for a face: a feature name that picks it alone (`{ "feature": "boss.top" }`);
- * else the first point on it that picks it alone, with its first name when it has one; else its
- * index.
+ * The selector text for a face: a feature name that picks it as a whole
+ * (`{ "feature": "boss.top" }`; the name of a cylinder split at its seam picks both halves); else
+ * the first point on it that picks it alone, with its first name when it has one; else its index.
  */
 function faceSelectorFor(solid: Solid, all: FaceQuery, f: FaceInfo): string {
   const names = solid.faceNames();
+  const whole = featureNameFor(solid.topology(), names, [f.index]);
+  if (whole) return `{ "feature": "${whole}" }`;
   // a part's names from inside its component (`bracket/plate.top`) are no selector here
   const own = (names[f.index] ?? []).filter(selectableName);
-  for (const n of own) {
-    if (names.every((other, i) => i === f.index || !other.includes(n))) return `{ "feature": "${n}" }`;
-  }
   for (const p of solid.faceSurfaces().pointsOn(f.index)) {
     const q = round2(p);
     const picked = all.near(q).resolve();
@@ -199,20 +198,6 @@ function faceSelectorFor(solid: Solid, all: FaceQuery, f: FaceInfo): string {
   return `[${f.index}] (no point picks it alone: an index, valid for this build only)`;
 }
 
-/** The pairs of feature names an edge lies between (one name of each of its two faces). */
-function edgeNamePairs(names: readonly (readonly string[])[], e: EdgeInfo): [string, string][] {
-  const [f, g] = e.faces;
-  if (f === undefined || g === undefined) return [];
-  const usable = (i: number) => (names[i] ?? []).filter(selectableName);
-  return usable(f).flatMap((a) => usable(g).map((b): [string, string] => [a, b]));
-}
-
-/** How many edges of `edges` lie between a face named `a` and one named `b`. */
-function edgesBetween(names: readonly (readonly string[])[], edges: readonly EdgeInfo[], [a, b]: [string, string]): number {
-  const is = (f: number | undefined, n: string) => f !== undefined && matchesFeature(names[f] ?? [], n);
-  return edges.filter(({ faces: [f, g] }) => (is(f, a) && is(g, b)) || (is(f, b) && is(g, a))).length;
-}
-
 /** An edge's feature names in a row: ` (between boss.side and base.top)`; "" without (or names a selector can't use). */
 function edgeNamesText(solid: Solid, e: EdgeInfo): string {
   const [pair] = edgeNamePairs(solid.faceNames(), e);
@@ -220,16 +205,16 @@ function edgeNamesText(solid: Solid, e: EdgeInfo): string {
 }
 
 /**
- * The selector text for an edge: the pair of feature names that picks it alone
- * (`{ "between": ["boss.side", "base.top"] }`); else its midpoint when that picks it alone, with
- * its first pair of names when it has one; else its index.
+ * The selector text for an edge: the pair of feature names that picks it as a whole
+ * (`{ "between": ["boss.side", "base.top"] }`; a ring split at a seam: both arcs); else its
+ * midpoint when that picks it alone, with its first pair of names when it has one; else its index.
  */
 function edgeSelectorFor(solid: Solid, all: EdgeQuery, e: EdgeInfo): string {
   const names = solid.faceNames();
+  const between = (p: readonly [string, string]) => `{ "between": ["${p[0]}", "${p[1]}"] }`;
+  const whole = betweenNamesFor(solid.topology(), names, [e.index]);
+  if (whole) return between(whole);
   const pairs = edgeNamePairs(names, e);
-  const between = (p: [string, string]) => `{ "between": ["${p[0]}", "${p[1]}"] }`;
-  const alone = pairs.find((p) => edgesBetween(names, all.items, p) === 1);
-  if (alone) return between(alone);
   const picked = all.near(round2(e.midpoint)).resolve();
   if (picked.length === 1 && picked[0] === e.index) {
     return pairs.length > 0 ? `{ "and": [${between(pairs[0])}, { "near": ${fmtPoint(e.midpoint)} }] }` : edgeNearSelector(e);

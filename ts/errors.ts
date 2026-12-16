@@ -7,6 +7,8 @@
  * - `HOLE_DRILLS_AWAY`, `HOLE_STARTS_IN_AIR`: a hole drilled out of the material, or begun above it;
  * - `THROUGH_WALLS`: a hole or pocket without `depth` cuts several walls with air between them;
  * - `FAR_PICK`: a `near` selector picked an edge or face far from its point;
+ * - `PICK_DRIFT`: the param check's: a `near` or index pick that lands on a face (or an edge
+ *   between faces) of other feature names at other param values (`ParamCheckIssue.code`);
  * - `ANCHOR_TURN`: an `attach` whose anchors leave the part's turn open;
  * - `THREAD_FIT`: a `thread` on a cylinder whose diameter does not take it;
  * - `THREAD_WALL`: a thread with too little material around its root (it breaks out of the wall);
@@ -29,6 +31,7 @@ export const RECIPE_WARNING_CODES = [
   "HOLE_STARTS_IN_AIR",
   "THROUGH_WALLS",
   "FAR_PICK",
+  "PICK_DRIFT",
   "ANCHOR_TURN",
   "THREAD_FIT",
   "THREAD_WALL",

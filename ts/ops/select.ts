@@ -396,6 +396,24 @@ export function resolveFaceSpec(
   throw new ValidationError(`Invalid face selector: ${JSON.stringify(spec)}`, { op: "selector" });
 }
 
+/**
+ * Whether a selector spec picks by geometry alone at a point or by index (a `near`, or an index
+ * list, anywhere in it, and no feature name): what can land on another feature when params
+ * change (`PICK_DRIFT`).
+ */
+export function pickedByGeometry(spec: unknown): boolean {
+  if (usesFeatureNames(spec)) return false;
+  const visit = (x: unknown): boolean => {
+    if (Array.isArray(x)) return x.length > 0 && x.every((v) => typeof v === "number");
+    if (typeof x !== "object" || x === null) return false;
+    const o = x as Record<string, unknown>;
+    if ("near" in o) return true;
+    for (const key of ["and", "or"]) if (Array.isArray(o[key]) && (o[key] as unknown[]).some(visit)) return true;
+    return visit(o.not) || visit(o.of);
+  };
+  return visit(spec);
+}
+
 /** Whether a selector spec uses face names (`{ feature }`, `{ between }`) anywhere in it. */
 export function usesFeatureNames(spec: unknown): boolean {
   if (Array.isArray(spec) || typeof spec !== "object" || spec === null) return false;

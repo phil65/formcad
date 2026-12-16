@@ -63,13 +63,13 @@ The table's tap column and the catalogue give the same tap drills for M2 to M8.
   "steps": [
     { "op": "box", "id": "block", "size": [60, 40, 8], "center": [true, true, false] },
     { "op": "boss", "id": "post", "target": "block", "face": "top", "outer": { "kind": "circle", "radius": 5, "center": [-18, 0] }, "height": 6 },
-    { "op": "pocket", "id": "tray", "target": "post", "face": { "near": [10, 0, 8] }, "outer": { "kind": "roundedRect", "width": 24, "height": 16, "radius": 3, "center": [10, 0] }, "depth": 3 },
+    { "op": "pocket", "id": "tray", "target": "post", "face": { "feature": "block.top" }, "outer": { "kind": "roundedRect", "width": 24, "height": 16, "radius": 3, "center": [10, 0] }, "depth": 3 },
     { "op": "pocket", "id": "slot", "target": "tray", "face": "front", "outer": { "kind": "slot", "length": 14, "width": 4, "center": [10, 4] }, "depth": 4 }
   ]
 }
 ```
 
-The tray picks the block's top with `near`: after the boss, `"top"` is the post's top. A boss starts just inside the face, so it always joins; a pocket starts just outside, so it always cuts cleanly.
+The tray picks the block's top by name, `{ "feature": "block.top" }`: after the boss, `"top"` is the post's top, and the name stays the block's top wherever a param moves the post ([selectors.md](selectors.md#by-feature-name)). A boss starts just inside the face, so it always joins; a pocket starts just outside, so it always cuts cleanly.
 
 ### Metric sizes (ISO 273), mm
 

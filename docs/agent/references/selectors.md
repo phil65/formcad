@@ -49,6 +49,7 @@ The roles each op names faces by:
 - A subtracted tool's faces keep the tool step's names (`{ "op": "subtract", "tool": "slot" }`: `slot.side`).
 - Pattern and repeat copies share their names: `{ "feature": "post.top" }` picks the top of every post.
 - STEP imports have no names: pick their faces by geometry. A part's faces (`use`) carry the names from inside its component under the component's name (`bracket/plate.top`): `inspect_model` shows them, but no selector of the recipe using the part names them yet: use `near`.
+- The param check compares every `near` and index pick between the given values and its variants by these names: a pick that lands on another feature is a `PICK_DRIFT`, with the feature selector to write instead ([recipes.md](recipes.md#the-param-check)).
 - A name of a later step, of a step that makes no faces of its own (`union`), or a role the op does not have is a validation error before anything builds (`"base.tpo": box has no role "tpo" (did you mean "base.top"?)`).
 
 ## How matching works
@@ -154,7 +155,7 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
 
 ## Finding the right edge or face
 
-1. To pick a face or edge, ask `inspect_model` (MCP) with `near` (a point you know from the plan) or a kind filter, and `body` set to the step the selector works on (the `target` of your fillet; default all outputs). For this plate:
+1. To pick a face or edge, write the feature name when you know it from the plan (`{ "feature": "boss.top" }`, the roles above); otherwise ask `inspect_model` (MCP) with `near` (a point you know from the plan) or a kind filter, and `body` set to the step the selector works on (the `target` of your fillet; default all outputs). For this plate:
 
    ```json build_recipe
    { "modelId": "plate", "recipe": { "params": { "t": 5 }, "steps": [
@@ -176,7 +177,7 @@ Chamfer the top rim of a boss but not the plate under it, and widen a hole by of
      E15 circle r=2 around [-10, 5, 5] axis [0, 0, -1] (between body.top and holes.wall): { "and": [{ "between": ["body.top", "holes.wall"] }, { "near": [-12, 5, 5] }] }
    ```
 
-   Each row shows the feature names (in brackets) and ends with a selector to copy: the feature name when it picks that face or edge alone (`{ "feature": "body.top" }`, `{ "between": [...] }`), else the name and a `near` point checked to pick it alone (both rims are between `body.top` and `holes.wall`: `{ "between": ["body.top", "holes.wall"] }` alone picks both), and a `near` point (with the radius for round ones) on a body without names. `facing: "+z"` lists planar faces by their normal, `near` sorts by distance. Outside MCP, `formcad inspect part.json` takes the same filters as flags (`--near 10,5,5 --kind circle --at-z 5 --body holes`).
+   Each row shows the feature names (in brackets) and ends with a selector to copy: the feature name when it picks that face or edge as a whole (`{ "feature": "body.top" }`, `{ "between": [...] }`; a cylinder the kernel splits at its seam is two faces on one surface, and its name picks both: `{ "feature": "boss.side" }`), else the name and a `near` point checked to pick it alone (both rims are between `body.top` and `holes.wall`: `{ "between": ["body.top", "holes.wall"] }` alone picks both), and a `near` point (with the radius for round ones) on a body without names. `facing: "+z"` lists planar faces by their normal, `near` sorts by distance. Outside MCP, `formcad inspect part.json` takes the same filters as flags (`--near 10,5,5 --kind circle --at-z 5 --body holes`).
    With `thickness` it measures walls instead: `{ "at": [x, y, z] }` the wall at the surface point nearest that point, straight inward to the other side (`{}`: the thinnest wall of each body). Beside the hole at [10, 5], towards the plate's side:
 
    ```json inspect_model

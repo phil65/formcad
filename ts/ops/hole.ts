@@ -23,6 +23,7 @@ import {
   type Vec3Expr,
   type WithStepCommon,
 } from "./values.js";
+import { checkModellable, threadCutter, threadFor, thinWallWarning, wallProbe } from "./threading.js";
 import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** Drills holes into a body. */
@@ -41,7 +42,22 @@ export type HoleStep = WithStepCommon<{
   depth?: NumExpr;
   counterbore?: { diameter: NumExpr; depth: NumExpr } | boolean;
   countersink?: { diameter: NumExpr; angleDeg?: NumExpr } | boolean;
+  /** A tapped hole: the thread's designation in the kernel's catalogue (`M5`, `M5x0.8`, `1/4-20 UNC`). */
+  thread?: string;
+  /** How deep the thread goes from `at`, mm (default: the whole hole). */
+  threadDepth?: NumExpr;
+  /** Cut the thread with its profile (default false: the tap drill hole, the thread recorded). */
+  modelled?: boolean;
 }>;
+
+/** The fields a tapped hole (`thread`) takes no part of: the drill is the catalogue's. */
+const NOT_WITH_THREAD: Record<string, string> = {
+  size: "`size` is a clearance hole a screw passes through; `thread` a tapped hole it turns into. Give one of them",
+  diameter: "the drill of a tapped hole is the catalogue's tap drill: leave out `diameter`",
+  fit: "`fit` is the clearance of `size`; a tapped hole drills the catalogue's tap drill: leave out `fit`",
+  counterbore:
+    "a tapped hole takes no counterbore: drill the counterbore as its own `hole` step (`diameter` and `depth`) at the same points",
+};
 
 export const hole = defineOp<HoleStep>({
   op: "hole",
@@ -54,11 +70,12 @@ export const hole = defineOp<HoleStep>({
     required: ["op", "id", "target", "at"],
     additionalProperties: false,
     description:
-      "Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).",
+      "Drills round holes: through, blind, counterbored or countersunk, by metric size, diameter or thread (a tapped hole: `thread: \"M5\"`, any designation of the kernel's thread catalogue, drills its tap drill and records the thread), at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).",
     examples: [
       { op: "hole", id: "drilled", target: "base", face: "top", at: [[-12, 0], [12, 0]], size: "M3", counterbore: true },
       { op: "hole", id: "sideHole", target: "base", face: "front", at: [0, 5], diameter: 4, depth: 6 },
       { op: "hole", id: "worldHole", target: "base", at: [0, 0, 10], diameter: 3 },
+      { op: "hole", id: "tapped", target: "base", face: "top", at: [[-12, 8], [12, 8]], thread: "M4", depth: 10, threadDepth: 8 },
     ],
     properties: {
       op: { const: "hole", description: "Hole." },
@@ -134,7 +151,24 @@ export const hole = defineOp<HoleStep>({
           },
         ],
         description:
-          "`true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`.",
+          "`true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), with `thread` the 90° entry chamfer to the thread's major diameter; or `{ diameter, angleDeg }`.",
+      },
+      thread: {
+        type: "string",
+        minLength: 1,
+        description:
+          "A tapped hole: the thread's designation as its standard writes it, from the kernel's catalogue of 2,204 threads (`M5`, `M5x0.8`, `M8x1`, `1/4-20 UNC`, `#10-32 UNF`, `G 1/4`, `Rp 1/8`, `Tr 12x3`). The hole is the catalogue's tap drill (M5: 4.2 mm); the thread is recorded (step trace, `inspect_model`), not cut, unless `modelled`. Not with `size`, `diameter`, `fit` or `counterbore`.",
+      },
+      threadDepth: {
+        $ref: "#/definitions/numExpr",
+        description:
+          "How deep the thread goes from `at`, mm, at most `depth` (default: the whole hole; a through hole: through the first wall). Needs `thread`.",
+      },
+      modelled: {
+        type: "boolean",
+        default: false,
+        description:
+          "Cut the thread into the wall with the catalogue's profile (a helical groove) instead of only recording it. Slower and heavier: for renders and 3D prints of coarse threads. Single-start parallel threads only. Needs `thread`.",
       },
     },
   },
@@ -158,10 +192,21 @@ export const hole = defineOp<HoleStep>({
         });
       }
     });
+    if (step.thread !== undefined) {
+      for (const [field, message] of Object.entries(NOT_WITH_THREAD)) {
+        if (step[field] !== undefined && step[field] !== false) issues.push({ path: `${path}.${field}`, message });
+      }
+    } else {
+      for (const field of ["threadDepth", "modelled"]) {
+        if (step[field] !== undefined) {
+          issues.push({ path: `${path}.${field}`, message: `\`${field}\` is for a tapped hole: it needs \`thread\` (e.g. \`thread: "M5"\`)` });
+        }
+      }
+    }
     return issues;
   },
   selectors: [["face", "face"]],
-  build(step, { p, input, warn, drilled }) {
+  build(step, { p, input, warn, drilled, threaded, k }) {
     const target = input(step.target);
     const rawAt = step.at;
     const rawPoints = (Array.isArray(rawAt[0]) ? rawAt : [rawAt]) as (Vec3Expr | Vec2Expr)[];
@@ -189,8 +234,27 @@ export const hole = defineOp<HoleStep>({
       });
       dir = step.direction ? evalVec3(step.direction, p) : undefined;
     }
-    const diameter = step.diameter !== undefined ? evalNumber(step.diameter, p) : undefined;
     const depth = step.depth !== undefined ? evalNumber(step.depth, p) : undefined;
+    // A tapped hole: the drill from the kernel's thread catalogue
+    const thread = step.thread !== undefined ? threadFor(k, step.thread, "internal", "hole") : undefined;
+    if (thread && step.modelled) checkModellable(thread, step.thread as string, "hole");
+    if (thread && thread.tapDrillMm === null) {
+      throw new ValidationError(
+        `hole: the catalogue gives no tap drill for "${step.thread}"${thread.tapDrillRefusal ? ` (${k.threads.refusalText(step.thread as string, thread.tapDrillRefusal)})` : ""}. Drill it with \`diameter\` instead`,
+        { op: "hole" },
+      );
+    }
+    const diameter = thread ? (thread.tapDrillMm as number) : step.diameter !== undefined ? evalNumber(step.diameter, p) : undefined;
+    const threadDepth = step.threadDepth !== undefined ? evalNumber(step.threadDepth, p) : undefined;
+    if (threadDepth !== undefined && (!Number.isFinite(threadDepth) || threadDepth <= 0)) {
+      throw new ValidationError(`hole: \`threadDepth\` must be > 0 (got ${threadDepth})`, { op: "hole" });
+    }
+    if (threadDepth !== undefined && depth !== undefined && threadDepth > depth + 1e-9) {
+      throw new ValidationError(
+        `hole: \`threadDepth\` ${round2(threadDepth)} is deeper than the hole (\`depth\` ${round2(depth)}): a thread can't go past the bottom. Make \`depth\` at least ${round2(threadDepth)} or the thread shorter`,
+        { op: "hole" },
+      );
+    }
     const counterbore =
       typeof step.counterbore === "object"
         ? {
@@ -204,8 +268,11 @@ export const hole = defineOp<HoleStep>({
             diameter: evalNumber(step.countersink.diameter, p),
             angleDeg: step.countersink.angleDeg !== undefined ? evalNumber(step.countersink.angleDeg, p) : undefined,
           }
-        : step.countersink;
-    const result = target.hole({ at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink });
+        : step.countersink === true && thread
+          ? { diameter: thread.majorMm, angleDeg: 90 }
+          : step.countersink;
+    const drilledBody = target.hole({ at: points, direction: dir, diameter, size: step.size, fit: step.fit, depth, counterbore, countersink });
+    let result = drilledBody;
     try {
       const d = unit(dir ?? [0, 0, -1]);
       // The hole's radius, to tell a hole started in the air from one enlarging a bore
@@ -230,14 +297,51 @@ export const hole = defineOp<HoleStep>({
             `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
           );
         }
-        if (mesh && !drillsAway) {
-          const walls = wallsAlong(target, mesh, pt, d);
-          if (walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
+        const walls = mesh && !drillsAway ? wallsAlong(target, mesh, pt, d) : undefined;
+        if (walls && walls.length > 1) warn(throughWallsWarning(`the through hole at ${where}`, walls));
+        if (thread && step.thread !== undefined && !drillsAway) {
+          // Blind: as deep as asked; through: through the first wall
+          const start = walls?.[0]?.start ?? 0;
+          const length = threadDepth ?? depth ?? (walls?.[0] ? walls[0].end - start : 0);
+          if (!(length > 0)) continue;
+          const entry: Vec3 = [pt[0] + d[0] * start, pt[1] + d[1] * start, pt[2] + d[2] * start];
+          // Material needed around the thread's root: a pitch, at least 0.5 mm
+          const margin = Math.max(0.5, thread.pitchMm);
+          const air = wallProbe(target, entry, d, length, thread.majorMm / 2 + margin, thread.pitchMm);
+          if (air) warn(thinWallWarning(`the ${step.thread} tapped hole`, thread, pt, air, margin));
+          if (step.modelled) {
+            // Open at the entry; at the far end only where it runs through the wall
+            const through = threadDepth === undefined && depth === undefined;
+            const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, through]);
+            try {
+              const cut = result.subtract(cutter);
+              if (result !== drilledBody) result.dispose();
+              result = cut;
+            } finally {
+              cutter.dispose();
+            }
+          }
+          threaded([
+            {
+              designation: step.thread,
+              size: thread.designation,
+              side: "internal",
+              at: r3(entry),
+              direction: r3(d),
+              diameter: round2(diameter as number),
+              major: thread.majorMm,
+              pitch: thread.pitchMm,
+              length: round2(length),
+              modelled: step.modelled === true,
+            },
+          ]);
         }
       }
+      if (result !== drilledBody) drilledBody.dispose();
       return result;
     } catch (err) {
-      result.dispose();
+      if (result !== drilledBody) result.dispose();
+      drilledBody.dispose();
       throw err;
     }
   },

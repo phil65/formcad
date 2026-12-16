@@ -586,6 +586,9 @@ enum InvokeReq {
         profile_b_json: String,
         bool_op: String,
     },
+    ThreadJson {
+        request_json: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -816,6 +819,9 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
             InvokeReq::BooleanProfilesJson { profile_a_json, profile_b_json, bool_op } => {
                 let value = core::boolean_profiles_json(&profile_a_json, &profile_b_json, &bool_op)?;
                 Ok(InvokeResp::Str { value })
+            }
+            InvokeReq::ThreadJson { request_json } => {
+                Ok(InvokeResp::Str { value: crate::threads::thread_json(&request_json)? })
             }
         }
     })?;

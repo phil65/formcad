@@ -165,6 +165,8 @@ export interface KernelBackend {
   exportStepProducts(productsJson: string, root: number, fileName?: string | null): string;
   importStep(stepText: string): KernelSolidHandle[];
   booleanProfilesJson(profileAJson: string, profileBJson: string, op: string): string;
+  /** A request to the kernel's thread catalogue, answered as JSON (`ts/threads.ts`). */
+  threadJson(requestJson: string): string;
 }
 
 /** Raw Node-API exports exposed by the compiled native `formcad-*.node` addon. */
@@ -806,6 +808,9 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
         profile_b_json: profileBJson,
         bool_op: op,
       }).value;
+    },
+    threadJson(requestJson: string): string {
+      return call<{ value: string }>({ op: "threadJson", request_json: requestJson }).value;
     },
   };
 }

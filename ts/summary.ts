@@ -1,5 +1,5 @@
 import { formatOutputTree, type OutputNode, treeBodyLabels, treeHasGroups } from "./assembly.js";
-import type { StepTraceEntry } from "./recipe.js";
+import type { StepTraceEntry, TraceThread } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { EdgeInfo, FaceInfo } from "./types.js";
 
@@ -111,6 +111,33 @@ function fmtSeconds(ms: number): string {
 }
 
 /**
+ * A step's threads in a few words, equal ones counted: `thread M5 tapped 8 long ×4` (cosmetic:
+ * recorded, the body has the drill), `thread M6 external 20 long, modelled`.
+ */
+export function formatThreads(threads: readonly TraceThread[]): string {
+  const counts = new Map<string, number>();
+  for (const t of threads) {
+    const key = `${t.designation} ${t.side === "internal" ? "tapped" : "external"} ${fmt(t.length, 2)} long${t.modelled ? ", modelled" : ""}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, n]) => `thread ${key}${n > 1 ? ` ×${n}` : ""}`).join("; ");
+}
+
+/**
+ * The threads of a build, one line each (`inspect_model`): designation, side, where it starts
+ * and its direction, the drill or shaft diameter, its length, and whether it is modelled.
+ */
+export function formatThreadList(threads: readonly (TraceThread & { stepId: string })[]): string {
+  const lines = threads.map((t) => {
+    const face = t.side === "internal" ? `drill Ø${fmt(t.diameter, 2)}` : `shaft Ø${fmt(t.diameter, 2)}`;
+    const what = t.side === "internal" ? "tapped hole" : "external";
+    const size = t.size !== t.designation ? ` (catalogue ${t.size})` : "";
+    return `  ${t.designation}${size} ${what}, step "${t.stepId}": from ${fmtVec(t.at, 2)} along ${fmtVec(t.direction, 2)}, ${face}, major Ø${fmt(t.major, 3)} pitch ${fmt(t.pitch, 3)}, ${fmt(t.length, 2)} long, ${t.modelled ? "modelled" : "cosmetic (recorded, not cut)"}`;
+  });
+  return [`Threads (${threads.length}):`, ...lines].join("\n");
+}
+
+/**
  * One short line per step of a build trace (`runRecipe(recipe, { trace: true }).stepTrace`):
  * size, min corner, volume and the volume change against the step's first input, the solid
  * count when it is not 1, a mark on steps with warnings, and the step's time (`cached` for a step
@@ -138,6 +165,7 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
       const more = t.holes.length > 4 ? ` +${t.holes.length - 4} more` : "";
       parts.push(`holes ${diameters} at ${at}${more}`);
     }
+    if (t.threads && t.threads.length > 0) parts.push(formatThreads(t.threads));
     if (t.noEffect) parts.push("NO EFFECT");
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}, ${t.cached ? "cached" : fmtSeconds(t.durationMs)}`;

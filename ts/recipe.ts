@@ -41,6 +41,7 @@ import {
   translationRigid,
 } from "./assembly.js";
 import { alignOffset, importStep, Solid, stackAlignOptions } from "./solid.js";
+import * as threads from "./threads.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
@@ -109,6 +110,7 @@ const kernel = (): Kernel => (kernelFns ??= {
   mirrorAsm,
   measureAsm,
   RIGID_IDENTITY,
+  threads,
 });
 
 /**
@@ -558,6 +560,8 @@ const STEP_WARNING_CODES: readonly (readonly [RecipeWarningCode, RegExp])[] = [
   ["THROUGH_WALLS", /goes through \d+ walls with air between them/],
   ["FAR_PICK", /^(?:.*: )?`near` \[[^\]]*\] picked /],
   ["ANCHOR_TURN", /only one of the two anchors has `x`/],
+  ["THREAD_FIT", /^the (?:shaft|hole) F\d+ \(Ø[\d.]+\) does not take /],
+  ["THREAD_WALL", /mm of material around its thread root/],
 ];
 
 /** A warning as the error of a strict build. */
@@ -594,6 +598,32 @@ export interface TraceHole {
   diameter: number;
 }
 
+/**
+ * A thread a step made, cosmetic or modelled: a tapped hole (`hole` with `thread`) or a thread on
+ * a cylinder face (`thread`). Cosmetic threads are only this record: the body has the plain
+ * drilled hole or cylinder.
+ */
+export interface TraceThread {
+  /** The designation as the recipe wrote it (`M5`, `M5x0.8`, `1/4-20 UNC`). */
+  designation: string;
+  /** The catalogue's designation of the size (`M5`). */
+  size: string;
+  side: "internal" | "external";
+  /** Where the thread starts on its axis (a hole's entry point), world mm. */
+  at: Vec3;
+  /** Along the thread, into the material for a hole (unit). */
+  direction: Vec3;
+  /** The diameter of the face it is on: the drill of a tapped hole, the cylinder of a shaft, mm. */
+  diameter: number;
+  /** The thread's major diameter and pitch, mm. */
+  major: number;
+  pitch: number;
+  /** The thread's length along its axis, mm. */
+  length: number;
+  /** Cut into the body with its profile (`true`), or recorded only (cosmetic). */
+  modelled: boolean;
+}
+
 export interface StepTraceEntry {
   id: string;
   op: RecipeStep["op"];
@@ -622,6 +652,8 @@ export interface StepTraceEntry {
    * at a `[u, v]` turned the other way.
    */
   holes?: TraceHole[];
+  /** The threads the step made (a `hole` with `thread`, a `thread` step). */
+  threads?: TraceThread[];
   /** For a step whose result is a group: its number of bodies (volume, bounds and solids are over all of them). */
   bodies?: number;
   /** For a step with `repeat`: how many copies (or passes) it made. */
@@ -683,6 +715,8 @@ export interface RecipeResult {
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
   stepTrace?: StepTraceEntry[];
+  /** The threads of the build (tapped holes, threaded shafts), each with the step that made it. */
+  threads: (TraceThread & { stepId: string })[];
   /**
    * Where a traced build's time went (`trace: true`), ms, for what the step trace's `durationMs`
    * don't cover. `validateMs`: before the first step (validation, params); `stepsMs`: all steps,
@@ -713,6 +747,7 @@ export class RecipeCache {
   readonly #entries = new Map<string, Solid>();
   readonly #warnings = new Map<string, string[]>();
   readonly #holes = new Map<string, TraceHole[]>();
+  readonly #threads = new Map<string, TraceThread[]>();
   readonly #maxEntries: number;
   /** For a read-through view (`readThrough`): the cache it reads; it stores nothing itself. */
   #base: RecipeCache | undefined;
@@ -781,11 +816,23 @@ export class RecipeCache {
     return this.#holes.get(key);
   }
 
+  /** The threads the step made when it was built. */
+  threadsFor(key: string): TraceThread[] | undefined {
+    if (this.#base) return this.#base.threadsFor(key);
+    return this.#threads.get(key);
+  }
+
   /**
    * Stores a step body (the cache takes ownership) with the warnings it had and the holes it
    * drilled. A read-through view stores nothing: it disposes `solid`.
    */
-  set(key: string, solid: Solid, warnings: readonly string[] = [], holes?: readonly TraceHole[]): void {
+  set(
+    key: string,
+    solid: Solid,
+    warnings: readonly string[] = [],
+    holes?: readonly TraceHole[],
+    threads?: readonly TraceThread[],
+  ): void {
     if (this.#base) {
       solid.dispose();
       return;
@@ -794,6 +841,8 @@ export class RecipeCache {
     else this.#warnings.delete(key);
     if (holes && holes.length > 0) this.#holes.set(key, [...holes]);
     else this.#holes.delete(key);
+    if (threads && threads.length > 0) this.#threads.set(key, [...threads]);
+    else this.#threads.delete(key);
     // The cache owns its entries: an enclosing `withScope()` must not dispose them on exit.
     releaseFromScopes(solid);
     const existing = this.#entries.get(key);
@@ -809,6 +858,7 @@ export class RecipeCache {
       this.#entries.delete(oldestKey);
       this.#warnings.delete(oldestKey);
       this.#holes.delete(oldestKey);
+      this.#threads.delete(oldestKey);
       oldest?.dispose();
     }
   }
@@ -822,6 +872,7 @@ export class RecipeCache {
     this.#entries.clear();
     this.#warnings.clear();
     this.#holes.clear();
+    this.#threads.clear();
   }
 
   /** Same as `clear()`. */
@@ -1411,6 +1462,9 @@ function* evaluateRecipe(
   let stepWarnings: string[] = [];
   /** The holes the current step drilled (a `hole` step), for the trace. */
   let stepHoles: TraceHole[] | undefined;
+  /** The threads the current step made, for the trace and `RecipeResult.threads`. */
+  let stepThreads: TraceThread[] | undefined;
+  const allThreads: (TraceThread & { stepId: string })[] = [];
   /** How many copies (or passes) the current step made, when it has `repeat`. */
   let stepCount: number | undefined;
   const trace: StepTraceEntry[] | undefined = opts.trace ? [] : undefined;
@@ -1455,6 +1509,7 @@ function* evaluateRecipe(
       stepWarnings.push(...misses);
     }
     warnings.push(...own);
+    if (stepThreads) allThreads.push(...stepThreads.map((t) => ({ ...t, stepId: step.id })));
     // Strict: the step's first warning (a component's, its own, an expect miss) is an error here
     const first = strictFirst([...inner, ...own]);
     if (first) throw strictError(first);
@@ -1476,6 +1531,7 @@ function* evaluateRecipe(
         warnings: [...inner.map((w) => w.message), ...stepWarnings],
         ...(noEffect ? { noEffect } : {}),
         ...(stepHoles ? { holes: stepHoles } : {}),
+        ...(stepThreads ? { threads: stepThreads } : {}),
         ...(bodies !== undefined ? { bodies } : {}),
         ...(stepCount !== undefined ? { repeat: stepCount } : {}),
       });
@@ -1557,6 +1613,9 @@ function* evaluateRecipe(
     },
     drilled: (holes) => {
       stepHoles = [...(stepHoles ?? []), ...holes];
+    },
+    threaded: (made) => {
+      stepThreads = [...(stepThreads ?? []), ...made];
     },
     boundsOf: (id) => boundsOf(id, step.id),
     patternBase: (id) => patternBase(id, step.id),
@@ -1834,6 +1893,7 @@ function* evaluateRecipe(
       yield step.id;
       stepWarnings = [];
       stepHoles = undefined;
+      stepThreads = undefined;
       stepCount = undefined;
       setSelectorNotes(stepWarnings);
       noteName(step);
@@ -1926,6 +1986,7 @@ function* evaluateRecipe(
             owned.push(copy);
             stepWarnings.push(...cache.warningsFor(cacheKey));
             stepHoles = cache.holesFor(cacheKey);
+            stepThreads = cache.threadsFor(cacheKey);
             finishStep(eff, () => copy.measure(), true, started);
             continue;
           }
@@ -1939,7 +2000,7 @@ function* evaluateRecipe(
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
         if (trace || step.expect) result.measure();
         if (storing) {
-          cache?.set(cacheKey, result.clone(), stepWarnings, stepHoles);
+          cache?.set(cacheKey, result.clone(), stepWarnings, stepHoles, stepThreads);
         }
         solids[step.id] = result;
         const built = result;
@@ -2049,6 +2110,7 @@ function* evaluateRecipe(
       tree,
       warnings,
       ...(trace ? { stepTrace: trace } : {}),
+      threads: allThreads,
       ...(timings ? { timings } : {}),
       skipped,
       get summary(): string {

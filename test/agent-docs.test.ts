@@ -58,7 +58,7 @@ describe("Recipe schema documentation", () => {
   const ops = operationSchemas();
 
   test("every operation has a description, documented fields and a valid example", () => {
-    expect(ops.size).toBe(38);
+    expect(ops.size).toBe(39);
     for (const [op, node] of ops) {
       expect({ op, description: !!node.description?.trim() }).toEqual({ op, description: true });
       expect({ op, undocumented: undocumented(node, op) }).toEqual({ op, undocumented: [] });

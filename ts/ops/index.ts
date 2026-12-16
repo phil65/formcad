@@ -41,6 +41,7 @@ import { split, type SplitStep } from "./split.js";
 import { style, type StyleStep } from "./style.js";
 import { sweep, type SweepStep } from "./sweep.js";
 import { text, type TextStep } from "./text.js";
+import { thread, type ThreadStep } from "./thread.js";
 import {
   type MirrorStep,
   mirror,
@@ -87,6 +88,7 @@ export type {
   SubtractStep,
   SweepStep,
   TextStep,
+  ThreadStep,
   TorusStep,
   TranslateStep,
   UnionStep,
@@ -111,6 +113,7 @@ export const OP_LIST = [
   fillet,
   chamfer,
   hole,
+  thread,
   boss,
   pocket,
   shell,
@@ -153,6 +156,7 @@ export type RecipeStep =
   | FilletStep
   | ChamferStep
   | HoleStep
+  | ThreadStep
   | BossStep
   | PocketStep
   | ShellStep

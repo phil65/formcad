@@ -12,10 +12,11 @@ import type * as assembly from "../assembly.js";
 import type { AsmGroup, AsmNode } from "../assembly.js";
 import type { OpEffect, OpFamilyId } from "../ops.js";
 import type * as parts from "../parts.js";
-import type { TraceHole } from "../recipe.js";
+import type { TraceHole, TraceThread } from "../recipe.js";
 import type { RecipeValidationIssue } from "../schema.js";
 import type * as solid from "../solid.js";
 import type { Solid } from "../solid.js";
+import type * as threads from "../threads.js";
 import type { BoundsInfo } from "../types.js";
 
 // Shared field schemas: every operation repeats them, with the same meaning everywhere.
@@ -103,6 +104,8 @@ export interface Kernel {
   mirrorAsm: typeof assembly.mirrorAsm;
   measureAsm: typeof assembly.measureAsm;
   RIGID_IDENTITY: typeof assembly.RIGID_IDENTITY;
+  /** The kernel's thread catalogue. */
+  threads: typeof threads;
 }
 
 /** What an executor gets while it builds one body of a step. */
@@ -115,6 +118,8 @@ export interface BuildContext {
   warn(message: string): void;
   /** Records drilled holes for the step trace (`StepTraceEntry.holes`). */
   drilled(holes: readonly TraceHole[]): void;
+  /** Records threads (tapped holes, threaded shafts) for the step trace and `RecipeResult.threads`. */
+  threaded(threads: readonly TraceThread[]): void;
   /** The bounding box of a body, or of a group's bodies together. */
   boundsOf(id: string): BoundsInfo;
   /** What a pattern repeats as one body: a body, or a group's bodies joined (`temporary`: dispose it). */

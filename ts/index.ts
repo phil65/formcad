@@ -187,6 +187,17 @@ export {
 } from "./assembly.js";
 export { didYouMean, suggestName } from "./suggest.js";
 export {
+  describeThread,
+  findThread,
+  type ThreadGroove,
+  type ThreadInfo,
+  type ThreadRefusal,
+  type ThreadSide,
+  threadDesignations,
+  threadFits,
+  threadGroove,
+} from "./threads.js";
+export {
   applyRecipePatches,
   type CadRecipe,
   type ParamMeta,
@@ -228,6 +239,7 @@ export {
   type StepExpect,
   type StepTraceEntry,
   type TraceHole,
+  type TraceThread,
   type Vec2Expr,
   type WithStepCommon,
   type Vec3Expr,

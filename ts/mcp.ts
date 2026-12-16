@@ -60,7 +60,7 @@ import {
 import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
 import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { formatRecipeOutline, outlineRecipe } from "./outline.js";
-import { formatStepTrace, formatStepTraceDiff, summarizeScene } from "./summary.js";
+import { formatStepTrace, formatStepTraceDiff, formatThreadList, summarizeScene } from "./summary.js";
 import { type InspectBody, inspectThickness, inspectTopology, type ThicknessQuery, type TopologyQuery } from "./inspect.js";
 import { diffStepTraces } from "./timeline.js";
 import { treeBodyLabels } from "./assembly.js";
@@ -576,7 +576,7 @@ const MCP_TOOLS = [
   {
     name: "inspect_model",
     description:
-      "Questions about a model `build_recipe` stored (`modelId`), built at the params of its last build (cheap: from the cache). Lists its faces and/or edges, filtered (`kind`, `facing`, `atZ`, `radius`) and with `near` sorted by distance from a point, each with its numbers (kind, normal or axis, centre, radius, area; an edge's ends or centre and radius) and a selector to copy into a step (`{ \"near\": [...] }`, checked to pick that face or edge alone). Ask it when a step needs a face or edge: with a point you know (`near`) or a filter, not by reading indices. `thickness` measures walls instead: `{ \"at\": [x, y, z] }` the wall at the surface point nearest that point, `{}` the thinnest wall of each body. `body`: one output by name, or the body of a step by its id (what a later step's selector sees).",
+      "Questions about a model `build_recipe` stored (`modelId`), built at the params of its last build (cheap: from the cache). Lists its faces and/or edges, filtered (`kind`, `facing`, `atZ`, `radius`) and with `near` sorted by distance from a point, each with its numbers (kind, normal or axis, centre, radius, area; an edge's ends or centre and radius) and a selector to copy into a step (`{ \"near\": [...] }`, checked to pick that face or edge alone). Ask it when a step needs a face or edge: with a point you know (`near`) or a filter, not by reading indices. The model's threads (tapped holes, threaded shafts; cosmetic ones are only records) follow the lists. `thickness` measures walls instead: `{ \"at\": [x, y, z] }` the wall at the surface point nearest that point, `{}` the thinnest wall of each body. `body`: one output by name, or the body of a step by its id (what a later step's selector sees).",
     inputSchema: {
       type: "object",
       required: ["modelId"],
@@ -1691,6 +1691,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               machinability !== undefined ||
               orient !== undefined;
             if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
+            // The threads are records, not faces: a cosmetic thread is only here and in the trace
+            if (!asked && res.threads.length > 0) sections.push(formatThreadList(res.threads));
             // A step that changed nothing is said here too: the faces of a body whose cut missed
             // are the target's, and an agent inspecting them should know
             const noEffect = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");

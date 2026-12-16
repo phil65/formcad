@@ -142,7 +142,7 @@ describe("what is not a step that changed nothing", () => {
     expect(quiet).toEqual([]);
     // The catalog decides: exactly the ops that change their first input in place (`delta`)
     const checked = Object.entries(OP_CATALOG).filter(([, i]) => i.delta).map(([op]) => op);
-    expect(checked).toEqual(["union", "subtract", "intersect", "fillet", "chamfer", "hole", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"]);
+    expect(checked).toEqual(["union", "subtract", "intersect", "fillet", "chamfer", "hole", "thread", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"]);
   });
 
   test("a union of one body (the others switched off by when) is the body on purpose", () => {

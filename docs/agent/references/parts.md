@@ -28,6 +28,30 @@ How a hole is made: a cylinder of the hole diameter starts 0.5 mm before the ent
 - `diameter` overrides `size`. `counterbore: true` and `countersink: true` need `size`; otherwise give `{ diameter, depth }` / `{ diameter, angleDeg }`.
 - Each point is one subtraction: many points (dozens) take time. A patterned cutter subtracted once is the alternative ([placement.md](placement.md#patterns)).
 
+## Threads
+
+Threads come from the kernel's catalogue: 2,204 threads of 30 standard series (ISO metric coarse and fine, UNC/UNF/UNEF, pipe threads G, R/Rc/Rp, NPT, trapezoidal Tr, Acme, Whitworth, ...), written as their standard writes them: `M5`, `M5x0.8`, `M8x1`, `1/4-20 UNC`, `#10-32 UNF`, `G 1/4`, `Rp 1/8`, `Tr 12x3`, `M8-LH`. A designation the catalogue does not read is an error with the closest designations it knows.
+
+- **Tapped hole**: `hole` with `thread` instead of `size` drills the catalogue's tap drill (M5: 4.2 mm, M8: 6.8 mm). `threadDepth` stops the thread short of a blind hole's bottom; `countersink: true` chamfers the entry to the thread's major diameter.
+- **Shaft, stud, or a hole cut some other way**: the `thread` op on a cylinder `face`. Whether the face is a shaft (external) or a hole (internal) comes from the body. A shaft whose diameter does not take the thread (an M6 on an 8 mm shaft) gets a warning naming the size it takes.
+- **Cosmetic by default**: the body keeps the plain drill hole or cylinder; the thread is a record: the step trace says `thread M4 tapped 8 long ×2`, `inspect_model` lists every thread with where it starts. That is what drawings and CNC need, and builds fast.
+- **`modelled: true`** cuts the helical groove with the catalogue's profile: for renders and 3D-printed coarse threads (M6 and up print; fine ones don't). Single-start parallel threads only, and each thread is a screw sweep and a boolean: slow on many holes.
+- A tapped hole with less than a pitch (at least 0.5 mm) of material around its thread's root gets a warning: the thread would break out of the wall.
+
+```json recipe size=50x30x26
+{
+  "steps": [
+    { "op": "box", "id": "block", "size": [50, 30, 12], "center": [true, true, false] },
+    { "op": "hole", "id": "tapped", "target": "block", "face": "top", "at": [[-15, 0], [15, 0]], "thread": "M4", "depth": 10, "threadDepth": 8 },
+    { "op": "cylinder", "id": "pin", "radius": 3, "height": 15, "origin": [0, 0, 11] },
+    { "op": "union", "id": "joined", "bodies": ["tapped", "pin"] },
+    { "op": "thread", "id": "stud", "target": "joined", "face": { "radius": 3 }, "thread": "M6" }
+  ]
+}
+```
+
+The table above (`fit: "tap"`) and the catalogue give the same tap drills for M2 to M8; `thread` also knows every other size and series, and records the thread.
+
 ## Pockets and bosses on a face
 
 `pocket` cuts a loop into a planar face (to `depth`, or through everything behind the face without it); `boss` raises a loop from a face by `height` and joins it. The loop is in the same face coordinates as hole `at` and is placed by its `center`:

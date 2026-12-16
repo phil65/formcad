@@ -3,6 +3,7 @@ mod core;
 mod export;
 mod hlr_svg;
 mod profile;
+mod threads;
 mod topology;
 
 #[cfg(target_arch = "wasm32")]

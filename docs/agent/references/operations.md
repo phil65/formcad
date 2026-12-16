@@ -61,7 +61,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | Primitives | [`box`](#box), [`cylinder`](#cylinder), [`cone`](#cone), [`sphere`](#sphere), [`torus`](#torus) |
 | Solids from profiles | [`extrude`](#extrude), [`revolve`](#revolve), [`sweep`](#sweep), [`loft`](#loft), [`screwSweep`](#screwsweep) |
 | Booleans | [`union`](#union), [`subtract`](#subtract), [`intersect`](#intersect) |
-| Features on a body | [`fillet`](#fillet), [`chamfer`](#chamfer), [`hole`](#hole), [`boss`](#boss), [`pocket`](#pocket), [`shell`](#shell), [`split`](#split), [`offsetFaces`](#offsetfaces), [`offsetSolid`](#offsetsolid), [`draft`](#draft) |
+| Features on a body | [`fillet`](#fillet), [`chamfer`](#chamfer), [`hole`](#hole), [`thread`](#thread), [`boss`](#boss), [`pocket`](#pocket), [`shell`](#shell), [`split`](#split), [`offsetFaces`](#offsetfaces), [`offsetSolid`](#offsetsolid), [`draft`](#draft) |
 | Transforms | [`translate`](#translate), [`rotate`](#rotate), [`scale`](#scale), [`mirror`](#mirror) |
 | Placement | [`align`](#align), [`stack`](#stack), [`attach`](#attach) |
 | Patterns | [`patternLinear`](#patternlinear), [`patternCircular`](#patterncircular) |
@@ -391,7 +391,7 @@ Example:
 
 ### `hole`
 
-Drills round holes: through, blind, counterbored or countersunk, by metric size or diameter, at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).
+Drills round holes: through, blind, counterbored or countersunk, by metric size, diameter or thread (a tapped hole: `thread: "M5"`, any designation of the kernel's thread catalogue, drills its tap drill and records the thread), at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -406,9 +406,12 @@ Drills round holes: through, blind, counterbored or countersunk, by metric size 
 | `counterbore` | boolean \| { diameter, depth } |  |  | `true` = the socket-head counterbore of `size` (M3: 6.2 mm wide, 3.2 mm deep; needs `size`), or `{ diameter, depth }`. |
 | `counterbore.diameter` | [number \| expr](#numexpr) | yes |  | Counterbore diameter, mm. |
 | `counterbore.depth` | [number \| expr](#numexpr) | yes |  | Counterbore depth from `at`, mm. |
-| `countersink` | boolean \| { diameter, angleDeg } |  |  | `true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), or `{ diameter, angleDeg }`. |
+| `countersink` | boolean \| { diameter, angleDeg } |  |  | `true` = the 90° flat-head countersink of `size` (M3: 6.6 mm; needs `size`), with `thread` the 90° entry chamfer to the thread's major diameter; or `{ diameter, angleDeg }`. |
 | `countersink.diameter` | [number \| expr](#numexpr) | yes |  | Countersink diameter at the surface, mm. |
 | `countersink.angleDeg` | [number \| expr](#numexpr) |  | `90` | Included cone angle, degrees (0..180). |
+| `thread` | string |  |  | A tapped hole: the thread's designation as its standard writes it, from the kernel's catalogue of 2,204 threads (`M5`, `M5x0.8`, `M8x1`, `1/4-20 UNC`, `#10-32 UNF`, `G 1/4`, `Rp 1/8`, `Tr 12x3`). The hole is the catalogue's tap drill (M5: 4.2 mm); the thread is recorded (step trace, `inspect_model`), not cut, unless `modelled`. Not with `size`, `diameter`, `fit` or `counterbore`. |
+| `threadDepth` | [number \| expr](#numexpr) |  |  | How deep the thread goes from `at`, mm, at most `depth` (default: the whole hole; a through hole: through the first wall). Needs `thread`. |
+| `modelled` | boolean |  | `false` | Cut the thread into the wall with the catalogue's profile (a helical groove) instead of only recording it. Slower and heavier: for renders and 3D prints of coarse threads. Single-start parallel threads only. Needs `thread`. |
 
 Examples:
 
@@ -438,6 +441,36 @@ Examples:
 
 ```json step
 { "op": "hole", "id": "worldHole", "target": "base", "at": [0, 0, 10], "diameter": 3 }
+```
+
+```json step
+{
+  "op": "hole",
+  "id": "tapped",
+  "target": "base",
+  "face": "top",
+  "at": [[-12, 8], [12, 8]],
+  "thread": "M4",
+  "depth": 10,
+  "threadDepth": 8
+}
+```
+
+### `thread`
+
+Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length. Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
+| `face` | [face selector](#faceselector) | yes |  | The cylinder face(s) to thread: `{ radius: r }`, `"cylindrical"`, `{ near: [x, y, z] }`. |
+| `thread` | string | yes |  | The designation as its standard writes it (`M6`, `M6x0.75`, `1/4-20 UNC`, `G 1/2`, `Tr 20x4`). A shaft takes it at its major diameter (M6: 6 mm), a hole at its tap drill (M6: 5 mm). |
+| `modelled` | boolean |  | `false` | Cut the thread's helical groove with the catalogue's profile (single-start parallel threads). Default false: the thread is recorded only. |
+
+Example:
+
+```json step
+{ "op": "thread", "id": "stud", "target": "tool", "face": { "radius": 4 }, "thread": "M8" }
 ```
 
 ### `boss`

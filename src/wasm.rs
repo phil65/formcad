@@ -633,3 +633,9 @@ pub fn boolean_profiles_json(
 ) -> Result<String, JsError> {
     core::boolean_profiles_json(profile_a_json, profile_b_json, op).map_err(to_js_err)
 }
+
+/// A request to the kernel's thread catalogue, answered as JSON (`src/threads.rs`).
+#[wasm_bindgen(js_name = "threadJson")]
+pub fn thread_json(request_json: &str) -> Result<String, JsError> {
+    crate::threads::thread_json(request_json).map_err(to_js_err)
+}

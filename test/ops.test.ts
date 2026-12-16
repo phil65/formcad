@@ -37,6 +37,7 @@ describe("op catalog", () => {
       "fillet",
       "chamfer",
       "hole",
+      "thread",
       "boss",
       "pocket",
       "shell",

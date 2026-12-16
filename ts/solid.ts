@@ -5,6 +5,7 @@ import wasmInit, {
   exportStepProducts as wasmExportStepProducts,
   importStep as wasmImportStep,
   liveSolidCount as wasmLiveSolidCount,
+  threadJson as wasmThreadJson,
   version as wasmVersion,
   WasmSolid,
 } from "../pkg/formcad.js";
@@ -115,6 +116,7 @@ function createWasmBackend(): KernelBackend {
     exportStepProducts: (productsJson, root, fileName) => wasmExportStepProducts(productsJson, root, fileName),
     importStep: (stepText) => wasmImportStep(stepText) as unknown as KernelSolidHandle[],
     booleanProfilesJson: (a, b, op) => wasmBooleanProfilesJson(a, b, op),
+    threadJson: (requestJson) => wasmThreadJson(requestJson),
   };
 }
 
@@ -1829,6 +1831,12 @@ export function exportGlbAssembly(
 }
 
 /** Imports an ISO 10303-21 STEP file into exact B-Rep `Solid` handles. */
+/** @internal A request to the kernel's thread catalogue, answered as JSON (`ts/threads.ts` reads it). */
+export function threadRequest(request: object): string {
+  const kernel = ensureInit("thread");
+  return wrapWasmCall("thread", () => kernel.threadJson(JSON.stringify(request)));
+}
+
 export function importStep(stepText: string): Solid[] {
   const kernel = ensureInit("importStep");
   return wrapWasmCall("importStep", () => kernel.importStep(stepText)).map((raw) => new Solid(raw));

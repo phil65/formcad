@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-16
+
 ### Changed
 
 - `fit: "tap"` is gone, in recipes and in `Solid.hole`: write `thread: "M5"` (the error says so with the size); it drills the same tap drill and records the thread. `Solid.hole` takes `thread` (and `threadDepth`) with the kernel's catalogue and names the hole's face in STEP exports. `hole('M3', 'tap')` in expressions keeps the tap column.

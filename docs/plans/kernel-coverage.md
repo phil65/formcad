@@ -105,6 +105,11 @@ Left out (follow-ups):
 
 ### M2: select by feature, through the kernel's face history (large, most valuable)
 
+**State (2026-12-17):** stages 1+2 built and released in formcad 0.36.0 (see
+[feature-selection.md](feature-selection.md)). Eval `evals/names.yaml`: no regression, names unused by Haiku
+in the edit tasks. Next: a pick-heavy edit task (plain-number `near` picks that a param change moves
+off their face, or many similar faces), then stage 3. M3-M6 not started.
+
 `roadmap.md` "Selecting by feature" was blocked on the kernel reporting face origins. `history`
 (`recorded`, `recorded_into`) now does, per call: each result face and edge with the operand
 face it came from.

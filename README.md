@@ -220,7 +220,7 @@ once `signal` is aborted; the solids it built are disposed and the cache keeps o
 
 ## Building from Source
 
-Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.129`), and Bun:
+Requires Rust (`wasm32-unknown-unknown` target), `wasm-bindgen-cli` (`0.2.130`), and Bun:
 
 ```sh
 bun install

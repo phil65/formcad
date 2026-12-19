@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+- Updated solidcore from `5ebc253` to `d46f338` (146 upstream commits): broader fillet, chamfer, shell, boolean, loft and STEP import coverage; faster straight extrudes, drilled cuts and some shells. FormCAD's public operations are unchanged; newer upstream surface and direct-modelling commands are not exposed here.
+
 ## [0.36.0] - 2026-12-17
 
 ### Added

@@ -3,7 +3,7 @@
   "name": "io.github.phil65/formcad",
   "title": "formcad",
   "description": "Parametric B-Rep CAD for agents: build, check, render and export parts from JSON recipes.",
-  "version": "0.36.0",
+  "version": "0.36.1",
   "websiteUrl": "https://phil65.github.io/formcad/",
   "repository": {
     "url": "https://github.com/phil65/formcad",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "formcad",
-      "version": "0.36.0",
+      "version": "0.36.1",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

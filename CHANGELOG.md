@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-21
+
 ### Changed
 
 - solidcore 5ebc253 -> 4f54d68 (206 upstream merges); formcad's API is unchanged, the kernel's new commands are not exposed.
@@ -14,7 +16,7 @@ All notable changes to **FormCAD** are documented in this file.
   - A sweep whose walls cross where its path comes back is refused instead of built.
   - STEP import reads more spheres, cones and splines whole.
   - STEP exports leave the product's id (the part number) empty instead of repeating its name there; the name is unchanged.
-  - Faster: straight extrudes, drilled holes, sphere cuts, shells of prisms, threads, long chamfer chains.
+  - Faster, by upstream's measurements: drilled holes, sphere cuts, shells of prisms, threads, long chamfer chains.
 
 ## [0.36.0] - 2026-12-17
 

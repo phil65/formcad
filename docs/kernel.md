@@ -46,7 +46,7 @@ face, so it shows on gears) and its booleans of bodies that touch or sit within 
   proof's cost grew with the face count: with one proof a 664-sided outline extruded in ~425 ms
   instead of ~740 ms. Reported as [solidcore#3716](https://github.com/tangency-labs/solidcore/issues/3716).
   Still open at `4f54d68`. Upstream has a fast path for the straight extrusion of a proven simple profile, but
-  this case took about as long as before in WASM (3.3 s against 3.4 s, one run each on a busy machine).
+  this case is no faster: 880 ms at `5ebc253`, 985 ms at `4f54d68` (native, medians on a busy machine).
 
 ## Alternatives to evaluate
 

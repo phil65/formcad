@@ -4,7 +4,17 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
-- Updated solidcore from `5ebc253` to `d46f338` (146 upstream commits): broader fillet, chamfer, shell, boolean, loft and STEP import coverage; faster straight extrudes, drilled cuts and some shells. FormCAD's public operations are unchanged; newer upstream surface and direct-modelling commands are not exposed here.
+### Changed
+
+- solidcore 5ebc253 -> 4f54d68 (206 upstream merges); formcad's API is unchanged, the kernel's new commands are not exposed.
+  - More fillets and chamfers build: a round running into a wall or past a pocket, beside earlier blends, wider than a low step or a narrow tangent strip, on edges that are neither lines nor circles; four chamfers meeting at a corner; a ball's rim chamfered to its centre.
+  - More shells build: rounds a hair larger than the wall, a boss as high as the wall, a capsule with a flat side, a neck thinner than two walls.
+  - Booleans: a coaxial cut keeps the thin tube on its base, a cut along a wall a hair off parallel builds, a result whose loops would touch is refused instead of returned invalid.
+  - Lofts between circles drawn from different directions keep a straight bore instead of twisting it.
+  - A sweep whose walls cross where its path comes back is refused instead of built.
+  - STEP import reads more spheres, cones and splines whole.
+  - STEP exports leave the product's id (the part number) empty instead of repeating its name there; the name is unchanged.
+  - Faster: straight extrudes, drilled holes, sphere cuts, shells of prisms, threads, long chamfer chains.
 
 ## [0.36.0] - 2026-12-17
 

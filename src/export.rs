@@ -139,6 +139,9 @@ pub fn export_step_products(
     let products: Vec<ExportProduct<'_>> = items
         .iter()
         .map(|p| ExportProduct {
+            // recipes have no part numbers; empty means unspecified
+            part_number: String::new(),
+            revision: String::new(),
             name: p.name.clone(),
             bodies: p
                 .bodies

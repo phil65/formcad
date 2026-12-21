@@ -5,7 +5,7 @@ B-rep kernel (Apache-2.0, a port of NVIDIA's SMLib from USD BRep), compiled into
 formcad's bridge (`src/lib.rs`). The kernel is stateless (body in, body out); the recipe layer (params,
 steps, cache, selectors, warnings) is formcad's own.
 
-Today's WASM build: ~77 MiB raw, ~14.3 MiB Brotli (`pkg/formcad_bg.wasm`, `wasm-release` profile at `opt-level = 3`,
+Today's WASM build: ~76 MiB raw, ~14.3 MiB Brotli (`pkg/formcad_bg.wasm`, `wasm-release` profile at `opt-level = 3`,
 fast `wasm-opt` passes). Built for speed: `opt-level = "z"` made a file a third the size, but the
 kernel ran 2.8x slower.
 
@@ -26,12 +26,9 @@ Before that, formcad met these as kernel bugs or slowness:
 - Extruded arcs were spline surfaces, and `offsetFaces` on an extruded round wall was refused. They are
   cylinders now; `src/analytic.rs` still recognises splines that are cylinders (STEP files have them).
 
-The 2026-12-19 sync from `5ebc253` to `d46f338` brings 146 upstream commits. Relevant changes for
-formcad's current operations include more fillet and chamfer corner cases, shells of rounded or
-notched bodies, boolean cuts around coaxial and tangent surfaces, STEP import healing, and faster
-straight extrudes, drilled cuts and some shells. Upstream also added lofts through 3D sketch
-curves and guide rails, variable-radius rounds and parting draft; formcad does not expose those
-new commands yet.
+The 2026-12-21 sync from `5ebc253` to `4f54d68` brings 206 upstream merges (the changelog has what they
+change for formcad's operations). Upstream also added lofts through 3D sketch curves and guide rails,
+variable-radius rounds, parting draft and freeform face edits; formcad does not expose those yet.
 
 One quirk seen at the previous pin: `mirror` turns a cylinder into a cone of half
 angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
@@ -48,8 +45,8 @@ face, so it shows on gears) and its booleans of bodies that touch or sit within 
 - **An extrude proved its result three times** at `5ebc253` where one proof was enough, and the
   proof's cost grew with the face count: with one proof a 664-sided outline extruded in ~425 ms
   instead of ~740 ms. Reported as [solidcore#3716](https://github.com/tangency-labs/solidcore/issues/3716).
-  The new pin has a fast path for straight extrusion of a proven simple profile; its effect on
-  this case has not been measured here yet.
+  Still open at `4f54d68`. Upstream has a fast path for the straight extrusion of a proven simple profile, but
+  this case took about as long as before in WASM (3.3 s against 3.4 s, one run each on a busy machine).
 
 ## Alternatives to evaluate
 

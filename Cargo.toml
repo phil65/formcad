@@ -10,11 +10,11 @@ repository = "https://github.com/phil65/formcad"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "d46f338ec479e8fdd9996350d7cd572cc2508b56" }
-solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "d46f338ec479e8fdd9996350d7cd572cc2508b56" }
-solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "d46f338ec479e8fdd9996350d7cd572cc2508b56" }
-solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "d46f338ec479e8fdd9996350d7cd572cc2508b56" }
-solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "d46f338ec479e8fdd9996350d7cd572cc2508b56" }
+solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "4f54d680980bde07a7ee757a788b0aec83684962" }
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "4f54d680980bde07a7ee757a788b0aec83684962" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "4f54d680980bde07a7ee757a788b0aec83684962" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "4f54d680980bde07a7ee757a788b0aec83684962" }
+solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "4f54d680980bde07a7ee757a788b0aec83684962" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

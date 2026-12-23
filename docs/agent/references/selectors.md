@@ -1,6 +1,6 @@
 # Selectors: picking edges and faces
 
-`fillet`, `chamfer`, `shell`, `offsetFaces` and `draft` act on some edges or faces of their target body; `hole`, `boss`, `pocket` and `thread` work on a `face`. Selectors pick them when the step runs: by the feature that made them (`{ "feature": "boss.top" }`) or by geometry (`"top"`, `{ "near": [x, y, z] }`), so they keep working when parameters change. The full list of forms is in [operations.md](operations.md#edgeselector); this file says how they match, when each one works, and what goes wrong.
+`fillet`, `fullRound`, `chamfer`, `shell`, `offsetFaces` and `draft` act on some edges or faces of their target body; `hole`, `boss`, `pocket` and `thread` work on a `face`. Selectors pick them when the step runs: by the feature that made them (`{ "feature": "boss.top" }`) or by geometry (`"top"`, `{ "near": [x, y, z] }`), so they keep working when parameters change. The full list of forms is in [operations.md](operations.md#edgeselector); this file says how they match, when each one works, and what goes wrong.
 
 | Field | Selects | Kind |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ The roles each op names faces by:
 | `pocket` | `floor`, `wall` |
 | `hole` | `wall`, `floor` (blind holes), `counterbore`, `counterboreFloor`, `countersink`; `thread`: the faces of a modelled thread |
 | `shell` | `inner`: every wall of the cavity (walling inward, `inspect_model` shows which outer face each is the offset of; walling outward the faces kept line the cavity, and the new outside keeps the outer names) |
-| `fillet`, `chamfer` | `face`: every round or bevel it made |
+| `fillet`, `fullRound`, `chamfer` | `face`: every round or bevel it made |
 | `split` | `cut`: the cut face |
 | `offsetSolid` | `round`: the rounds at edges and corners |
 | every other op that makes faces (`cone`, `sphere`, `revolve`, `sweep`, `loft`, `thread`, `part`, `text`, ...) | `face` |

@@ -61,7 +61,7 @@ A parametric solid model as data: named numeric `params` and an ordered list of 
 | Primitives | [`box`](#box), [`cylinder`](#cylinder), [`cone`](#cone), [`sphere`](#sphere), [`torus`](#torus) |
 | Solids from profiles | [`extrude`](#extrude), [`revolve`](#revolve), [`sweep`](#sweep), [`loft`](#loft), [`screwSweep`](#screwsweep) |
 | Booleans | [`union`](#union), [`subtract`](#subtract), [`intersect`](#intersect) |
-| Features on a body | [`fillet`](#fillet), [`chamfer`](#chamfer), [`hole`](#hole), [`thread`](#thread), [`boss`](#boss), [`pocket`](#pocket), [`shell`](#shell), [`split`](#split), [`offsetFaces`](#offsetfaces), [`offsetSolid`](#offsetsolid), [`draft`](#draft) |
+| Features on a body | [`fillet`](#fillet), [`fullRound`](#fullround), [`chamfer`](#chamfer), [`hole`](#hole), [`thread`](#thread), [`boss`](#boss), [`pocket`](#pocket), [`shell`](#shell), [`split`](#split), [`offsetFaces`](#offsetfaces), [`offsetSolid`](#offsetsolid), [`draft`](#draft) |
 | Transforms | [`translate`](#translate), [`rotate`](#rotate), [`scale`](#scale), [`mirror`](#mirror) |
 | Placement | [`align`](#align), [`stack`](#stack), [`attach`](#attach) |
 | Patterns | [`patternLinear`](#patternlinear), [`patternCircular`](#patterncircular) |
@@ -253,12 +253,14 @@ Example:
 
 ### `loft`
 
-Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels).
+Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels), or to a point (`tip`: spikes, pyramids, domes).
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
-| `sections` | [profile](#profilespec)[] | yes |  | Cross-sections in order, each on its own plane (sections on one plane fail: `cannot cap a planar loft`). Holes are allowed if every section has them. |
-| `degree` | integer |  | `3` | Interpolation degree between sections: 1 = straight (ruled) segments, 2-3 = smooth; at most sections - 1 takes effect. Plain number. |
+| `sections` | [profile](#profilespec)[] | yes |  | Cross-sections in order, each on its own plane (sections on one plane fail: `cannot cap a planar loft`). Holes are allowed if every section has them. At least two; with `tip` one, without holes. |
+| `degree` | integer |  | `3` | Interpolation degree between sections: 1 = straight (ruled) segments, 2-3 = smooth; at most sections - 1 takes effect. Plain number. Not with `tip`. |
+| `tip` | [[x, y, z]](#vec3expr) |  |  | The point the solid ends in, off the section's plane. For a longer nose, loft the sections and `union` a tip on the last one. |
+| `roundTip` | boolean |  | `false` | Close in a dome at `tip` instead of a point (a circle with the tip its radius above gives a half ball). |
 
 Example:
 
@@ -362,11 +364,27 @@ Rounds the selected edges with a rolling-ball fillet of one radius.
 | `edges` | [edge selector](#edgeselector) | yes |  | Edges to round. |
 | `radius` | [number \| expr](#numexpr) | yes |  | Fillet radius, > 0, mm. Too large reports `it builds at a Radius of ...`, and the error's hint the size that builds. |
 | `followTangent` | boolean |  | `false` | Also round edges that continue the selected ones tangentially (a filleted outline picked by one edge). |
+| `smooth` | boolean |  | `false` | Curvature-continuous (G2) round instead of a circular arc: no visible line where it meets the faces, for housings and grips. Reaches further along the faces than `radius`. |
 
 Example:
 
 ```json step
 { "op": "fillet", "id": "rounded", "target": "base", "edges": "vertical", "radius": 3 }
+```
+
+### `fullRound`
+
+Rounds a flat end over completely (the top of a rib, the end of a tab): the round touches both parallel walls beside it, so there is no radius to work out.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
+| `faces` | [face selector](#faceselector) | yes |  | The ends to round: flat, with four straight edges, between two parallel walls. On a rectangle the nearer pair of walls counts. |
+
+Example:
+
+```json step
+{ "op": "fullRound", "id": "rounded_end", "target": "base", "faces": "left" }
 ```
 
 ### `chamfer`

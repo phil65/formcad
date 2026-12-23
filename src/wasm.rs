@@ -213,6 +213,19 @@ impl WasmSolid {
             .map_err(to_js_err)
     }
 
+    #[wasm_bindgen(js_name = "loftToPoint")]
+    pub fn loft_to_point(
+        section_json: &str,
+        x: f64,
+        y: f64,
+        z: f64,
+        round: bool,
+    ) -> Result<WasmSolid, JsError> {
+        CoreSolid::loft_to_point(section_json, [x, y, z], round)
+            .map(Self::wrap)
+            .map_err(to_js_err)
+    }
+
     #[wasm_bindgen(js_name = "screwSweep")]
     pub fn screw_sweep(
         profile_json: &str,
@@ -312,9 +325,18 @@ impl WasmSolid {
         edge_indices: &[u32],
         radius: f64,
         follow_tangent: Option<bool>,
+        smooth: Option<bool>,
     ) -> Result<WasmSolid, JsError> {
         self.inner
-            .fillet_edges(edge_indices, radius, follow_tangent)
+            .fillet_edges(edge_indices, radius, follow_tangent, smooth)
+            .map(Self::wrap)
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "fullRound")]
+    pub fn full_round(&self, face_indices: &[u32]) -> Result<WasmSolid, JsError> {
+        self.inner
+            .full_round(face_indices)
             .map(Self::wrap)
             .map_err(to_js_err)
     }

@@ -13,7 +13,7 @@ import type { OpDef, StepSchema } from "./define.js";
 import { draft, type DraftStep } from "./draft.js";
 import { extrude, type ExtrudeStep } from "./extrude.js";
 import { type BossStep, boss, type PocketStep, pocket } from "./face-features.js";
-import { fillet, type FilletStep } from "./fillet.js";
+import { fillet, type FilletStep, fullRound, type FullRoundStep } from "./fillet.js";
 import { group, type GroupStep, use, type UseStep } from "./group.js";
 import { hole, type HoleStep } from "./hole.js";
 import { importStep, type ImportStepStep } from "./import-step.js";
@@ -55,6 +55,7 @@ export type {
   DraftStep,
   ExtrudeStep,
   FilletStep,
+  FullRoundStep,
   GroupStep,
   HoleStep,
   ImportStepStep,
@@ -102,6 +103,7 @@ export const OP_LIST = [
   subtract,
   intersect,
   fillet,
+  fullRound,
   chamfer,
   hole,
   thread,
@@ -145,6 +147,7 @@ export type RecipeStep =
   | SubtractStep
   | IntersectStep
   | FilletStep
+  | FullRoundStep
   | ChamferStep
   | HoleStep
   | ThreadStep

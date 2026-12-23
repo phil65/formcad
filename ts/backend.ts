@@ -28,7 +28,8 @@ export interface KernelSolidHandle {
   looseBounds(): ArrayLike<number>;
   subtract(other: KernelSolidHandle): KernelSolidHandle;
   intersect(other: KernelSolidHandle): KernelSolidHandle;
-  filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null): KernelSolidHandle;
+  filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null, smooth?: boolean | null): KernelSolidHandle;
+  fullRound(faceIndices: Uint32Array): KernelSolidHandle;
   edgesSmooth(edgeIndices: Uint32Array, angleRad?: number | null): Uint8Array;
   tangentChain(edgeIndices: Uint32Array, angleRad?: number | null): Uint32Array;
   filletByPoints(pointsJson: string, radius: number, tolerance: number): KernelSolidHandle;
@@ -98,6 +99,7 @@ export interface KernelSolidCtor {
   ): KernelSolidHandle;
   sweepProfile(profileJson: string, pathJson: string, optionsJson?: string | null): KernelSolidHandle;
   loftProfiles(sectionsJson: string, degree: number): KernelSolidHandle;
+  loftToPoint(sectionJson: string, x: number, y: number, z: number, round: boolean): KernelSolidHandle;
   screwSweep(
     profileJson: string,
     ox: number,
@@ -256,13 +258,23 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null): KernelSolidHandle {
+    filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null, smooth?: boolean | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "filletEdges",
         handle: this.#handle,
         edge_indices: Array.from(edgeIndices),
         radius,
         follow_tangent: followTangent ?? null,
+        smooth: smooth ?? null,
+      });
+      return new NativeSolid(handle);
+    }
+
+    fullRound(faceIndices: Uint32Array): KernelSolidHandle {
+      const { handle } = call<{ handle: number }>({
+        op: "fullRound",
+        handle: this.#handle,
+        face_indices: Array.from(faceIndices),
       });
       return new NativeSolid(handle);
     }
@@ -645,6 +657,16 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
         op: "loftProfiles",
         sections_json: sectionsJson,
         degree,
+      });
+      return new NativeSolid(handle);
+    }
+
+    static loftToPoint(sectionJson: string, x: number, y: number, z: number, round: boolean): KernelSolidHandle {
+      const { handle } = call<{ handle: number }>({
+        op: "loftToPoint",
+        section_json: sectionJson,
+        tip: [x, y, z],
+        round,
       });
       return new NativeSolid(handle);
     }

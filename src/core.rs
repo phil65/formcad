@@ -16,6 +16,7 @@ use solidcore_ops::pick;
 use solidcore_ops::prism;
 use solidcore_ops::split;
 use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
+use solidcore_record::Vec3;
 use solidcore_record::brep::{Brep, Loop, Surface, part::compound};
 
 use crate::export::{
@@ -51,6 +52,50 @@ fn err_geometry<E: std::fmt::Display + 'static>(op: &str, msg: E) -> String {
         Some(r) => format!("[GEOMETRY_ERROR] {op}: {msg}\n[REMEDY] {r}"),
         None => format!("[GEOMETRY_ERROR] {op}: {msg}"),
     }
+}
+
+/// The two opposite edges of the end face `end` that a full round takes, and its radius: those of the
+/// nearer walls. Without that rule a slot's floor would be rounded over its far ends, as the slot's
+/// own walls are no pair (they face inwards).
+fn full_round_of(
+    body: &Body,
+    order: &Order,
+    adj: &solidcore_ops::measure::Adjacency,
+    end: usize,
+) -> solidcore_ops::Result<Option<([usize; 2], f64)>> {
+    let Some(&[a, b, c, d]) = adj.face_edges.get(end).map(Vec::as_slice) else {
+        return Ok(None);
+    };
+    if body.face_plane_normal(order, end)?.is_none() {
+        return Ok(None);
+    }
+    let beside = |e: usize| {
+        let faces = adj.edge_faces.get(e)?;
+        faces.iter().copied().find(|&f| f != end)
+    };
+    let along = |e: usize| {
+        let [from, to] = (*adj.edge_vertices.get(e)?)?;
+        let (from, to) = (adj.vertex_points.get(from)?, adj.vertex_points.get(to)?);
+        Some([to[0] - from[0], to[1] - from[1], to[2] - from[2]])
+    };
+    let mut best: Option<([usize; 2], f64)> = None;
+    for (walls, caps) in [([a, c], [b, d]), ([b, d], [a, c])] {
+        let wall = |e: usize| Some((beside(e)?, e, along(e)?));
+        let (Some(w0), Some(w1), Some(c0), Some(c1)) =
+            (wall(walls[0]), wall(walls[1]), beside(caps[0]), beside(caps[1]))
+        else {
+            continue;
+        };
+        let (m0, m1) = (body.edge_middle(order, caps[0])?, body.edge_middle(order, caps[1])?);
+        let length = (0..3).map(|i| (m0[i] - m1[i]).powi(2)).sum::<f64>().sqrt();
+        if let Some(section) = body.full_round_section(order, [w0, w1], [c0, c1])?
+            && 2.0 * section.radius <= length + 1e-6
+            && best.is_none_or(|(_, r)| section.radius < r)
+        {
+            best = Some((walls, section.radius));
+        }
+    }
+    Ok(best)
 }
 
 /// A size for a message: 3 decimals, rounded towards the sizes that build (down for an upper
@@ -550,6 +595,38 @@ impl CoreSolid {
         Ok(Self::new(body))
     }
 
+    /// A solid from a section to the point `tip`: a cone or a pyramid, or with `round` a dome.
+    ///
+    /// One section only: through several (`loft_to_point_through`) the kernel lays one smooth curve,
+    /// which bulges far out or runs past the tip where the sections change quickly.
+    pub fn loft_to_point(section_json: &str, tip: [f64; 3], round: bool) -> Result<Self, String> {
+        check_vec3_finite("loft", "tip", tip)?;
+        let spec: ProfileSpec =
+            serde_json::from_str(section_json).map_err(|e| err_validation("loft", e))?;
+        if !spec.holes.is_empty() {
+            return Err(err_validation(
+                "loft",
+                "the section of a loft to a tip can't have holes: cut them afterwards",
+            ));
+        }
+        let (plane, curves) =
+            profile_to_sweep_curves(&spec).map_err(|e| err_validation("loft", e))?;
+        let [x, y, z] = tip;
+        if sweep::apex_above(&plane, Vec3 { x, y, z }).is_err() {
+            return Err(err_validation(
+                "loft",
+                "the tip lies in the plane of the section: move it off that plane",
+            ));
+        }
+        let body = if round {
+            sweep::loft_to_point_tangent(&curves, tip)
+        } else {
+            sweep::loft_to_point(&curves, tip)
+        }
+        .map_err(|e| err_geometry("loft", e))?;
+        Ok(Self::new(body))
+    }
+
     pub fn screw_sweep(
         profile_json: &str,
         ox: f64,
@@ -696,6 +773,7 @@ impl CoreSolid {
         edge_indices: &[u32],
         radius: f64,
         follow_tangent: Option<bool>,
+        smooth: Option<bool>,
     ) -> Result<Self, String> {
         check_positive("fillet", "radius", radius)?;
         if edge_indices.is_empty() {
@@ -712,7 +790,11 @@ impl CoreSolid {
         blend::blend_ordered(
             &copy,
             &order,
-            Blend::Round,
+            if smooth.unwrap_or(false) {
+                Blend::Curvature
+            } else {
+                Blend::Round
+            },
             &edges,
             &[radius],
             &[],
@@ -720,6 +802,53 @@ impl CoreSolid {
             BlendOptions::default(),
         )
         .map_err(|e| err_geometry("fillet", e))?;
+        Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    /// Rounds each of the flat end faces over completely: the round touches the two parallel
+    /// walls beside it, its radius half their distance.
+    pub fn full_round(&self, face_indices: &[u32]) -> Result<Self, String> {
+        let op = "fullRound";
+        if face_indices.is_empty() {
+            return Err(err_validation(op, "face_indices cannot be empty"));
+        }
+        let copy = self.cloned_body(op)?;
+        let (_record, order) = copy.to_record().map_err(|e| err_geometry(op, e))?;
+        let adj = copy.adjacency(&order).map_err(|e| err_geometry(op, e))?;
+        let mut edges: Vec<usize> = Vec::new();
+        let mut radii: Vec<f64> = Vec::new();
+        for &f in face_indices {
+            let end = f as usize;
+            let (pair, radius) = full_round_of(&copy, &order, &adj, end)
+                .map_err(|e| err_geometry(op, e))?
+                .ok_or_else(|| {
+                    err_geometry(
+                        op,
+                        format!(
+                            "face {end} is no flat end with four straight edges between two parallel walls"
+                        ),
+                    )
+                })?;
+            if pair.iter().any(|e| edges.contains(e)) {
+                return Err(err_geometry(
+                    op,
+                    format!("face {end} shares an edge with another selected end"),
+                ));
+            }
+            edges.extend(pair);
+            radii.extend([radius; 2]);
+        }
+        blend::blend_ordered(
+            &copy,
+            &order,
+            Blend::Round,
+            &edges,
+            &radii,
+            &[],
+            Corners::Filled,
+            BlendOptions::default(),
+        )
+        .map_err(|e| err_geometry(op, e))?;
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
     }
 

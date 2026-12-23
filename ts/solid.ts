@@ -754,6 +754,16 @@ export class Solid {
     return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections), degree)));
   }
 
+  /**
+   * A solid from a planar `section` to the point `tip`: a cone, a pyramid or a spike. With `round`
+   * it closes in a dome instead (a circle with the tip its radius above gives a half ball). No
+   * holes. For a longer nose, `loft` the sections and join a tip on the last one.
+   */
+  static loftToPoint(section: ProfileSpec, tip: Vec3, opts: { round?: boolean } = {}): Solid {
+    const K = ensureInit("loft").Solid;
+    return new Solid(wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section), tip[0], tip[1], tip[2], opts.round ?? false)));
+  }
+
   /** Sweeps a 2D profile along a helical screw path around `(origin, axis)`. */
   static screwSweep(
     profile: ProfileSpec,
@@ -994,20 +1004,39 @@ export class Solid {
    * Rounds edges with `radius` mm. `edges` is a selector (`e => e.vertical()`) or edge indices from
    * `topology()`; a selector that matches nothing throws `TopologySelectorError`.
    * `followTangent` adds the edges that continue the selection smoothly (see `tangentChain`).
+   * `smooth` makes the round curvature-continuous (G2) instead of a circular arc: no visible line
+   * where it meets the faces; it reaches further along them than `radius`.
    *
    * ```ts
    * const rounded = Solid.box(40, 30, 10).fillet((e) => e.vertical(), 3);
    * ```
    */
-  fillet(edges: number[] | EdgeSelectorFn, radius: number, options: { followTangent?: boolean } = {}): Solid {
+  fillet(edges: number[] | EdgeSelectorFn, radius: number, options: { followTangent?: boolean; smooth?: boolean } = {}): Solid {
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) {
       throw new TopologySelectorError("edge", "fillet: selector matched 0 edges", { op: "fillet" });
     }
     return Solid.#carry(
-      new Solid(wrapWasmCall("fillet", () => this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false))),
+      new Solid(
+        wrapWasmCall("fillet", () =>
+          this._raw.filletEdges(new Uint32Array(indices), radius, options.followTangent ?? false, options.smooth ?? false),
+        ),
+      ),
       [this],
     );
+  }
+
+  /**
+   * Rounds flat ends over completely, such as the top of a rib or the end of a tab: the round
+   * touches both parallel walls beside the end, so there is no radius to give. Each face needs four
+   * straight edges; on a rectangle the nearer pair of walls counts.
+   */
+  fullRound(faces: number[] | FaceSelectorFn): Solid {
+    const indices = resolveFaceIndices(this.topology(), faces, () => this.faceSurfaces());
+    if (indices.length === 0) {
+      throw new TopologySelectorError("face", "fullRound: selector matched 0 faces", { op: "fullRound" });
+    }
+    return Solid.#carry(new Solid(wrapWasmCall("fullRound", () => this._raw.fullRound(new Uint32Array(indices)))), [this]);
   }
 
   /**

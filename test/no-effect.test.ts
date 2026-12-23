@@ -149,6 +149,7 @@ describe("what is not a step that changed nothing", () => {
       "subtract",
       "intersect",
       "fillet",
+      "fullRound",
       "chamfer",
       "hole",
       "thread",

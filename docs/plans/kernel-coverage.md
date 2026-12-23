@@ -180,6 +180,11 @@ Read from the merge titles and the public functions, not tried. In the order the
 
 ## Not planned
 
+- **A tip through several sections** (`loft_to_point_through`; `loft` with `tip` takes one): the kernel lays
+  one smooth curve through all sections. With its own spacing (`loft_row_params`) radii 20 and 15 with the
+  tip 1 mm above bulge out to 50; spaced along the walls the body runs past the tip instead. A lofted body
+  with a tip joined on is exact.
+
 - **Free-form surfaces** (curve networks, control-point editing, subdivision `form_*`): an
   interactive designer's tools; agents don't place control points well and a parametric recipe
   gains little from them.

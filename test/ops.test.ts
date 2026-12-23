@@ -35,6 +35,7 @@ describe("op catalog", () => {
       "subtract",
       "intersect",
       "fillet",
+      "fullRound",
       "chamfer",
       "hole",
       "thread",

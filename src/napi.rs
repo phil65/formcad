@@ -368,6 +368,11 @@ enum InvokeReq {
         sections_json: String,
         degree: u32,
     },
+    LoftToPoint {
+        section_json: String,
+        tip: [f64; 3],
+        round: bool,
+    },
     ScrewSweep {
         profile_json: String,
         ox: f64,
@@ -426,6 +431,11 @@ enum InvokeReq {
         edge_indices: Vec<u32>,
         radius: f64,
         follow_tangent: Option<bool>,
+        smooth: Option<bool>,
+    },
+    FullRound {
+        handle: u32,
+        face_indices: Vec<u32>,
     },
     EdgesSmooth {
         handle: u32,
@@ -666,6 +676,10 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
                 let s = CoreSolid::loft_profiles(&sections_json, degree)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
+            InvokeReq::LoftToPoint { section_json, tip, round } => {
+                let s = CoreSolid::loft_to_point(&section_json, tip, round)?;
+                Ok(InvokeResp::Handle { handle: store.insert(s) })
+            }
             InvokeReq::ScrewSweep {
                 profile_json, ox, oy, oz, ax, ay, az, pitch, turns, tolerance,
             } => {
@@ -719,8 +733,12 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
                 let s = store.get(handle)?.intersect(store.get(other)?)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
-            InvokeReq::FilletEdges { handle, edge_indices, radius, follow_tangent } => {
-                let s = store.get(handle)?.fillet_edges(&edge_indices, radius, follow_tangent)?;
+            InvokeReq::FilletEdges { handle, edge_indices, radius, follow_tangent, smooth } => {
+                let s = store.get(handle)?.fillet_edges(&edge_indices, radius, follow_tangent, smooth)?;
+                Ok(InvokeResp::Handle { handle: store.insert(s) })
+            }
+            InvokeReq::FullRound { handle, face_indices } => {
+                let s = store.get(handle)?.full_round(&face_indices)?;
                 Ok(InvokeResp::Handle { handle: store.insert(s) })
             }
             InvokeReq::EdgesSmooth { handle, edge_indices, angle_rad } => {

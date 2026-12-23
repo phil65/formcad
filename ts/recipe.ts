@@ -48,8 +48,19 @@ import {
 } from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
-import type { Motion } from "./motion.js";
-import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, evaluateMotion, measureError } from "./checks.js";
+import { type Motion, relativePath } from "./motion.js";
+import { type DriveContext, driver } from "./drive.js";
+import {
+  type CheckMeshes,
+  checkSides,
+  checkTitle,
+  evaluateCheck,
+  type DrivenMotion,
+  evaluateDriven,
+  evaluateMinWall,
+  evaluateMotion,
+  measureError,
+} from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
   describeCondition,
@@ -357,7 +368,7 @@ export interface RecipeRequirement {
  * How a check's first part moves, from where it is built: a turn of `angleDeg` about the axis
  * through `origin` (default the world's; the fields of `rotate`), or a straight slide by `offset`.
  */
-export type CheckMotion = { axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr } | { offset: Vec3Expr };
+export type CheckMotion = { axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr } | { offset: Vec3Expr } | { param: string; to: NumExpr };
 
 /**
  * A relation between two parts, or a property of one, checked after every build (`checks`).
@@ -1397,7 +1408,7 @@ export function formatWarnings(warnings: readonly RecipeWarning[]): string {
 }
 
 /** A check's `motion` at these param values. */
-function evalMotion(motion: CheckMotion, params: Record<string, number>): Motion {
+function evalMotion(motion: Exclude<CheckMotion, { param: string }>, params: Record<string, number>): Motion {
   if ("offset" in motion) return { offset: evalVec3(motion.offset, params) };
   const axis = evalVec3(motion.axis, params);
   if (!(Math.hypot(...axis) > 0)) throw new ValidationError("a check's `motion` needs an `axis` that is not [0, 0, 0]", { op: "check" });
@@ -1410,6 +1421,33 @@ function evalMotion(motion: CheckMotion, params: Record<string, number>): Motion
 }
 
 /**
+ * A check's `motion` by a param: how the first side moves seen from the second, or `undefined` when
+ * the param is already at `to`. Throws a `GeometryError` when the param doesn't move them against
+ * each other as whole parts.
+ */
+function drivenMotion(motion: { param: string; to: NumExpr }, sides: readonly string[], ctx: DriveContext): DrivenMotion | undefined {
+  const { param } = motion;
+  if (!Object.hasOwn(ctx.params, param)) {
+    throw new ValidationError(`a check's \`motion\` names unknown param "${param}"${didYouMean(param, Object.keys(ctx.params))}`, {
+      op: "check",
+    });
+  }
+  const from = ctx.params[param];
+  const to = evalNumber(motion.to, ctx.params);
+  if (from === to) return undefined;
+  const poseOf = driver(ctx);
+  const [a, b] = sides.map(poseOf);
+  if (!a && !b) {
+    throw new GeometryError(`"${param}" moves neither of them`, {
+      op: "check",
+      hint: `Name the parts whose steps read \`${param}\`, or give the motion as \`axis\` / \`offset\`.`,
+    });
+  }
+  const at = (pose: typeof a) => pose && ((f: number) => pose(from + f * (to - from)));
+  return { param, from, to, path: relativePath(at(a), at(b)) };
+}
+
+/**
  * The recipe's `checks` against the built bodies: a warning for each that doesn't hold, or that
  * the kernel can't measure (never a build failure). Not cached: changing a check rebuilds nothing.
  */
@@ -1418,6 +1456,7 @@ function runChecks(
   params: Record<string, number>,
   bodiesOf: (id: string) => Solid[],
   isAbsent: (id: string) => boolean,
+  drive: Omit<DriveContext, "param">,
 ): RecipeWarning[] {
   const out: RecipeWarning[] = [];
   // A body in several checks is meshed once
@@ -1429,18 +1468,22 @@ function runChecks(
     const range = check as { min?: NumExpr; max?: NumExpr };
     const min = kind !== "touching" && kind !== "apart" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
     const max = kind === "clearance" && range.max !== undefined ? evalNumber(range.max, params) : undefined;
-    const motion = "motion" in check && check.motion ? evalMotion(check.motion, params) : undefined;
-    if (motion && !((min ?? 0) > 0)) {
+    const moves = "motion" in check ? check.motion : undefined;
+    if (moves && !((min ?? 0) > 0)) {
       throw new ValidationError(`${checkTitle(check)}: with \`motion\`, \`min\` must be above 0 mm (got ${min})`, { op: "check" });
     }
+    const motion = moves && !("param" in moves) ? evalMotion(moves, params) : undefined;
     let found: string | undefined;
     try {
+      const driven = moves && "param" in moves ? drivenMotion(moves, sides, { ...drive, param: moves.param }) : undefined;
       found =
         kind === "minWall"
           ? evaluateMinWall(bodiesOf(sides[0]), min ?? 0, meshes)
           : motion
             ? evaluateMotion(bodiesOf(sides[0]), bodiesOf(sides[1]), min ?? 0, motion, meshes)
-            : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max, meshes);
+            : driven
+              ? evaluateDriven(bodiesOf(sides[0]), bodiesOf(sides[1]), min ?? 0, driven, meshes)
+              : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max, meshes);
     } catch (err) {
       // A trap leaves the engine unusable: that one stays an error
       if (!(err instanceof GeometryError)) throw err;
@@ -1452,7 +1495,11 @@ function runChecks(
         checkIndex: i,
         ...(check.label !== undefined ? { label: check.label } : {}),
         message: `${checkTitle(check)}: can't check this pair: ${measureError(err)}`,
-        hint: "Neither the kernel's boolean nor the tessellation can measure these bodies: check the pair another way (a preview with a sectionPlane, inspect_model measurements).",
+        // What a motion by param can't follow says itself what to write instead
+        hint:
+          moves && "param" in moves && err.hint
+            ? err.hint
+            : "Neither the kernel's boolean nor the tessellation can measure these bodies: check the pair another way (a preview with a sectionPlane, inspect_model measurements).",
       });
       return;
     }
@@ -2286,6 +2333,15 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
         throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
       },
       isAbsent,
+      {
+        recipe,
+        params,
+        overrides: paramOverrides,
+        anchorOf: (part, ref) => {
+          const [, name, index] = /^([^[]+)(?:\[(\d+)\])?$/.exec(ref) ?? [];
+          return isGroup(part) ? groups[part].anchors?.[name]?.[Number(index ?? 1) - 1] : undefined;
+        },
+      },
     );
     const checkMiss = strictFirst(checkMisses);
     if (checkMiss) throw strictError(checkMiss);

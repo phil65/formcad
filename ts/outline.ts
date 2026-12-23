@@ -167,7 +167,9 @@ function checkLine(check: RecipeCheck): string {
     ? ""
     : "offset" in move
       ? `, sliding ${vec(move.offset)}`
-      : `, turning ${v(move.angleDeg)}° about ${vec(move.axis)}${move.origin ? ` through ${vec(move.origin)}` : ""}`;
+      : "param" in move
+        ? `, while ${move.param} goes to ${v(move.to)}`
+        : `, turning ${v(move.angleDeg)}° about ${vec(move.axis)}${move.origin ? ` through ${vec(move.origin)}` : ""}`;
   return `${kind} ${sides.map((id) => `"${id}"`).join("/")}${range}${moving}${check.label ? ` (${check.label})` : ""}`;
 }
 

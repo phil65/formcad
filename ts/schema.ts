@@ -153,6 +153,7 @@ export const CAD_RECIPE_SCHEMA = {
         { apart: ["pin", "frame"] },
         { minWall: "cup", min: 1.2 },
         { clearance: ["crank", "housing"], min: 0.3, motion: { axis: [0, 1, 0], angleDeg: 360 } },
+        { clearance: ["piston", "rod"], min: 0.1, motion: { param: "crankAngle", to: 360 } },
       ],
       properties: {
         clearance: {
@@ -182,7 +183,7 @@ export const CAD_RECIPE_SCHEMA = {
         motion: {
           $ref: "#/definitions/checkMotion",
           description:
-            "For `clearance` with `min`: the gap stays at least `min` while the first part moves like this from where it stands (the second stands still). Parts that rub or bear on each other with no gap always miss: model the running clearance.",
+            "For `clearance` with `min`: the gap stays at least `min` while the first part moves like this from where it stands (the second stands still), or while a param carries either or both (`param`). Parts that rub or bear on each other with no gap always miss: model the running clearance.",
         },
         label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },
       },
@@ -191,13 +192,24 @@ export const CAD_RECIPE_SCHEMA = {
       type: "object",
       additionalProperties: false,
       description:
-        "How the first part of a check moves: a turn (`axis`, `angleDeg`, optional `origin`, as in `rotate`) or a straight slide (`offset`, as in `translate`). Nothing between start and end is skipped. For both ways from a middle position write two checks.",
-      examples: [{ axis: [1, 0, 0], angleDeg: -110, origin: [0, "depth / 2", "h"] }, { offset: [0, "-travel", 0] }],
+        "How the first part of a check moves: a turn (`axis`, `angleDeg`, optional `origin`, as in `rotate`) or a straight slide (`offset`, as in `translate`). Or how a param moves the parts of the check, one or both (`param`, `to`): each goes where the recipe's steps put it. Nothing between start and end is skipped. For both ways from a middle position write two checks.",
+      examples: [
+        { axis: [1, 0, 0], angleDeg: -110, origin: [0, "depth / 2", "h"] },
+        { offset: [0, "-travel", 0] },
+        { param: "crankAngle", to: 360 },
+      ],
       properties: {
         axis: { $ref: "#/definitions/vec3Expr", description: "The turn's axis direction (non-zero)." },
         angleDeg: { $ref: "#/definitions/numExpr", description: "How far it turns, degrees (right-hand rule; at most 360 either way)." },
         origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
         offset: { $ref: "#/definitions/vec3Expr", description: "The slide from start to end, mm." },
+        param: {
+          type: "string",
+          minLength: 1,
+          description:
+            "A param of the recipe that moves the parts and leaves their shape: it is read by a `translate`, `rotate` or `attach`, the `origin` of a primitive, or a component's own param that does this.",
+        },
+        to: { $ref: "#/definitions/numExpr", description: "With `param`: the value it goes to, from the one the recipe is built with." },
       },
     },
     checkPair: {
@@ -2060,7 +2072,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
       }
     }
     if (Array.isArray(rec.steps)) pushRuled(errors, stepsRules(rec, "$", components).issues);
-    if (Array.isArray(rec.checks) && Array.isArray(rec.steps)) errors.push(...checkRules(rec.checks, rec.steps));
+    if (Array.isArray(rec.checks) && Array.isArray(rec.steps)) errors.push(...checkRules(rec.checks, rec.steps, rec.params));
     if (Array.isArray(rec.requires)) errors.push(...requirementRules(rec.requires));
   }
 
@@ -2080,7 +2092,7 @@ function requirementRules(requires: readonly unknown[]): RecipeValidationIssue[]
  * for `clearance` a range (`min` and/or `max`, min <= max where both are plain numbers), for
  * `minWall` a `min`.
  */
-function checkRules(checks: readonly unknown[], steps: readonly unknown[]): RecipeValidationIssue[] {
+function checkRules(checks: readonly unknown[], steps: readonly unknown[], params: unknown): RecipeValidationIssue[] {
   const ids = steps.flatMap((s) => {
     const id = s && typeof s === "object" ? (s as { id?: unknown }).id : undefined;
     return typeof id === "string" ? [id] : [];
@@ -2124,7 +2136,7 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
       const names = expressionNames(c[key]).filter((n) => n.startsWith("$"));
       if (names.length) out.push({ path: `${path}.${key}`, message: `"${names[0]}" is only defined in a step with \`repeat\`` });
     }
-    if (c.motion !== undefined) out.push(...motionRules(c, kind, path));
+    if (c.motion !== undefined) out.push(...motionRules(c, kind, path, params));
     if (kind === "clearance") {
       if (c.min === undefined && c.max === undefined) {
         out.push({ path, message: "A clearance check needs `min`, `max` or both (mm)" });
@@ -2143,8 +2155,8 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
   return out;
 }
 
-/** A check's `motion`: on a `clearance` with a `min` above 0 and no `max`, and either a turn or a slide. */
-function motionRules(c: Record<string, unknown>, kind: string, path: string): RecipeValidationIssue[] {
+/** A check's `motion`: on a `clearance` with a `min` above 0 and no `max`, and one of a turn, a slide or a param. */
+function motionRules(c: Record<string, unknown>, kind: string, path: string, params: unknown): RecipeValidationIssue[] {
   const at = `${path}.motion`;
   if (kind !== "clearance") return [{ path: at, message: `\`motion\` belongs to clearance checks, not ${kind}` }];
   const out: RecipeValidationIssue[] = [];
@@ -2154,17 +2166,27 @@ function motionRules(c: Record<string, unknown>, kind: string, path: string): Re
   if (typeof c.min === "number" && c.min <= 0) out.push({ path: `${path}.min`, message: "With `motion`, `min` must be above 0 (mm)" });
   const m = c.motion;
   if (!m || typeof m !== "object" || Array.isArray(m)) return out;
-  const { axis, angleDeg, origin, offset } = m as Record<string, unknown>;
+  const { axis, angleDeg, origin, offset, param, to } = m as Record<string, unknown>;
   const turn = axis !== undefined || angleDeg !== undefined || origin !== undefined;
-  if (turn === (offset !== undefined)) {
-    out.push({ path: at, message: "A motion is a turn (`axis` and `angleDeg`) or a slide (`offset`): give one of them" });
+  const driven = param !== undefined || to !== undefined;
+  if ([turn, offset !== undefined, driven].filter(Boolean).length !== 1) {
+    out.push({
+      path: at,
+      message: "A motion is a turn (`axis` and `angleDeg`), a slide (`offset`) or a param's way (`param` and `to`): give one of them",
+    });
+  } else if (driven && (param === undefined || to === undefined)) {
+    out.push({ path: at, message: `A motion by param needs \`${param === undefined ? "param" : "to"}\`` });
   } else if (turn && (axis === undefined || angleDeg === undefined)) {
     out.push({ path: at, message: `A turn needs \`${axis === undefined ? "axis" : "angleDeg"}\`` });
   }
   if (Array.isArray(axis) && axis.length === 3 && axis.every((v) => v === 0)) {
     out.push({ path: `${at}.axis`, message: "The axis needs a direction: [0, 0, 0] has none" });
   }
-  const name = [axis, angleDeg, origin, offset]
+  const names = params && typeof params === "object" ? Object.keys(params) : [];
+  if (typeof param === "string" && param.length > 0 && !names.includes(param)) {
+    out.push({ path: `${at}.param`, message: `Motion names unknown param "${param}"${didYouMean(param, names)}` });
+  }
+  const name = [axis, angleDeg, origin, offset, to]
     .flat()
     .flatMap(expressionNames)
     .find((n) => n.startsWith("$"));

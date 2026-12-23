@@ -73,7 +73,8 @@ describe("validation", () => {
     ]);
     expect(bad({ ...pair, max: 2, motion: { offset: [1, 0, 0] } })).toContain("$.checks[0]: A check with `motion` needs `min` (mm)");
     expect(bad({ ...pair, min: 0, motion: { offset: [1, 0, 0] } })).toEqual(["$.checks[0].min: With `motion`, `min` must be above 0 (mm)"]);
-    const either = "$.checks[0].motion: A motion is a turn (`axis` and `angleDeg`) or a slide (`offset`): give one of them";
+    const either =
+      "$.checks[0].motion: A motion is a turn (`axis` and `angleDeg`), a slide (`offset`) or a param's way (`param` and `to`): give one of them";
     expect(bad({ ...pair, min: 1, motion: {} })).toEqual([either]);
     expect(bad({ ...pair, min: 1, motion: { axis: [0, 0, 1], angleDeg: 9, offset: [1, 0, 0] } })).toEqual([either]);
     expect(bad({ ...pair, min: 1, motion: { axis: [0, 0, 1] } })).toEqual(["$.checks[0].motion: A turn needs `angleDeg`"]);
@@ -279,4 +280,278 @@ test("a placed mesh measures as the moved body does", () => {
   const all = Array.from({ length: mesh.triangleCount }, (_, i) => i);
   const halves = [all.filter((i) => i % 2), all.filter((i) => i % 2 === 0)].map((t) => meshDistance(subMesh(mesh, t), b.tessellate()));
   expect(Math.min(...halves)).toBeCloseTo(meshDistance(mesh, b.tessellate()), 9);
+});
+
+describe("a motion by param", () => {
+  /** A crank that turns on [0, 0], a rod from its pin at 10 mm, a slider the rod pushes along x. */
+  const slider = (checks: RecipeCheck[], stop = 60): CadRecipe => ({
+    params: {
+      crank: 0,
+      r: 10,
+      rod: 40,
+      fit: 0.2,
+      tilt: "asind(r * sind(crank) / rod)",
+      pinX: "r * cosd(crank) + sqrt(rod * rod - pow(r * sind(crank), 2))",
+    },
+    steps: [
+      { op: "cylinder", id: "disc", radius: 14, height: 4 },
+      { op: "cylinder", id: "crankPin", radius: 3, height: 9, origin: ["r", 0, 0] },
+      { op: "union", id: "crankAt0", bodies: ["disc", "crankPin"] },
+      { op: "rotate", id: "crankPart", target: "crankAt0", axis: [0, 0, 1], angleDeg: "crank" },
+      { op: "box", id: "bar", size: ["rod + 10", 9, 3], origin: [-5, -4.5, 5] },
+      { op: "cylinder", id: "eyeA", radius: "3 + fit", height: 20 },
+      { op: "cylinder", id: "eyeB", radius: "3 + fit", height: 20, origin: ["rod", 0, 0] },
+      { op: "subtract", id: "rodAt0", target: "bar", tool: ["eyeA", "eyeB"] },
+      { op: "rotate", id: "rodTilted", target: "rodAt0", axis: [0, 0, 1], angleDeg: "-tilt" },
+      { op: "translate", id: "rodPart", target: "rodTilted", offset: ["r * cosd(crank)", "r * sind(crank)", 0] },
+      // Made in its place each time, not moved there
+      { op: "box", id: "blockBody", size: [14, 12, 4], origin: ["pinX - 7", -6, 0] },
+      { op: "cylinder", id: "wristPin", radius: 3, height: 9, origin: ["pinX", 0, 0] },
+      { op: "union", id: "sliderPart", bodies: ["blockBody", "wristPin"] },
+      { op: "box", id: "stop", size: [4, 12, 4], origin: [stop, -6, 0] },
+    ],
+    outputs: ["crankPart", "rodPart", "sliderPart", "stop"],
+    checks,
+  });
+  const by = (a: string, b: string, min: number, to: number | string = 360): RecipeCheck => ({
+    clearance: [a, b],
+    min,
+    motion: { param: "crank", to },
+  });
+
+  test("both parts move: pins turn in the rod's eyes with their running clearance", () => {
+    expect(messages(slider([by("crankPart", "rodPart", 0.15), by("rodPart", "sliderPart", 0.15)]))).toEqual([]);
+    const [miss] = messages(slider([by("rodPart", "sliderPart", 0.3)]));
+    expect(miss).toMatch(/^clearance "rodPart"\/"sliderPart": 0\.(19|2)\d? mm at crank [\d.]+ \(from 0 to 360\), wanted >= 0\.3$/);
+  });
+
+  test("two moving parts that meet: where, whichever is named first", () => {
+    // The slider's face is at pinX - 7, the disc's rim at 14: they meet as pinX comes down to 21, never here
+    expect(messages(slider([by("crankPart", "sliderPart", 5)]))).toEqual([]);
+    // At 180 degrees pinX is 30: 30 - 7 - 14 = 9 mm to the disc
+    for (const pair of [
+      ["crankPart", "sliderPart"],
+      ["sliderPart", "crankPart"],
+    ] as const) {
+      const [miss] = messages(slider([by(pair[0], pair[1], 9.5)]));
+      const [, gap, at] = /: ([\d.]+) mm at crank ([\d.]+) \(/.exec(miss) ?? [];
+      expect(Number(gap)).toBeCloseTo(9, 1);
+      expect(Math.abs(Number(at) - 180)).toBeLessThan(3);
+    }
+  });
+
+  test("a part made in place slides back and forth: the first contact of the way", () => {
+    const crankFirst = { ...slider([by("sliderPart", "stop", 0.2)], 55) };
+    crankFirst.params = { ...crankFirst.params, crank: 180 };
+    // From 180 the slider comes out until pinX + 7 = 55
+    const at = Number(/hits at crank ([\d.]+) \(from 180 to 360\)/.exec(messages(crankFirst)[0])?.[1]);
+    const pinX = 10 * Math.cos((at * Math.PI) / 180) + Math.sqrt(1600 - (10 * Math.sin((at * Math.PI) / 180)) ** 2);
+    expect(pinX).toBeCloseTo(48, 1);
+    expect(messages(slider([by("sliderPart", "stop", 0.2)], 60))).toEqual([]);
+  });
+
+  /** Two wheels of `teeth` pegs whose rims overlap, turned by a component's own param. */
+  const wheels = (ratio: number, to = 360): CadRecipe => ({
+    params: { turn: 0 },
+    components: {
+      wheel: {
+        params: { rot: 0, x: 0 },
+        steps: [
+          { op: "cylinder", id: "hub", radius: 14, height: 4 },
+          { op: "box", id: "peg", size: [6, 3, 4], origin: [13, -1.5, 0] },
+          { op: "patternCircular", id: "pegs", target: "peg", count: 6, axis: [0, 0, 1], angleDeg: 360 },
+          { op: "union", id: "whole", bodies: ["hub", "pegs"] },
+          { op: "rotate", id: "turned", target: "whole", axis: [0, 0, 1], angleDeg: "rot" },
+          { op: "translate", id: "at", target: "turned", offset: ["x", 0, 0] },
+        ],
+      },
+    },
+    steps: [
+      { op: "use", id: "a", component: "wheel", params: { rot: "turn" } },
+      { op: "use", id: "b", component: "wheel", params: { rot: `30 - ${ratio} * turn`, x: 34 } },
+    ],
+    outputs: ["a", "b"],
+    checks: [{ clearance: ["a", "b"], min: 0.2, motion: { param: "turn", to } }],
+  });
+
+  test("two wheels that mesh run free, and jam at the wrong ratio", () => {
+    expect(messages(wheels(1))).toEqual([]);
+    expect(messages(wheels(1, -360))).toEqual([]);
+    expect(messages(wheels(1.1))[0]).toMatch(/^clearance "a"\/"b": hits at turn [\d.]+ \(from 0 to 360\), wanted >= 0\.2$/);
+  }, 30_000);
+
+  test("parts that move as one keep the gap they have", () => {
+    const recipe = slider([by("crankAt0", "stop", 1)]);
+    recipe.steps.push(
+      { op: "cylinder", id: "nutAt0", radius: 2, height: 2, origin: [0, 0, 6] },
+      { op: "rotate", id: "nut", target: "nutAt0", axis: [0, 0, 1], angleDeg: "crank" },
+    );
+    recipe.outputs?.push("nut");
+    recipe.checks = [by("nut", "crankPart", 1.9)];
+    expect(messages(recipe)).toEqual([]);
+    recipe.checks = [by("nut", "crankPart", 2.5)];
+    expect(messages(recipe)[0]).toContain("2 mm at crank 0 (from 0 to 360)");
+  });
+
+  test("mirrored, grouped and attached parts are followed", () => {
+    const recipe: CadRecipe = {
+      params: { open: 0 },
+      components: {
+        flap: {
+          steps: [{ op: "box", id: "plate", size: [30, 10, 2], origin: [2, -5, 1] }],
+          anchors: { hinge: { at: [0, 0, 0], dir: [0, -1, 0], x: [1, 0, 0] } },
+        },
+        base: {
+          steps: [{ op: "box", id: "foot", size: [30, 10, 2], origin: [2, -5, -3] }],
+          anchors: { hinge: { at: [0, 0, 0], dir: [0, 1, 0], x: [1, 0, 0] } },
+        },
+      },
+      steps: [
+        { op: "use", id: "base", component: "base" },
+        { op: "use", id: "flapAt0", component: "flap" },
+        { op: "attach", id: "flap", target: "flapAt0", anchor: "hinge", to: "base.hinge", spin: "-open" },
+        { op: "mirror", id: "other", target: "flap", normal: [1, 0, 0] },
+        { op: "group", id: "wing", members: ["other"] },
+        { op: "box", id: "post", size: [4, 4, 60], origin: [-3, -2, 25] },
+        { op: "box", id: "left", size: [4, 4, 4], origin: [-14, -2, 20] },
+      ],
+      outputs: ["base", "flap", "wing", "post", "left"],
+    };
+    const check = (a: string, b: string): RecipeCheck => ({ clearance: [a, b], min: 0.3, motion: { param: "open", to: 100 } });
+    const said = (c: RecipeCheck) => messages({ ...recipe, checks: [c] });
+    for (const id of ["flap", "wing"]) {
+      // The truth from the recipe built at each angle
+      const target = id === "flap" ? "post" : "left";
+      const [miss] = said(check(id, target));
+      const at = Number(/hits at open ([\d.]+) \(/.exec(miss)?.[1]);
+      const still = (open: number) => messages({ ...recipe, checks: [{ clearance: [id, target], min: 0.01 }] }, { open });
+      expect(still(at - 0.5)).toEqual([]);
+      expect(still(at + 0.5)[0]).toContain("overlap");
+    }
+    expect(said(check("flap", "base"))).toEqual([]);
+  });
+
+  test("a part whose shape the param changes is refused by the step's name", () => {
+    const recipe = slider([by("sliderPart", "stop", 0.2)]);
+    const said = (step: RecipeStep, side = step.id) => {
+      using res = runRecipe({ ...recipe, steps: [...recipe.steps, step], checks: [by(side, "stop", 0.2)] });
+      const [w] = res.warnings.filter((x) => x.kind === "check");
+      expect(w.code).toBe("CHECK_UNMEASURABLE");
+      expect(w.hint).toContain("last `translate` or `rotate`");
+      return w.message;
+    };
+    expect(said({ op: "box", id: "spring", size: ["pinX", 4, 4] })).toContain(
+      'step "spring" (box) changes more than its place with "crank": `size`',
+    );
+    expect(said({ op: "union", id: "both", bodies: ["crankPart", "sliderPart"] })).toContain(
+      'the bodies of step "both" (union) move differently with "crank": its shape changes',
+    );
+    expect(said({ op: "group", id: "all", members: ["crankPart", "rodPart"] })).toContain("check the one that matters by its own id");
+    expect(said({ op: "fillet", id: "soft", target: "blockBody", edges: "all", radius: 0.5 })).toContain(
+      'step "soft" (fillet) works on a body that "crank" has already moved',
+    );
+  });
+
+  test("a param that moves neither part, or can't go that far, says so", () => {
+    const [w] = messages({ ...slider([]), checks: [{ clearance: ["stop", "crankAt0"], min: 0.2, motion: { param: "crank", to: 90 } }] });
+    expect(w).toContain('"crank" moves neither of them');
+    const far = slider([{ clearance: ["rodPart", "stop"], min: 0.2, motion: { param: "r", to: 50 } }]);
+    far.params = { ...far.params, crank: 90 };
+    expect(messages(far)[0]).toMatch(/can't check this pair: .*with r at 4\d(\.\d+)?: /);
+  });
+
+  test("an anchor the param moves on a part that stands still is not taken for a still one", () => {
+    const recipe = (spin: number | string, pos: number | string): CadRecipe => ({
+      params: { slide: 0 },
+      components: {
+        rail: {
+          params: { pos: 0 },
+          steps: [{ op: "box", id: "bar", size: [100, 10, 10], origin: [0, -5, 0] }],
+          anchors: { slot: { at: ["pos", 0, 10], dir: [0, 0, 1], x: [1, 0, 0] }, end: { at: [0, 0, 10], dir: [0, 0, 1], x: [1, 0, 0] } },
+        },
+        head: {
+          steps: [{ op: "box", id: "block", size: [8, 8, 8], origin: [-4, -4, 1] }],
+          anchors: { base: { at: [0, 0, 0], dir: [0, 0, -1], x: [1, 0, 0] } },
+        },
+      },
+      steps: [
+        { op: "use", id: "rail", component: "rail", params: { pos } },
+        { op: "use", id: "headAt0", component: "head" },
+        { op: "attach", id: "head", target: "headAt0", anchor: "base", to: "rail.slot", spin },
+        { op: "box", id: "stop", size: [4, 10, 10], origin: [60, -5, 11] },
+      ],
+      outputs: ["rail", "head", "stop"],
+      checks: [{ clearance: ["head", "stop"], min: 0.5, motion: { param: "slide", to: 80 } }],
+    });
+    for (const spin of [0, "slide"])
+      expect(messages(recipe(spin, "slide"))[0]).toContain('"slide" moves its anchors inside their component');
+    // An anchor beside it that the param doesn't move is followed
+    expect(messages(recipe("slide", 5))).toEqual([]);
+  });
+
+  test("words that are no expressions don't count as the param", () => {
+    const recipe: CadRecipe = {
+      params: { x: 0 },
+      steps: [
+        { op: "cylinder", id: "rod", radius: 4, height: 40, axis: "x", origin: ["x", 0, 0] },
+        { op: "text", id: "x_mark", text: "x", height: 5, depth: 1, plane: { origin: [90, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } },
+      ],
+      outputs: ["rod", "x_mark"],
+      checks: [{ clearance: ["rod", "x_mark"], min: 0.5, motion: { param: "x", to: 60 } }],
+    };
+    expect(messages(recipe)[0]).toMatch(/hits at x 4\d(\.\d+)? \(from 0 to 60\)/);
+  });
+
+  test("an expression without a value on the way is a warning wherever it is written", () => {
+    const box = (id: string, origin: [number | string, number, number]): RecipeStep => ({ op: "box", id, size: [4, 4, 4], origin });
+    const tail: RecipeStep[] = [box("post", [90, 0, 0])];
+    const checks: RecipeCheck[] = [{ clearance: ["part", "post"], min: 0.2, motion: { param: "s", to: 50 } }];
+    const inStep = { op: "translate", id: "part", target: "b", offset: ["sqrt(1600 - s * s)", 0, 0] } as RecipeStep;
+    const recipes: CadRecipe[] = [
+      { params: { s: 0 }, steps: [box("b", [0, 0, 0]), inStep, ...tail] },
+      { params: { s: 0 }, steps: [box("part", ["sqrt(1600 - s * s)", 0, 0]), ...tail] },
+      {
+        params: { s: 0 },
+        steps: [box("b", [0, 0, 0]), { op: "rotate", id: "part", target: "b", axis: [0, 0, "40 - s"], angleDeg: "s" }, ...tail],
+      },
+      {
+        params: { s: 0 },
+        components: { c: { params: { v: 0 }, steps: [box("k", ["sqrt(1600 - v * v)", 0, 0])] } },
+        steps: [{ op: "use", id: "part", component: "c", params: { v: "s" } }, ...tail],
+      },
+    ];
+    for (const r of recipes) {
+      expect(messages({ ...r, outputs: ["part", "post"], checks })[0]).toMatch(/can't check this pair: .*with s at 4\d/);
+    }
+  });
+
+  test("members switched off don't hold a group back", () => {
+    const recipe = slider([by("all", "stop", 1)]);
+    recipe.params = { ...recipe.params, extra: 0 };
+    recipe.steps.push(
+      { op: "box", id: "flag", size: [2, 2, 2], when: "extra" },
+      { op: "group", id: "flags", members: ["flag"] },
+      { op: "group", id: "all", members: ["flags", "sliderPart"] },
+    );
+    expect(messages(recipe)).toEqual([]);
+  });
+
+  test("a param already at `to` is the plain check, and overrides start the motion", () => {
+    expect(messages(slider([by("sliderPart", "stop", 0.2, "crank")]))).toEqual([]);
+    expect(messages(slider([by("crankPart", "sliderPart", 9.5)]), { crank: 270 })).toEqual([]);
+  });
+
+  test("validation", () => {
+    const bad = (motion: unknown) => errorsOf({ ...slider([]), checks: [{ clearance: ["rodPart", "stop"], min: 1, motion }] });
+    expect(bad({ param: "crank", to: "crank + 90" })).toEqual([]);
+    expect(bad({ param: "crank" })).toEqual(["$.checks[0].motion: A motion by param needs `to`"]);
+    expect(bad({ param: "cranc", to: 9 })[0]).toStartWith('$.checks[0].motion.param: Motion names unknown param "cranc"');
+    expect(bad({ param: "crank", to: 9, offset: [1, 0, 0] })[0]).toContain("give one of them");
+  });
+
+  test("the outline names the param", () => {
+    expect(formatRecipeOutline(outlineRecipe(slider([by("rodPart", "stop", 0.2)])))).toContain(
+      'clearance "rodPart"/"stop" >= 0.2, while crank goes to 360',
+    );
+  });
 });

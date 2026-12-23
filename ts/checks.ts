@@ -8,7 +8,8 @@
 import { defaultChord, meshesApart, sharedVolumeOrMesh, surfaceDistance, wallText } from "./analyze.js";
 import { FormCadError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
-import { type Motion, type MotionGap, motionGap, motionPlace } from "./motion.js";
+import type { Rigid } from "./assembly.js";
+import { type Motion, type MotionGap, motionGap, motionPlace, pathGap } from "./motion.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData } from "./types.js";
 import { type WallThickness, wallThickness } from "./wall-thickness.js";
@@ -186,6 +187,54 @@ export function evaluateMotion(
 ): string | undefined {
   const still = "offset" in motion ? motion.offset.every((v) => v === 0) : motion.angleDeg === 0;
   if (still) return evaluateCheck("clearance", a, b, min, undefined, meshes);
+  return evaluateMoving(a, b, min, meshes, {
+    key: JSON.stringify(motion),
+    gap: (x, y, limit, slack) => motionGap(x, y, motion, limit, slack),
+    place: (at) => motionPlace(motion, at),
+  });
+}
+
+/** A motion of two parts by a param: the first seen from the second, at 0..1 of the way. */
+export interface DrivenMotion {
+  param: string;
+  from: number;
+  to: number;
+  path: (f: number) => Rigid;
+}
+
+/** As `evaluateMotion`, while a param carries one side or both (`hits with crankAngle at 43.2`). */
+export function evaluateDriven(
+  a: readonly Solid[],
+  b: readonly Solid[],
+  min: number,
+  motion: DrivenMotion,
+  meshes: CheckMeshes = new Map(),
+): string | undefined {
+  const { param, from, to, path } = motion;
+  // The path itself, not the param: the same places are measured once however they are driven
+  const key = JSON.stringify(
+    // Unevenly spread: a path of whole turns is not at its start in all of them
+    Array.from({ length: 65 }, (_, i) => {
+      const m = path(i === 64 ? 1 : (i * 0.6180339887498949) % 1);
+      return [...m.r, ...m.t].map((v) => Number(v.toFixed(9)));
+    }),
+  );
+  return evaluateMoving(a, b, min, meshes, {
+    key,
+    gap: (x, y, limit, slack) => pathGap(x, y, path, limit, slack),
+    place: (at) => `${param} ${fmt(from + at * (to - from))} (from ${fmt(from)} to ${fmt(to)})`,
+  });
+}
+
+interface Moving {
+  /** Tells one motion from another in what is remembered of a pair. */
+  key: string;
+  gap(x: MeshData, y: MeshData, limit: number, slack: number): MotionGap | undefined;
+  /** How a message names a place on the way. */
+  place(at: number): string;
+}
+
+function evaluateMoving(a: readonly Solid[], b: readonly Solid[], min: number, meshes: CheckMeshes, motion: Moving): string | undefined {
   const range = `wanted ${rangeText(min, undefined)}`;
   const fine: CheckMeshes = new Map();
   const mesh = (s: Solid) => {
@@ -197,11 +246,11 @@ export function evaluateMotion(
   };
   const limit = Math.max(min - GAP_TOL, min / 2);
   const slack = Math.min(MOTION_SLACK, min / 4);
-  const key = `motion ${limit} ${JSON.stringify(motion)}`;
+  const key = `motion ${limit} ${motion.key}`;
   let worst: MotionGap | undefined;
   for (const x of a) {
     for (const y of b) {
-      const g = x._pair(y, key, () => motionGap(mesh(x), mesh(y), motion, limit, slack));
+      const g = x._pair(y, key, () => motion.gap(mesh(x), mesh(y), limit, slack));
       // Surfaces that don't meet at the start: a part wholly inside the other's material shows only here
       if (!(g?.gap === 0 && g.at === 0) && !x._pair(y, `${key} apart`, () => meshesApart(mesh(x), mesh(y)))) {
         const start = new Measure([x], [y], meshes);
@@ -213,7 +262,7 @@ export function evaluateMotion(
   }
   if (!worst) return undefined;
   if (worst.gap === 0 && worst.at === 0) return `no gap where it stands, before it moves, ${range}`;
-  const place = motionPlace(motion, worst.at);
+  const place = motion.place(worst.at);
   return worst.gap === 0
     ? `hits at ${place}, ${range}`
     : `${fmt(worst.gap)} mm at ${place}, ${range}${nearNote(worst.gap, min, undefined)}`;

@@ -195,9 +195,15 @@ Safe steps: measure the gap, then move on by just as much as no point of the par
 than that gap, so nothing is skipped. It needs no new kernel function, only `minMeshSurfaceDistance`
 and the meshes, made once and turned. Built as `motion` on a `clearance` check (`ts/motion.ts`), with
 meshes fine enough for the check's `min`, the part in groups by distance from the axis, and faces
-round about the axis settled at one place. Open: parts that touch by design (`swept_parts` could), and
-an obstacle that moves too (piston and rod), which needs a bound on the speed of a motion driven by a
-parameter.
+round about the axis settled at one place. Open: parts that touch by design (`swept_parts` could).
+
+Parts that move together (`motion` with `param`, 2026-12-24): the placement of each follows from the
+steps that read the param (`ts/drive.ts`), and the first is measured in the second's frame. Most pairs of
+a mechanism then only turn or slide (a pin in its rod's eye, a piston in its bore) and go the way above;
+any other path (gears) goes in steps by how far each of 32 regions of the part travels, read from 720 or
+more samples of the path. `eval/reference/engine.json` over a whole turn: 0.1-0.7 s a pair, the piston in
+its bore 4 s; a gear pair of `gearbox.json` 2 s. Open: parts whose shape the param changes (a spring),
+a feature cut into a body already moved.
 
 ## Not planned
 

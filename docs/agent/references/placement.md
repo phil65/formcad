@@ -324,7 +324,7 @@ The frame and wheels of the components example, now by anchors: change `base` or
 `expect` checks one body; `checks` (beside `steps`) checks how parts sit together, and the walls of a part, after every build. Each check names step ids, a body or a group or part (all its bodies together):
 
 - `{ "clearance": ["lip", "case"], "min": 0.2, "max": 0.4 }`: the smallest gap between them lies in the range (give `min`, `max` or both). An overlap always misses.
-- `{ "clearance": ["crank", "housing"], "min": 0.3, "motion": { "axis": [0, 1, 0], "angleDeg": 360 } }`: the gap stays at least `min` while the first part turns, or slides by an `offset`: see [Moving parts](#moving-parts).
+- `{ "clearance": ["crank", "housing"], "min": 0.3, "motion": { "axis": [0, 1, 0], "angleDeg": 360 } }`: the gap stays at least `min` while the first part turns, slides by an `offset`, or while a param drives both parts: see [Moving parts](#moving-parts).
 - `{ "touching": ["lid", "case"] }`: they meet (a gap under 0.02 mm) and don't overlap.
 - `{ "apart": ["pin", "frame"] }`: they share no volume; touching is fine.
 - `{ "minWall": "cup", "min": 1.2 }`: one part's thinnest wall is at least `min` mm (required). For walls the design thins somewhere you can't see from the numbers: ribs between cells cut through a curved wall, a floor under a pocket, a hole near an edge.
@@ -391,14 +391,15 @@ The same tray with a 0.8 mm floor:
 
 ### Moving parts
 
-A clearance check with a `motion` moves its first part (a group or part: all of it) from where it is built and tests that the gap to the second, which stands still, never falls below `min`:
+A clearance check with a `motion` moves its first part (a group or part: all of it) from where it is built and tests that the gap to the second never falls below `min`:
 
 - a turn: `{ "axis": [0, 0, 1], "angleDeg": 110, "origin": [0, 20, 5] }`, the fields of `rotate` (`origin` defaults to the world's; a negative angle turns the other way; at most 360);
-- a straight slide: `{ "offset": [0, "-travel", 0] }`.
+- a straight slide: `{ "offset": [0, "-travel", 0] }`;
+- what a param does: `{ "param": "crankAngle", "to": 360 }`, from the value the recipe is built with. Each part goes where the recipe's own steps put it, so both may move: a piston and its rod, a pair of gears. With the other two the second part stands still.
 
-It has `min` (above 0) and no `max`. Nothing between start and end is skipped, however thin the obstacle, so it replaces building the design at several angles. A miss says where: `check clearance "arm"/"post": hits at 81.2° of 180°, wanted >= 0.3`, or the smallest gap: `0.12 mm at 45° of 180°`. One check per pair and direction: a lever that swings both ways from its middle position takes two.
+It has `min` (above 0) and no `max`. Nothing between start and end is skipped, however thin the obstacle, so it replaces building the design at several angles. A miss says where: `check clearance "arm"/"post": hits at 81.2° of 180°, wanted >= 0.3` (`hits at crankAngle 43.2 (from 0 to 360)`), or the smallest gap: `0.12 mm at 45° of 180°`. One check per pair and direction: a lever that swings both ways from its middle position takes two.
 
-Parts that bear on each other with no gap (a shaft drawn at its bore's exact diameter) always miss (`no gap where it stands, before it moves`): model the running clearance (`bore = shaft + 0.2`), or leave that pair out. Two parts that move together (piston and rod, a pair of gears) can't be checked against each other this way. Most checks take well under a second; a long slide in a tight fit takes a few.
+Parts that bear on each other with no gap (a shaft drawn at its bore's exact diameter) always miss (`no gap where it stands, before it moves`): model the running clearance (`bore = shaft + 0.2`), or leave that pair out. Most checks take well under a second; a long slide in a tight fit, or gears over a whole turn, take a few.
 
 A lever that swings a half turn past a post:
 
@@ -411,6 +412,41 @@ A lever that swings a half turn past a post:
   ],
   "outputs": ["lever", "post"],
   "checks": [{ "clearance": ["lever", "post"], "min": 1, "motion": { "axis": [0, 0, 1], "angleDeg": "swing" }, "label": "lever swings free" }]
+}
+```
+
+A mechanism has one param that drives it, and every moving part is placed from it. Its parts keep their shape, so the param belongs in the moves that place a finished part (`translate`, `rotate`, `attach`), in the `origin` of the primitives it is made of, or in a component's param that does this. Where the param changes more than the place (a size, a union of two parts that move differently, a fillet on a body already moved), the check says which step it is (`can't check this pair`): build the part where it stands still and move it last.
+
+A crank that pushes a slider over a rod, checked over the whole turn; both sides of each check move:
+
+```json recipe size=28x28x9,50x9x3,14x12x9
+{
+  "params": {
+    "crank": 0, "r": 10, "rod": 40, "fit": 0.2,
+    "tilt": "asind(r * sind(crank) / rod)",
+    "pinX": "r * cosd(crank) + sqrt(rod * rod - pow(r * sind(crank), 2))"
+  },
+  "steps": [
+    { "op": "cylinder", "id": "disc", "radius": 14, "height": 4 },
+    { "op": "cylinder", "id": "crankPin", "radius": 3, "height": 9, "origin": ["r", 0, 0] },
+    { "op": "union", "id": "crankAt0", "bodies": ["disc", "crankPin"] },
+    { "op": "rotate", "id": "crankPart", "target": "crankAt0", "axis": [0, 0, 1], "angleDeg": "crank" },
+    { "op": "box", "id": "bar", "size": ["rod + 10", 9, 3], "origin": [-5, -4.5, 5] },
+    { "op": "cylinder", "id": "eyeA", "radius": "3 + fit", "height": 20 },
+    { "op": "cylinder", "id": "eyeB", "radius": "3 + fit", "height": 20, "origin": ["rod", 0, 0] },
+    { "op": "subtract", "id": "rodAt0", "target": "bar", "tool": ["eyeA", "eyeB"] },
+    { "op": "rotate", "id": "rodTilted", "target": "rodAt0", "axis": [0, 0, 1], "angleDeg": "-tilt" },
+    { "op": "translate", "id": "rodPart", "target": "rodTilted", "offset": ["r * cosd(crank)", "r * sind(crank)", 0] },
+    { "op": "box", "id": "block", "size": [14, 12, 4], "origin": ["pinX - 7", -6, 0] },
+    { "op": "cylinder", "id": "wristPin", "radius": 3, "height": 9, "origin": ["pinX", 0, 0] },
+    { "op": "union", "id": "slider", "bodies": ["block", "wristPin"] }
+  ],
+  "outputs": ["crankPart", "rodPart", "slider"],
+  "checks": [
+    { "clearance": ["rodPart", "crankPart"], "min": "fit - 0.05", "motion": { "param": "crank", "to": 360 } },
+    { "clearance": ["rodPart", "slider"], "min": "fit - 0.05", "motion": { "param": "crank", "to": 360 } },
+    { "clearance": ["slider", "crankPart"], "min": 1, "motion": { "param": "crank", "to": 360 } }
+  ]
 }
 ```
 

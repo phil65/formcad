@@ -287,6 +287,7 @@ export type {
   DraftStep,
   ExtrudeStep,
   FilletStep,
+  FullRoundStep,
   GroupStep,
   HoleStep,
   ImportStepStep,

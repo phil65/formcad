@@ -15,6 +15,7 @@ const SUBPATHS: Record<string, string> = {
   "formcad/three": "three",
   "formcad/render": "render",
   "formcad/schema": "schema",
+  "formcad/direct-edit": "direct-edit",
 };
 
 let dir: string;

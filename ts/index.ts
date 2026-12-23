@@ -102,14 +102,52 @@ export {
 } from "./holes.js";
 export {
   checkParams,
+  checkParamsAsync,
   defaultParamVariant,
   hasNumericParams,
+  type ParamCheckAsyncOptions,
   type ParamCheckIssue,
   type ParamCheckOptions,
   type ParamCheckResult,
   type ParamCheckVariant,
   rangeParamVariants,
 } from "./param-check.js";
+export { type RecipeCheckOutcome, recipeCheckOutcomes } from "./check-outcomes.js";
+export {
+  bodySteps,
+  estimateFaceOffset,
+  type FaceDriver,
+  type FaceDriversOptions,
+  type FaceDriversResult,
+  type FaceKnob,
+  type FacePick,
+  type FacePickKind,
+  type FaceProbe,
+  type FaceProbeVariant,
+  type FaceSensitivity,
+  type FaceSolveOptions,
+  type FaceSolveResult,
+  faceDisplacement,
+  faceOrigin,
+  facePick,
+  faceSensitivity,
+  findFaceDrivers,
+  knobKey,
+  knobRange,
+  knobVariant,
+  literalKnobs,
+  MAX_FACE_PROBES,
+  MAX_LITERAL_PROBES,
+  matchFace,
+  newParamName,
+  outputBodyIds,
+  paramKnobs,
+  recipePrefix,
+  relevantKnobs,
+  snapStep,
+  solveFaceOffset,
+} from "./direct-edit.js";
+export { type RecipeFaceProbeOptions, recipeFaceProbe } from "./face-probe.js";
 export { findManualSections, type ManualMatch, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 export {
   OP_CATALOG,

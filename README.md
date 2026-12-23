@@ -206,6 +206,20 @@ Cancelling is cheap, so an editor can abort every superseded build:
   queue, without one the client ends like `terminate()`.
   `createCadWorkerClient(factory, { cancelGraceMs: 0 })` terminates at once (the 0.7.4 behaviour).
 
+A `runRecipe` answer carries the build's `warnings` as data (expect misses, checks that don't hold,
+steps that changed nothing, the rest; each with its step id, a check with its index and label) and
+`checkOutcomes`, each `expect` and `checks` entry with its status, next to the `summary` text.
+The worker answers three more requests on the same warm cache, queued and cancelled like builds:
+
+```ts
+// The param check: ranges at min and max, the other plain numbers +20 %; what didn't fit the budget is in `skipped`
+const check = await cad.checkParams(recipe, { budgetMs: 20_000, signal: ctrl.signal });
+
+// Direct editing (formcad/direct-edit): what moves a picked face, and the value for 2 mm
+const found = await cad.faceDrivers(recipe, facePick(0, face, point, normal)!, { bodyIds });
+const solved = await cad.solveFaceOffset(recipe, { pick: found.pick, origin: found.origin, driver: found.drivers[0], offset: 2 });
+```
+
 Outside a worker, `runRecipeAsync(recipe, { cache, signal })` is the same build as `runRecipe()`,
 but yields to the event loop before each step and stops with `BuildCancelledError` (code `CANCELLED`)
 once `signal` is aborted; the solids it built are disposed and the cache keeps only whole steps.

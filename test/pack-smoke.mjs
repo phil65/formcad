@@ -67,6 +67,7 @@ import {
 import { CAD_RECIPE_SCHEMA } from "formcad/schema";
 import { OP_CATALOG } from "formcad/ops";
 import { recipeTimeline } from "formcad/timeline";
+import { estimateFaceOffset } from "formcad/direct-edit";
 import { createCadWorkerClient } from "formcad/worker";
 import { createMcpHandler } from "formcad/mcp";
 import { AGENT_REFERENCE_DOCS, FORMCAD_SKILL } from "formcad/agent-docs";
@@ -93,6 +94,7 @@ export async function runCheck(): Promise<number> {
     OP_CATALOG.box.family !== "primitive" ||
     recipeTimeline({ steps: [{ op: "box", id: "b", size: [1, 1, 1] }] }).steps[0]?.label !== "Box" ||
     typeof createCadWorkerClient !== "function" ||
+    estimateFaceOffset({ knob: { kind: "param", name: "t", value: 5 }, rate: 1 }, 2).value !== 7 ||
     typeof createMcpHandler !== "function" ||
     typeof buildThreeBody !== "function" ||
     typeof measureBetweenFaces !== "function" ||

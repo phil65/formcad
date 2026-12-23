@@ -55,6 +55,10 @@
       "types": "./dist/timeline.d.ts",
       "import": "./dist/timeline.js"
     },
+    "./direct-edit": {
+      "types": "./dist/direct-edit.d.ts",
+      "import": "./dist/direct-edit.js"
+    },
     "./mcp": {
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"

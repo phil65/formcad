@@ -271,6 +271,60 @@ for (const corner of [4, 6, 8]) {
 cache.dispose();
 ```
 
+A result's `warnings` are data: each has its `kind` (`expect`, `check`, `step`, `params`), a
+`code` and the `stepId` (a check's place `checks[i]`, with `checkIndex` and `label`).
+`recipeCheckOutcomes(recipe, result)` lists each step's `expect` and each entry of `checks` with
+its status (`ok`, `miss`, `unmeasurable`, `skipped`), the green and red rows of a checks panel.
+`checkParams` builds the recipe at other parameter values (ranges at their ends, the other plain
+numbers +20 %) and says what breaks there; `checkParamsAsync` is the same check, cancellable with
+a `signal` at every step.
+
+## Direct editing
+
+Dragging a face of a built part can change the number behind it, so the part stays parametric
+(`formcad/direct-edit`, no engine; the builds go through a probe). `facePick` picks a plane (it
+moves along its normal) or a cylinder (its radius changes); `findFaceDrivers` finds the numbers
+that move it by building the recipe with each one nudged: the parameters, or when none moves it,
+the numbers written in the body's steps (`literal`, with their JSON path, for the host to turn
+into a parameter: `newParamName`). Each driver has a `rate`, mm of face movement per unit, so
+`estimateFaceOffset` turns a drag into a value at once, snapped to the parameter's `step` and
+held in its range. `solveFaceOffset` checks the value by a build and corrects it when the face
+doesn't follow linearly.
+
+```ts
+import { type CadRecipe, facePick, findFaceDrivers, init, outputBodyIds, RecipeCache, recipeFaceProbe, runRecipe, solveFaceOffset } from "formcad";
+
+await init();
+
+const recipe: CadRecipe = {
+  params: { width: 60, depth: 40, thickness: 5 },
+  paramMeta: { thickness: { min: 2, max: 12, step: 0.5 } },
+  steps: [
+    { op: "box", id: "plate", size: ["width", "depth", "thickness"], center: [true, true, false] },
+    { op: "hole", id: "holes", target: "plate", diameter: 4, at: [[20, 0, "thickness"]] },
+  ],
+};
+
+const cache = new RecipeCache();
+const res = runRecipe(recipe, { cache });
+const top = res.outputs[0].topology().faces.find((f) => f.kind === "plane" && f.normal?.[2] === 1)!;
+const bodyIds = outputBodyIds(res.tree)[0];
+res.dispose();
+
+const pick = facePick(0, top)!; // a cylinder needs the picked point and the normal there
+const build = recipeFaceProbe({ cache }); // variants read the cache, they don't fill it
+const found = await findFaceDrivers({ recipe, pick, build, bodyIds });
+console.log(found.origin, found.drivers); // "plate": the box made the face; thickness, rate 1
+const solved = await solveFaceOffset({ recipe, pick: found.pick, origin: found.origin, driver: found.drivers[0], offset: 2, build });
+console.log(solved.value); // 7
+cache.dispose();
+```
+
+`bodyIds` (the picked body's ids in the output tree) let the probes stop at the step that made
+the face (`origin`: the box, not the slower holes drilled after) and skip parameters that don't
+reach the body. In a browser the CAD worker does the probing on its warm cache: see
+`faceDrivers` and `solveFaceOffset` in `formcad/worker`.
+
 ## Errors
 
 Everything formcad throws is a `FormCadError` with a machine-readable `code`, the failing `op`,
@@ -291,6 +345,7 @@ WebAssembly module crashed; in a worker the client starts a new one), `BuildTime
 | `formcad/render` | software renderer: shaded PNG views, sheets, diffs, storyboards, turntable APNGs |
 | `formcad/schema` | `CAD_RECIPE_SCHEMA`, `validateRecipe`, and `paramsSchema`: a recipe's inputs as JSON Schema for forms (no engine) |
 | `formcad/ops` | the op catalog: each operation's family, effect and label, for hosts that draw recipes (no engine) |
+| `formcad/direct-edit` | direct editing: which numbers move a picked face, and the value for an offset, with the builds supplied by the caller (no engine) |
 | `formcad/timeline` | `recipeTimeline`: a recipe's steps as rows for a timeline or step list, with a build's numbers when given (no engine) |
 | `formcad/mcp` | the MCP server (`createMcpHandler`, `startMcpStdioServer`) |
 | `formcad/agent-docs` | the agent manual as data, for hosts with their own skills |

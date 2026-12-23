@@ -566,6 +566,10 @@ export interface RecipeWarning {
   code: RecipeWarningCode;
   /** What to check, where the message doesn't say it (`STEP_NO_EFFECT`). */
   hint?: string;
+  /** `kind: "check"`: the check's index in the recipe's `checks`. */
+  checkIndex?: number;
+  /** `kind: "check"`: the check's `label`, when it has one. */
+  label?: string;
 }
 
 export type { RecipeWarningCode } from "./errors.js";
@@ -1417,13 +1421,23 @@ function runChecks(
         op: "check",
         kind: "check",
         code: "CHECK_UNMEASURABLE",
+        checkIndex: i,
+        ...(check.label !== undefined ? { label: check.label } : {}),
         message: `${checkTitle(check)}: can't check this pair: ${measureError(err)}`,
         hint: "Neither the kernel's boolean nor the tessellation can measure these bodies: check the pair another way (a preview with a sectionPlane, inspect_model measurements).",
       });
       return;
     }
     if (found)
-      out.push({ stepId: `checks[${i}]`, op: "check", kind: "check", code: "CHECK_MISS", message: `${checkTitle(check)}: ${found}` });
+      out.push({
+        stepId: `checks[${i}]`,
+        op: "check",
+        kind: "check",
+        code: "CHECK_MISS",
+        message: `${checkTitle(check)}: ${found}`,
+        checkIndex: i,
+        ...(check.label !== undefined ? { label: check.label } : {}),
+      });
   });
   return out;
 }
@@ -1465,7 +1479,8 @@ class NothingToOutputError extends ValidationError {
   override name = "ValidationError";
 }
 
-function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Generator<string, RecipeResult, undefined> {
+/** @internal */
+export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Generator<string, RecipeResult, undefined> {
   const startedAt = opts.trace ? now() : 0;
   if (!recipe || typeof recipe !== "object") {
     throw new ValidationError("Recipe must be an object", { op: "runRecipe" });

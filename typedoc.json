@@ -10,6 +10,7 @@
     "ts/schema.ts",
     "ts/ops.ts",
     "ts/timeline.ts",
+    "ts/direct-edit.ts",
     "ts/mcp.ts",
     "ts/agent-docs.ts"
   ],

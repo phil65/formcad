@@ -4,6 +4,13 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Direct editing (`formcad/direct-edit`, also exported from `formcad`; from Contexter's push/pull): which numbers of a recipe move a picked face of a built part, and the value that moves it by a given offset. A plane moves along its normal, a cylinder changes its radius. `facePick` picks the face; `findFaceDrivers` builds the recipe with each parameter nudged (at most 12 builds) and measures where the same face went (matched by place, direction and size, never by index), probing only the shortest recipe whose body already has the face and only the parameters that reach the body; when no parameter moves the face, the numbers written in the body's steps, with their JSON path, for the host to turn into a parameter (`newParamName`). `estimateFaceOffset` turns a drag into a value without a build (snapped to `paramMeta.step`, held in the range), `solveFaceOffset` checks it by a build and corrects it when the face doesn't follow linearly. The builds go through a probe: `recipeFaceProbe({ cache })` in Node, the worker in a browser. Angles, counts and integer parameters are left alone, as in the param check.
+- Worker requests `checkParams`, `faceDrivers` and `solveFaceOffset` (client methods of the same names): the param check and direct editing on the worker's warm recipe cache, queued, cancelled and timed out like builds. The param check stops at the next step of a variant when cancelled and lists what didn't fit its `budgetMs` in `skipped`. A request kind the worker doesn't know is answered with an error instead of never.
+- A worker's `runRecipe` answer carries `warnings` (the build's `RecipeWarning`s: expect misses, checks that don't hold, steps that changed nothing, the rest, each with its step id) and `checkOutcomes` (each step's `expect` and each `checks` entry: `ok`, `miss`, `unmeasurable` or `skipped`), so hosts no longer read them out of `summary`. `recipeCheckOutcomes(recipe, result)` makes the same list from a `RecipeResult`; a check's warning has `checkIndex` and its `label`.
+- `checkParamsAsync`: `checkParams` that yields between steps and stops when its `signal` is aborted (`BuildCancelledError`), freeing what it built.
+
 ### Changed
 
 - Node.js 22 or newer (20 is end of life).

@@ -395,6 +395,7 @@ describe("reporting", () => {
       kind: "check",
       code: "CHECK_MISS",
       message: 'apart "a"/"b": overlap 100 mm³, wanted apart',
+      checkIndex: 0,
     });
   });
 

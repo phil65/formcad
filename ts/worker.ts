@@ -14,6 +14,7 @@ import {
   BuildCancelledError,
   BuildTimeoutError,
   deserializeError,
+  FormCadError,
   type SerializedFormCadError,
   serializeError,
   ValidationError,
@@ -25,11 +26,25 @@ import {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeResult,
+  type RecipeWarning,
+  resolveParams,
   runRecipeAsync,
   stepDeltaBase,
   type StepTraceEntry,
   yieldToEventLoop,
 } from "./recipe.js";
+import { type RecipeCheckOutcome, recipeCheckOutcomes } from "./check-outcomes.js";
+import {
+  type FaceDriver,
+  type FaceDriversResult,
+  type FacePick,
+  type FaceSolveResult,
+  findFaceDrivers,
+  outputBodyIds,
+  solveFaceOffset,
+} from "./direct-edit.js";
+import { recipeFaceProbe } from "./face-probe.js";
+import { checkParamsAsync, type ParamCheckResult } from "./param-check.js";
 import { assertValidRecipe } from "./schema.js";
 import { summarizeScene } from "./summary.js";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo, Vec3 } from "./types.js";
@@ -105,6 +120,67 @@ export type WorkerJobRequest =
       afterParamOverrides?: Record<string, number>;
       assets?: Record<string, string>;
       chordTolerance?: number;
+    }
+  | {
+      id: number;
+      /**
+       * The param check (`checkParams`) on the worker's warm cache: the base build is a cache hit
+       * after a `runRecipe` of the same recipe, and each variant rebuilds only the steps its
+       * values reach (read through: the cache stays as it was). Cancellable at every step of
+       * every variant. Answers `paramCheck` (null: nothing to vary) and its text as `summary`.
+       */
+      kind: "checkParams";
+      recipe: CadRecipe;
+      paramOverrides?: Record<string, number>;
+      assets?: Record<string, string>;
+      /** Check these values instead of the default variants (ranges at min and max, the other plain numbers +20 %). */
+      values?: Record<string, number>;
+      /**
+       * Time the variants may take in all, ms: a variant that would run past it is not started
+       * and is listed in `paramCheck.skipped` (not checked). Default: no limit.
+       */
+      budgetMs?: number;
+      /** How long one full build takes, ms, for the budget before the first variant ran (default: the base build here). */
+      estimateMs?: number;
+    }
+  | {
+      id: number;
+      /**
+       * Direct editing (`findFaceDrivers`): which numbers of the recipe move a picked face, with
+       * their rates, probed on the worker's warm cache (read through). Answers `faceDrivers`.
+       */
+      kind: "faceDrivers";
+      recipe: CadRecipe;
+      /** The face as picked on a build of this recipe with these overrides (`facePick`). */
+      pick: FacePick;
+      paramOverrides?: Record<string, number>;
+      assets?: Record<string, string>;
+      /** The picked body's ids in the output tree (`outputBodyIds(tree)[pick.body]`); default: from a build here. */
+      bodyIds?: string[];
+      literals?: "fallback" | "never";
+      maxProbes?: number;
+      maxLiteralProbes?: number;
+    }
+  | {
+      id: number;
+      /**
+       * Direct editing (`solveFaceOffset`): the value of a driver that moves the face by `offset`,
+       * checked by a build (and corrected for a non-linear driver). Its builds go into the
+       * worker's cache: the value is usually the next one built. Answers `faceSolve`.
+       */
+      kind: "solveFaceOffset";
+      recipe: CadRecipe;
+      /** `faceDrivers`' `pick`. */
+      pick: FacePick;
+      /** `faceDrivers`' `origin`. */
+      origin?: string | null;
+      driver: FaceDriver;
+      offset: number;
+      paramOverrides?: Record<string, number>;
+      assets?: Record<string, string>;
+      snap?: boolean;
+      tolerance?: number;
+      maxRebuilds?: number;
     };
 
 /**
@@ -169,6 +245,20 @@ export type WorkerResponse =
        * `runRecipe` with more than one output, not for a step preview.
        */
       explode?: ExplodeOffset[];
+      /**
+       * The build's warnings as data (`runRecipe`): `expect` misses, `checks` that don't hold
+       * (with `checkIndex` and `label`), steps that changed nothing (`STEP_NO_EFFECT`), the rest;
+       * each with its step id. `summary` ends with the same warnings as text.
+       */
+      warnings?: RecipeWarning[];
+      /** Each step's `expect` and each entry of `checks`, held or not (`recipeCheckOutcomes`; `runRecipe`). */
+      checkOutcomes?: RecipeCheckOutcome[];
+      /** The `checkParams` request's result; null when the recipe has nothing to vary. */
+      paramCheck?: ParamCheckResult | null;
+      /** The `faceDrivers` request's result. */
+      faceDrivers?: FaceDriversResult;
+      /** The `solveFaceOffset` request's result. */
+      faceSolve?: FaceSolveResult;
     }
   | {
       id: number;
@@ -289,6 +379,17 @@ function previewBodies(
   };
 }
 
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+const knobName = (driver: FaceDriver) => (driver.knob.kind === "param" ? driver.knob.name : driver.knob.path);
+
+/** The `summary` of a `faceDrivers` answer. */
+function faceDriversText(found: FaceDriversResult): string {
+  if (found.drivers.length === 0) return `Nothing in the recipe moves this face (${found.builds} builds)`;
+  const list = found.drivers.map((d) => `${knobName(d)} (${round3(d.rate)} mm per unit)`).join(", ");
+  return `${found.literal ? "Numbers in steps" : "Parameters"} that move the face: ${list}`;
+}
+
 /**
  * Installs the `formcad` Web Worker message loop inside a browser/dedicated Worker.
  * Automatically transfers typed-array buffers with zero copy.
@@ -366,6 +467,8 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             ...(res.stepTrace ? { stepTrace: res.stepTrace } : {}),
             ...(previewed ? { preview: previewed.preview, ...(previewed.diff ? { diff: previewed.diff } : {}) } : {}),
             ...(!previewed && res.outputs.length > 1 ? { explode: explodeOffsets(res.outputs, res.tree) } : {}),
+            warnings: res.warnings,
+            checkOutcomes: recipeCheckOutcomes(req.recipe, res),
           };
           scope.postMessage(reply, transfer);
         } finally {
@@ -454,8 +557,116 @@ export function startCadWorker(wasmUrl?: string | URL): void {
         } finally {
           beforeRes.dispose();
         }
+      } else if (req.kind === "checkParams") {
+        assertValidRecipe(req.recipe);
+        const started = performance.now();
+        const res = await runRecipeAsync(req.recipe, {
+          validate: false,
+          paramOverrides: req.paramOverrides,
+          assets: req.assets,
+          cache,
+          signal,
+        });
+        try {
+          const estimateMs = req.estimateMs ?? performance.now() - started;
+          const check = await checkParamsAsync(req.recipe, {
+            values: req.values,
+            paramOverrides: req.paramOverrides,
+            assets: req.assets,
+            cache,
+            base: res,
+            budgetMs: req.budgetMs,
+            estimateMs,
+            signal,
+          });
+          const reply: WorkerResponse = {
+            id: req.id,
+            ok: true,
+            params: res.params,
+            bodies: [],
+            summary: check?.summary ?? "Param check: nothing to vary (no parameter written as a plain number)",
+            paramCheck: check,
+            cacheStats: res.cacheStats,
+          };
+          scope.postMessage(reply);
+        } finally {
+          res.dispose();
+        }
+      } else if (req.kind === "faceDrivers") {
+        assertValidRecipe(req.recipe);
+        let bodyIds = req.bodyIds;
+        if (!bodyIds) {
+          // The output tree of the build the face was picked on: a cache hit after its runRecipe
+          const { checks: _checks, strict: _strict, ...shape } = req.recipe;
+          const res = await runRecipeAsync(shape, {
+            validate: false,
+            paramOverrides: req.paramOverrides,
+            assets: req.assets,
+            cache,
+            signal,
+          });
+          try {
+            bodyIds = outputBodyIds(res.tree)[req.pick.body];
+          } finally {
+            res.dispose();
+          }
+        }
+        const found = await findFaceDrivers({
+          recipe: req.recipe,
+          pick: req.pick,
+          build: recipeFaceProbe({ cache, assets: req.assets }),
+          paramOverrides: req.paramOverrides,
+          bodyIds,
+          literals: req.literals,
+          maxProbes: req.maxProbes,
+          maxLiteralProbes: req.maxLiteralProbes,
+          signal,
+        });
+        const reply: WorkerResponse = {
+          id: req.id,
+          ok: true,
+          params: resolveParams(req.recipe.params ?? {}, req.paramOverrides),
+          bodies: [],
+          summary: faceDriversText(found),
+          faceDrivers: found,
+        };
+        scope.postMessage(reply);
+      } else if (req.kind === "solveFaceOffset") {
+        assertValidRecipe(req.recipe);
+        const solved = await solveFaceOffset({
+          recipe: req.recipe,
+          pick: req.pick,
+          origin: req.origin,
+          driver: req.driver,
+          offset: req.offset,
+          build: recipeFaceProbe({ cache, assets: req.assets, readThrough: false }),
+          paramOverrides: req.paramOverrides,
+          snap: req.snap,
+          tolerance: req.tolerance,
+          maxRebuilds: req.maxRebuilds,
+          signal,
+        });
+        const reply: WorkerResponse = {
+          id: req.id,
+          ok: true,
+          params: resolveParams(req.recipe.params ?? {}, req.paramOverrides),
+          bodies: [],
+          summary: `${knobName(req.driver)} = ${solved.value}: the face moves ${solved.offset === null ? "out of sight (lost in the build)" : `${round3(solved.offset)} mm`} (aimed at ${round3(solved.target)} mm, ${solved.builds} build${solved.builds === 1 ? "" : "s"})`,
+          faceSolve: solved,
+        };
+        scope.postMessage(reply);
+      } else {
+        // A newer client's request: answer it, or its caller would wait forever
+        throw new ValidationError(`The CAD worker doesn't know the request kind "${String((req as { kind: unknown }).kind)}"`, {
+          op: "worker",
+        });
       }
-    } catch (err) {
+    } catch (caught) {
+      // A probe loop stopped by the signal throws its reason: answer like a cancelled build
+      const err =
+        signal.aborted && !(caught instanceof FormCadError)
+          ? new BuildCancelledError("CAD build cancelled", { op: req.kind, cause: caught })
+          : caught;
       const detail = serializeError(err);
       const reply: WorkerResponse = {
         id: req.id,
@@ -531,10 +742,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 /** Default `cancelGraceMs`: waiting this long is cheaper than a fresh worker plus a cold cache. */
 export const DEFAULT_CANCEL_GRACE_MS = 1000;
 
-type WorkerJob =
-  | Omit<Extract<WorkerRequest, { kind: "runRecipe" }>, "id">
-  | Omit<Extract<WorkerRequest, { kind: "importStep" }>, "id">
-  | Omit<Extract<WorkerRequest, { kind: "diffRecipes" }>, "id">;
+type WorkerJob = WorkerJobRequest extends infer R ? (R extends { id: number } ? Omit<R, "id"> : never) : never;
 
 interface QueuedRequest {
   id: number;
@@ -875,6 +1083,71 @@ export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => Ca
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;
       return send({ kind: "diffRecipes", beforeRecipe, afterRecipe, ...rest }, { signal, timeoutMs, onStart });
+    },
+    /**
+     * The param check (`checkParams`) in the worker, on its warm cache: ranges at min and max, the
+     * other plain numbers +20 % (or `values`). Cancel it with `signal` or `timeoutMs` like a build:
+     * it stops at the next step of a variant. With `budgetMs`, the variants that would run past it
+     * are not built and are listed in `skipped`. Null when the recipe has nothing to vary.
+     */
+    async checkParams(
+      recipe: CadRecipe,
+      options: {
+        paramOverrides?: Record<string, number>;
+        assets?: Record<string, string>;
+        values?: Record<string, number>;
+        budgetMs?: number;
+        estimateMs?: number;
+      } & CadRequestControl = {},
+    ): Promise<ParamCheckResult | null> {
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      const res = await send({ kind: "checkParams", recipe, ...rest }, { signal, timeoutMs, onStart });
+      return res.paramCheck ?? null;
+    },
+    /**
+     * Direct editing: which numbers of the recipe move the picked face (`findFaceDrivers`), probed
+     * in the worker on its warm cache. Pass `bodyIds` from the build's tree
+     * (`outputBodyIds(tree)[pick.body]`) to save the worker a build.
+     */
+    async faceDrivers(
+      recipe: CadRecipe,
+      pick: FacePick,
+      options: {
+        paramOverrides?: Record<string, number>;
+        assets?: Record<string, string>;
+        bodyIds?: string[];
+        literals?: "fallback" | "never";
+        maxProbes?: number;
+        maxLiteralProbes?: number;
+      } & CadRequestControl = {},
+    ): Promise<FaceDriversResult> {
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      const res = await send({ kind: "faceDrivers", recipe, pick, ...rest }, { signal, timeoutMs, onStart });
+      if (!res.faceDrivers) throw new Error("The CAD worker answered faceDrivers without a result: is it an older formcad?");
+      return res.faceDrivers;
+    },
+    /**
+     * Direct editing: the value of `driver` that moves the face by `offset` mm (`solveFaceOffset`),
+     * checked by a build in the worker. `pick` and `origin` are those `faceDrivers` answered.
+     */
+    async solveFaceOffset(
+      recipe: CadRecipe,
+      options: {
+        pick: FacePick;
+        origin?: string | null;
+        driver: FaceDriver;
+        offset: number;
+        paramOverrides?: Record<string, number>;
+        assets?: Record<string, string>;
+        snap?: boolean;
+        tolerance?: number;
+        maxRebuilds?: number;
+      } & CadRequestControl,
+    ): Promise<FaceSolveResult> {
+      const { signal, timeoutMs, onStart, ...rest } = options;
+      const res = await send({ kind: "solveFaceOffset", recipe, ...rest }, { signal, timeoutMs, onStart });
+      if (!res.faceSolve) throw new Error("The CAD worker answered solveFaceOffset without a result: is it an older formcad?");
+      return res.faceSolve;
     },
     terminate,
     [Symbol.dispose]: terminate,

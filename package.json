@@ -1,7 +1,7 @@
 {
   "name": "formcad",
   "mcpName": "io.github.phil65/formcad",
-  "version": "0.36.1",
+  "version": "0.37.0",
   "description": "WebAssembly + TypeScript B-Rep CAD engine powered by solidcore",
   "license": "Apache-2.0",
   "repository": {

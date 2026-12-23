@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-23
+
 ### Added
 
 - Direct editing (`formcad/direct-edit`, also exported from `formcad`; from Contexter's push/pull): which numbers of a recipe move a picked face of a built part, and the value that moves it by a given offset. A plane moves along its normal, a cylinder changes its radius. `facePick` picks the face; `findFaceDrivers` builds the recipe with each parameter nudged (at most 12 builds) and measures where the same face went (matched by place, direction and size, a cylinder also by the side its material is on, so a tube's wall is never taken for its bore; never by index), probing only the shortest recipe whose body already has the face and only the parameters its steps read (not those of a group's other members or of a component's outer recipe); when no parameter moves the face, the numbers written in the body's steps, with their JSON path, for the host to turn into a parameter (`newParamName`). `estimateFaceOffset` turns a drag into a value without a build (snapped to `paramMeta.step`, held in the range), `solveFaceOffset` checks it by a build and corrects it when the face doesn't follow linearly. The builds go through a probe: `recipeFaceProbe({ cache })` in Node, the worker in a browser. Angles, counts and integer parameters are left alone, as in the param check.

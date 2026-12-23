@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-23
+
 ### Added
 
 - A `clearance` check takes a `motion`: the gap stays at least `min` while the first part turns (`axis`, `angleDeg`, `origin`) or slides (`offset`), all the way, with nothing skipped in between. A miss says where it hits (`hits at 81.2° of 180°`) or where the gap is smallest. Any part works (rounds, gears, groups), in the browser too.

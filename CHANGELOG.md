@@ -4,6 +4,17 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore 4f54d68 -> b127c88 (351 upstream merges); formcad's API is unchanged, the kernel's new commands are not exposed.
+  - More fillets and chamfers build: blends that take a face whole or stop just short of it, corners of unequal rounds, a round running into an earlier round, a cone or a taller wall, both edges of a narrow strip, notched rings, parts far from the origin. A refused round names only a radius whose result passes the check.
+  - A fillet that would remove a hole or a boss inside its band is refused and names it; the rim of a slot near a plate's side is refused instead of returned unchanged.
+  - More shells and offsets build: a box whose rounds are thinner than the wall, a fully rounded cube, a ring with a hole through its side, open capsules, parts far from the origin.
+  - Booleans: cones, spheres and tori that only just touch, near-tangent and parallel cylinders, bodies of several regions. A union that would lose material is refused instead of returned. Cuts with many separate pockets, coils and walls full of holes are faster.
+  - Lofts: sections that end a rounding error from where they start build; a loft whose straight wall would pass through itself is refused.
+  - STEP import: more spheres, closed splines and cross-drilled cylinders come in whole, and healing is faster. STEP export writes a ball so that other programs don't read it as empty.
+  - Meshes: a ball exports as STL with a third of the triangles; faces with a pole at one corner and long helical pipes mesh whole.
+
 ## [0.37.0] - 2026-12-23
 
 ### Added

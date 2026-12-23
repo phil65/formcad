@@ -30,6 +30,9 @@ The 2026-12-21 sync from `5ebc253` to `4f54d68` brings 206 upstream merges (the 
 change for formcad's operations). Upstream also added lofts through 3D sketch curves and guide rails,
 variable-radius rounds, parting draft and freeform face edits; formcad does not expose those yet.
 
+The 2026-12-23 sync from `4f54d68` to `b127c88` brings 351 upstream merges. What it adds that formcad could
+use is ranked in `docs/plans/kernel-coverage.md` ("New at `b127c88`").
+
 One quirk seen at the previous pin: `mirror` turns a cylinder into a cone of half
 angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
 face as a cylinder, so selectors, `inspect_model` and threads see the mirrored part as the original.

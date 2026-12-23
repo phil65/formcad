@@ -1209,7 +1209,7 @@ function validateNode(
 
   if (node.oneOf) {
     // Fast discriminator narrowing when variants are tagged by `op` or `kind`
-    let candidates = node.oneOf;
+    const candidates = node.oneOf;
     if (val && typeof val === "object" && !Array.isArray(val)) {
       const obj = val as Record<string, unknown>;
       for (const disc of ["op", "kind"]) {

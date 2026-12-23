@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Node.js 22 or newer (20 is end of life).
+
 ## [0.36.1] - 2026-12-21
 
 ### Changed

@@ -8,7 +8,6 @@
 import { sharedVolumeOrMesh, surfaceDistance, wallText } from "./analyze.js";
 import { FormCadError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
-import type { RecipeCheck } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData } from "./types.js";
 import { type WallThickness, wallThickness } from "./wall-thickness.js";

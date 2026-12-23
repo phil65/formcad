@@ -13,7 +13,10 @@ version `Cargo.toml` pins.
 bun install
 bun run build            # pkg/ (WASM, slow) + dist/ (TypeScript)
 bun run build:ts         # enough when no Rust changed
-bun run typecheck
+bun run typecheck        # bun check; tsc only builds dist/ and checks the packed package
+bun run lint             # bun lint, warnings fail
+bun run fmt              # bun fmt, not on generated files
+bun test --parallel=4    # all Bun tests, faster
 bun test test/ops.test.ts   # one file
 bun run test:all         # Bun tests, Node smoke test, npm pack test
 bun run gen:agent-docs   # after changing an op, the schema or docs/agent/

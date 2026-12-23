@@ -432,7 +432,7 @@ function patchObject(patch: RecipePatch, key: string): Record<string, unknown> {
  * Ideal for AI agents iterating on an existing model without re-emitting the entire JSON document.
  */
 export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePatch[]): CadRecipe {
-  let next: CadRecipe = {
+  const next: CadRecipe = {
     ...recipe,
     params: recipe.params ? { ...recipe.params } : undefined,
     steps: [...recipe.steps],
@@ -2146,7 +2146,7 @@ function* evaluateRecipe(
           cacheStats.misses++;
         }
 
-        let result =
+        const result =
           count === undefined ? named(buildBody(eff, params, (id) => getSolid(id, step.id)), step.id) : buildRepeated(eff, count);
         owned.push(result); // owned before anything below can throw, so an error disposes it
         if (count === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));

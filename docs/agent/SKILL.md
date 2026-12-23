@@ -44,7 +44,7 @@ FormCAD models solid parts from **recipes**: JSON documents of named parameters 
 
 ### CLI
 
-Node 20+ (`npx formcad ...`) or Bun (`bunx formcad ...`). Each command runs the MCP tools below in one process and prints what they say, in the same words:
+Node 22+ (`npx formcad ...`) or Bun (`bunx formcad ...`). Each command runs the MCP tools below in one process and prints what they say, in the same words:
 
 ```sh
 formcad validate part.cad.json              # validate_recipe: schema + references, no geometry

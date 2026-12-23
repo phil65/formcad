@@ -3,7 +3,7 @@
 FormCAD builds exact solid models (true cylinders, fillets and NURBS, not triangles) from
 TypeScript or from JSON recipes, and exports them to STEP, 3MF, STL, GLB, SVG drawings and PNG
 previews. It runs the [solidcore](https://github.com/tangency-labs/solidcore) kernel in browsers,
-Web Workers, Node.js 20+ and Bun.
+Web Workers, Node.js 22+ and Bun.
 
 ```bash
 npm install formcad    # or: bun add formcad

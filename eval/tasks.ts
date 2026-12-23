@@ -1029,7 +1029,9 @@ const gearbox: EvalTask = {
         try {
           runRecipe(recipe, { paramOverrides: overrides }).dispose();
           built = true;
-        } catch {}
+        } catch {
+          // the expected outcome
+        }
         checks.push({ name: `${label}: the build fails with an error`, pass: !built, detail: built ? "it built a gearbox" : undefined });
         continue;
       }

@@ -18,28 +18,33 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install wasm-bindgen-cli & binaryen
         run: |
           cargo install --locked wasm-bindgen-cli --version 0.2.130
           sudo apt-get update && sudo apt-get install -y binaryen brotli
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
+
+      - name: Format & lint
+        run: |
+          bun run fmt:check
+          bun run lint
 
       - name: Build WASM & TypeScript
         run: bun run build
@@ -57,13 +62,13 @@ jobs:
       - name: API reference (typedoc, warnings fail)
         run: bun run docs:api
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Guides (zensical, warnings fail)
         run: bun run docs:site
 
-      - name: Upload built artifacts for Node 20 verification
-        uses: actions/upload-artifact@v4
+      - name: Upload built artifacts for the other jobs
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: formcad-build
           path: |
@@ -80,22 +85,26 @@ jobs:
 
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: _site
 
-  test-node-20:
+  test-node:
     needs: build-and-test
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: formcad-build
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 20
-      - name: Run Node.js 20 native test suite
+          node-version: ${{ matrix.node }}
+      - name: Run Node.js native test suite
         run: node --test test/node-smoke.mjs
 
   native:
@@ -113,15 +122,15 @@ jobs:
           - { package: formcad-darwin-arm64, runner: macos-latest }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: formcad-build
 
       - name: Install Rust toolchain
         if: ${{ !matrix.alpine }}
         uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
         if: ${{ !matrix.alpine }}
         with:
           key: ${{ matrix.package }}
@@ -138,7 +147,7 @@ jobs:
           RUSTFLAGS="-C target-feature=-crt-static" cargo build --release &&
           cp target/release/libformcad.so formcad.node'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         if: ${{ !matrix.alpine }}
         with:
           node-version: 22
@@ -151,10 +160,10 @@ jobs:
           docker run --rm -v "$PWD":/w -w /w -e FORMCAD_BACKEND=native -e FORMCAD_NATIVE_PATH=/w/formcad.node
           node:24-alpine node --test test/node-smoke.mjs
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
       - name: Pack the platform package
         run: bun scripts/native-packages.ts pack ${{ matrix.package }} formcad.node "npm-native/${{ matrix.package }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: native-${{ matrix.package }}
           path: npm-native/
@@ -162,23 +171,23 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-and-test, test-node-20, native]
+    needs: [build-and-test, test-node, native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: formcad-build
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           pattern: native-*
           path: npm-native
           merge-multiple: true
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: actions/setup-node@v7.2.0
         with:
           # npm >= 11.5 for OIDC Trusted Publishing; no registry-url (it would inject a token config)
           node-version: 24
@@ -204,7 +213,7 @@ jobs:
       - name: Pack tarball
         run: npm pack
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3.1.0
         with:
           files: |
             formcad-*.tgz
@@ -223,4 +232,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1

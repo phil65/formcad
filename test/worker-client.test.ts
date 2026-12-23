@@ -514,9 +514,8 @@ describe("createCadWorkerClient reentrancy", () => {
 describe("createCadWorkerClient reentrancy (review)", () => {
   test("terminate() inside the factory rejects the request and terminates the new worker", async () => {
     const pool = mockPool();
-    let client: ReturnType<typeof createCadWorkerClient> | undefined;
-    client = createCadWorkerClient(() => {
-      client!.terminate();
+    const client: ReturnType<typeof createCadWorkerClient> = createCadWorkerClient(() => {
+      client.terminate();
       return pool.factory();
     });
     const a = client.runRecipe(recipe);
@@ -529,9 +528,8 @@ describe("createCadWorkerClient reentrancy (review)", () => {
   test("a request sent from inside the factory waits its turn on the same worker", async () => {
     const pool = mockPool();
     let inner: Promise<unknown> | undefined;
-    let client: ReturnType<typeof createCadWorkerClient> | undefined;
-    client = createCadWorkerClient(() => {
-      inner ??= client!.runRecipe(recipe);
+    const client: ReturnType<typeof createCadWorkerClient> = createCadWorkerClient(() => {
+      inner ??= client.runRecipe(recipe);
       return pool.factory();
     });
     const outer = client.runRecipe(recipe);

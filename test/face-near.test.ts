@@ -15,7 +15,7 @@ const FLANGE: CadRecipe["steps"] = [
 
 function selectorError(recipe: CadRecipe): TopologySelectorError {
   try {
-    using res = runRecipe(recipe);
+    runRecipe(recipe).dispose();
   } catch (err) {
     expect(err).toBeInstanceOf(TopologySelectorError);
     return err as TopologySelectorError;

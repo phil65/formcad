@@ -231,7 +231,7 @@ function isMusl(fs: { readFileSync(p: string, encoding: "utf8"): string; readdir
  * Initializes the `formcad` geometry kernel (native Node-API addon when available in Node/Bun,
  * otherwise WebAssembly). Safe to call multiple times; subsequent calls resolve immediately.
  *
- * Works with zero arguments in Browser, Web Worker, Node 20+, and Bun.
+ * Works with zero arguments in Browser, Web Worker, Node 22+, and Bun.
  * Pass a `WasmSource` (URL, `Response`, `ArrayBuffer`/`Uint8Array`, or `WebAssembly.Module`)
  * to load a custom WASM binary, or `InitOptions` to choose the backend explicitly.
  */

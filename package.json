@@ -13,7 +13,7 @@
     "url": "https://github.com/phil65/formcad/issues"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "type": "module",
   "sideEffects": false,
@@ -93,16 +93,19 @@
     "docs:site": "bun scripts/docs-site.ts",
     "build": "bun run build:wasm && bun run build:ts",
     "playground": "bun run examples/playground/serve.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
+    "lint": "bun lint --no-script --max-warnings=0 ts test scripts eval evals examples",
+    "fmt": "bun fmt --no-script ts test scripts eval/*.ts evals/*.ts --ignore-pattern ts/agent-docs.ts --ignore-pattern 'test/generated/**' --ignore-pattern 'test/fixtures/**'",
+    "fmt:check": "bun fmt --no-script --check ts test scripts eval/*.ts evals/*.ts --ignore-pattern ts/agent-docs.ts --ignore-pattern 'test/generated/**' --ignore-pattern 'test/fixtures/**'",
     "test": "bun test",
     "test:node": "node --test test/node-smoke.mjs",
     "test:pack": "node test/pack-smoke.mjs",
     "test:all": "bun test && bun run test:node && bun run test:pack"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
-    "acp-web": "^0.16.0",
-    "typescript": "^7.0.2"
+    "@types/bun": "^1.5.0",
+    "acp-web": "^0.17.0",
+    "typescript": "^7.1.2"
   },
   "keywords": [
     "cad",

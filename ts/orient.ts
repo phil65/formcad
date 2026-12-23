@@ -1,5 +1,5 @@
 import { type PrintabilityOptions } from "./analyze.js";
-import { type OutputNode, treeBodyLabels } from "./assembly.js";
+import { treeBodyLabels } from "./assembly.js";
 import { ValidationError } from "./errors.js";
 import type { Solid } from "./solid.js";
 import type { MeshData, Vec3 } from "./types.js";
@@ -287,7 +287,7 @@ function convexHullFacetNormals(positions: Float32Array, vertexCount: number): V
     let nx = cr[0] / len;
     let ny = cr[1] / len;
     let nz = cr[2] / len;
-    let va = a;
+    const va = a;
     let vb = b;
     let vc = c;
     // Flip winding if normal points toward insidePt

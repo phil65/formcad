@@ -11,7 +11,7 @@ two ways to model with it:
   on top of it. Use it when you write a model in code, generate geometry from other data, or
   build tools around solids.
 
-Both run in browsers, Web Workers, Node.js 20+ and Bun. This page walks through the TypeScript
+Both run in browsers, Web Workers, Node.js 22+ and Bun. This page walks through the TypeScript
 API; the reference next to it lists every export. Every example on this page is run by the test
 suite (`test/typescript-api-docs.test.ts`).
 

@@ -234,7 +234,7 @@ async function loadRecipe(handler: Handler, file: string): Promise<CadRecipe> {
   try {
     recipe = JSON.parse(text) as CadRecipe;
   } catch (err) {
-    throw new Error(`${file}: not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`${file}: not valid JSON: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
   let assets: string[] = [];
   try {
@@ -261,7 +261,7 @@ async function jsonArgs(text: string): Promise<Record<string, unknown>> {
   try {
     parsed = JSON.parse(source);
   } catch (err) {
-    throw new Error(`Tool arguments ${text.startsWith("@") ? `in ${text.slice(1)} ` : ""}are not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Tool arguments ${text.startsWith("@") ? `in ${text.slice(1)} ` : ""}are not valid JSON: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`Tool arguments must be a JSON object (got ${text.slice(0, 40)})`);

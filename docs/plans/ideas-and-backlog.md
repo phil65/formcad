@@ -27,6 +27,17 @@ search (`orient`) are queries on request (`inspect_model` / `inspect_step`); bui
   task (pass@k).
 - **`.csg` import** (OpenSCAD), only if asked for.
 
+## Direct editing in the MCP tools
+
+`formcad/direct-edit` (0.37) answers "which number moves this face, and to what value" for hosts
+with a view. Agents ask the same in words: "move the top face 2 mm". A tool (or an
+`inspect_model` option) would take the face as agents already name faces (`F12`, a feature
+selector such as `plate.top`, a `near` point), find its drivers (`findFaceDrivers` with
+`recipeFaceProbe` on the session's cache) and answer the parameter (or the number in a step, with
+its JSON path) and the solved value, checked by a build. Open: a cylinder picked without a view
+needs the side its material is on from the kernel (`classifyPoint`, as `recipeFaceProbe` does),
+and the CLI and `SKILL.md` follow the tool.
+
 ## Parameter limits: sliders that can't break a part
 
 Found in contexter (a kitchen-cabinet recipe without `paramMeta`): a slider took `depth` to 31 and

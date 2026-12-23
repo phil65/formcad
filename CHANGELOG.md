@@ -14,6 +14,7 @@ All notable changes to **FormCAD** are documented in this file.
 ### Changed
 
 - Node.js 22 or newer (20 is end of life).
+- `ParamCheckResult.summary` no longer advises `paramCheck: "full"` for the variants past the time budget: that is an option of the MCP tools, which add the advice to their own answer. Other hosts (the worker, `checkParams` in-process) read `not checked: ... (past the time budget; every variant together takes about N s)`.
 
 ## [0.36.1] - 2026-12-21
 

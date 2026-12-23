@@ -135,6 +135,7 @@ describe("checkParams request", () => {
     expect(res!.variants).toEqual([]);
     expect(res!.skipped.map((v) => v.name)).toEqual(["at min", "at max", "other params +20%"]);
     expect(res!.summary).toContain("not checked: at min, at max, other params +20%");
+    expect(res!.summary).not.toContain("paramCheck");
   });
 
   test("a cancel stops it at a step; the worker answers CANCELLED, frees its solids and goes on", async () => {

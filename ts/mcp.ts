@@ -992,7 +992,13 @@ function runParamCheck(
     // The default check has a time budget (a build stays fast); "full" and values the agent asks
     // for are checked whatever they take
     const result = checkParams(recipe, { ...opts, values, ...(values || option === "full" ? {} : { budgetMs }) });
-    return result ? { text: result.summary, issues: result.issues.length } : undefined;
+    if (!result) return undefined;
+    // How to check the rest is this tool's option: the summary itself serves every host
+    const rest =
+      result.skipped.length > 0
+        ? '\n  Check them once the design stands: `paramCheck: "full"` builds every variant without a time limit; `paramCheck: { "<param>": value }` checks one'
+        : "";
+    return { text: `${result.summary}${rest}`, issues: result.issues.length };
   } catch (err) {
     return { text: `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`, issues: 0 };
   }

@@ -320,7 +320,7 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
   const fullMs = buildMs * (result.variants.length + result.skipped.length);
   const skippedLine =
     result.skipped.length > 0
-      ? `  not checked: ${result.skipped.map((v) => v.name).join(", ")}. Check them once the design stands: \`paramCheck: "full"\` builds every variant without a time limit${buildMs > 0 ? ` (about ${seconds(fullMs)})` : ""}; \`paramCheck: { "<param>": value }\` checks one`
+      ? `  not checked: ${result.skipped.map((v) => v.name).join(", ")} (past the time budget${buildMs > 0 ? `; every variant together takes about ${seconds(fullMs)}` : ""})`
       : undefined;
   if (result.variants.length === 0) {
     const took = buildMs > 0 ? `one build takes about ${seconds(buildMs)}, ` : "";

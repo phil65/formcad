@@ -74,7 +74,9 @@ describe("param check time budget", () => {
     expect(result?.variants).toEqual([]);
     expect(result?.skipped.map((v) => v.name)).toEqual(["at min", "at max"]);
     expect(result?.summary).toContain("Param check: not run (");
-    expect(result?.summary).toContain('not checked: at min, at max. Check them once the design stands: `paramCheck: "full"`');
+    expect(result?.summary).toContain("not checked: at min, at max (past the time budget");
+    // The MCP tool's option is no advice for other hosts (the worker, in-process callers)
+    expect(result?.summary).not.toContain("paramCheck");
   });
 
   test('MCP paramCheck "full" runs every variant past the budget', async () => {
@@ -84,7 +86,9 @@ describe("param check time budget", () => {
       const res = await handler.callTool("build_recipe", { recipe, paramCheck });
       return res.content.map((c) => ("text" in c ? c.text : "")).join("\n");
     };
-    expect(await text(true)).toContain("not checked: at min, at max");
+    const budgeted = await text(true);
+    expect(budgeted).toContain("not checked: at min, at max");
+    expect(budgeted).toContain('Check them once the design stands: `paramCheck: "full"`');
     const full = await text("full");
     expect(full).toContain("Param check (at min, at max): ok");
     expect(full).not.toContain("not checked");

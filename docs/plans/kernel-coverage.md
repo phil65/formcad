@@ -167,16 +167,37 @@ from folded recipes. Needs a sheet metal op set (flange, bend) first: its own de
 
 ## New at `b127c88` (2026-12-23), from the upstream changelog
 
-Read from the merge titles and the public functions, not tried. In the order they look useful:
+Read from the merge titles and the public functions; only the first is tried. In the order they look useful:
 
-1. **Swept volume of a moving part** (`swept_volume_moved`, `swept_volume_along_curve`, `swept_parts`):
-   the space a part takes while it turns and slides, as an exact body. A check "does the crank hit
-   the housing anywhere in its turn" in one boolean; formcad only checks the pose it builds. Upstream
-   now takes turns and slides together, and refuses what it can't prove.
+1. **Swept volume of a moving part** (`swept_volume`, `swept_parts`): tried 2026-12-23 for a check
+   "does the crank hit the housing anywhere in its turn", see "Moving parts" below. Not the way to
+   build that check.
 2. **Loft along a path** (`loft_centerline`: lines, arcs and now splines; sections whose curves pair):
    formcad has no loft along a path at all, so this is an op of its own. Wait for a part that needs it.
 3. **Taking fillets off or resizing them** (M5) handles rounds that meet three at a corner now.
 4. **Exact contact and side tests** for planes, cylinders, spheres, cones and tori (M3).
+
+### Moving parts: what the feasibility test showed (2026-12-23)
+
+Native kernel, throwaway binding, about 20 cases: a crank arm against posts, a hinged lid, a drawer,
+the crank and piston of `eval/reference/engine.json`, a gear of `gearbox.json`. Where more than one
+way gave an answer, they agreed, except for the contact at zero clearance named below.
+
+| Way | Time | Gives | Fails on |
+| --- | --- | --- | --- |
+| `swept_parts` + `intersect` | 0.1-0.5 s, piston 1.3 s | exact; right at zero clearance | refuses filleted edges across the axis, a pin across the axis, a shelled lid with rounds, `smooth` rounds; a gear after 20 s ("more characteristic cuts than the limit"); a whole turn needs two halves |
+| `swept_volume` (one body) | 0.2-1 s, piston refused after 36 s | the same | the same, and more often |
+| `swept_volume_moved` | - | - | takes only a ball or a prism moved in its plane |
+| 73 poses, each measured | 2-8 s | any motion | can step over a thin obstacle |
+| **safe steps** on the meshes | 0.02-0.5 s; 1.4-4.5 s at running fits of 0.1-0.2 mm | any part; the least gap and where contact starts | reads parts that touch at zero clearance as contact |
+
+Safe steps: measure the gap, then move on by just as much as no point of the part can travel further
+than that gap, so nothing is skipped. It needs no new kernel function, only `minMeshSurfaceDistance`
+and the meshes, made once and turned. Recommended for a `motion` on a check (`turn` about an axis or
+`slide`), with `swept_parts` later for parts that touch by design. Still to do for a real version:
+the meshes' deviation (`apartGap`) in the step and in the result, an overlap test at the start (one
+part wholly inside another has a gap), and an obstacle that moves too (piston and rod), which needs
+a bound on the speed of a motion driven by a parameter.
 
 ## Not planned
 

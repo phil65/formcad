@@ -123,13 +123,14 @@ export const use = defineOp<UseStep>({
       params: {
         type: "object",
         description:
-          "Values for the component's params, by name: numbers or expressions over the recipe's params (`{ \"d\": \"wheelD\" }`). Only params the component gives as a plain number; the others keep their defaults.",
+          'Values for the component\'s params, by name: numbers or expressions over the recipe\'s params (`{ "d": "wheelD" }`). Only params the component gives as a plain number; the others keep their defaults.',
         additionalProperties: { $ref: "#/definitions/numExpr" },
       },
       name: {
         type: "string",
         minLength: 1,
-        description: "Name of the part (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: the component's name.",
+        description:
+          "Name of the part (the sub-assembly in STEP, the group in 3MF and GLB, the path in summaries). Default: the component's name.",
       },
     },
   },

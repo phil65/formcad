@@ -1,6 +1,16 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { inspectTopology } from "../ts/inspect.js";
-import { type CadRecipe, checkParams, formatStepTrace, init, RecipeCache, runRecipe, type Solid, TopologySelectorError, validateRecipe } from "../ts/index.js";
+import {
+  type CadRecipe,
+  checkParams,
+  formatStepTrace,
+  init,
+  RecipeCache,
+  runRecipe,
+  type Solid,
+  TopologySelectorError,
+  validateRecipe,
+} from "../ts/index.js";
 import { OP_LIST } from "../ts/ops/index.js";
 import { pickedByGeometry } from "../ts/ops/select.js";
 import { createMcpHandler } from "../ts/mcp.js";
@@ -65,7 +75,9 @@ describe("feature names", () => {
     });
     expect(r.valid).toBe(false);
     const messages = r.errors.map((e) => `${e.path}: ${e.message}`);
-    expect(messages).toContainEqual(expect.stringContaining('$.steps[1].face.feature: "base.tpo": box has no role "tpo" (did you mean "base.top"?)'));
+    expect(messages).toContainEqual(
+      expect.stringContaining('$.steps[1].face.feature: "base.tpo": box has no role "tpo" (did you mean "base.top"?)'),
+    );
     expect(messages).toContainEqual(expect.stringContaining('$.steps[3].edges.between[1]: "later.top" names a later step'));
     expect(messages).toContainEqual(expect.stringContaining('"u" (union) gives faces no names of its own'));
   });
@@ -129,7 +141,11 @@ describe("feature names", () => {
           id: "holes",
           target: "base",
           face: "top",
-          at: [[-20, 0], [0, 0], [20, 0]],
+          at: [
+            [-20, 0],
+            [0, 0],
+            [20, 0],
+          ],
           diameter: 4,
           depth: 6,
           counterbore: { diameter: 7, depth: 2 },
@@ -181,8 +197,7 @@ describe("feature names", () => {
 
 describe("feature names: the review's cases", () => {
   /** The centres of the faces named `name`. */
-  const centres = (s: Solid, name: string) =>
-    s.faceNames().flatMap((n, i) => (n.includes(name) ? [s.topology().faces[i].center] : []));
+  const centres = (s: Solid, name: string) => s.faceNames().flatMap((n, i) => (n.includes(name) ? [s.topology().faces[i].center] : []));
   const hexagon = (r: number) =>
     Array.from({ length: 6 }, (_, k): [number, number] => [r * Math.cos((k * Math.PI) / 3), r * Math.sin((k * Math.PI) / 3)]);
 
@@ -228,7 +243,9 @@ describe("feature names: the review's cases", () => {
       ["RIGHT", [1, 0, 0]],
     ] as const) {
       for (const distance of [6, -6]) {
-        using res = runRecipe({ steps: [{ op: "extrude", id: "e", profile: { plane, outer: { kind: "rect", width: 10, height: 8 } }, distance }] });
+        using res = runRecipe({
+          steps: [{ op: "extrude", id: "e", profile: { plane, outer: { kind: "rect", width: 10, height: 8 } }, distance }],
+        });
         const s = res.outputs[0];
         const along = (name: string) => centres(s, name).map((c) => c[0] * normal[0] + c[1] * normal[1] + c[2] * normal[2]);
         expect({ plane, distance, start: along("e.start"), end: along("e.end") }).toEqual({ plane, distance, start: [0], end: [distance] });
@@ -252,7 +269,7 @@ describe("feature names: the review's cases", () => {
     // only the box's top moved: from 10 to 11 where the pin is not
     expect(centres(res.solids.raised, "base.top").map((c) => c[2])).toEqual([11]);
     const text = inspectTopology([{ label: "u", solid: res.solids.u }], { facing: "+z" });
-    expect(text).toContain("(pin/base.top): { \"near\"");
+    expect(text).toContain('(pin/base.top): { "near"');
     expect(text).not.toContain('"feature": "pin/');
   });
 
@@ -266,7 +283,11 @@ describe("feature names: the review's cases", () => {
     const s = res.outputs[0];
     expect(centres(s, "base.front").map((c) => c[1])).toEqual([-12]);
     expect(centres(s, "base.bottom").map((c) => c[2])).toEqual([-2]);
-    expect(centres(s, "s1.inner").map((c) => Math.round(c[1]) + 0).sort((a, b) => a - b)).toEqual([-10, 0, 0, 0, 10]);
+    expect(
+      centres(s, "s1.inner")
+        .map((c) => Math.round(c[1]) + 0)
+        .sort((a, b) => a - b),
+    ).toEqual([-10, 0, 0, 0, 10]);
   });
 
   test("names in the cache key: identical steps under other ids get their own names", () => {
@@ -280,7 +301,8 @@ describe("feature names: the review's cases", () => {
   });
 
   test("every op that builds groups makes no faces of its own (groups only move bodies)", () => {
-    for (const def of OP_LIST) if ("buildGroup" in def && def.buildGroup) expect({ op: def.op, faces: def.faces }).toEqual({ op: def.op, faces: false });
+    for (const def of OP_LIST)
+      if ("buildGroup" in def && def.buildGroup) expect({ op: def.op, faces: def.faces }).toEqual({ op: def.op, faces: false });
   });
 
   test("the default role only for ops that leave faces to it", () => {
@@ -303,7 +325,15 @@ describe("feature names: the review's cases", () => {
       runRecipe({
         steps: [
           ...chain.steps.slice(0, 2),
-          { op: "chamfer", id: "c", target: "boss", edges: { between: ["boss.side", "base.top"] }, alongFaces: { atZ: 99 }, distance: 1, distance2: 0.5 },
+          {
+            op: "chamfer",
+            id: "c",
+            target: "boss",
+            edges: { between: ["boss.side", "base.top"] },
+            alongFaces: { atZ: 99 },
+            distance: 1,
+            distance2: 0.5,
+          },
         ],
       });
     } catch (e) {
@@ -401,7 +431,18 @@ describe("feature names: the stage 2 review's cases", () => {
         { op: "cylinder", id: "rod2", radius: 8, height: 20, origin: [30, 0, 0] },
         { op: "fillet", id: "fl", target: "rod2", edges: "circles", radius: 2 },
         { op: "box", id: "plate", size: [40, 20, 10], center: [true, true, false], origin: [0, 40, 0] },
-        { op: "hole", id: "holes", target: "plate", face: "top", at: [[-10, 40], [10, 40]], diameter: 6, depth: 4 },
+        {
+          op: "hole",
+          id: "holes",
+          target: "plate",
+          face: "top",
+          at: [
+            [-10, 40],
+            [10, 40],
+          ],
+          diameter: 6,
+          depth: 4,
+        },
       ],
       outputs: ["ch", "fl", "holes"],
     });

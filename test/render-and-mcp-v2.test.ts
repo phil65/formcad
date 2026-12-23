@@ -43,7 +43,13 @@ describe("Zero-dependency headless 3D software rasterizer & PNG/APNG", () => {
         .fillet((e) => e.vertical(), 4)
         .shell((f) => f.top(), -2.5)
         .workplane((f) => f.bottom())
-        .hole({ at: [[-15, 0], [15, 0]], size: "M3" })
+        .hole({
+          at: [
+            [-15, 0],
+            [15, 0],
+          ],
+          size: "M3",
+        })
         .withName("Enclosure")
         .withColor("#3b82f6"),
     );
@@ -78,9 +84,7 @@ describe("Zero-dependency headless 3D software rasterizer & PNG/APNG", () => {
 
   test("renderTurntableApng encodes a valid multi-frame APNG with acTL, fcTL, and fdAT chunks", () => {
     const before = liveSolidCount();
-    using box = withScope(() =>
-      Solid.box(30, 20, 15, { center: [true, true, false] }).withColor("#10b981"),
-    );
+    using box = withScope(() => Solid.box(30, 20, 15, { center: [true, true, false] }).withColor("#10b981"));
 
     const apng = renderTurntableApng(box, { frames: 6, width: 160, height: 120, delayMs: 90 });
     assertValidPng(apng, 160, 120);
@@ -165,9 +169,9 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     const moved = applyRecipePatches(base, [{ kind: "upsertStep", afterStepId: "c", step: { op: "box", id: "a", size: [8, 8, 8] } }]);
     expect(moved.steps.map((s) => s.id)).toEqual(["b", "c", "a"]);
     expect(moved.steps[2]).toEqual({ op: "box", id: "a", size: [8, 8, 8] });
-    expect(() => applyRecipePatches(base, [{ kind: "upsertStep", afterStepId: "a", step: { op: "box", id: "a", size: [1, 1, 1] } }])).toThrow(
-      'upsertStep: step "a" can\'t go after itself',
-    );
+    expect(() =>
+      applyRecipePatches(base, [{ kind: "upsertStep", afterStepId: "a", step: { op: "box", id: "a", size: [1, 1, 1] } }]),
+    ).toThrow('upsertStep: step "a" can\'t go after itself');
     const removed = applyRecipePatches(base, [{ kind: "removeStep", stepId: "b" }]);
     expect(removed.outputs).toEqual(["a", "c"]);
     expect(removed.checks).toEqual([{ minWall: "c", min: 1 }]);
@@ -305,8 +309,7 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
           },
         },
       });
-      const content1 = (r1?.result as { content: { type: string; text?: string; data?: string; mimeType?: string }[] })
-        .content;
+      const content1 = (r1?.result as { content: { type: string; text?: string; data?: string; mimeType?: string }[] }).content;
       expect(content1.some((c) => c.type === "text" && c.text?.includes("Geometry: ok"))).toBe(true);
       expect(content1.some((c) => c.type === "text" && c.text?.includes("<svg"))).toBe(true);
       const imgBlock = content1.find((c) => c.type === "image");
@@ -408,7 +411,7 @@ describe("Incremental recipe patching & multi-op MCP v2", () => {
     });
     try {
       const list = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      const names = ((list?.result as { tools: { name: string }[] }).tools).map((t) => t.name);
+      const names = (list?.result as { tools: { name: string }[] }).tools.map((t) => t.name);
       expect(names).toContain("build_recipe");
       expect(names).toContain("render_preview_png");
       expect(names).not.toContain("export_model");

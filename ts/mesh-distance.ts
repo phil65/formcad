@@ -48,9 +48,15 @@ function triSet(mesh: MeshData): TriSet {
       triBox[t * 6 + a] = Math.min(v[o + a], v[o + 3 + a], v[o + 6 + a]);
       triBox[t * 6 + 3 + a] = Math.max(v[o + a], v[o + 3 + a], v[o + 6 + a]);
     }
-    const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2];
-    const wx = v[o + 6] - v[o], wy = v[o + 7] - v[o + 1], wz = v[o + 8] - v[o + 2];
-    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const ux = v[o + 3] - v[o],
+      uy = v[o + 4] - v[o + 1],
+      uz = v[o + 5] - v[o + 2];
+    const wx = v[o + 6] - v[o],
+      wy = v[o + 7] - v[o + 1],
+      wz = v[o + 8] - v[o + 2];
+    const nx = uy * wz - uz * wy,
+      ny = uz * wx - ux * wz,
+      nz = ux * wy - uy * wx;
     const len = Math.sqrt(sq(nx, ny, nz));
     if (len > 1e-12) {
       normal[t * 3] = nx / len;
@@ -135,14 +141,24 @@ function boxBoxDistSq(a: Float64Array, ao: number, b: Float64Array, bo: number):
 
 /** Squared distance from point `p` to triangle `v[o..o+9]` (Ericson 5.1.5). */
 function pointTriDistSq(px: number, py: number, pz: number, v: Float64Array, o: number): number {
-  const ax = v[o], ay = v[o + 1], az = v[o + 2];
-  const abx = v[o + 3] - ax, aby = v[o + 4] - ay, abz = v[o + 5] - az;
-  const acx = v[o + 6] - ax, acy = v[o + 7] - ay, acz = v[o + 8] - az;
-  const apx = px - ax, apy = py - ay, apz = pz - az;
+  const ax = v[o],
+    ay = v[o + 1],
+    az = v[o + 2];
+  const abx = v[o + 3] - ax,
+    aby = v[o + 4] - ay,
+    abz = v[o + 5] - az;
+  const acx = v[o + 6] - ax,
+    acy = v[o + 7] - ay,
+    acz = v[o + 8] - az;
+  const apx = px - ax,
+    apy = py - ay,
+    apz = pz - az;
   const d1 = abx * apx + aby * apy + abz * apz;
   const d2 = acx * apx + acy * apy + acz * apz;
   if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
-  const bpx = px - v[o + 3], bpy = py - v[o + 4], bpz = pz - v[o + 5];
+  const bpx = px - v[o + 3],
+    bpy = py - v[o + 4],
+    bpz = pz - v[o + 5];
   const d3 = abx * bpx + aby * bpy + abz * bpz;
   const d4 = acx * bpx + acy * bpy + acz * bpz;
   if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
@@ -151,7 +167,9 @@ function pointTriDistSq(px: number, py: number, pz: number, v: Float64Array, o: 
     const s = d1 / (d1 - d3);
     return sq(apx - s * abx, apy - s * aby, apz - s * abz);
   }
-  const cpx = px - v[o + 6], cpy = py - v[o + 7], cpz = pz - v[o + 8];
+  const cpx = px - v[o + 6],
+    cpy = py - v[o + 7],
+    cpz = pz - v[o + 8];
   const d5 = abx * cpx + aby * cpy + abz * cpz;
   const d6 = acx * cpx + acy * cpy + acz * cpz;
   if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
@@ -179,9 +197,15 @@ const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /** Squared distance between segments `p1 q1` and `p2 q2` (Ericson 5.1.9), as offsets into `a` and `b`. */
 function segSegDistSq(a: Float64Array, p1: number, q1: number, b: Float64Array, p2: number, q2: number): number {
-  const d1x = a[q1] - a[p1], d1y = a[q1 + 1] - a[p1 + 1], d1z = a[q1 + 2] - a[p1 + 2];
-  const d2x = b[q2] - b[p2], d2y = b[q2 + 1] - b[p2 + 1], d2z = b[q2 + 2] - b[p2 + 2];
-  const rx = a[p1] - b[p2], ry = a[p1 + 1] - b[p2 + 1], rz = a[p1 + 2] - b[p2 + 2];
+  const d1x = a[q1] - a[p1],
+    d1y = a[q1 + 1] - a[p1 + 1],
+    d1z = a[q1 + 2] - a[p1 + 2];
+  const d2x = b[q2] - b[p2],
+    d2y = b[q2 + 1] - b[p2 + 1],
+    d2z = b[q2 + 2] - b[p2 + 2];
+  const rx = a[p1] - b[p2],
+    ry = a[p1 + 1] - b[p2 + 1],
+    rz = a[p1 + 2] - b[p2 + 2];
   const aa = d1x * d1x + d1y * d1y + d1z * d1z;
   const e = d2x * d2x + d2y * d2y + d2z * d2z;
   const f = d2x * rx + d2y * ry + d2z * rz;
@@ -215,18 +239,30 @@ function segSegDistSq(a: Float64Array, p1: number, q1: number, b: Float64Array, 
 
 /** Whether segment `p q` (offsets into `a`) crosses triangle `v[o..o+9]` (Möller-Trumbore, t in [0, 1]). */
 function segCrossesTri(a: Float64Array, p: number, q: number, v: Float64Array, o: number): boolean {
-  const dx = a[q] - a[p], dy = a[q + 1] - a[p + 1], dz = a[q + 2] - a[p + 2];
-  const e1x = v[o + 3] - v[o], e1y = v[o + 4] - v[o + 1], e1z = v[o + 5] - v[o + 2];
-  const e2x = v[o + 6] - v[o], e2y = v[o + 7] - v[o + 1], e2z = v[o + 8] - v[o + 2];
-  const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+  const dx = a[q] - a[p],
+    dy = a[q + 1] - a[p + 1],
+    dz = a[q + 2] - a[p + 2];
+  const e1x = v[o + 3] - v[o],
+    e1y = v[o + 4] - v[o + 1],
+    e1z = v[o + 5] - v[o + 2];
+  const e2x = v[o + 6] - v[o],
+    e2y = v[o + 7] - v[o + 1],
+    e2z = v[o + 8] - v[o + 2];
+  const px = dy * e2z - dz * e2y,
+    py = dz * e2x - dx * e2z,
+    pz = dx * e2y - dy * e2x;
   const det = e1x * px + e1y * py + e1z * pz;
   // Parallel (or coplanar): the point and edge distances see a coplanar overlap
   if (Math.abs(det) < 1e-18) return false;
   const inv = 1 / det;
-  const sx = a[p] - v[o], sy = a[p + 1] - v[o + 1], sz = a[p + 2] - v[o + 2];
+  const sx = a[p] - v[o],
+    sy = a[p + 1] - v[o + 1],
+    sz = a[p + 2] - v[o + 2];
   const u = (sx * px + sy * py + sz * pz) * inv;
   if (u < 0 || u > 1) return false;
-  const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+  const qx = sy * e1z - sz * e1y,
+    qy = sz * e1x - sx * e1z,
+    qz = sx * e1y - sy * e1x;
   const w = (dx * qx + dy * qy + dz * qz) * inv;
   if (w < 0 || u + w > 1) return false;
   const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
@@ -245,7 +281,9 @@ const EDGES = [
  */
 function planeGapSq(A: TriSet, ta: number, B: TriSet, tb: number): number {
   const n = ta * 3;
-  const nx = A.normal[n], ny = A.normal[n + 1], nz = A.normal[n + 2];
+  const nx = A.normal[n],
+    ny = A.normal[n + 1],
+    nz = A.normal[n + 2];
   const o = ta * 9;
   const c = nx * A.v[o] + ny * A.v[o + 1] + nz * A.v[o + 2];
   const b = tb * 9;
@@ -344,10 +382,18 @@ export function windingNumber(mesh: MeshData, p: readonly [number, number, numbe
   let sum = 0;
   for (let t = 0; t < tris; t++) {
     const o = t * 9;
-    const ax = v[o] - p[0], ay = v[o + 1] - p[1], az = v[o + 2] - p[2];
-    const bx = v[o + 3] - p[0], by = v[o + 4] - p[1], bz = v[o + 5] - p[2];
-    const cx = v[o + 6] - p[0], cy = v[o + 7] - p[1], cz = v[o + 8] - p[2];
-    const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz), lc = Math.hypot(cx, cy, cz);
+    const ax = v[o] - p[0],
+      ay = v[o + 1] - p[1],
+      az = v[o + 2] - p[2];
+    const bx = v[o + 3] - p[0],
+      by = v[o + 4] - p[1],
+      bz = v[o + 5] - p[2];
+    const cx = v[o + 6] - p[0],
+      cy = v[o + 7] - p[1],
+      cz = v[o + 8] - p[2];
+    const la = Math.hypot(ax, ay, az),
+      lb = Math.hypot(bx, by, bz),
+      lc = Math.hypot(cx, cy, cz);
     const det = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
     const den = la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (bx * cx + by * cy + bz * cz) * la + (cx * ax + cy * ay + cz * az) * lb;
     sum += 2 * Math.atan2(det, den);
@@ -507,9 +553,12 @@ function rayIntervals(set: TriSet, tris: readonly number[], x: number, y: number
   const hits: [number, number][] = [];
   for (const t of tris) {
     const o = t * 9;
-    const ax = v[o] - x, ay = v[o + 1] - y;
-    const bx = v[o + 3] - x, by = v[o + 4] - y;
-    const cx = v[o + 6] - x, cy = v[o + 7] - y;
+    const ax = v[o] - x,
+      ay = v[o + 1] - y;
+    const bx = v[o + 3] - x,
+      by = v[o + 4] - y;
+    const cx = v[o + 6] - x,
+      cy = v[o + 7] - y;
     // Twice the signed areas of the sub-triangles opposite each corner (projected on xy)
     const wa = bx * cy - by * cx;
     const wb = cx * ay - cy * ax;

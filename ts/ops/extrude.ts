@@ -51,7 +51,17 @@ export const extrude = defineOp<ExtrudeStep>({
         id: "bracket",
         profile: {
           plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
-          outer: { kind: "polygon", points: [[0, 0], [40, 0], [40, 4], [4, 4], [4, 30], [0, 30]] },
+          outer: {
+            kind: "polygon",
+            points: [
+              [0, 0],
+              [40, 0],
+              [40, 4],
+              [4, 4],
+              [4, 30],
+              [0, 30],
+            ],
+          },
         },
         distance: 20,
       },
@@ -74,11 +84,13 @@ export const extrude = defineOp<ExtrudeStep>({
   },
   rules(step, path) {
     const issues: RecipeValidationIssue[] = [];
-    const has = (o: unknown, k: string) =>
-      o !== null && typeof o === "object" && (o as Record<string, unknown>)[k] !== undefined;
+    const has = (o: unknown, k: string) => o !== null && typeof o === "object" && (o as Record<string, unknown>)[k] !== undefined;
     const o = (step.options && typeof step.options === "object" ? step.options : {}) as Record<string, unknown>;
     if (has(o, "start") !== has(o, "end")) {
-      issues.push({ path: `${path}.options`, message: "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)" });
+      issues.push({
+        path: `${path}.options`,
+        message: "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)",
+      });
     }
     if (step.distance === undefined && !(has(o, "start") && has(o, "end"))) {
       issues.push({ path: `${path}.distance`, message: "Give `distance`, or `options.start` and `options.end`" });
@@ -86,7 +98,11 @@ export const extrude = defineOp<ExtrudeStep>({
     // The defaults (draftDeg 0, symmetric false) are no conflict
     const drafted = o.draftDeg !== undefined && o.draftDeg !== 0;
     if (drafted && (o.symmetric === true || has(o, "start") || has(o, "end"))) {
-      issues.push({ path: `${path}.options.draftDeg`, message: "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then `translate`" });
+      issues.push({
+        path: `${path}.options.draftDeg`,
+        message:
+          "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then `translate`",
+      });
     }
     return issues;
   },

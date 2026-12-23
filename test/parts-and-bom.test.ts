@@ -161,7 +161,7 @@ describe("Materials, BOM & Declarative part/text ops", () => {
         method: "tools/call",
         params: { name: "build_recipe", arguments: { recipe, modelId: "bom" } },
       });
-      const built = ((resp?.result as { content: { type: string; text?: string }[] }).content)[0].text ?? "";
+      const built = (resp?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
       // Builds don't assume printing: the material and the verdict are a question asked on purpose
       expect(built).not.toContain("Aluminum 6061-T6");
       const asked = await mcp.handleRequest({
@@ -170,7 +170,7 @@ describe("Materials, BOM & Declarative part/text ops", () => {
         method: "tools/call",
         params: { name: "inspect_model", arguments: { modelId: "bom", printability: { material: "Aluminum6061" } } },
       });
-      const text = ((asked?.result as { content: { type: string; text?: string }[] }).content)[0].text ?? "";
+      const text = (asked?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
       expect(text).toContain("Aluminum 6061-T6");
       expect(text).toMatch(/PRINTABLE|NEEDS ATTENTION/);
     } finally {

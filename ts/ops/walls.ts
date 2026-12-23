@@ -23,9 +23,7 @@ export function rimInMaterial(target: Solid, at: Vec3, d: Vec3, radius: number):
   for (let k = 0; k < 8; k++) {
     const t = (k * Math.PI) / 4;
     const r = radius * 0.9;
-    const p: Vec3 = [0, 1, 2].map(
-      (i) => at[i] + d[i] * 0.25 + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i]),
-    ) as unknown as Vec3;
+    const p: Vec3 = [0, 1, 2].map((i) => at[i] + d[i] * 0.25 + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i])) as unknown as Vec3;
     if (target.classifyPoint(p) === "inside") return true;
   }
   return false;
@@ -37,7 +35,12 @@ export function rimInMaterial(target: Solid, at: Vec3, d: Vec3, radius: number):
  * classifies the middle of each stretch between two crossings, so a ray through mesh edges or
  * vertices still counts right.
  */
-export function wallsAlong(target: Solid, mesh: { positions: Float32Array; indices: Uint32Array }, at: Vec3, d: Vec3): { start: number; end: number }[] {
+export function wallsAlong(
+  target: Solid,
+  mesh: { positions: Float32Array; indices: Uint32Array },
+  at: Vec3,
+  d: Vec3,
+): { start: number; end: number }[] {
   const { positions: P, indices: I } = mesh;
   const hits: number[] = [];
   for (let i = 0; i < I.length; i += 3) {
@@ -45,16 +48,26 @@ export function wallsAlong(target: Solid, mesh: { positions: Float32Array; indic
     const b = I[i + 1] * 3;
     const c = I[i + 2] * 3;
     // Möller-Trumbore
-    const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2];
-    const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
-    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+    const e1x = P[b] - P[a],
+      e1y = P[b + 1] - P[a + 1],
+      e1z = P[b + 2] - P[a + 2];
+    const e2x = P[c] - P[a],
+      e2y = P[c + 1] - P[a + 1],
+      e2z = P[c + 2] - P[a + 2];
+    const px = d[1] * e2z - d[2] * e2y,
+      py = d[2] * e2x - d[0] * e2z,
+      pz = d[0] * e2y - d[1] * e2x;
     const det = e1x * px + e1y * py + e1z * pz;
     if (Math.abs(det) < 1e-12) continue; // parallel to the triangle
     const inv = 1 / det;
-    const tx = at[0] - P[a], ty = at[1] - P[a + 1], tz = at[2] - P[a + 2];
+    const tx = at[0] - P[a],
+      ty = at[1] - P[a + 1],
+      tz = at[2] - P[a + 2];
     const u = (tx * px + ty * py + tz * pz) * inv;
     if (u < -1e-6 || u > 1 + 1e-6) continue;
-    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+    const qx = ty * e1z - tz * e1y,
+      qy = tz * e1x - tx * e1z,
+      qz = tx * e1y - ty * e1x;
     const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
     if (v < -1e-6 || u + v > 1 + 1e-6) continue;
     const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
@@ -106,7 +119,8 @@ export function throughWallsWarning(what: string, walls: { start: number; end: n
  */
 export function pocketProbePoint(tool: Solid, frame: { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 }): Vec2 | undefined {
   const { min, max } = tool.measure().bounds;
-  const rel = (p: Vec3, axis: Vec3) => (p[0] - frame.origin[0]) * axis[0] + (p[1] - frame.origin[1]) * axis[1] + (p[2] - frame.origin[2]) * axis[2];
+  const rel = (p: Vec3, axis: Vec3) =>
+    (p[0] - frame.origin[0]) * axis[0] + (p[1] - frame.origin[1]) * axis[1] + (p[2] - frame.origin[2]) * axis[2];
   const corners: Vec3[] = [];
   for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
   const us = corners.map((c) => rel(c, frame.x));

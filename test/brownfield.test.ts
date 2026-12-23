@@ -262,23 +262,11 @@ describe("MCP & CLI brownfield STEP workflows", () => {
         }),
       );
 
-      const cliInspect = Bun.spawnSync([
-        process.execPath,
-        path.resolve("ts/cli.ts"),
-        "inspect",
-        stepPath,
-      ]);
+      const cliInspect = Bun.spawnSync([process.execPath, path.resolve("ts/cli.ts"), "inspect", stepPath]);
       expect(cliInspect.exitCode).toBe(0);
       expect(cliInspect.stdout.toString("utf8")).toContain("Mounting holes / bores (4)");
 
-      const cliBuild = Bun.spawnSync([
-        process.execPath,
-        path.resolve("ts/cli.ts"),
-        "build",
-        recipePath,
-        "-o",
-        outStepPath,
-      ]);
+      const cliBuild = Bun.spawnSync([process.execPath, path.resolve("ts/cli.ts"), "build", recipePath, "-o", outStepPath]);
       expect(cliBuild.exitCode).toBe(0);
       const builtStep = await fs.readFile(outStepPath, "utf8");
       expect(builtStep).toContain("MANIFOLD_SOLID_BREP");

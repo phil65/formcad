@@ -46,7 +46,10 @@ export const PART_LOOKUPS: Readonly<Record<string, PartLookup>> = {
     names: Object.keys(NEMA_STEPPERS),
     dims: {
       face: { doc: "square motor face width", of: (n) => NEMA_STEPPERS[n as keyof typeof NEMA_STEPPERS].faceSize },
-      boltSpacing: { doc: "bolt square pitch (hole centre to hole centre)", of: (n) => NEMA_STEPPERS[n as keyof typeof NEMA_STEPPERS].boltSpacing },
+      boltSpacing: {
+        doc: "bolt square pitch (hole centre to hole centre)",
+        of: (n) => NEMA_STEPPERS[n as keyof typeof NEMA_STEPPERS].boltSpacing,
+      },
       pilot: { doc: "centre pilot bore diameter", of: (n) => NEMA_STEPPERS[n as keyof typeof NEMA_STEPPERS].pilotDiameter },
       screwHole: {
         doc: "mounting screw clearance hole diameter (normal fit, as the stepperMount part drills)",
@@ -114,7 +117,9 @@ export const PART_LOOKUP_NAMES: readonly string[] = Object.keys(PART_LOOKUPS);
 export function partDimension(fn: string, name: string, dim: string, expr = `${fn}('${name}', '${dim}')`): number {
   const lookup = Object.hasOwn(PART_LOOKUPS, fn) ? PART_LOOKUPS[fn] : undefined;
   if (!lookup) {
-    throw new ValidationError(`Unknown part lookup "${fn}" in expression "${expr}"${didYouMean(fn, PART_LOOKUP_NAMES)}`, { op: "evalNumber" });
+    throw new ValidationError(`Unknown part lookup "${fn}" in expression "${expr}"${didYouMean(fn, PART_LOOKUP_NAMES)}`, {
+      op: "evalNumber",
+    });
   }
   if (!lookup.names.includes(name)) {
     throw new ValidationError(
@@ -141,7 +146,9 @@ export function partDimension(fn: string, name: string, dim: string, expr = `${f
 export function partLookupTable(): string {
   const rows = Object.entries(PART_LOOKUPS).map(
     ([fn, l]) =>
-      `| \`${fn}(name, dim)\` | ${l.kind === "hole" ? "`hole` sizes" : `\`${l.kind}\``} | ${l.names.map((n) => `\`${n}\``).join(", ")} | ${Object.entries(l.dims)
+      `| \`${fn}(name, dim)\` | ${l.kind === "hole" ? "`hole` sizes" : `\`${l.kind}\``} | ${l.names.map((n) => `\`${n}\``).join(", ")} | ${Object.entries(
+        l.dims,
+      )
         .map(([k, d]) => `\`${k}\` ${d.doc}`)
         .join("; ")} |`,
   );

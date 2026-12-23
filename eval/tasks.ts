@@ -13,7 +13,16 @@
  * The first suite (six from-scratch tasks) is in tasks-v1.ts.
  */
 import fs from "node:fs";
-import { type CadRecipe, checkGeometry, checkInterference, checkParams, type OutputNode, opInfo, runRecipe, type Solid } from "../ts/index.js";
+import {
+  type CadRecipe,
+  checkGeometry,
+  checkInterference,
+  checkParams,
+  type OutputNode,
+  opInfo,
+  runRecipe,
+  type Solid,
+} from "../ts/index.js";
 import {
   allApart,
   apart,
@@ -91,14 +100,9 @@ const caseEdit: EvalTask = {
   id: "case-edit",
   title: "Edit a case and its lid: USB opening, boss fillets, cable notch, new size",
   start: { modelId: "sensor-case", recipe: reference(CASE_START) },
-  prompt: editPrompt(
-    "This is a case for a small sensor board with its lid, a model we made earlier.",
-    "sensor-case",
-    CASE_START,
-    [
-      "Please add an opening for a USB-C plug in the right end wall (+X): 9.5 x 3.5 mm with fully rounded ends, the long side horizontal, centred on the wall, its centre 6 mm above the inside of the floor. Only through that wall.",
-    ],
-  ),
+  prompt: editPrompt("This is a case for a small sensor board with its lid, a model we made earlier.", "sensor-case", CASE_START, [
+    "Please add an opening for a USB-C plug in the right end wall (+X): 9.5 x 3.5 mm with fully rounded ends, the long side horizontal, centred on the wall, its centre 6 mm above the inside of the floor. Only through that wall.",
+  ]),
   followUps: [
     [
       "Two more things.",
@@ -158,7 +162,12 @@ const caseEdit: EvalTask = {
         ["below the cable notch (5 + 0.2)", [0, y, H - 5.2], "inside"],
         ["front wall not notched", [0, -y, H - 2.5], "inside"],
       ];
-      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+      for (const [sx, sy] of [
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ] as const) {
         const cx = sx * bx;
         const cy = sy * by;
         const inward = (r: number): [number, number] => [cx - sx * r, cy]; // towards x = 0
@@ -179,7 +188,14 @@ const caseEdit: EvalTask = {
         ["lip cut, near its side (x 4.2)", [4.2, lipY, H - 1.5], "outside"],
         ["lip beside the cut (x 4.8)", [4.8, lipY, H - 1.5], "inside"],
         ["front lip not cut", [0, -lipY, H - 1.5], "inside"],
-        ...([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).flatMap(([sx, sy]): [string, Vec3, Where][] => [
+        ...(
+          [
+            [1, 1],
+            [-1, 1],
+            [1, -1],
+            [-1, -1],
+          ] as const
+        ).flatMap(([sx, sy]): [string, Vec3, Where][] => [
           ["screw hole over its boss", [sx * bx, sy * by, H + 1], "outside"],
           ["beside the screw hole (r 2)", [sx * (bx - 2), sy * by, H + 1], "inside"],
         ]),
@@ -278,9 +294,29 @@ const bracketEdit: EvalTask = {
 
 // ---------------------------------------------------------------------------------------------
 
-type TrolleyParams = { length: number; width: number; deck: number; wheelbase: number; wheelDia: number; wheelWidth: number; tyre: number; axleDia: number; clearance: number };
+type TrolleyParams = {
+  length: number;
+  width: number;
+  deck: number;
+  wheelbase: number;
+  wheelDia: number;
+  wheelWidth: number;
+  tyre: number;
+  axleDia: number;
+  clearance: number;
+};
 
-const TROLLEY: TrolleyParams = { length: 120, width: 70, deck: 5, wheelbase: 80, wheelDia: 36, wheelWidth: 10, tyre: 3, axleDia: 5, clearance: 0.25 };
+const TROLLEY: TrolleyParams = {
+  length: 120,
+  width: 70,
+  deck: 5,
+  wheelbase: 80,
+  wheelDia: 36,
+  wheelWidth: 10,
+  tyre: 3,
+  axleDia: 5,
+  clearance: 0.25,
+};
 
 /** Every group in the tree, depth first. */
 function groupNodes(tree: readonly OutputNode[]) {
@@ -311,7 +347,7 @@ const trolley: EvalTask = {
     "- Deck: a plate length x width x deck with its four corners rounded (r 6), 3 mm above the tops of the tyres. Under it one axle carrier per axle, in one piece with the deck: a block 12 mm long in X, centred on its axle, reaching across between the wheels with 1 mm play to each wheel, from the deck down to 6 mm below the axle, with a bore of axleDia + 2 * clearance for the axle.",
     "- Axles: round rods across the trolley (along Y), as long as the deck is wide.",
     "- Wheels: one on each end of each axle, its outer face flush with the axle's end. A wheel is a disc of diameter wheelDia - 2 * tyre and width wheelWidth, with a bore of axleDia + 2 * clearance (it turns on the axle) and a round recess 20 mm across and 2 mm deep in its outer face. Its tyre is a ring around it, wheelDia across and as wide as the wheel.",
-    "- Name the parts \"Deck\", \"Axle\", \"Wheel\" and \"Tyre\". No two parts may overlap. Output every part.",
+    '- Name the parts "Deck", "Axle", "Wheel" and "Tyre". No two parts may overlap. Output every part.',
     "",
     "Build it and check it. The last successful build is the result.",
   ].join("\n"),
@@ -406,12 +442,22 @@ const trolley: EvalTask = {
               ["no recess in the inner face", [ax, inner, R + 6], "inside"],
               ["recess edge (r 10.4)", [ax, outer, R + 10.4], "inside"],
             ]);
-            volume(checks, `${label}: wheel ${where}`, wheel, Math.PI * (hub * hub - (p.axleDia / 2 + p.clearance) ** 2) * p.wheelWidth - Math.PI * (100 - (p.axleDia / 2 + p.clearance) ** 2) * 2);
+            volume(
+              checks,
+              `${label}: wheel ${where}`,
+              wheel,
+              Math.PI * (hub * hub - (p.axleDia / 2 + p.clearance) ** 2) * p.wheelWidth -
+                Math.PI * (100 - (p.axleDia / 2 + p.clearance) ** 2) * 2,
+            );
           }
           if (tyre) volume(checks, `${label}: tyre ${where}`, tyre, Math.PI * (R * R - hub * hub) * p.wheelWidth);
         }
       }
-      allApart(checks, label, outs.map((s, i) => [`${s.name || "part"}#${i}`, s]));
+      allApart(
+        checks,
+        label,
+        outs.map((s, i) => [`${s.name || "part"}#${i}`, s]),
+      );
       // Groups are not asked for; when the agent uses them, each wheel stays with its tyre
       const groups = groupNodes(res.tree);
       if (n === 0 && groups.length > 0) {
@@ -450,7 +496,7 @@ const slidingLid: EvalTask = {
     "Model a pencil box with a sliding lid, as two parts in their assembled position (lid closed).",
     "",
     "- Parameters: `length` = 80, `width` = 50, `height` = 30, `wall` = 3, `lid` = 2 (lid thickness), `clearance` = 0.2 (mm).",
-    "- Box: outer size length x width x height, centred in X and Y, standing on z = 0, open at the top, walls and floor `wall` thick. Name it \"Box\".",
+    '- Box: outer size length x width x height, centred in X and Y, standing on z = 0, open at the top, walls and floor `wall` thick. Name it "Box".',
     "- The lid slides in from the +X end. It runs in a groove 1.5 mm deep in the inner faces of the other three walls, whose top is 3 mm below the rim. The +X wall is cut down to the bottom of the groove, so the lid can slide out there.",
     "- Lid: a plate `lid` thick with `clearance` to the groove on every side (above, below and to the groove bottoms). Closed, its +X end is flush with the box's +X end face. A finger notch at that end: a half circle 16 mm across cut out of the lid's +X edge, centred on its width. Name it \"Lid\".",
     "- The two parts must not overlap. Output both.",
@@ -538,12 +584,9 @@ const pinLidEdit: EvalTask = {
   id: "pin-lid-edit",
   title: "Edit a base with a pinned lid (groups, instances): six pins, a grip pocket, new size",
   start: { modelId: "pinned-lid", recipe: reference(PIN_START) },
-  prompt: editPrompt(
-    "This is a base with a lid that sits on four dowel pins, a model we made earlier.",
-    "pinned-lid",
-    PIN_START,
-    ["Please add two more pins, one in the middle of each long side, so the lid sits on six pins. The base needs holes for them too."],
-  ),
+  prompt: editPrompt("This is a base with a lid that sits on four dowel pins, a model we made earlier.", "pinned-lid", PIN_START, [
+    "Please add two more pins, one in the middle of each long side, so the lid sits on six pins. The base needs holes for them too.",
+  ]),
   followUps: [
     "Make the lid 5 mm thick and give it a grip: a pocket in the middle of its top, 30 x 12 mm with 3 mm corner radii, 2 mm deep.",
     "The base becomes 80 x 50 x 10 (length x width x thickness). The pins stay 8 mm in from the edges, the middle ones in the middle of the long sides.",
@@ -576,7 +619,8 @@ const pinLidEdit: EvalTask = {
       bounds(checks, `${label}: lid`, lid, [-p.L / 2, -p.W / 2, p.T], [p.L / 2, p.W / 2, p.T + p.lid]);
       const holeR = p.pinD / 2 + p.clear;
       const spots: [number, number][] = [];
-      for (const x of [-(p.L / 2 - p.inset), 0, p.L / 2 - p.inset]) for (const y of [-(p.W / 2 - p.inset), p.W / 2 - p.inset]) spots.push([x, y]);
+      for (const x of [-(p.L / 2 - p.inset), 0, p.L / 2 - p.inset])
+        for (const y of [-(p.W / 2 - p.inset), p.W / 2 - p.inset]) spots.push([x, y]);
       const pts: [string, Vec3, Where][] = [];
       for (const [x, y] of spots) {
         checks.push({
@@ -605,7 +649,11 @@ const pinLidEdit: EvalTask = {
         ["beside the grip (y 6.5)", [0, 6.5, top - 1], "inside"],
         ["grip corner rounded (r 3)", [14.5, 5.5, top - 1], "inside"],
       ]);
-      allApart(checks, label, outs.map((s, i) => [`${s.name || "part"}#${i}`, s]));
+      allApart(
+        checks,
+        label,
+        outs.map((s, i) => [`${s.name || "part"}#${i}`, s]),
+      );
       const ref = referenceOutputs(PIN_END, overrides);
       sameShape(checks, `${label}: base`, base, ref[0], 10);
       sameShape(checks, `${label}: lid`, lid, ref[1], 10);
@@ -690,7 +738,11 @@ function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
   if (res) {
     try {
       const geo = checkGeometry(res.outputs, { tree: res.tree });
-      checks.push({ name: "Geometry: ok", pass: geo.warnings.length === 0, detail: geo.warnings.length ? geo.warnings.join("; ") : undefined });
+      checks.push({
+        name: "Geometry: ok",
+        pass: geo.warnings.length === 0,
+        detail: geo.warnings.length ? geo.warnings.join("; ") : undefined,
+      });
       checks.push({
         name: `at least ${min.parts} output parts`,
         pass: res.outputs.length >= min.parts,
@@ -699,7 +751,11 @@ function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
       const of = (kind: string) => res.warnings.filter((w) => w.kind === kind).map((w) => `${w.stepId}: ${w.message}`);
       checks.push({ name: `expect on at least ${min.expects} steps`, pass: p.expects >= min.expects, detail: `${p.expects}` });
       checks.push({ name: "its expects hold", pass: of("expect").length === 0, detail: of("expect").join("; ") || undefined });
-      checks.push({ name: `at least ${min.checks} checks between parts`, pass: p.checks >= min.checks, detail: `${p.checks} (${p.checkKinds.join(", ")})` });
+      checks.push({
+        name: `at least ${min.checks} checks between parts`,
+        pass: p.checks >= min.checks,
+        detail: `${p.checks} (${p.checkKinds.join(", ")})`,
+      });
       checks.push({ name: "its checks hold", pass: of("check").length === 0, detail: of("check").join("; ") || undefined });
       const other = [...of("step"), ...of("params")];
       checks.push({ name: "no other build warnings", pass: other.length === 0, detail: other.join("; ") || undefined });
@@ -709,8 +765,14 @@ function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
   }
   // Ranges that let the params move, and the param check over them (no time budget: every variant)
   const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
-  const real = Object.entries(meta).filter(([k, m]) => realRange(recipe.params?.[k], m)).map(([k]) => k);
-  checks.push({ name: `at least ${min.ranged} params with a range (>= 20 % wide, or a toggle)`, pass: real.length >= min.ranged, detail: `${real.length}: ${real.join(", ")}` });
+  const real = Object.entries(meta)
+    .filter(([k, m]) => realRange(recipe.params?.[k], m))
+    .map(([k]) => k);
+  checks.push({
+    name: `at least ${min.ranged} params with a range (>= 20 % wide, or a toggle)`,
+    pass: real.length >= min.ranged,
+    detail: `${real.length}: ${real.join(", ")}`,
+  });
   if (res) {
     let pc: ReturnType<typeof checkParams> = null;
     try {
@@ -727,7 +789,9 @@ function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
           pass: v.issues.length === 0,
           detail: v.issues.length
             ? v.issues.map((i) => `${i.kind}: ${i.message.split("\n")[0]}`).join("; ")
-            : `${Object.entries(v.values).map(([k, x]) => `${k}=${fmtNum(x)}`).join(", ")}`,
+            : `${Object.entries(v.values)
+                .map(([k, x]) => `${k}=${fmtNum(x)}`)
+                .join(", ")}`,
         });
       }
     }
@@ -735,7 +799,11 @@ function gradeOpen(recipe: CadRecipe, min: typeof INVENT_MIN): Check[] {
   // Breadth
   checks.push({ name: `at least ${min.steps} steps (components included)`, pass: p.steps >= min.steps, detail: `${p.steps}` });
   checks.push({ name: `at least ${min.ops} distinct ops`, pass: p.ops >= min.ops, detail: `${p.ops}: ${p.opList.join(", ")}` });
-  checks.push({ name: `at least ${min.families} op families`, pass: p.families.length >= min.families, detail: `${p.families.length}: ${p.families.join(", ")}` });
+  checks.push({
+    name: `at least ${min.families} op families`,
+    pass: p.families.length >= min.families,
+    detail: `${p.families.length}: ${p.families.join(", ")}`,
+  });
   checks.push({
     name: `at least ${min.structure} of components, attach, group, when, repeat`,
     pass: p.structure.length >= min.structure,
@@ -799,7 +867,7 @@ const engine: EvalTask = {
     "- Pin: a round pin of diameter 10 and length bore - 8, along Y, centred in the piston.",
     "- Cylinder: a tube of inner diameter `bore` and outer diameter bore + 12, from the crankcase's top face up to the head, with six cooling fins: rings of outside diameter bore + 32, 2 thick, the lowest from z = 48, every 10 mm.",
     "- Head: a square plate (bore + 20) x (bore + 20), 15 thick, on top of the cylinder, with a hole of diameter 12 through its centre for the spark plug. At top dead centre the piston's top is 2 mm below the head.",
-    "- Name the parts \"Crankcase\", \"Crankshaft\", \"Rod\", \"Piston\", \"Pin\", \"Cylinder\" and \"Head\" and output all seven. No two parts may overlap at any crank angle, or with other values of the params (stroke 30 to 40, rod 70 to 80, bore 36 to 46).",
+    '- Name the parts "Crankcase", "Crankshaft", "Rod", "Piston", "Pin", "Cylinder" and "Head" and output all seven. No two parts may overlap at any crank angle, or with other values of the params (stroke 30 to 40, rod 70 to 80, bore 36 to 46).',
     "",
     "Build it and check it, also at other crank angles. The last successful build is the result.",
   ].join("\n"),
@@ -893,10 +961,23 @@ const engine: EvalTask = {
         ]);
       });
       at("Head", (s) => {
-        bounds(checks, `${label}: head`, s, [-(p.bore / 2 + 10), -(p.bore / 2 + 10), deckZ], [p.bore / 2 + 10, p.bore / 2 + 10, deckZ + 15]);
-        probes(checks, `${label}: head`, s, [["spark plug hole", [0, 0, deckZ + 7], "outside"], ["plate", [12, 0, deckZ + 7], "inside"]]);
+        bounds(
+          checks,
+          `${label}: head`,
+          s,
+          [-(p.bore / 2 + 10), -(p.bore / 2 + 10), deckZ],
+          [p.bore / 2 + 10, p.bore / 2 + 10, deckZ + 15],
+        );
+        probes(checks, `${label}: head`, s, [
+          ["spark plug hole", [0, 0, deckZ + 7], "outside"],
+          ["plate", [12, 0, deckZ + 7], "inside"],
+        ]);
       });
-      allApart(checks, label, outs.map((s, i) => [`${s.name || "part"}#${i}`, s]));
+      allApart(
+        checks,
+        label,
+        outs.map((s, i) => [`${s.name || "part"}#${i}`, s]),
+      );
     }
     return checks;
   },
@@ -951,8 +1032,16 @@ function gearChecks(checks: Check[], s: Solid, label: string, z0: number, z1: nu
   const { has, verts } = topFace(s);
   const ra = Math.max(...verts.map((v) => Math.hypot(v[0] - at[0], v[1] - at[1])));
   const teeth = Math.round(2 * (ra - 1));
-  checks.push({ name: `${label}: standard outer diameter (module 1)`, pass: near(2 * (ra - 1), teeth, 0.06) && teeth >= 17, detail: `Ø${fmtNum(2 * ra)}, ${teeth} teeth` });
-  checks.push({ name: `${label}: z ${z0} to ${z1}`, pass: near(m.bounds.min[2], z0) && near(m.bounds.max[2], z1), detail: `${fmtNum(m.bounds.min[2])} to ${fmtNum(m.bounds.max[2])}` });
+  checks.push({
+    name: `${label}: standard outer diameter (module 1)`,
+    pass: near(2 * (ra - 1), teeth, 0.06) && teeth >= 17,
+    detail: `Ø${fmtNum(2 * ra)}, ${teeth} teeth`,
+  });
+  checks.push({
+    name: `${label}: z ${z0} to ${z1}`,
+    pass: near(m.bounds.min[2], z0) && near(m.bounds.max[2], z1),
+    detail: `${fmtNum(m.bounds.min[2])} to ${fmtNum(m.bounds.max[2])}`,
+  });
   const r0 = teeth / 2;
   const rb = r0 * Math.cos(PRESSURE);
   const N = 7200;
@@ -1000,7 +1089,7 @@ const gearbox: EvalTask = {
     "- Parameters: `ratio` = 8 (speed reduction), `shaftDistance` = 50, `maxHeight` = 75 (mm).",
     "- All gears: involute teeth with 20° pressure angle, module 1, standard proportions (addendum 1, dedendum 1.25 modules), no profile shift, at least 17 teeth, a Ø5 bore, axis along Z.",
     "- The input shaft is at x = 0, y = 0, the output shaft at x = shaftDistance, y = 0. Where the middle shaft goes and how many teeth each gear has is for you to find.",
-    "- Stage 1, z 0 to 6: \"Pinion 1\" on the input shaft drives \"Wheel 1\" on the middle shaft. Stage 2, z 8 to 14: \"Pinion 2\" on the middle shaft drives \"Wheel 2\" on the output shaft.",
+    '- Stage 1, z 0 to 6: "Pinion 1" on the input shaft drives "Wheel 1" on the middle shaft. Stage 2, z 8 to 14: "Pinion 2" on the middle shaft drives "Wheel 2" on the output shaft.',
     "- The ratio is right to 1 %. All gears together are at most `maxHeight` high (their extent in Y). The shafts are Ø5 and run through both stages: every gear keeps at least 1 mm from shafts it doesn't sit on.",
     "- The teeth mesh as drawn: no overlap, and a gap between the two gears of a stage between 0.01 and 0.2 mm.",
     "- Output the four gears with these names (no shafts, no housing). The design must work for other values of the params too. If they can't be met, the build must fail with an error instead of giving a wrong gearbox.",
@@ -1040,13 +1129,21 @@ const gearbox: EvalTask = {
       const outs = res.outputs;
       const named = namedOutputs(res);
       const found = GEARS.map((name) => named.find((o) => o.names.some((x) => x.toLowerCase() === name.toLowerCase()))?.solid);
-      checks.push({ name: `${label}: four gears, named`, pass: outs.length === 4 && found.every(Boolean), detail: named.map((o) => o.names.join(" / ")).join(", ") });
+      checks.push({
+        name: `${label}: four gears, named`,
+        pass: outs.length === 4 && found.every(Boolean),
+        detail: named.map((o) => o.names.join(" / ")).join(", "),
+      });
       if (!found.every(Boolean)) continue;
       const gears = found as Solid[];
       const [p1, w1, p2, w2] = gears.map((s, i) => gearChecks(checks, s, `${label}: ${GEARS[i]}`, i < 2 ? 0 : 8, i < 2 ? 6 : 16));
       const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       const got = (w1.teeth / p1.teeth) * (w2.teeth / p2.teeth);
-      checks.push({ name: `${label}: ratio ${p.ratio} ± 1 %`, pass: Math.abs(got / p.ratio - 1) <= 0.01, detail: `${w1.teeth}/${p1.teeth} × ${w2.teeth}/${p2.teeth} = ${fmtNum(got)}` });
+      checks.push({
+        name: `${label}: ratio ${p.ratio} ± 1 %`,
+        pass: Math.abs(got / p.ratio - 1) <= 0.01,
+        detail: `${w1.teeth}/${p1.teeth} × ${w2.teeth}/${p2.teeth} = ${fmtNum(got)}`,
+      });
       checks.push({
         name: `${label}: shafts where asked`,
         pass: dist(p1.at, [0, 0]) < 0.05 && dist(w2.at, [p.shaftDistance, 0]) < 0.05 && dist(w1.at, p2.at) < 0.05,
@@ -1056,7 +1153,13 @@ const gearbox: EvalTask = {
       const h = Math.max(...all.map((g) => g.bounds.max[1])) - Math.min(...all.map((g) => g.bounds.min[1]));
       checks.push({ name: `${label}: at most ${p.maxHeight} high`, pass: h <= p.maxHeight + 0.01, detail: fmtNum(h) });
       // Each gear against the shafts it doesn't sit on (radius 2.5)
-      const clear = [dist(w1.at, w2.at) - w1.ra, dist(w2.at, p1.at) - w2.ra, dist(p1.at, w1.at) - p1.ra, dist(p2.at, p1.at) - p2.ra, dist(p2.at, w2.at) - p2.ra].map((x) => x - 2.5);
+      const clear = [
+        dist(w1.at, w2.at) - w1.ra,
+        dist(w2.at, p1.at) - w2.ra,
+        dist(p1.at, w1.at) - p1.ra,
+        dist(p2.at, p1.at) - p2.ra,
+        dist(p2.at, w2.at) - p2.ra,
+      ].map((x) => x - 2.5);
       checks.push({ name: `${label}: 1 mm from other shafts`, pass: Math.min(...clear) >= 0.99, detail: fmtNum(Math.min(...clear)) });
       meshing(checks, `${label}: stage 1`, gears[0], gears[1], [0.01, 0.2]);
       meshing(checks, `${label}: stage 2`, gears[2], gears[3], [0.01, 0.2]);
@@ -1075,7 +1178,11 @@ export function motionChecks(recipe: CadRecipe, checks: Check[]) {
   const meta = (recipe.paramMeta ?? {}) as Record<string, { min?: number; max?: number }>;
   const m = meta.motion;
   const ok = typeof recipe.params?.motion === "number" && typeof m?.min === "number" && typeof m?.max === "number" && m.max > m.min;
-  checks.push({ name: "a param `motion` with a range", pass: ok, detail: ok ? `${m.min} to ${m.max}` : JSON.stringify({ value: recipe.params?.motion, meta: m }) });
+  checks.push({
+    name: "a param `motion` with a range",
+    pass: ok,
+    detail: ok ? `${m.min} to ${m.max}` : JSON.stringify({ value: recipe.params?.motion, meta: m }),
+  });
   if (!ok) return;
   const lo = m.min as number;
   const hi = m.max as number;
@@ -1091,14 +1198,23 @@ export function motionChecks(recipe: CadRecipe, checks: Check[]) {
       return { name: s.name, at: [...mm.centroid, ...mm.bounds.min, ...mm.bounds.max] };
     });
     if (!first) first = at;
-    else if (at.length !== first.length) checks.push({ name: `${label}: as many parts as at the start`, pass: false, detail: `${at.length} instead of ${first.length}` });
+    else if (at.length !== first.length)
+      checks.push({ name: `${label}: as many parts as at the start`, pass: false, detail: `${at.length} instead of ${first.length}` });
     else at.forEach((a, k) => a.at.some((v, j) => Math.abs(v - (first as typeof at)[k].at[j]) > 0.2) && moved.add(k));
-    allApart(checks, label, outs.map((s, k) => [`${s.name || "part"}#${k}`, s]));
+    allApart(
+      checks,
+      label,
+      outs.map((s, k) => [`${s.name || "part"}#${k}`, s]),
+    );
   }
   if (!first) return;
   const names = [...moved].map((k) => first?.[k]?.name || `#${k}`);
   checks.push({ name: "at least three parts move with `motion`", pass: moved.size >= 3, detail: `${moved.size}: ${names.join(", ")}` });
-  checks.push({ name: "and something stays put (a frame)", pass: moved.size < first.length, detail: `${first.length - moved.size} of ${first.length}` });
+  checks.push({
+    name: "and something stays put (a frame)",
+    pass: moved.size < first.length,
+    detail: `${first.length - moved.size} of ${first.length}`,
+  });
 }
 
 const machine: EvalTask = {

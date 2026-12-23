@@ -123,7 +123,11 @@ export function threadDesignations(): string[] {
  */
 function nearDesignations(designation: string): string[] {
   const all = threadDesignations();
-  const words = (s: string) => s.toLowerCase().split(/[\s\-x×]+/).filter(Boolean);
+  const words = (s: string) =>
+    s
+      .toLowerCase()
+      .split(/[\s\-x×]+/)
+      .filter(Boolean);
   const asked = words(designation);
   const byLength = (list: string[]) => list.sort((a, b) => a.length - b.length).slice(0, 3);
   const every = all.filter((c) => {

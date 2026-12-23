@@ -240,7 +240,12 @@ export function onOneSurface(faces: readonly FaceInfo[], tol = 1e-6): boolean {
           Math.abs((f.minorRadius ?? 0) - (first.minorRadius ?? 0)) <= tol
         );
       case "sphere":
-        return f.origin !== undefined && first.origin !== undefined && near3(f.origin, first.origin, tol) && Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol;
+        return (
+          f.origin !== undefined &&
+          first.origin !== undefined &&
+          near3(f.origin, first.origin, tol) &&
+          Math.abs((f.radius ?? 0) - (first.radius ?? 0)) <= tol
+        );
       default:
         return false;
     }
@@ -302,7 +307,11 @@ export function edgeNamePairs(names: readonly (readonly string[])[], e: EdgeInfo
 }
 
 /** The edges of `edges` that lie between a face named `a` and one named `b`. */
-export function edgesBetween(names: readonly (readonly string[])[], edges: readonly EdgeInfo[], [a, b]: readonly [string, string]): EdgeInfo[] {
+export function edgesBetween(
+  names: readonly (readonly string[])[],
+  edges: readonly EdgeInfo[],
+  [a, b]: readonly [string, string],
+): EdgeInfo[] {
   const is = (f: number | undefined, n: string) => f !== undefined && matchesFeature(names[f] ?? [], n);
   return edges.filter(({ faces: [f, g] }) => (is(f, a) && is(g, b)) || (is(f, b) && is(g, a)));
 }

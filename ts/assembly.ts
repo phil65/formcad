@@ -54,9 +54,15 @@ export function rotationRigid(axis: Vec3, angleDeg: number, origin: Vec3 = [0, 0
   const s = Math.sin(a);
   const k = 1 - c;
   const r = [
-    c + x * x * k, x * y * k - z * s, x * z * k + y * s,
-    y * x * k + z * s, c + y * y * k, y * z * k - x * s,
-    z * x * k - y * s, z * y * k + x * s, c + z * z * k,
+    c + x * x * k,
+    x * y * k - z * s,
+    x * z * k + y * s,
+    y * x * k + z * s,
+    c + y * y * k,
+    y * z * k - x * s,
+    z * x * k - y * s,
+    z * y * k + x * s,
+    c + z * z * k,
   ];
   // p' = R (p - o) + o
   const ro: Vec3 = [
@@ -312,18 +318,12 @@ export function cloneAsm(node: AsmNode, own: (s: Solid) => void): AsmNode {
 /** The node with every group's anchors (its own and its descendants') replaced by `fn(anchor)`. */
 function mapAnchors(node: AsmNode, fn: (a: AsmAnchor) => AsmAnchor): AsmNode {
   if (node.kind === "body") return node;
-  const anchors = node.anchors
-    ? Object.fromEntries(Object.entries(node.anchors).map(([name, list]) => [name, list.map(fn)]))
-    : undefined;
+  const anchors = node.anchors ? Object.fromEntries(Object.entries(node.anchors).map(([name, list]) => [name, list.map(fn)])) : undefined;
   return { ...node, ...(anchors ? { anchors } : {}), children: node.children.map((c) => mapAnchors(c, fn)) };
 }
 
 function rotateVec(r: readonly number[], v: Vec3): Vec3 {
-  return [
-    r[0] * v[0] + r[1] * v[1] + r[2] * v[2],
-    r[3] * v[0] + r[4] * v[1] + r[5] * v[2],
-    r[6] * v[0] + r[7] * v[1] + r[8] * v[2],
-  ];
+  return [r[0] * v[0] + r[1] * v[1] + r[2] * v[2], r[3] * v[0] + r[4] * v[1] + r[5] * v[2], r[6] * v[0] + r[7] * v[1] + r[8] * v[2]];
 }
 
 /** A point moved by `m`. */
@@ -401,9 +401,15 @@ function rotationBetween(u: Vec3, w: Vec3): number[] {
     const e: Vec3 = abs[0] <= abs[1] && abs[0] <= abs[2] ? [1, 0, 0] : abs[1] <= abs[2] ? [0, 1, 0] : [0, 0, 1];
     const a = unit3(cross3(u, e));
     return [
-      2 * a[0] * a[0] - 1, 2 * a[0] * a[1], 2 * a[0] * a[2],
-      2 * a[1] * a[0], 2 * a[1] * a[1] - 1, 2 * a[1] * a[2],
-      2 * a[2] * a[0], 2 * a[2] * a[1], 2 * a[2] * a[2] - 1,
+      2 * a[0] * a[0] - 1,
+      2 * a[0] * a[1],
+      2 * a[0] * a[2],
+      2 * a[1] * a[0],
+      2 * a[1] * a[1] - 1,
+      2 * a[1] * a[2],
+      2 * a[2] * a[0],
+      2 * a[2] * a[1],
+      2 * a[2] * a[2] - 1,
     ];
   }
   // Rodrigues: R = I + [v]x + [v]x^2 / (1 + c), v = u x w
@@ -411,9 +417,15 @@ function rotationBetween(u: Vec3, w: Vec3): number[] {
   const k = 1 / (1 + c);
   const [x, y, z] = v;
   return [
-    1 - k * (y * y + z * z), -z + k * x * y, y + k * x * z,
-    z + k * x * y, 1 - k * (x * x + z * z), -x + k * y * z,
-    -y + k * x * z, x + k * y * z, 1 - k * (x * x + y * y),
+    1 - k * (y * y + z * z),
+    -z + k * x * y,
+    y + k * x * z,
+    z + k * x * y,
+    1 - k * (x * x + z * z),
+    -x + k * y * z,
+    -y + k * x * z,
+    x + k * y * z,
+    1 - k * (x * x + y * y),
   ];
 }
 
@@ -446,11 +458,7 @@ export function attachRigid(anchor: AsmAnchor, onto: AsmAnchor, spinDeg = 0, off
   const a = rotateVec(r, anchor.at);
   return {
     r,
-    t: [
-      onto.at[0] + offset * onto.dir[0] - a[0],
-      onto.at[1] + offset * onto.dir[1] - a[1],
-      onto.at[2] + offset * onto.dir[2] - a[2],
-    ],
+    t: [onto.at[0] + offset * onto.dir[0] - a[0], onto.at[1] + offset * onto.dir[1] - a[1], onto.at[2] + offset * onto.dir[2] - a[2]],
   };
 }
 
@@ -467,10 +475,9 @@ export function makeAnchor(at: Vec3, dir: Vec3, x: Vec3 | undefined, what: strin
   const across: Vec3 = [x[0] - along * d[0], x[1] - along * d[1], x[2] - along * d[2]];
   const xLen = Math.hypot(x[0], x[1], x[2]);
   if (!(Math.hypot(...across) > 1e-9 * Math.max(1, xLen))) {
-    throw new ValidationError(
-      `${what}: x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir`,
-      { op: "anchor" },
-    );
+    throw new ValidationError(`${what}: x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir`, {
+      op: "anchor",
+    });
   }
   return { at, dir: d, x: unit3(across) };
 }
@@ -624,11 +631,7 @@ function meshEntries(outputs: readonly Solid[], chordTolerance?: number): Export
  * Bodies outside groups are objects of their own. Every body is its own mesh (instances are not
  * shared).
  */
-export function export3mfTree(
-  outputs: readonly Solid[],
-  tree: readonly OutputNode[],
-  chordTolerance?: number,
-): Uint8Array {
+export function export3mfTree(outputs: readonly Solid[], tree: readonly OutputNode[], chordTolerance?: number): Uint8Array {
   checkTree(outputs, tree, "export3mfTree");
   const groups = tree
     .filter((n): n is OutputGroupNode => n.kind === "group")

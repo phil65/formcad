@@ -55,13 +55,7 @@ export interface CncMachinabilityOptions {
 
 /** One check entry in a `CncMachinabilityReport`. */
 export interface CncCheckItem {
-  id:
-    | "geometry"
-    | "internal_corners"
-    | "bore_depth_ratio"
-    | "standard_drill_size"
-    | "thin_walls"
-    | "setup_accessibility";
+  id: "geometry" | "internal_corners" | "bore_depth_ratio" | "standard_drill_size" | "thin_walls" | "setup_accessibility";
   severity: CncFindingSeverity;
   summary: string;
   details?: string[];
@@ -267,11 +261,7 @@ function extractCylindricalGroups(solid: Solid, topo: TopologyInfo): CylFeatureG
     const axis = canonicalAxis(face.axis);
     const radius = face.radius;
     const oDotA = dot(face.origin, axis);
-    const anchor: Vec3 = [
-      face.origin[0] - oDotA * axis[0],
-      face.origin[1] - oDotA * axis[1],
-      face.origin[2] - oDotA * axis[2],
-    ];
+    const anchor: Vec3 = [face.origin[0] - oDotA * axis[0], face.origin[1] - oDotA * axis[1], face.origin[2] - oDotA * axis[2]];
 
     let tMin = Infinity;
     let tMax = -Infinity;
@@ -309,18 +299,10 @@ function extractCylindricalGroups(solid: Solid, topo: TopologyInfo): CylFeatureG
     const tMidFace = (tMin + tMax) * 0.5;
     if (!radialDir) {
       const h: Vec3 = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-      radialDir = norm([
-        h[1] * axis[2] - h[2] * axis[1],
-        h[2] * axis[0] - h[0] * axis[2],
-        h[0] * axis[1] - h[1] * axis[0],
-      ]);
+      radialDir = norm([h[1] * axis[2] - h[2] * axis[1], h[2] * axis[0] - h[0] * axis[2], h[0] * axis[1] - h[1] * axis[0]]);
     }
     const eps = Math.min(0.15, Math.max(0.02, radius * 0.1));
-    const midAxis: Vec3 = [
-      anchor[0] + tMidFace * axis[0],
-      anchor[1] + tMidFace * axis[1],
-      anchor[2] + tMidFace * axis[2],
-    ];
+    const midAxis: Vec3 = [anchor[0] + tMidFace * axis[0], anchor[1] + tMidFace * axis[1], anchor[2] + tMidFace * axis[2]];
     // For partial cylindrical fillets, pick radialDir from the face center so we probe the actual arc
     const fcT = dot(face.center, axis);
     const fcx = face.center[0] - (anchor[0] + fcT * axis[0]);
@@ -355,11 +337,7 @@ function extractCylindricalGroups(solid: Solid, topo: TopologyInfo): CylFeatureG
         g.kind === kind &&
         Math.abs(g.radius - radius) < 0.05 &&
         Math.abs(dot(g.axis, axis)) > 0.998 &&
-        Math.hypot(
-          g.axisAnchor[0] - anchor[0],
-          g.axisAnchor[1] - anchor[1],
-          g.axisAnchor[2] - anchor[2],
-        ) < 0.08,
+        Math.hypot(g.axisAnchor[0] - anchor[0], g.axisAnchor[1] - anchor[1], g.axisAnchor[2] - anchor[2]) < 0.08,
     );
     const piece: CylPiece = { tMin, tMax, areaSum: face.area, faceIndices: [face.index], hasFullCircleEdge };
     if (existing) existing.pieces.push(piece);
@@ -423,16 +401,8 @@ function classifyPlanarEdgeConcavity(
   const delta = eps * Math.min(0.25, sinAngle * 0.25);
 
   const m = edge.midpoint;
-  const pA: Vec3 = [
-    m[0] + eps * uA[0] - delta * nA[0],
-    m[1] + eps * uA[1] - delta * nA[1],
-    m[2] + eps * uA[2] - delta * nA[2],
-  ];
-  const pB: Vec3 = [
-    m[0] + eps * uB[0] - delta * nB[0],
-    m[1] + eps * uB[1] - delta * nB[1],
-    m[2] + eps * uB[2] - delta * nB[2],
-  ];
+  const pA: Vec3 = [m[0] + eps * uA[0] - delta * nA[0], m[1] + eps * uA[1] - delta * nA[1], m[2] + eps * uA[2] - delta * nA[2]];
+  const pB: Vec3 = [m[0] + eps * uB[0] - delta * nB[0], m[1] + eps * uB[1] - delta * nB[1], m[2] + eps * uB[2] - delta * nB[2]];
 
   const clsA = solid.classifyPoint(pA);
   const clsB = solid.classifyPoint(pB);
@@ -509,18 +479,14 @@ function resolveMachine(machine: CncMachine | undefined): CncMachine {
  * geometry health, sharp internal pocket corners & endmill reach, bore `L/D` depth ratios,
  * standard metric drill sizes, thin walls, and fixture setup accessibility.
  */
-export function analyzeMachinability(
-  solid: Solid,
-  options: CncMachinabilityOptions = {},
-): CncMachinabilityReport {
+export function analyzeMachinability(solid: Solid, options: CncMachinabilityOptions = {}): CncMachinabilityReport {
   const machine = resolveMachine(options.machine);
   const materialKey: MaterialName = options.material ?? "Aluminum6061";
   const materialSpec = MATERIALS[materialKey];
   if (!materialSpec) {
-    throw new ValidationError(
-      `Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`,
-      { op: "analyzeMachinability" },
-    );
+    throw new ValidationError(`Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
+      op: "analyzeMachinability",
+    });
   }
   const minWallMm = options.minWallMm ?? DEFAULT_CNC_MIN_WALL_MM[materialKey];
   const minEndmillRadiusMm = options.minEndmillRadiusMm ?? 1.5;
@@ -573,11 +539,7 @@ export function analyzeMachinability(
     const diameterMm = g.radius * 2;
     const depthRatio = diameterMm > 1e-6 ? depthMm / diameterMm : 0;
     const tMid = (g.tMin + g.tMax) * 0.5;
-    const center: Vec3 = [
-      g.axisAnchor[0] + tMid * g.axis[0],
-      g.axisAnchor[1] + tMid * g.axis[1],
-      g.axisAnchor[2] + tMid * g.axis[2],
-    ];
+    const center: Vec3 = [g.axisAnchor[0] + tMid * g.axis[0], g.axisAnchor[1] + tMid * g.axis[1], g.axisAnchor[2] + tMid * g.axis[2]];
 
     // Check which ends of the bore are open to air (accessible by a drill)
     const probeOffset = Math.max(0.2, Math.min(1.0, depthMm * 0.1 + 0.1));
@@ -668,7 +630,16 @@ export function analyzeMachinability(
     const cuts =
       res.interiorAngleDeg < 88
         ? []
-        : endCuts(ray, at, [{ normal: nA, face: fA }, { normal: nB, face: fB }], topo, maxCornerDepthRatio);
+        : endCuts(
+            ray,
+            at,
+            [
+              { normal: nA, face: fA },
+              { normal: nB, face: fB },
+            ],
+            topo,
+            maxCornerDepthRatio,
+          );
     const axis = canonicalAxis([edge.end[0] - edge.start[0], edge.end[1] - edge.start[1], edge.end[2] - edge.start[2]]);
     sharp.push({ edge, axis, faces: [fA, fB], interiorAngleDeg: res.interiorAngleDeg, at: at[1], cuts });
   }
@@ -791,10 +762,7 @@ export function analyzeMachinability(
     warnings.push(msg);
     checks.push({ id: "internal_corners", severity: "warn", summary: msg, details: [msg] });
   } else {
-    const filletNote =
-      internalCorners.length > 0
-        ? ` (${internalCorners.length} internal fillet(s))`
-        : "";
+    const filletNote = internalCorners.length > 0 ? ` (${internalCorners.length} internal fillet(s))` : "";
     checks.push({
       id: "internal_corners",
       severity: "ok",
@@ -804,9 +772,7 @@ export function analyzeMachinability(
 
   // 4. Bore depth ratio (L/D) check
   const deepFailBores = bores.filter((b) => b.depthRatio > maxBoreDepthRatio);
-  const deepWarnBores = bores.filter(
-    (b) => b.depthRatio > warnBoreDepthRatio && b.depthRatio <= maxBoreDepthRatio,
-  );
+  const deepWarnBores = bores.filter((b) => b.depthRatio > warnBoreDepthRatio && b.depthRatio <= maxBoreDepthRatio);
   if (deepFailBores.length > 0) {
     const details = deepFailBores.map(
       (b) =>
@@ -836,16 +802,12 @@ export function analyzeMachinability(
       id: "bore_depth_ratio",
       severity: "ok",
       summary:
-        bores.length === 0
-          ? "No cylindrical bores detected."
-          : `All ${bores.length} bore(s) within ${warnBoreDepthRatio}× D depth ratio.`,
+        bores.length === 0 ? "No cylindrical bores detected." : `All ${bores.length} bore(s) within ${warnBoreDepthRatio}× D depth ratio.`,
     });
   }
 
   // 5. Standard drill size check (for drill-sized bores <= 13 mm)
-  const oddDrillBores = bores.filter(
-    (b) => b.diameterMm <= MAX_DRILL_CHECK_DIAMETER_MM && b.standardDrillMm === undefined,
-  );
+  const oddDrillBores = bores.filter((b) => b.diameterMm <= MAX_DRILL_CHECK_DIAMETER_MM && b.standardDrillMm === undefined);
   if (oddDrillBores.length > 0) {
     const details = oddDrillBores.map(
       (b) =>
@@ -926,9 +888,7 @@ export function analyzeMachinability(
   const setupAxisLabels = requiredSetupAxes.map(axisDirLabel).join(", ");
 
   // Check if any required axis is non-orthogonal to world axes (needs indexed/angled fixture on 3-axis)
-  const hasAngledAxis = requiredSetupAxes.some(
-    (ax) => Math.abs(ax[0]) <= 0.995 && Math.abs(ax[1]) <= 0.995 && Math.abs(ax[2]) <= 0.995,
-  );
+  const hasAngledAxis = requiredSetupAxes.some((ax) => Math.abs(ax[0]) <= 0.995 && Math.abs(ax[1]) <= 0.995 && Math.abs(ax[2]) <= 0.995);
 
   if (machine === "3axis") {
     if (hasAngledAxis) {
@@ -1034,18 +994,14 @@ export function analyzeMachinability(
 /**
  * Runs `analyzeMachinability` across every body in an assembly / recipe output list.
  */
-export function analyzeCncAssembly(
-  solids: readonly Solid[],
-  options: CncMachinabilityOptions = {},
-): CncAssemblyReport {
+export function analyzeCncAssembly(solids: readonly Solid[], options: CncMachinabilityOptions = {}): CncAssemblyReport {
   const machine = resolveMachine(options.machine);
   const materialKey: MaterialName = options.material ?? "Aluminum6061";
   const materialSpec = MATERIALS[materialKey];
   if (!materialSpec) {
-    throw new ValidationError(
-      `Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`,
-      { op: "analyzeCncAssembly" },
-    );
+    throw new ValidationError(`Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
+      op: "analyzeCncAssembly",
+    });
   }
   const labels = options.tree ? treeBodyLabels(options.tree, solids.length) : [];
   const bodies = solids.map((s, i) => {

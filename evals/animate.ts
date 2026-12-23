@@ -95,7 +95,9 @@ function describeChange(prev: CadRecipe | undefined, next: CadRecipe, overrides:
   const components = changedKeys(prev.components, next.components);
   if (components.length) parts.push(`${plural(components.length, "component")} (${names(components)})`);
   const handled = new Set(["steps", "params", "outputs", "components"]);
-  const other = changedKeys(prev as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>).filter((k) => !handled.has(k));
+  const other = changedKeys(prev as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>).filter(
+    (k) => !handled.has(k),
+  );
   if (other.length) parts.push(names(other));
   return parts.join(", ");
 }
@@ -122,7 +124,15 @@ function renderFrame(
   const width = WIDTH * scale;
   const height = HEIGHT * scale;
   const top = CAPTION_EXTRA * scale;
-  const png = renderPreviewPng(outputs, { layout: "single", view: "iso", width, height: height - top, background: BACKGROUND, fitBounds, ...see });
+  const png = renderPreviewPng(outputs, {
+    layout: "single",
+    view: "iso",
+    width,
+    height: height - top,
+    background: BACKGROUND,
+    fitBounds,
+    ...see,
+  });
   const { data } = decodePng(png);
   const rgb = new Uint8Array(width * height * 3);
   rgb.fill(BACKGROUND[0]);
@@ -166,7 +176,28 @@ function encodeWebp(files: readonly string[], durations: readonly number[], out:
     fs.writeFileSync(listFile, `${list.join("\n")}\n`);
     const res = spawnSync(
       "ffmpeg",
-      ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libwebp_anim", "-lossless", "0", "-quality", "75", "-loop", "0", "-fps_mode", "vfr", out],
+      [
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        listFile,
+        "-c:v",
+        "libwebp_anim",
+        "-lossless",
+        "0",
+        "-quality",
+        "75",
+        "-loop",
+        "0",
+        "-fps_mode",
+        "vfr",
+        out,
+      ],
       { encoding: "utf8" },
     );
     return res.status === 0 ? undefined : `ffmpeg failed: ${res.stderr || res.error}`;
@@ -324,14 +355,18 @@ async function main(): Promise<number> {
         title: `inside: ${names(ghosts.map((g) => g.part.name || g.part.path))} see-through`,
         change: `${what} of the rest`,
       };
-      fs.writeFileSync(path.join(outDir, "inside.png"), renderFrame(last.outputs, fitBounds, insideCaption, FINAL_SCALE, { opacity, tree: last.tree }));
+      fs.writeFileSync(
+        path.join(outDir, "inside.png"),
+        renderFrame(last.outputs, fitBounds, insideCaption, FINAL_SCALE, { opacity, tree: last.tree }),
+      );
       insideNote = `inside.png (see-through: ${what} of the rest)`;
     } else {
-      insideNote = unnamed.length > 0
-        ? `no inside.png (${partName(unnamed[0].part)} hides ${pct(unnamed[0].share)} of the rest, but its path, id and name are all shared with other parts)`
-        : most
-        ? `no inside.png (no part hides ${pct(HOUSING_SHARE)} of the rest; most: ${partName(most.part)} ${pct(most.share)})`
-        : "no inside.png (one part)";
+      insideNote =
+        unnamed.length > 0
+          ? `no inside.png (${partName(unnamed[0].part)} hides ${pct(unnamed[0].share)} of the rest, but its path, id and name are all shared with other parts)`
+          : most
+            ? `no inside.png (no part hides ${pct(HOUSING_SHARE)} of the rest; most: ${partName(most.part)} ${pct(most.share)})`
+            : "no inside.png (one part)";
     }
 
     // About 15 s for the whole build-up, each frame between 0.35 and 0.9 s, the last one held

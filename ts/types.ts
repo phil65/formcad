@@ -157,16 +157,7 @@ export interface MeasureInfo {
  * `nurbs` is any other spline surface (a spline that is exactly a cylinder, such as an extruded
  * circle, reports `cylinder`).
  */
-export type FaceKind =
-  | "plane"
-  | "cylinder"
-  | "cone"
-  | "sphere"
-  | "torus"
-  | "blend"
-  | "sweep"
-  | "revolution"
-  | "nurbs";
+export type FaceKind = "plane" | "cylinder" | "cone" | "sphere" | "torus" | "blend" | "sweep" | "revolution" | "nurbs";
 
 /** One face of `Solid.topology()`. */
 export interface FaceInfo {
@@ -198,13 +189,7 @@ export interface FaceInfo {
  * The kind of curve an edge lies on (`intersection`: where two surfaces meet, stored as that
  * intersection, not as a formula).
  */
-export type EdgeKind =
-  | "line"
-  | "circle"
-  | "ellipse"
-  | "polyline"
-  | "nurbs"
-  | "intersection";
+export type EdgeKind = "line" | "circle" | "ellipse" | "polyline" | "nurbs" | "intersection";
 
 /** One edge of `Solid.topology()`. */
 export interface EdgeInfo {

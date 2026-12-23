@@ -212,10 +212,9 @@ function resolveMaterial(options: Pick<PrintabilityOptions, "material" | "densit
   const key = options.material ?? "PLA";
   const spec = MATERIALS[key];
   if (!spec) {
-    throw new ValidationError(
-      `Unknown material "${String(key)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`,
-      { op: "analyze" },
-    );
+    throw new ValidationError(`Unknown material "${String(key)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
+      op: "analyze",
+    });
   }
   return { label: spec.name, density: spec.densityGPerCm3 };
 }
@@ -240,7 +239,11 @@ export function generateBom(
         known.quantity++;
         continue;
       }
-      const parent = b.path.split("/").slice(0, -1).map((seg) => seg.replace(/\[\d+\]$/, "")).join("/");
+      const parent = b.path
+        .split("/")
+        .slice(0, -1)
+        .map((seg) => seg.replace(/\[\d+\]$/, ""))
+        .join("/");
       const row = { solid, idx: b.index, quantity: 1, ...(parent ? { group: parent } : {}) };
       byDefinition.set(b.definition, row);
       rows.push(row);
@@ -287,10 +290,7 @@ export function generateBom(
  * Analyzes a B-Rep `Solid` for 3D printability & DFM: manifold/kernel health, disconnected islands,
  * build-plate fit, bed adhesion footprint, unsupported overhangs (with exact B-Rep face IDs), and mass.
  */
-export function analyzePrintability(
-  solid: Solid,
-  options: PrintabilityOptions = {},
-): PrintabilityReport {
+export function analyzePrintability(solid: Solid, options: PrintabilityOptions = {}): PrintabilityReport {
   const maxOverhangDeg = options.maxOverhangDeg ?? 45;
   const minWallMm = options.minWallMm ?? DEFAULT_MIN_WALL_MM;
   const bed = options.bedSizeMm ?? ([250, 250, 250] as const);
@@ -361,15 +361,8 @@ export function analyzePrintability(
     .map(([fid]) => fid)
     .sort((a, b) => a - b);
 
-  const boundsMm: [number, number, number] = [
-    m.bounds.size[0],
-    m.bounds.size[1],
-    m.bounds.size[2],
-  ];
-  const fitsBuildPlate =
-    boundsMm[0] <= bed[0] + 1e-3 &&
-    boundsMm[1] <= bed[1] + 1e-3 &&
-    boundsMm[2] <= bed[2] + 1e-3;
+  const boundsMm: [number, number, number] = [m.bounds.size[0], m.bounds.size[1], m.bounds.size[2]];
+  const fitsBuildPlate = boundsMm[0] <= bed[0] + 1e-3 && boundsMm[1] <= bed[1] + 1e-3 && boundsMm[2] <= bed[2] + 1e-3;
   const volumeCm3 = m.volume / 1000;
   const solidMassGrams = volumeCm3 * density;
   const overhangPercent = m.area > 1e-9 ? (overhangAreaMm2 / m.area) * 100 : 0;
@@ -384,14 +377,10 @@ export function analyzePrintability(
     warnings.push(`B-Rep geometry check reported ${health.failures} failure(s).`);
   }
   if (m.solidCount > 1) {
-    warnings.push(
-      `Body contains ${m.solidCount} disconnected solids (possible floating parts; ensure features overlap before union).`,
-    );
+    warnings.push(`Body contains ${m.solidCount} disconnected solids (possible floating parts; ensure features overlap before union).`);
   }
   if (!fitsBuildPlate) {
-    warnings.push(
-      `Part dimensions (${boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm) exceed build volume (${bed.join(" × ")} mm).`,
-    );
+    warnings.push(`Part dimensions (${boundsMm.map((v) => v.toFixed(1)).join(" × ")} mm) exceed build volume (${bed.join(" × ")} mm).`);
   }
   const xyFootprint = boundsMm[0] * boundsMm[1];
   if (bedContactAreaMm2 < Math.min(25, xyFootprint * 0.02)) {
@@ -402,16 +391,17 @@ export function analyzePrintability(
   if (overhangAreaMm2 > 5 && overhangPercent >= 1.5) {
     const faceList =
       overhangFaceIds.length > 0
-        ? ` (faces ${overhangFaceIds.slice(0, 8).map((f) => `F${f}`).join(", ")}${overhangFaceIds.length > 8 ? ", …" : ""})`
+        ? ` (faces ${overhangFaceIds
+            .slice(0, 8)
+            .map((f) => `F${f}`)
+            .join(", ")}${overhangFaceIds.length > 8 ? ", …" : ""})`
         : "";
     warnings.push(
       `${overhangAreaMm2.toFixed(1)} mm² (${overhangPercent.toFixed(1)}%) of surface area exceeds ${maxOverhangDeg}° overhang (steepest ${steepestOverhangDeg.toFixed(1)}° from vertical)${faceList}; consider chamfers, supports, or reorienting.`,
     );
   }
   if (thinnestWall && thinnestWall.thicknessMm < minWallMm) {
-    warnings.push(
-      `Thinnest wall ${wallText(thinnestWall)} is below ${fmtMm(minWallMm)} mm (minWallMm); thicken it there.`,
-    );
+    warnings.push(`Thinnest wall ${wallText(thinnestWall)} is below ${fmtMm(minWallMm)} mm (minWallMm); thicken it there.`);
   }
 
   return {
@@ -736,10 +726,7 @@ export function checkGeometry(solids: readonly Solid[], options: { tree?: readon
   return { warnings, summary };
 }
 
-export function analyzeAssembly(
-  solids: readonly Solid[],
-  options: PrintabilityOptions = {},
-): AssemblyReport {
+export function analyzeAssembly(solids: readonly Solid[], options: PrintabilityOptions = {}): AssemblyReport {
   // With the output tree, bodies are named by their path (four instances of "pin" apart)
   const labels = options.tree ? treeBodyLabels(options.tree, solids.length) : [];
   const bodies = solids.map((s, i) => {
@@ -761,9 +748,7 @@ export function analyzeAssembly(
       const rep = labels.length > 0 ? { ...checked, a: labels[i] || checked.a, b: labels[j] || checked.b } : checked;
       interferences.push(rep);
       if (rep.intersects) {
-        warnings.push(
-          `[Assembly] "${rep.a}" and "${rep.b}" intersect by ${rep.interferenceVolumeMm3.toFixed(2)} mm³.`,
-        );
+        warnings.push(`[Assembly] "${rep.a}" and "${rep.b}" intersect by ${rep.interferenceVolumeMm3.toFixed(2)} mm³.`);
       }
     }
   }
@@ -904,11 +889,7 @@ export function inspectReference(solids: Solid | readonly Solid[]): ReferenceRep
 
       // Compute canonical anchor point on the axis (origin projected onto plane perpendicular to axis)
       const oDotA = face.origin[0] * axis[0] + face.origin[1] * axis[1] + face.origin[2] * axis[2];
-      const anchor: Vec3 = [
-        face.origin[0] - oDotA * axis[0],
-        face.origin[1] - oDotA * axis[1],
-        face.origin[2] - oDotA * axis[2],
-      ];
+      const anchor: Vec3 = [face.origin[0] - oDotA * axis[0], face.origin[1] - oDotA * axis[1], face.origin[2] - oDotA * axis[2]];
 
       // Axial span from bounding vertices/edges of this cylindrical face, plus a radial sample direction
       let tMin = Infinity;
@@ -955,11 +936,7 @@ export function inspectReference(solids: Solid | readonly Solid[]): ReferenceRep
         radialDir = [rx / rl, ry / rl, rz / rl];
       }
       const eps = Math.min(0.15, Math.max(0.02, radius * 0.1));
-      const midAxis: Vec3 = [
-        anchor[0] + tMidFace * axis[0],
-        anchor[1] + tMidFace * axis[1],
-        anchor[2] + tMidFace * axis[2],
-      ];
+      const midAxis: Vec3 = [anchor[0] + tMidFace * axis[0], anchor[1] + tMidFace * axis[1], anchor[2] + tMidFace * axis[2]];
       const inwardPt: Vec3 = [
         midAxis[0] + radialDir[0] * (radius - eps),
         midAxis[1] + radialDir[1] * (radius - eps),
@@ -987,11 +964,7 @@ export function inspectReference(solids: Solid | readonly Solid[]): ReferenceRep
           g.kind === kind &&
           Math.abs(g.radius - radius) < 0.05 &&
           Math.abs(g.axis[0] * axis[0] + g.axis[1] * axis[1] + g.axis[2] * axis[2]) > 0.998 &&
-          Math.hypot(
-            g.axisAnchor[0] - anchor[0],
-            g.axisAnchor[1] - anchor[1],
-            g.axisAnchor[2] - anchor[2],
-          ) < 0.08,
+          Math.hypot(g.axisAnchor[0] - anchor[0], g.axisAnchor[1] - anchor[1], g.axisAnchor[2] - anchor[2]) < 0.08,
       );
       if (existing) {
         existing.areaSum += face.area;
@@ -1024,11 +997,7 @@ export function inspectReference(solids: Solid | readonly Solid[]): ReferenceRep
       if (!g.hasFullCircleEdge && angularRatio < 0.7) continue;
 
       const tMid = (g.tMin + g.tMax) * 0.5;
-      const featCenter: Vec3 = [
-        g.axisAnchor[0] + tMid * g.axis[0],
-        g.axisAnchor[1] + tMid * g.axis[1],
-        g.axisAnchor[2] + tMid * g.axis[2],
-      ];
+      const featCenter: Vec3 = [g.axisAnchor[0] + tMid * g.axis[0], g.axisAnchor[1] + tMid * g.axis[1], g.axisAnchor[2] + tMid * g.axis[2]];
       const diameterMm = g.radius * 2;
       const feature: ReferenceCylinderFeature = {
         kind: g.kind,

@@ -58,9 +58,12 @@ describe("validation of when, repeat and the names they use", () => {
       '$.params.if: "if" is a word of the expression language (and, or, not, if): name the param otherwise',
       '$.params.$i: Param names can\'t start with "$" ($i, $n, $t, $j, $m are bound by `repeat`)',
     ]);
-    expect(issues({ components: { c: { params: { not: 1 }, steps: [{ op: "box", id: "b", size: [1, 1, 1] }] } }, steps: [{ op: "box", id: "b", size: [1, 1, 1] }] })).toEqual([
-      '$.components.c.params.not: "not" is a word of the expression language (and, or, not, if): name the param otherwise',
-    ]);
+    expect(
+      issues({
+        components: { c: { params: { not: 1 }, steps: [{ op: "box", id: "b", size: [1, 1, 1] }] } },
+        steps: [{ op: "box", id: "b", size: [1, 1, 1] }],
+      }),
+    ).toEqual(['$.components.c.params.not: "not" is a word of the expression language (and, or, not, if): name the param otherwise']);
   });
 
   test("$i, $n, $t only in a step with repeat, not in its when, repeat or expect", () => {
@@ -70,9 +73,7 @@ describe("validation of when, repeat and the names they use", () => {
     expect(
       issues({
         params: { n: 3, bad: "$n" },
-        steps: [
-          { op: "box", id: "b", size: ["1 + $i", "$k", 1], repeat: "n + $n", when: "$t", expect: { size: ["$n", 1, 1] } },
-        ],
+        steps: [{ op: "box", id: "b", size: ["1 + $i", "$k", 1], repeat: "n + $n", when: "$t", expect: { size: ["$n", 1, 1] } }],
         checks: [{ clearance: ["b", "b2"], min: "$i" }],
       }),
     ).toEqual([
@@ -118,7 +119,14 @@ describe("validation of when, repeat and the names they use", () => {
         ],
       })[0],
     ).toMatch(/needs a body, but "rib" is a group of several bodies/);
-    expect(issues({ steps: [{ op: "box", id: "rib", size: [1, 1, 1], repeat: 3 }, { op: "fillet", id: "f", target: "rib", edges: "all", radius: 0.1 }] })).toEqual([]);
+    expect(
+      issues({
+        steps: [
+          { op: "box", id: "rib", size: [1, 1, 1], repeat: 3 },
+          { op: "fillet", id: "f", target: "rib", edges: "all", radius: 0.1 },
+        ],
+      }),
+    ).toEqual([]);
     // a repeated use is a pattern of parts: its anchors can't be addressed
     expect(
       issues({
@@ -170,7 +178,9 @@ describe("when: a step built only when its expression is true", () => {
     expect(res.warnings).toEqual([]);
     expect(res.solids.drilled.measure().volume).toBeCloseTo(12000, 3);
     expect(res.skipped).toEqual([{ id: "drilled", reason: "when: holes = 0", absent: false }]);
-    expect(formatStepTrace(res.stepTrace!)).toContain('#1 drilled (hole): skipped (when: holes = 0), passes "plate" through: 60 x 40 x 5 at [0, 0, 0], 12000 mm³');
+    expect(formatStepTrace(res.stepTrace!)).toContain(
+      '#1 drilled (hole): skipped (when: holes = 0), passes "plate" through: 60 x 40 x 5 at [0, 0, 0], 12000 mm³',
+    );
     using on = runRecipe(recipe, { paramOverrides: { holes: 1 } });
     expect(on.warnings.map((w) => w.kind).sort()).toEqual(["expect", "step"]);
   });
@@ -504,7 +514,9 @@ describe("repeat over a grid", () => {
     expect([m.solidCount, m.volume, m.bounds.size]).toEqual([6, expect.closeTo(9, 6), [7, 4, 2]]);
     expect(res.stepTrace![0].repeat).toBe(6);
     using middle = runRecipe({
-      steps: [{ op: "box", id: "b", repeat: [3, 5], size: [1, 1, "1 + $t"], origin: ["3 * ($i - ($n - 1) / 2)", "3 * ($j - ($m - 1) / 2)", 0] }],
+      steps: [
+        { op: "box", id: "b", repeat: [3, 5], size: [1, 1, "1 + $t"], origin: ["3 * ($i - ($n - 1) / 2)", "3 * ($j - ($m - 1) / 2)", 0] },
+      ],
     });
     expect(middle.outputs[0].measure().bounds.min).toEqual([-3, -6, 0]);
     expect(middle.outputs[0].measure().volume).toBeCloseTo(5 * (1 + 1.5 + 2), 6);
@@ -518,14 +530,20 @@ describe("repeat over a grid", () => {
   });
 
   test("an empty grid skips the step; too many copies in all and $j without a grid are errors", () => {
-    using none = runRecipe({ ...blocks([3, 0]), steps: [{ op: "box", id: "a", size: [1, 1, 1] }, ...blocks([3, 0]).steps], outputs: ["a", "b"] });
+    using none = runRecipe({
+      ...blocks([3, 0]),
+      steps: [{ op: "box", id: "a", size: [1, 1, 1] }, ...blocks([3, 0]).steps],
+      outputs: ["a", "b"],
+    });
     expect(none.skipped).toEqual([{ id: "b", reason: "repeat: [3, 0] = 3 x 0", absent: true }]);
     expect(() => runRecipe(blocks(["n", "n"]))).toThrow(/repeat 40 x 40 = 1600 is above the cap of 512 copies/);
     const errors = (steps: unknown[]) => validateRecipe({ steps }).errors.map((e) => e.message);
     expect(errors([{ op: "box", id: "b", repeat: 3, size: [1, 1, "$j"] }])).toEqual([
       'Step "b": "$j" is only defined in a grid: `"repeat": [columns, rows]`',
     ]);
-    expect(errors([{ op: "box", id: "b", repeat: [30, 30], size: [1, 1, 1] }])).toEqual(['Step "b": repeat 30 x 30 = 900 is above the cap of 512']);
+    expect(errors([{ op: "box", id: "b", repeat: [30, 30], size: [1, 1, 1] }])).toEqual([
+      'Step "b": repeat 30 x 30 = 900 is above the cap of 512',
+    ]);
     expect(validateRecipe({ steps: [{ op: "box", id: "b", repeat: [3], size: [1, 1, 1] }] }).valid).toBe(false);
     // two counts below 1 are no large product
     expect(errors([{ op: "box", id: "b", repeat: [-30, -30], size: [1, 1, 1] }])).toEqual([]);
@@ -555,17 +573,29 @@ describe("repeat over a grid", () => {
         },
       },
       steps: [
-        { op: "use", id: "pins", component: "pin", repeat: ["cols", 3], separate: false, params: { x: "3 * ($i - ($n - 1) / 2)", y: "3 * ($j - 1)", away: "away" } },
+        {
+          op: "use",
+          id: "pins",
+          component: "pin",
+          repeat: ["cols", 3],
+          separate: false,
+          params: { x: "3 * ($i - ($n - 1) / 2)", y: "3 * ($j - 1)", away: "away" },
+        },
       ],
     };
     using res = runRecipe(recipe, { trace: true });
     // of 15 places the middle one and its four neighbours are closer than 4 mm
     expect(res.outputs[0].measure().solidCount).toBe(10);
     expect(res.stepTrace![0].repeat).toBe(10);
-    expect(outlineRecipe(recipe).params.map((p) => [p.name, p.usedBySteps])).toEqual([["cols", ["pins"]], ["away", ["pins"]]]);
+    expect(outlineRecipe(recipe).params.map((p) => [p.name, p.usedBySteps])).toEqual([
+      ["cols", ["pins"]],
+      ["away", ["pins"]],
+    ]);
     expect(formatRecipeOutline(outlineRecipe(recipe))).toContain("repeat: [cols, 3] = 5 x 3 (cols = 5)");
     // none left: the step is absent, like any other that makes nothing
-    expect(() => runRecipe(recipe, { paramOverrides: { away: 100 } })).toThrow(/"pins" is absent \(step "pins", every copy of component "pin" is absent\)/);
+    expect(() => runRecipe(recipe, { paramOverrides: { away: 100 } })).toThrow(
+      /"pins" is absent \(step "pins", every copy of component "pin" is absent\)/,
+    );
   });
 });
 
@@ -600,7 +630,11 @@ describe("requires: param values a recipe refuses", () => {
   test("the param check lists a refused variant, and it is no issue", () => {
     const check = checkParams(bar)!;
     expect(check.issues).toEqual([]);
-    expect(check.variants.map((v) => [v.name, v.refused !== undefined])).toEqual([["at min", false], ["at max", true], ["other params +20%", false]]);
+    expect(check.variants.map((v) => [v.name, v.refused !== undefined])).toEqual([
+      ["at min", false],
+      ["at max", true],
+      ["other params +20%", false],
+    ]);
     expect(check.summary).toBe(
       'Param check (at min, at max, other params +20%): ok\n  at max (holes=6): refused, no room for that many holes: needs "length / holes >= bore + 4" (length = 60, holes = 6, bore = 8)',
     );

@@ -154,7 +154,8 @@ export const part = defineOp<PartStep>({
       },
       holeDepth: {
         $ref: "#/definitions/numExpr",
-        description: "heatSetBoss: insert bore depth from the top, mm (default the insert's minimum depth, M3: 6.5; capped at height, then the bore goes through).",
+        description:
+          "heatSetBoss: insert bore depth from the top, mm (default the insert's minimum depth, M3: 6.5; capped at height, then the bore goes through).",
       },
       plateSize: {
         $ref: "#/definitions/numExpr",
@@ -166,7 +167,8 @@ export const part = defineOp<PartStep>({
       },
       clearance: {
         $ref: "#/definitions/numExpr",
-        description: "hexNutTrap: added to the across-flats size, mm (default 0.25); bearing `pocket`: added to the outer diameter (default 0.2).",
+        description:
+          "hexNutTrap: added to the across-flats size, mm (default 0.25); bearing `pocket`: added to the outer diameter (default 0.2).",
       },
       shoulder: {
         $ref: "#/definitions/numExpr",
@@ -199,7 +201,7 @@ export const part = defineOp<PartStep>({
       axis: {
         $ref: "#/definitions/buildAxis",
         description:
-          "The direction the part's +Z turns to, about the origin (default `\"z\"`): `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector. What faced +Z faces the axis: a bearing seat (`pocket`) opens towards +axis and its throughBore goes towards -axis, a heat-set boss's insert bore and a nut trap open towards +axis, an extrusion runs along it, a stepper plate's face looks along it. `\"x\"` is +90° about Y (the part's +X goes to -Z), `\"-x\"` -90° about Y (+X to +Z), `\"y\"` -90° about X (+Y to -Z), `\"-y\"` +90° about X (+Y to +Z); X stays X for ±y, Y stays Y for ±x.",
+          'The direction the part\'s +Z turns to, about the origin (default `"z"`): `"x"`, `"y"`, `"z"`, `"-x"`, `"-y"`, `"-z"` or a vector. What faced +Z faces the axis: a bearing seat (`pocket`) opens towards +axis and its throughBore goes towards -axis, a heat-set boss\'s insert bore and a nut trap open towards +axis, an extrusion runs along it, a stepper plate\'s face looks along it. `"x"` is +90° about Y (the part\'s +X goes to -Z), `"-x"` -90° about Y (+X to +Z), `"y"` -90° about X (+Y to -Z), `"-y"` +90° about X (+Y to +Z); X stays X for ±y, Y stays Y for ±x.',
       },
       baseFlange: {
         type: "object",

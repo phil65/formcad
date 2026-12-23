@@ -8,7 +8,15 @@ import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN }
 import { axisVector } from "../axis.js";
 import { evalNumber } from "../expr.js";
 import { boxFaceNames, prismFaceNames } from "../face-names.js";
-import { type BuildAxisExpr, evalBuildAxis, evalVec3, type NumExpr, type RepeatCopies, type Vec3Expr, type WithStepCommon } from "./values.js";
+import {
+  type BuildAxisExpr,
+  evalBuildAxis,
+  evalVec3,
+  type NumExpr,
+  type RepeatCopies,
+  type Vec3Expr,
+  type WithStepCommon,
+} from "./values.js";
 
 /** An axis-aligned box. */
 export type BoxStep = WithStepCommon<
@@ -85,10 +93,7 @@ export const box = defineOp<BoxStep>({
         description: "The min corner; on a centred axis the centre coordinate instead.",
       },
       center: {
-        oneOf: [
-          { type: "boolean" },
-          { type: "array", minItems: 3, maxItems: 3, items: { type: "boolean" } },
-        ],
+        oneOf: [{ type: "boolean" }, { type: "array", minItems: 3, maxItems: 3, items: { type: "boolean" } }],
         default: false,
         description:
           "Centre the box on `origin`: `true` on all axes, or per axis `[cx, cy, cz]`. `[true, true, false]` = centred in XY, standing on `origin`'s Z (the usual base plate).",
@@ -116,7 +121,7 @@ export const cylinder = defineOp<CylinderStep>({
     type: "object",
     required: ["op", "id", "radius", "height"],
     additionalProperties: false,
-    description: "Cylinder along +Z, or along `axis` (a horizontal shaft: `axis: \"x\"`).",
+    description: 'Cylinder along +Z, or along `axis` (a horizontal shaft: `axis: "x"`).',
     examples: [
       { op: "cylinder", id: "pin", radius: 4, height: 20 },
       { op: "cylinder", id: "shaft", radius: 4, height: 60, axis: "-y", origin: [0, 30, 15] },
@@ -143,7 +148,7 @@ export const cylinder = defineOp<CylinderStep>({
       axis: {
         $ref: "#/definitions/buildAxis",
         description:
-          "The direction it runs from `origin` (default `\"z\"`): `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector. Built along +Z, then turned about `origin` (`\"x\"`: +90° about Y; `\"-y\"`: +90° about X).",
+          'The direction it runs from `origin` (default `"z"`): `"x"`, `"y"`, `"z"`, `"-x"`, `"-y"`, `"-z"` or a vector. Built along +Z, then turned about `origin` (`"x"`: +90° about Y; `"-y"`: +90° about X).',
       },
     },
   },
@@ -193,7 +198,7 @@ export const cone = defineOp<ConeStep>({
       center: { type: "boolean", default: false, description: "Centre along its axis on `origin`." },
       axis: {
         $ref: "#/definitions/buildAxis",
-        description: "The direction it runs from `origin`, base to top (default `\"z\"`); as `cylinder` `axis`.",
+        description: 'The direction it runs from `origin`, base to top (default `"z"`); as `cylinder` `axis`.',
       },
     },
   },

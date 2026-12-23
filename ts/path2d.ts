@@ -26,10 +26,7 @@ function signedArea(pts: readonly Vec2[]): number {
  * Converts a closed polygon with optional per-vertex fillet radii into exact CCW `Seg2Spec[]`
  * (straight lines + exact tangent circular arcs).
  */
-export function buildFilletedPolygonSegments(
-  points: readonly CornerPoint[],
-  defaultRadius = 0,
-): Seg2Spec[] {
+export function buildFilletedPolygonSegments(points: readonly CornerPoint[], defaultRadius = 0): Seg2Spec[] {
   if (points.length < 3) {
     throw new ValidationError("Closed 2D path requires at least 3 vertices", { op: "path2d" });
   }
@@ -222,11 +219,7 @@ export class Path2DBuilder {
   /** A line of `length` at `angleDeg` (counter-clockwise from +u). */
   polarLine(length: number, angleDeg: number, opts?: { fillet?: number }): this {
     const rad = (angleDeg * Math.PI) / 180;
-    return this.lineTo(
-      this.#curr[0] + length * Math.cos(rad),
-      this.#curr[1] + length * Math.sin(rad),
-      opts,
-    );
+    return this.lineTo(this.#curr[0] + length * Math.cos(rad), this.#curr[1] + length * Math.sin(rad), opts);
   }
 
   /**
@@ -243,10 +236,7 @@ export class Path2DBuilder {
     const startPt: Vec2 = [cx + radius * Math.cos(startRad), cy + radius * Math.sin(startRad)];
     if (!this.#start) this.#start = startPt;
     this.#segs.push({ kind: "arc", center: [cx, cy], radius, start: startRad, sweep: sweepRad });
-    this.#curr = [
-      cx + radius * Math.cos(startRad + sweepRad),
-      cy + radius * Math.sin(startRad + sweepRad),
-    ];
+    this.#curr = [cx + radius * Math.cos(startRad + sweepRad), cy + radius * Math.sin(startRad + sweepRad)];
     return this;
   }
 
@@ -260,12 +250,7 @@ export class Path2DBuilder {
    * A circular arc from the current point to `(x, y)` with `radius` (grown to half the distance
    * if smaller): counter-clockwise by default, the shorter of the two arcs unless `largeArc`.
    */
-  arcTo(
-    x: number,
-    y: number,
-    radius: number,
-    opts: { sweep?: "ccw" | "cw"; largeArc?: boolean } = {},
-  ): this {
+  arcTo(x: number, y: number, radius: number, opts: { sweep?: "ccw" | "cw"; largeArc?: boolean } = {}): this {
     this.#purePolygon = false;
     const [x0, y0] = this.#curr;
     const dx = x - x0;
@@ -327,10 +312,7 @@ export class Path2DBuilder {
     if (!this.#start) {
       throw new ValidationError("Cannot close an empty Path2DBuilder", { op: "path2d.toLoop" });
     }
-    if (
-      this.#purePolygon &&
-      (this.#cornerFillet > 0 || this.#polyPoints.some((p) => (p.fillet ?? 0) > 0))
-    ) {
+    if (this.#purePolygon && (this.#cornerFillet > 0 || this.#polyPoints.some((p) => (p.fillet ?? 0) > 0))) {
       const pts = [...this.#polyPoints];
       if (pts.length > 1 && dist2([pts[0].x, pts[0].y], [pts[pts.length - 1].x, pts[pts.length - 1].y]) < 1e-7) {
         pts.pop();

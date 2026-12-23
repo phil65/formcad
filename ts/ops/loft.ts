@@ -20,8 +20,7 @@ export const loft = defineOp<LoftStep>({
     type: "object",
     required: ["op", "id", "sections"],
     additionalProperties: false,
-    description:
-      "Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels).",
+    description: "Lofts a smooth solid through two or more cross-sections on separate planes (transitions, nozzles, funnels).",
     examples: [
       {
         op: "loft",

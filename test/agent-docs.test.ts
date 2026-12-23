@@ -29,8 +29,7 @@ beforeAll(async () => {
   await init();
 });
 
-const DEFINITIONS = (CAD_RECIPE_SCHEMA as unknown as { definitions: Record<string, SchemaNode> })
-  .definitions;
+const DEFINITIONS = (CAD_RECIPE_SCHEMA as unknown as { definitions: Record<string, SchemaNode> }).definitions;
 
 function resolve(node: SchemaNode): SchemaNode {
   return node.$ref ? DEFINITIONS[node.$ref.replace("#/definitions/", "")] : node;
@@ -66,7 +65,11 @@ describe("Recipe schema documentation", () => {
       expect({ op, examples: examples.length > 0 }).toEqual({ op, examples: true });
       for (const ex of examples) {
         expect(ex.op).toBe(op as never);
-        const recipe = { components: CAD_SCHEMA_EXAMPLE_COMPONENTS, steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ...CAD_SCHEMA_EXAMPLE_PARTS, ex], outputs: [ex.id] };
+        const recipe = {
+          components: CAD_SCHEMA_EXAMPLE_COMPONENTS,
+          steps: [...CAD_SCHEMA_EXAMPLE_PRELUDE, ...CAD_SCHEMA_EXAMPLE_PARTS, ex],
+          outputs: [ex.id],
+        };
         expect({ op, result: validateRecipe(recipe) }).toEqual({ op, result: { valid: true, errors: [] } });
       }
     }
@@ -118,9 +121,7 @@ describe("Generated agent docs", () => {
       const onDisk = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
       expect({ file: rel, fresh: onDisk === content }).toEqual({ file: rel, fresh: true });
     }
-    expect(Object.keys(renderGeneratedFiles()).sort()).toEqual(
-      [AGENT_DOCS_MODULE_PATH, OPERATIONS_PATH, SCHEMA_TYPES_PATH].sort(),
-    );
+    expect(Object.keys(renderGeneratedFiles()).sort()).toEqual([AGENT_DOCS_MODULE_PATH, OPERATIONS_PATH, SCHEMA_TYPES_PATH].sort());
   });
 
   test("the exported manual lists SKILL.md and the references, which link only to each other", () => {

@@ -12,7 +12,17 @@ const plate: CadRecipe = {
   params: { w: 40 },
   steps: [
     { op: "box", id: "b", size: ["w", 30, 5], center: [true, true, false] },
-    { op: "hole", id: "h", target: "b", face: "top", at: [[10, 5], [-10, 5]], diameter: 4 },
+    {
+      op: "hole",
+      id: "h",
+      target: "b",
+      face: "top",
+      at: [
+        [10, 5],
+        [-10, 5],
+      ],
+      diameter: 4,
+    },
   ],
 };
 
@@ -48,10 +58,12 @@ describe("MCP inspect_model", () => {
     const holes = await inspect({ kind: "cylinder" });
     expect(holes).toContain("Faces (kind cylinder): 2 match");
     // both holes are "h.wall": the name and a point on the one
-    expect(holes).toMatch(/cylinder r=2 axis \[0, 0, -1\] through \[10, 5, [\d.]+\] area 62\.8 mm² \(h\.wall\): \{ "and": \[\{ "feature": "h\.wall" \}, \{ "near": /);
+    expect(holes).toMatch(
+      /cylinder r=2 axis \[0, 0, -1\] through \[10, 5, [\d.]+\] area 62\.8 mm² \(h\.wall\): \{ "and": \[\{ "feature": "h\.wall" \}, \{ "near": /,
+    );
     const rims = await inspect({ kind: "circle", atZ: 5 });
     expect(rims).toContain("Edges (kind circle, at z = 5): 2 match");
-    expect(rims).toContain('  E');
+    expect(rims).toContain("  E");
     expect(rims).toContain(
       'circle r=2 around [10, 5, 5] axis [0, 0, -1] (between b.top and h.wall): { "and": [{ "between": ["b.top", "h.wall"] }, { "near": [8, 5, 5] }] }',
     );
@@ -101,7 +113,10 @@ describe("MCP inspect_model", () => {
   test("errors name what exists", async () => {
     const { mcp, call } = await session();
     using _ = mcp;
-    expect(await call("inspect_model", { modelId: "other" })).toEqual({ isError: true, text: 'Unknown modelId "other". Stored models: p.' });
+    expect(await call("inspect_model", { modelId: "other" })).toEqual({
+      isError: true,
+      text: 'Unknown modelId "other". Stored models: p.',
+    });
     const body = await call("inspect_model", { modelId: "p", body: "hh" });
     expect(body.isError).toBe(true);
     expect(body.text).toContain('Unknown body "hh" (did you mean "h"?)');
@@ -115,11 +130,15 @@ describe("MCP inspect_model", () => {
     const { mcp, call, inspect } = await session();
     using _ = mcp;
     const thinnest = await inspect({ thickness: {} });
-    expect(thinnest).toMatch(/^Model "p", all outputs:\nThinnest wall: 5 mm at \[[-\d., ]+\] \(F\d+ plane\) through to \[[-\d., ]+\] \(F\d+ plane\)\n/);
+    expect(thinnest).toMatch(
+      /^Model "p", all outputs:\nThinnest wall: 5 mm at \[[-\d., ]+\] \(F\d+ plane\) through to \[[-\d., ]+\] \(F\d+ plane\)\n/,
+    );
     expect(thinnest).not.toContain("Faces");
     // Beside a hole: from its wall to the plate's side, 8 mm
     const beside = await inspect({ thickness: { at: [12.5, 5, 2.5] } });
-    expect(beside).toMatch(/^Model "p", all outputs:\nWall at \[12, 5, 2\.5\] \(F\d+ cylinder, the surface point nearest \[12\.5, 5, 2\.5\], 0\.5 mm away\): 8 mm, straight inward through to \[20, 5, 2\.5\] \(F\d+ plane\)$/);
+    expect(beside).toMatch(
+      /^Model "p", all outputs:\nWall at \[12, 5, 2\.5\] \(F\d+ cylinder, the surface point nearest \[12\.5, 5, 2\.5\], 0\.5 mm away\): 8 mm, straight inward through to \[20, 5, 2\.5\] \(F\d+ plane\)$/,
+    );
     expect(await inspect({ thickness: {}, faces: true })).toContain("Faces: 8 match");
     expect((await call("inspect_model", { modelId: "p", thickness: { at: [1, 2] } })).text).toContain("`thickness.at` must be a point");
   });

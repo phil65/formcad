@@ -84,12 +84,15 @@ function partAnchor(
   }
   const list = anchors[name];
   if (index === undefined) {
-    if (list.length > 1) fail(`anchor "${name}" of part "${id}" has ${list.length} points: name one, ${name}[1] to ${name}[${list.length}]`);
+    if (list.length > 1)
+      fail(`anchor "${name}" of part "${id}" has ${list.length} points: name one, ${name}[1] to ${name}[${list.length}]`);
     return list[0];
   }
   const i = Number(index);
   if (i < 1 || i > list.length) {
-    fail(`anchor ${name}[${i}] of part "${id}" is out of range: it has ${list.length} point${list.length === 1 ? "" : "s"} (${name}[1]${list.length > 1 ? ` to ${name}[${list.length}]` : ""})`);
+    fail(
+      `anchor ${name}[${i}] of part "${id}" is out of range: it has ${list.length} point${list.length === 1 ? "" : "s"} (${name}[1]${list.length > 1 ? ` to ${name}[${list.length}]` : ""})`,
+    );
   }
   return list[i - 1];
 }
@@ -131,13 +134,12 @@ export const attach = defineOp<AttachStep>({
         type: "string",
         minLength: 1,
         description:
-          "The anchor to put it on: `\"<part>.<anchor>\"` or `\"<part>.<anchor>[i]\"`, of a part built before (not moved). The anchors of a pattern's instances can't be addressed yet.",
+          'The anchor to put it on: `"<part>.<anchor>"` or `"<part>.<anchor>[i]"`, of a part built before (not moved). The anchors of a pattern\'s instances can\'t be addressed yet.',
       },
       spin: {
         $ref: "#/definitions/numExpr",
         default: 0,
-        description:
-          "Degrees to turn the part further about the `to` anchor's direction (right-hand rule: thumb along that direction).",
+        description: "Degrees to turn the part further about the `to` anchor's direction (right-hand rule: thumb along that direction).",
       },
       offset: {
         $ref: "#/definitions/numExpr",
@@ -157,13 +159,17 @@ export const attach = defineOp<AttachStep>({
   buildGroup(step, { p, groups, isBody, warn, own, k }) {
     const to = parseAnchorRef(step.to);
     if (!to) {
-      throw new ValidationError(`attach \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"`, { op: "attach", stepId: step.id });
+      throw new ValidationError(`attach \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"`, {
+        op: "attach",
+        stepId: step.id,
+      });
     }
     if (to.instance) {
-      throw new ValidationError(
-        `attach \`to\` "${step.to}": the anchors of a pattern's instances can't be addressed yet`,
-        { op: "attach", stepId: step.id, hint: "Attach to the part before it is patterned, or to a separate `use` of it." },
-      );
+      throw new ValidationError(`attach \`to\` "${step.to}": the anchors of a pattern's instances can't be addressed yet`, {
+        op: "attach",
+        stepId: step.id,
+        hint: "Attach to the part before it is patterned, or to a separate `use` of it.",
+      });
     }
     if (to.part === step.target) {
       throw new ValidationError(`attach: can't attach part "${step.target}" to itself`, { op: "attach", stepId: step.id });

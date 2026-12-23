@@ -100,10 +100,7 @@ describe("formcad core B-Rep operations", () => {
   });
 
   test("extrudes 2D sketches with holes, roundedRect, and slot profiles", () => {
-    using plate = Sketch.roundedRect(60, 40, 6)
-      .circleHole(8, [0, 0])
-      .slotHole(14, 5, [18, 0])
-      .extrude(5);
+    using plate = Sketch.roundedRect(60, 40, 6).circleHole(8, [0, 0]).slotHole(14, 5, [18, 0]).extrude(5);
     const m = plate.measure();
     expect(m.isManifold).toBe(true);
     expect(m.bounds.size[0]).toBeCloseTo(60, 2);

@@ -13,7 +13,10 @@ const BOX = { name: "plate", params: { w: 20 }, steps: [{ op: "box", id: "b", si
 
 /** The text blocks of a tool result, joined. */
 const textOf = (r: { content: { type: string; text?: string }[] }) =>
-  r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  r.content
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("\n");
 
 describe("browser mode: no disk, and no call fails for it", () => {
   // In a real browser `import("node:fs/promises")` throws; here it would work, so a written file is the tell

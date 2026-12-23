@@ -328,12 +328,7 @@ function feature(b: BoundsInfo, axis: number, f: Feature): number {
 const HINT = "check for a plain number that should be an expression";
 
 /** ` ("Left wheel" x centre stayed at -36)` when one of the two outputs did not move along `axis` (off the origin plane). */
-function centreStayed(
-  base: readonly OutputShape[],
-  variant: readonly OutputShape[],
-  pair: readonly number[],
-  axis: number,
-): string {
+function centreStayed(base: readonly OutputShape[], variant: readonly OutputShape[], pair: readonly number[], axis: number): string {
   for (const k of pair) {
     const c0 = feature(base[k].bounds, axis, "centre");
     const c1 = feature(variant[k].bounds, axis, "centre");
@@ -450,7 +445,10 @@ function formatSummary(result: Omit<ParamCheckResult, "summary">, budgetMs?: num
       : undefined;
   if (result.variants.length === 0) {
     const took = buildMs > 0 ? `one build takes about ${seconds(buildMs)}, ` : "";
-    return [`Param check: not run (${took}over its time budget of ${seconds(budgetMs ?? 0)} in a build)`, ...(skippedLine ? [skippedLine] : [])].join("\n");
+    return [
+      `Param check: not run (${took}over its time budget of ${seconds(budgetMs ?? 0)} in a build)`,
+      ...(skippedLine ? [skippedLine] : []),
+    ].join("\n");
   }
   const valuesOf = (v: ParamCheckVariant) =>
     Object.entries(v.values)
@@ -531,16 +529,13 @@ export function checkParams(recipe: CadRecipe, options: ParamCheckOptions = {}):
     const ranges = rangeParamVariants(recipe, paramOverrides);
     const scaled = defaultParamVariant(recipe, paramOverrides);
     kept = scaled.kept;
-    planned = [
-      ...ranges,
-      { name: ranges.length > 0 ? "other params +20%" : "all params +20%", values: scaled.values },
-    ].filter((v) => Object.keys(v.values).length > 0);
+    planned = [...ranges, { name: ranges.length > 0 ? "other params +20%" : "all params +20%", values: scaled.values }].filter(
+      (v) => Object.keys(v.values).length > 0,
+    );
   }
   if (planned.length === 0) return null;
 
-  const ownBase = options.base
-    ? undefined
-    : runRecipe(recipe, { paramOverrides, assets: options.assets, cache: options.cache });
+  const ownBase = options.base ? undefined : runRecipe(recipe, { paramOverrides, assets: options.assets, cache: options.cache });
   try {
     const base = options.base ?? (ownBase as NonNullable<typeof ownBase>);
     const reach = reachOf(recipe, base);
@@ -641,11 +636,7 @@ function matchByName(a: readonly Solid[], b: readonly Solid[]): [Solid[], Solid[
  * step's selector picks faces (or edges between faces) whose feature names differ from the base
  * build's. A warning; in a strict recipe an error, as a warning in a strict variant is.
  */
-function pickDrifts(
-  base: readonly RecipePick[],
-  variant: readonly RecipePick[],
-  strict: boolean,
-): Omit<ParamCheckIssue, "variant">[] {
+function pickDrifts(base: readonly RecipePick[], variant: readonly RecipePick[], strict: boolean): Omit<ParamCheckIssue, "variant">[] {
   const issues: Omit<ParamCheckIssue, "variant">[] = [];
   for (const b of base) {
     const v = variant.find((x) => x.stepId === b.stepId && x.field === b.field);
@@ -717,7 +708,11 @@ function checkVariant(
     // A variant that switches steps on or off (`when`, `repeat`) has other outputs by design:
     // compare the outputs both builds have, by name, and don't count the ones switched
     const absentIds = (list: readonly SkippedStep[] | undefined) =>
-      (list ?? []).filter((x) => x.absent).map((x) => x.id).sort().join("|");
+      (list ?? [])
+        .filter((x) => x.absent)
+        .map((x) => x.id)
+        .sort()
+        .join("|");
     const switched = base.skipped !== undefined && absentIds(base.skipped) !== absentIds(res.skipped);
     let baseOut: readonly Solid[] = base.outputs;
     let varOut: readonly Solid[] = res.outputs;

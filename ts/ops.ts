@@ -14,17 +14,7 @@ export type OpName = RecipeStep["op"];
 
 /** The family of an operation: what kind of thing it is, as the operation reference groups them. */
 export type OpFamilyId =
-  | "primitive"
-  | "profile"
-  | "boolean"
-  | "feature"
-  | "transform"
-  | "placement"
-  | "pattern"
-  | "group"
-  | "part"
-  | "import"
-  | "presentation";
+  "primitive" | "profile" | "boolean" | "feature" | "transform" | "placement" | "pattern" | "group" | "part" | "import" | "presentation";
 
 /** A family with its title, as the operation reference names its sections. */
 export interface OpFamily {

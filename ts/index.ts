@@ -49,13 +49,7 @@ export {
   suggestAssemblyPrintOrientations,
   suggestPrintOrientation,
 } from "./orient.js";
-export {
-  type WallThickness,
-  type WallThicknessAt,
-  type WallThicknessOptions,
-  wallThickness,
-  wallThicknessAt,
-} from "./wall-thickness.js";
+export { type WallThickness, type WallThicknessAt, type WallThicknessOptions, wallThickness, wallThicknessAt } from "./wall-thickness.js";
 export {
   DIFF_ADDED_COLOR,
   DIFF_REMOVED_COLOR,
@@ -116,13 +110,7 @@ export {
   type ParamCheckVariant,
   rangeParamVariants,
 } from "./param-check.js";
-export {
-  findManualSections,
-  type ManualMatch,
-  manualSection,
-  manualSectionNames,
-  suggestManualSection,
-} from "./manual.js";
+export { findManualSections, type ManualMatch, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 export {
   OP_CATALOG,
   OP_FAMILIES,

@@ -191,7 +191,9 @@ function parse(expr: string): Parsed {
         if (Object.hasOwn(PART_LOOKUPS, name)) return parseLookup(name);
         const isIf = name === "if";
         if (!isIf && !Object.hasOwn(MATH_FUNCS, name)) {
-          fail(`Unknown function "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(MATH_FUNCS), "if", ...PART_LOOKUP_NAMES])}`);
+          fail(
+            `Unknown function "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(MATH_FUNCS), "if", ...PART_LOOKUP_NAMES])}`,
+          );
         }
         pos++;
         const args: Node[] = [];
@@ -230,7 +232,10 @@ function parse(expr: string): Parsed {
     skipWs();
     const q = src[pos];
     const end = q === "'" || q === '"' ? src.indexOf(q, pos + 1) : -1;
-    if (end < 0) fail(`${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${PART_LOOKUPS[fn].names[0]}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`);
+    if (end < 0)
+      fail(
+        `${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${PART_LOOKUPS[fn].names[0]}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`,
+      );
     const text = src.slice(pos + 1, end);
     pos = end + 1;
     return text;
@@ -240,7 +245,8 @@ function parse(expr: string): Parsed {
     pos++;
     const name = parseQuoted(fn);
     skipWs();
-    if (src[pos] !== ",") fail(`${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${name}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`);
+    if (src[pos] !== ",")
+      fail(`${fn}() takes two quoted names in "${expr}", e.g. ${fn}('${name}', '${Object.keys(PART_LOOKUPS[fn].dims)[0]}')`);
     pos++;
     const dim = parseQuoted(fn);
     skipWs();
@@ -390,10 +396,10 @@ export function resolveParams(
   function resolve(key: string): void {
     if (state.get(key) === "done") return;
     if (state.get(key) === "busy") {
-      throw new ValidationError(
-        `Parameter cycle: ${[...chain.slice(chain.indexOf(key)), key].join(" -> ")}`,
-        { op: "params", hint: "A parameter cannot depend on itself, directly or through others." },
-      );
+      throw new ValidationError(`Parameter cycle: ${[...chain.slice(chain.indexOf(key)), key].join(" -> ")}`, {
+        op: "params",
+        hint: "A parameter cannot depend on itself, directly or through others.",
+      });
     }
     state.set(key, "busy");
     chain.push(key);

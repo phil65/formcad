@@ -91,9 +91,7 @@ describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
       const diff = diffSolids(before, after);
       try {
         const byName = Object.fromEntries(diff.parts.map((p) => [`${p.name}:${p.before}:${p.after}`, p]));
-        expect(Object.keys(byName).sort()).toEqual(
-          ["Bolt:2:1", "Bolt:3:3", "Case:0:0", "NewPin:null:2", "OldClip:1:null"].sort(),
-        );
+        expect(Object.keys(byName).sort()).toEqual(["Bolt:2:1", "Bolt:3:3", "Case:0:0", "NewPin:null:2", "OldClip:1:null"].sort());
         expect(diff.summary).toContain('"OldClip": part removed.');
         expect(diff.summary).toContain('"NewPin": new part.');
         expect(diff.parts.some((p) => p.failed)).toBe(false);
@@ -236,9 +234,7 @@ describe("MCP diff_models and build_recipe diff integration", () => {
       schemaVersion: 1,
       name: "diff-plate",
       params: { w: 40, d: 30, t: 8, holeR: 4 },
-      steps: [
-        { op: "box", id: "plate", size: ["w", "d", "t"], center: [true, true, false] },
-      ],
+      steps: [{ op: "box", id: "plate", size: ["w", "d", "t"], center: [true, true, false] }],
     };
 
     // 1. Build initial version
@@ -340,7 +336,13 @@ describe("MCP tools that only read a model keep its previous revision", () => {
     await call("build_recipe", { modelId: "p", patches: [{ kind: "setParams", params: { w: 60 } }], paramCheck: false });
     // Read-only calls, one with a what-if patch that must not be stored either
     await call("render_preview_png", { modelId: "p", layout: "single", width: 160, height: 120 });
-    await call("render_preview_png", { modelId: "p", patches: [{ kind: "setParams", params: { w: 90 } }], layout: "single", width: 160, height: 120 });
+    await call("render_preview_png", {
+      modelId: "p",
+      patches: [{ kind: "setParams", params: { w: 90 } }],
+      layout: "single",
+      width: 160,
+      height: 120,
+    });
     await call("render_drawing_svg", { modelId: "p" });
     await call("compare_variants", { modelId: "p", variants: [{ label: "a", params: { w: 50 } }], preview: false });
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-readonly-"));

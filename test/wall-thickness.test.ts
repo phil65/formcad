@@ -69,7 +69,15 @@ describe("wallThickness", () => {
           id: "ridge",
           profile: {
             plane: { origin: [0, 0, 0], x: [0, 1, 0], y: [0, 0, 1] },
-            outer: { kind: "polygon", points: [[8, 3.5], [12, 3.5], [10.2, 7.5], [9.8, 7.5]] },
+            outer: {
+              kind: "polygon",
+              points: [
+                [8, 3.5],
+                [12, 3.5],
+                [10.2, 7.5],
+                [9.8, 7.5],
+              ],
+            },
           },
           distance: 20,
         },
@@ -105,7 +113,22 @@ describe("wallThickness", () => {
     using res = runRecipe({
       steps: [
         { op: "box", id: "wall", size: [40, 2, 20], origin: [-20, 0, 0] },
-        { op: "extrude", id: "rib", profile: { outer: { kind: "polygon", points: [[-0.4, 1.5], [0.4, 1.5], [spread, 12], [-spread, 12]] } }, distance: 20 },
+        {
+          op: "extrude",
+          id: "rib",
+          profile: {
+            outer: {
+              kind: "polygon",
+              points: [
+                [-0.4, 1.5],
+                [0.4, 1.5],
+                [spread, 12],
+                [-spread, 12],
+              ],
+            },
+          },
+          distance: 20,
+        },
         { op: "union", id: "part", bodies: ["wall", "rib"] },
       ],
     });
@@ -115,7 +138,11 @@ describe("wallThickness", () => {
   test("a sharp edge: two faces closing in, not a round body's diameter", () => {
     withScope(() => {
       // A hole 0.05 mm past the side: a blade between its wall and the side face
-      const blade = wallThickness(Solid.box(20, 20, 10).subtract(Solid.cylinder(3, 12).translate(17.05, 10, -1)).tessellate());
+      const blade = wallThickness(
+        Solid.box(20, 20, 10)
+          .subtract(Solid.cylinder(3, 12).translate(17.05, 10, -1))
+          .tessellate(),
+      );
       expect(blade?.thicknessMm).toBeLessThan(0.1);
       expect(blade?.edge).toBe(true);
       for (const round of [Solid.cylinder(5, 30), Solid.sphere(5), Solid.torus(10, 2)]) {
@@ -128,7 +155,21 @@ describe("wallThickness", () => {
     using res = runRecipe({
       steps: [
         { op: "box", id: "plate", size: [20, 20, 2], origin: [-10, -10, -2] },
-        { op: "extrude", id: "nub", profile: { outer: { kind: "polygon", points: [[0, 0], [0.4, 0], [0, 0.4]] } }, distance: 0.3 },
+        {
+          op: "extrude",
+          id: "nub",
+          profile: {
+            outer: {
+              kind: "polygon",
+              points: [
+                [0, 0],
+                [0.4, 0],
+                [0, 0.4],
+              ],
+            },
+          },
+          distance: 0.3,
+        },
         { op: "union", id: "part", bodies: ["plate", "nub"] },
       ],
     });
@@ -138,7 +179,15 @@ describe("wallThickness", () => {
   });
 
   test("a sharp edge says so", () => {
-    const w = { thicknessMm: 0.01, at: [32, 33.2, 23.04] as [number, number, number], to: [32, 33.21, 23.04] as [number, number, number], face: 9, toFace: 12, angleDeg: 13.9, edge: true };
+    const w = {
+      thicknessMm: 0.01,
+      at: [32, 33.2, 23.04] as [number, number, number],
+      to: [32, 33.21, 23.04] as [number, number, number],
+      face: 9,
+      toFace: 12,
+      angleDeg: 13.9,
+      edge: true,
+    };
     expect(wallText(w)).toBe("0.01 mm at [32, 33.2, 23.04] (F9; a sharp edge, F9 and F12 meet at 14°)");
     expect(wallText({ ...w, edge: false })).toBe("0.01 mm at [32, 33.2, 23.04] (F9)");
   });
@@ -191,7 +240,9 @@ describe("wallThicknessAt", () => {
 describe("in the printability analysis", () => {
   test("thinnestWall, a warning below minWallMm, the summary line", () => {
     withScope(() => {
-      const tray = Solid.box(40, 30, 15).subtract(Solid.box(36, 26, 20).translate(2, 2, 0.8)).withName("tray");
+      const tray = Solid.box(40, 30, 15)
+        .subtract(Solid.box(36, 26, 20).translate(2, 2, 0.8))
+        .withName("tray");
       const report = analyzePrintability(tray);
       close(report.thinnestWall?.thicknessMm, 0.8);
       expect(report.printable).toBe(false);

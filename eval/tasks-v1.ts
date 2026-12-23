@@ -4,7 +4,20 @@
  * is in tasks.ts. References in reference/v1/.
  */
 import { checkInterference, type Solid } from "../ts/index.js";
-import { apart, bounds, build, type Check, type EvalTask, hasParams, healthy, probes, size, type Vec3, volume, type Where } from "./grading.js";
+import {
+  apart,
+  bounds,
+  build,
+  type Check,
+  type EvalTask,
+  hasParams,
+  healthy,
+  probes,
+  size,
+  type Vec3,
+  volume,
+  type Where,
+} from "./grading.js";
 
 // ---------------------------------------------------------------------------------------------
 
@@ -31,12 +44,14 @@ const plate: EvalTask = {
       healthy(checks, "plate", s);
       size(checks, "plate", s, [80, 50, 5]);
       probes(checks, "plate", s, [
-        ...([
-          [32, 17],
-          [-32, 17],
-          [32, -17],
-          [-32, -17],
-        ] as const).map(([x, y]): [string, Vec3, Where] => ["hole", [x, y, 2.5], "outside"]),
+        ...(
+          [
+            [32, 17],
+            [-32, 17],
+            [32, -17],
+            [-32, -17],
+          ] as const
+        ).map(([x, y]): [string, Vec3, Where] => ["hole", [x, y, 2.5], "outside"]),
         ["material beside a hole", [27, 17, 2.5], "inside"],
         ["pocket", [0, 0, 4], "outside"],
         ["pocket floor", [0, 0, 2], "inside"],
@@ -99,12 +114,14 @@ const enclosure: EvalTask = {
         ["front wall beside the hole (4.5 > 4)", [4.5, -24, 15], "inside"],
         ["back wall (no hole)", [0, 24, 15], "inside"],
         ["rounded outer corner", [34.6, 24.6, 15], "outside"],
-        ...([
-          [29, 19],
-          [-29, 19],
-          [29, -19],
-          [-29, -19],
-        ] as const).flatMap(([x, y]): [string, Vec3, Where][] => [
+        ...(
+          [
+            [29, 19],
+            [-29, 19],
+            [29, -19],
+            [-29, -19],
+          ] as const
+        ).flatMap(([x, y]): [string, Vec3, Where][] => [
           ["boss material", [x + 2 * Math.sign(-x), y, 15], "inside"],
           ["outside the boss (r 3.5 > 3)", [x + 3.5 * Math.sign(-x), y, 15], "outside"],
           ["boss hole", [x, y, 15], "outside"],
@@ -134,7 +151,7 @@ const boxWithLid: EvalTask = {
     "Model a box with a fitting lid, as two separate parts in their assembled position.",
     "",
     "- Parameters: `length` = 60, `width` = 40, `height` = 25, `wall` = 2, `clearance` = 0.3 (mm).",
-    "- Box: outer size length x width x height, centred on the origin in X and Y, bottom on z = 0, open top, walls and floor `wall` thick. Name it \"Box\".",
+    '- Box: outer size length x width x height, centred on the origin in X and Y, bottom on z = 0, open top, walls and floor `wall` thick. Name it "Box".',
     "- Lid: a plate of the box's outer footprint, 2 mm thick, resting on the box's top rim (its underside at z = height). Name it \"Lid\".",
     "- Under the lid, a lip that reaches 4 mm down into the box: a rectangular ring 1.5 mm thick whose outside is the box's inner opening minus `clearance` on every side.",
     "- The two parts must not overlap. Output both.",
@@ -144,7 +161,8 @@ const boxWithLid: EvalTask = {
   grade(recipe) {
     const checks: Check[] = [];
     const parts = (outs: Solid[]) => {
-      const lid = outs.find((s) => /lid/i.test(s.name)) ?? [...outs].sort((a, b) => b.measure().bounds.max[2] - a.measure().bounds.max[2])[0];
+      const lid =
+        outs.find((s) => /lid/i.test(s.name)) ?? [...outs].sort((a, b) => b.measure().bounds.max[2] - a.measure().bounds.max[2])[0];
       const box = outs.find((s) => s !== lid);
       return { box, lid };
     };
@@ -278,8 +296,8 @@ const axleWheels: EvalTask = {
     "Model an axle with two wheels, as three separate parts in their assembled position.",
     "",
     "- Parameters: `axleLength` = 80, `axleDia` = 6, `wheelDia` = 40, `wheelWidth` = 8, `clearance` = 0.2 (mm).",
-    "- The axle is a round rod of diameter axleDia and length axleLength along the X axis, centred on x = 0 and y = 0, its axis at height z = wheelDia/2 (so the wheels stand on z = 0). Name it \"Axle\".",
-    "- Two wheels on it, one at each end: discs of diameter wheelDia and width wheelWidth on the axle's axis, their outer faces flush with the axle ends. Each has a centre bore of diameter axleDia + 2 * clearance (they turn freely), five round windows of diameter 8 through the disc, evenly spaced on a circle of diameter 24 around the axis with one window straight above the axle, and a 1 mm chamfer on both rim edges. Name them \"Left wheel\" (at -X) and \"Right wheel\".",
+    '- The axle is a round rod of diameter axleDia and length axleLength along the X axis, centred on x = 0 and y = 0, its axis at height z = wheelDia/2 (so the wheels stand on z = 0). Name it "Axle".',
+    '- Two wheels on it, one at each end: discs of diameter wheelDia and width wheelWidth on the axle\'s axis, their outer faces flush with the axle ends. Each has a centre bore of diameter axleDia + 2 * clearance (they turn freely), five round windows of diameter 8 through the disc, evenly spaced on a circle of diameter 24 around the axis with one window straight above the axle, and a 1 mm chamfer on both rim edges. Name them "Left wheel" (at -X) and "Right wheel".',
     "- The parts must not overlap. Output all three.",
     "",
     "Build it and check it. The last successful build is the result.",
@@ -320,7 +338,10 @@ const axleWheels: EvalTask = {
           ["rod", [0, 0, 20], "inside"],
           ["rod end", [39.9, 0, 20], "inside"],
         ]);
-        for (const [label, wheel, sign] of [["left wheel", left, -1], ["right wheel", right, 1]] as const) {
+        for (const [label, wheel, sign] of [
+          ["left wheel", left, -1],
+          ["right wheel", right, 1],
+        ] as const) {
           const x = (v: number) => sign * v;
           probes(checks, label, wheel, [
             ["bore clearance (r 3.1 < 3.2)", [x(36), 0, 23.1], "outside"],
@@ -363,10 +384,10 @@ const slidingLid: EvalTask = {
     "Model a box with a sliding lid, as two separate parts in their assembled position.",
     "",
     "- Parameters: `length` = 80, `width` = 50, `height` = 30, `wall` = 3, `lid` = 2, `clearance` = 0.2 (mm).",
-    "- Box: outer size length x width x height, centred on the origin in X and Y, bottom on z = 0, open top, walls and floor `wall` thick. Name it \"Box\".",
+    '- Box: outer size length x width x height, centred on the origin in X and Y, bottom on z = 0, open top, walls and floor `wall` thick. Name it "Box".',
     "- The lid slides in a groove cut 1.5 mm deep into the inside of the front (-Y), back (+Y) and left (-X) walls. The groove is `lid + 2 * clearance` high and its top is 3 mm below the rim.",
     "- The right (+X) wall is cut down to the bottom of the groove, across the opening and the grooves, so the lid can slide in from that side.",
-    "- Lid: a plate `lid` thick in the groove, with `clearance` on every side (above, below and at the groove bottoms), its right end flush with the box's outer right face (x = length/2). Name it \"Lid\".",
+    '- Lid: a plate `lid` thick in the groove, with `clearance` on every side (above, below and at the groove bottoms), its right end flush with the box\'s outer right face (x = length/2). Name it "Lid".',
     "- The two parts must not overlap. Output both.",
     "",
     "Build it and check it. The last successful build is the result.",

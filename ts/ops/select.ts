@@ -28,7 +28,9 @@ export function faceFrame(
   op: string,
 ): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
   const topo = target.topology();
-  const faces = resolveFaceSpec(topo, spec, params, target).resolve().map((i) => topo.faces[i]);
+  const faces = resolveFaceSpec(topo, spec, params, target)
+    .resolve()
+    .map((i) => topo.faces[i]);
   if (faces.length === 0) {
     throw new TopologySelectorError("face", `${op}: face selector matched 0 faces`, { op });
   }
@@ -50,7 +52,7 @@ export function faceFrame(
     throw new TopologySelectorError(
       "face",
       `${op}: the face selector matched faces on different planes (F${first.index} and F${other.index})`,
-      { op, hint: "Pick one plane, e.g. `{ near: [x, y, z] }` or `{ and: [\"top\", ...] }`." },
+      { op, hint: 'Pick one plane, e.g. `{ near: [x, y, z] }` or `{ and: ["top", ...] }`.' },
     );
   }
   const frame = planeFromOriginNormal([n[0] * offset, n[1] * offset, n[2] * offset], n);
@@ -107,12 +109,7 @@ function describeEdge(e: EdgeInfo): string {
  * can aim (`nearest face: F11 (plane, n=[0,1,0]) at 2 mm from [0, 24, 6] (maxDistance 1)`).
  * A `near` inside an `and` that came out empty also names the nearest one the other parts match.
  */
-export function describeNearMisses(
-  target: Solid,
-  spec: unknown,
-  entity: "edge" | "face",
-  params: Record<string, number>,
-): string[] {
+export function describeNearMisses(target: Solid, spec: unknown, entity: "edge" | "face", params: Record<string, number>): string[] {
   const topo = target.topology();
   const r = (v: number) => Math.round(v * 100) / 100;
   const fmtP = (p: Vec3) => `[${p.map(r).join(", ")}]`;
@@ -126,8 +123,7 @@ export function describeNearMisses(
     let best: { what: string; d: number } | undefined;
     const faces = new FaceQuery(topo.faces, topo.faces, () => target.faceSurfaces());
     for (const i of among) {
-      const d =
-        kind === "edge" ? dist3v(topo.edges[i].midpoint, p) : faces.distanceTo(topo.faces[i], p);
+      const d = kind === "edge" ? dist3v(topo.edges[i].midpoint, p) : faces.distanceTo(topo.faces[i], p);
       if (!best || d < best.d) best = { what: kind === "edge" ? describeEdge(topo.edges[i]) : describeFace(topo.faces[i]), d };
     }
     return best;
@@ -223,12 +219,7 @@ function noteFarPick(kind: "edge" | "face", p: Vec3, picked: number, d: number, 
   );
 }
 
-export function resolveEdgeSpec(
-  topo: TopologyInfo,
-  spec: EdgeSelectorSpec,
-  params: Record<string, number>,
-  solid?: Solid,
-): EdgeQuery {
+export function resolveEdgeSpec(topo: TopologyInfo, spec: EdgeSelectorSpec, params: Record<string, number>, solid?: Solid): EdgeQuery {
   const all = new EdgeQuery(topo.edges);
   if (Array.isArray(spec)) {
     checkTopologyIndices("edge", spec, topo.edges.length);
@@ -256,9 +247,7 @@ export function resolveEdgeSpec(
           throw new ValidationError('The "sharp" edge selector needs a body', { op: "selector" });
         }
         const smooth = solid.smoothEdges();
-        return all.indices(
-          ...topo.edges.filter((e, i) => smooth[i] === false && e.faces.length === 2).map((e) => e.index),
-        );
+        return all.indices(...topo.edges.filter((e, i) => smooth[i] === false && e.faces.length === 2).map((e) => e.index));
       }
     }
   }
@@ -304,15 +293,13 @@ export function resolveEdgeSpec(
   }
   if ("and" in spec) {
     return spec.and.reduce<EdgeQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.and(resolveEdgeSpec(topo, sub, params, solid)),
+      (acc, sub, i) => (i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.and(resolveEdgeSpec(topo, sub, params, solid))),
       all,
     );
   }
   if ("or" in spec) {
     return spec.or.reduce<EdgeQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.or(resolveEdgeSpec(topo, sub, params, solid)),
+      (acc, sub, i) => (i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.or(resolveEdgeSpec(topo, sub, params, solid))),
       new EdgeQuery(topo.edges, []),
     );
   }
@@ -320,12 +307,7 @@ export function resolveEdgeSpec(
   throw new ValidationError(`Invalid edge selector: ${JSON.stringify(spec)}`, { op: "selector" });
 }
 
-export function resolveFaceSpec(
-  topo: TopologyInfo,
-  spec: FaceSelectorSpec,
-  params: Record<string, number>,
-  solid?: Solid,
-): FaceQuery {
+export function resolveFaceSpec(topo: TopologyInfo, spec: FaceSelectorSpec, params: Record<string, number>, solid?: Solid): FaceQuery {
   const all = new FaceQuery(topo.faces, topo.faces, solid ? () => solid.faceSurfaces() : undefined);
   if (Array.isArray(spec)) {
     checkTopologyIndices("face", spec, topo.faces.length);
@@ -380,15 +362,13 @@ export function resolveFaceSpec(
   }
   if ("and" in spec) {
     return spec.and.reduce<FaceQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.and(resolveFaceSpec(topo, sub, params, solid)),
+      (acc, sub, i) => (i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.and(resolveFaceSpec(topo, sub, params, solid))),
       all,
     );
   }
   if ("or" in spec) {
     return spec.or.reduce<FaceQuery>(
-      (acc, sub, i) =>
-        i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.or(resolveFaceSpec(topo, sub, params, solid)),
+      (acc, sub, i) => (i === 0 ? resolveFaceSpec(topo, sub, params, solid) : acc.or(resolveFaceSpec(topo, sub, params, solid))),
       all.where(() => false),
     );
   }

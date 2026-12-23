@@ -34,9 +34,7 @@ describe("UNUSED_BODY: a body that no step reads, no check names and that is no 
 
   test("an output, a step's input or a check's side is used", () => {
     expect(unused({ ...BASE_AND_LID, outputs: ["base", "lid"] })).toEqual([]);
-    expect(
-      unused({ ...BASE_AND_LID, checks: [{ touching: ["base", "lid"] }] }),
-    ).toEqual([]);
+    expect(unused({ ...BASE_AND_LID, checks: [{ touching: ["base", "lid"] }] })).toEqual([]);
   });
 
   test("a body switched off by `when` is not built, so not unused", () => {

@@ -339,7 +339,8 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     else if (type === "IEND") break;
     pos += 12 + len;
   }
-  if (depth !== 8 || interlace !== 0) throw new Error(`unsupported PNG: bit depth ${depth}, interlace ${interlace} (8-bit, not interlaced only)`);
+  if (depth !== 8 || interlace !== 0)
+    throw new Error(`unsupported PNG: bit depth ${depth}, interlace ${interlace} (8-bit, not interlaced only)`);
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
   if (channels === undefined) throw new Error(`unsupported PNG colour type ${colorType}`);
   const total = idat.reduce((n, d) => n + d.length, 0);
@@ -716,7 +717,8 @@ export function viewMetrics(
     const m: PreviewViewMetrics = {
       view: cap.label,
       panel: cap.rect,
-      bbox: s.count > 0 ? { x: cap.rect.x + s.minX, y: cap.rect.y + s.minY, width: s.maxX - s.minX + 1, height: s.maxY - s.minY + 1 } : null,
+      bbox:
+        s.count > 0 ? { x: cap.rect.x + s.minX, y: cap.rect.y + s.minY, width: s.maxX - s.minX + 1, height: s.maxY - s.minY + 1 } : null,
       coverage: round(s.count / (w * h), 4),
       span: s.count > 0 ? [round((s.maxX - s.minX + 1) / w, 4), round((s.maxY - s.minY + 1) / h, 4)] : [0, 0],
       mmPerPx: round(mmPerPx, 4),

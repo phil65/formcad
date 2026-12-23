@@ -51,7 +51,9 @@ function edgeDirection(e: EdgeInfo): [number, number, number] | null {
 
 /** The closest point to `p` on the segment `a b` (positions at offsets), into `out`. */
 function closestOnSegment(p: Vec3, pos: Float32Array, ia: number, ib: number, out: number[]): void {
-  const dx = pos[ib] - pos[ia], dy = pos[ib + 1] - pos[ia + 1], dz = pos[ib + 2] - pos[ia + 2];
+  const dx = pos[ib] - pos[ia],
+    dy = pos[ib + 1] - pos[ia + 1],
+    dz = pos[ib + 2] - pos[ia + 2];
   const len2 = dx * dx + dy * dy + dz * dz;
   let t = len2 > 0 ? ((p[0] - pos[ia]) * dx + (p[1] - pos[ia + 1]) * dy + (p[2] - pos[ia + 2]) * dz) / len2 : 0;
   t = Math.min(1, Math.max(0, t));
@@ -62,15 +64,27 @@ function closestOnSegment(p: Vec3, pos: Float32Array, ia: number, ib: number, ou
 
 /** The closest point to `p` on the triangle `a b c` (Ericson), into `out`. */
 function closestOnTriangle(p: Vec3, pos: Float32Array, ia: number, ib: number, ic: number, out: number[]): void {
-  const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
-  const abx = pos[ib] - ax, aby = pos[ib + 1] - ay, abz = pos[ib + 2] - az;
-  const acx = pos[ic] - ax, acy = pos[ic + 1] - ay, acz = pos[ic + 2] - az;
-  const nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+  const ax = pos[ia],
+    ay = pos[ia + 1],
+    az = pos[ia + 2];
+  const abx = pos[ib] - ax,
+    aby = pos[ib + 1] - ay,
+    abz = pos[ib + 2] - az;
+  const acx = pos[ic] - ax,
+    acy = pos[ic + 1] - ay,
+    acz = pos[ic + 2] - az;
+  const nx = aby * acz - abz * acy,
+    ny = abz * acx - abx * acz,
+    nz = abx * acy - aby * acx;
   if (nx * nx + ny * ny + nz * nz <= 1e-24 * (abx * abx + aby * aby + abz * abz + acx * acx + acy * acy + acz * acz) ** 2) {
     // A degenerate (zero-area) triangle: the nearest of its three sides
     const best = [0, 0, 0];
     let bestSq = Infinity;
-    for (const [i, j] of [[ia, ib], [ib, ic], [ic, ia]]) {
+    for (const [i, j] of [
+      [ia, ib],
+      [ib, ic],
+      [ic, ia],
+    ]) {
       closestOnSegment(p, pos, i, j, out);
       const sq = (out[0] - p[0]) ** 2 + (out[1] - p[1]) ** 2 + (out[2] - p[2]) ** 2;
       if (sq < bestSq) {
@@ -85,7 +99,9 @@ function closestOnTriangle(p: Vec3, pos: Float32Array, ia: number, ib: number, i
     out[2] = best[2];
     return;
   }
-  const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az;
+  const apx = p[0] - ax,
+    apy = p[1] - ay,
+    apz = p[2] - az;
   const d1 = abx * apx + aby * apy + abz * apz;
   const d2 = acx * apx + acy * apy + acz * apz;
   const set = (u: number, v: number) => {
@@ -94,13 +110,17 @@ function closestOnTriangle(p: Vec3, pos: Float32Array, ia: number, ib: number, i
     out[2] = az + u * abz + v * acz;
   };
   if (d1 <= 0 && d2 <= 0) return set(0, 0);
-  const bpx = apx - abx, bpy = apy - aby, bpz = apz - abz;
+  const bpx = apx - abx,
+    bpy = apy - aby,
+    bpz = apz - abz;
   const d3 = abx * bpx + aby * bpy + abz * bpz;
   const d4 = acx * bpx + acy * bpy + acz * bpz;
   if (d3 >= 0 && d4 <= d3) return set(1, 0);
   const vc = d1 * d4 - d3 * d2;
   if (vc <= 0 && d1 >= 0 && d3 <= 0) return set(d1 / (d1 - d3), 0);
-  const cpx = apx - acx, cpy = apy - acy, cpz = apz - acz;
+  const cpx = apx - acx,
+    cpy = apy - acy,
+    cpz = apz - acz;
   const d5 = abx * cpx + aby * cpy + abz * cpz;
   const d6 = acx * cpx + acy * cpy + acz * cpz;
   if (d6 >= 0 && d5 <= d6) return set(0, 1);
@@ -137,10 +157,7 @@ export class FaceSurfaceIndex {
   /** Per face: the float precision of its mesh coordinates. */
   readonly #eps: Float64Array;
 
-  constructor(
-    faces: readonly FaceInfo[],
-    mesh: Pick<MeshData, "positions" | "indices" | "faceIds"> & Partial<Pick<MeshData, "normals">>,
-  ) {
+  constructor(faces: readonly FaceInfo[], mesh: Pick<MeshData, "positions" | "indices" | "faceIds"> & Partial<Pick<MeshData, "normals">>) {
     this.#faces = faces;
     this.#pos = mesh.positions;
     const n = faces.length;
@@ -192,14 +209,22 @@ export class FaceSurfaceIndex {
     for (let k = 0; k < list.length; k += 3) {
       const [a, b, c] = [list[k], list[k + 1], list[k + 2]];
       if (face && SNAPPABLE.has(face.kind)) {
-        const centre: Vec3 = [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3];
+        const centre: Vec3 = [
+          (pos[a] + pos[b] + pos[c]) / 3,
+          (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3,
+          (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3,
+        ];
         for (const x of [centre, mid(a, b), mid(b, c), mid(c, a)]) {
           const on = snapToSurface(face, x);
           if (on) dev = Math.max(dev, dist3(on, x));
         }
       }
       if (normals) {
-        for (const [i, j] of [[a, b], [b, c], [c, a]]) {
+        for (const [i, j] of [
+          [a, b],
+          [b, c],
+          [c, a],
+        ]) {
           const len = Math.hypot(pos[j] - pos[i], pos[j + 1] - pos[i + 1], pos[j + 2] - pos[i + 2]);
           const turn = Math.hypot(normals[j] - normals[i], normals[j + 1] - normals[i + 1], normals[j + 2] - normals[i + 2]);
           dev = Math.max(dev, (len * turn) / 8);
@@ -269,7 +294,11 @@ export class FaceSurfaceIndex {
     const mids: { p: Vec3; d: number }[] = [];
     for (let k = 0; k < list.length; k += 3) {
       const [a, b, c] = [list[k], list[k + 1], list[k + 2]];
-      const m: Vec3 = [(pos[a] + pos[b] + pos[c]) / 3, (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3];
+      const m: Vec3 = [
+        (pos[a] + pos[b] + pos[c]) / 3,
+        (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3,
+        (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3,
+      ];
       mids.push({ p: snapToSurface(f, m) ?? m, d: dist3(m, f.center) });
     }
     mids.sort((x, y) => x.d - y.d);
@@ -458,10 +487,7 @@ export class EdgeQuery {
   atCoord(axis: AxisName, value: number, tol = 1e-3): EdgeQuery {
     const i = axisIndex(axis);
     return this.where(
-      (e) =>
-        Math.abs(e.start[i] - value) <= tol &&
-        Math.abs(e.midpoint[i] - value) <= tol &&
-        Math.abs(e.end[i] - value) <= tol,
+      (e) => Math.abs(e.start[i] - value) <= tol && Math.abs(e.midpoint[i] - value) <= tol && Math.abs(e.end[i] - value) <= tol,
     );
   }
 
@@ -490,12 +516,7 @@ export class EdgeQuery {
     for (const e of this.#items) {
       if (e.midpoint[i] > m) m = e.midpoint[i];
     }
-    return this.where(
-      (e) =>
-        Math.abs(e.start[i] - m) <= tol &&
-        Math.abs(e.midpoint[i] - m) <= tol &&
-        Math.abs(e.end[i] - m) <= tol,
-    );
+    return this.where((e) => Math.abs(e.start[i] - m) <= tol && Math.abs(e.midpoint[i] - m) <= tol && Math.abs(e.end[i] - m) <= tol);
   }
 
   /**
@@ -508,12 +529,7 @@ export class EdgeQuery {
     for (const e of this.#items) {
       if (e.midpoint[i] < m) m = e.midpoint[i];
     }
-    return this.where(
-      (e) =>
-        Math.abs(e.start[i] - m) <= tol &&
-        Math.abs(e.midpoint[i] - m) <= tol &&
-        Math.abs(e.end[i] - m) <= tol,
-    );
+    return this.where((e) => Math.abs(e.start[i] - m) <= tol && Math.abs(e.midpoint[i] - m) <= tol && Math.abs(e.end[i] - m) <= tol);
   }
 
   /** `max("z")`: the edges at the top of the selection (of a plain box: the 4 top edges). */
@@ -791,9 +807,7 @@ export class FaceQuery {
     const centre = (f: FaceInfo) => dist3(f.center, point);
     const surface = (f: FaceInfo) => (index?.has(f.index) ? index.distance(f.index, point) : centre(f));
     if (maxDistance !== undefined) {
-      return this.where(
-        (f) => !(index?.has(f.index) && index.bound(f.index, point) > maxDistance) && surface(f) <= maxDistance,
-      );
+      return this.where((f) => !(index?.has(f.index) && index.bound(f.index, point) > maxDistance) && surface(f) <= maxDistance);
     }
     // Nearest boxes first; stop once a box is farther than the nearest face found so far
     const order = this.#items
@@ -861,11 +875,7 @@ export type FaceSelectorFn = (q: FaceQuery) => FaceQuery | number[];
  * Throws `TopologySelectorError` if any explicit index is not an integer in `0..count-1`
  * (the kernel would only report a generic "invalid argument").
  */
-export function checkTopologyIndices(
-  entity: "edge" | "face",
-  ids: readonly number[],
-  count: number,
-): void {
+export function checkTopologyIndices(entity: "edge" | "face", ids: readonly number[], count: number): void {
   const bad = ids.filter((i) => !Number.isInteger(i) || i < 0 || i >= count);
   if (bad.length > 0) {
     const prefix = entity === "edge" ? "E" : "F";
@@ -880,10 +890,7 @@ export function checkTopologyIndices(
  * The edge indices an edge argument (indices or a selector) picks on `topo`; throws on out-of-range
  * indices.
  */
-export function resolveEdgeIndices(
-  topo: TopologyInfo,
-  selector: number[] | EdgeSelectorFn,
-): number[] {
+export function resolveEdgeIndices(topo: TopologyInfo, selector: number[] | EdgeSelectorFn): number[] {
   const ids = Array.isArray(selector)
     ? selector
     : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new EdgeQuery(topo.edges)));
@@ -892,11 +899,7 @@ export function resolveEdgeIndices(
 }
 
 /** `surfaces`: the body's face surfaces for `near` (see `FaceQuery`). */
-export function resolveFaceIndices(
-  topo: TopologyInfo,
-  selector: number[] | FaceSelectorFn,
-  surfaces?: FaceSurfaceSource,
-): number[] {
+export function resolveFaceIndices(topo: TopologyInfo, selector: number[] | FaceSelectorFn, surfaces?: FaceSurfaceSource): number[] {
   const ids = Array.isArray(selector)
     ? selector
     : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new FaceQuery(topo.faces, topo.faces, surfaces)));

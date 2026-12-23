@@ -25,10 +25,7 @@ export type ImportStepStep = WithStepCommon<{
   combine?: boolean;
 }>;
 
-function resolveStepAssetText(
-  step: ImportStepStep,
-  assets: Readonly<Record<string, string>> | undefined,
-): string {
+function resolveStepAssetText(step: ImportStepStep, assets: Readonly<Record<string, string>> | undefined): string {
   if (typeof step.stepText === "string" && step.stepText.trim().length > 0) {
     return step.stepText;
   }
@@ -73,13 +70,12 @@ export const importStep = defineOp<ImportStepStep>({
         type: "string",
         minLength: 1,
         description:
-          "Named STEP asset key (e.g. `\"board.step\"`) resolved via `RunRecipeOptions.assets`, CLI relative file paths, or registered MCP/playground STEP files.",
+          'Named STEP asset key (e.g. `"board.step"`) resolved via `RunRecipeOptions.assets`, CLI relative file paths, or registered MCP/playground STEP files.',
       },
       stepText: {
         type: "string",
         minLength: 1,
-        description:
-          "Inline ISO 10303-21 STEP text (alternative to `asset` for self-contained recipes).",
+        description: "Inline ISO 10303-21 STEP text (alternative to `asset` for self-contained recipes).",
       },
       bodyIndex: {
         type: "integer",
@@ -91,14 +87,12 @@ export const importStep = defineOp<ImportStepStep>({
       bodyName: {
         type: "string",
         minLength: 1,
-        description:
-          "Optional case-insensitive product name to pick from a multi-body STEP file.",
+        description: "Optional case-insensitive product name to pick from a multi-body STEP file.",
       },
       combine: {
         type: "boolean",
         default: false,
-        description:
-          "When `true`, unions all bodies in the STEP file into a single solid instead of picking one.",
+        description: "When `true`, unions all bodies in the STEP file into a single solid instead of picking one.",
       },
     },
   },
@@ -114,11 +108,7 @@ export const importStep = defineOp<ImportStepStep>({
     return issues;
   },
   cacheText: (step, assets) =>
-    typeof step.stepText === "string"
-      ? step.stepText
-      : step.asset && assets && Object.hasOwn(assets, step.asset)
-        ? assets[step.asset]
-        : "",
+    typeof step.stepText === "string" ? step.stepText : step.asset && assets && Object.hasOwn(assets, step.asset) ? assets[step.asset] : "",
   assets: (step) => (typeof step.asset === "string" && step.asset.length > 0 && !step.stepText ? [step.asset] : []),
   build(step, { assets, k }) {
     const stepText = resolveStepAssetText(step, assets);

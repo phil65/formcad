@@ -21,7 +21,7 @@ describe("axis on cylinder", () => {
   const cyl = (axis?: unknown, extra: Record<string, unknown> = {}) =>
     boundsOf([{ op: "cylinder", id: "c", radius: 2, height: 10, origin: [1, 2, 3], ...(axis === undefined ? {} : { axis }), ...extra }]);
 
-  test("default and \"z\": along +Z from origin, unchanged", () => {
+  test('default and "z": along +Z from origin, unchanged', () => {
     expect(cyl()).toEqual({ min: [-1, 0, 3], max: [3, 4, 13] });
     expect(cyl("z")).toEqual(cyl());
   });
@@ -91,7 +91,10 @@ describe("axis on cone", () => {
   });
 
   test("a cone pointed at the base turns too", () => {
-    expect(boundsOf([{ op: "cone", id: "k", baseRadius: 0, topRadius: 3, height: 6, axis: "-x" }])).toEqual({ min: [-6, -3, -3], max: [0, 3, 3] });
+    expect(boundsOf([{ op: "cone", id: "k", baseRadius: 0, topRadius: 3, height: 6, axis: "-x" }])).toEqual({
+      min: [-6, -3, -3],
+      max: [0, 3, 3],
+    });
   });
 });
 
@@ -171,8 +174,12 @@ describe("standard part dimensions in expressions", () => {
   });
 
   test("unknown names and dimensions: a clear error with did-you-mean", () => {
-    expect(() => evalNumber("bearing('609', 'od')", {})).toThrow(/Unknown bearing "609" .*\(did you mean "608"\?\): bearing\(\) knows 608, 688/);
-    expect(() => evalNumber("bearing('608', 'OD')", {})).toThrow(/bearing\(\) has no dimension "OD" .*\(did you mean "od"\?\): use 'id', 'od', 'width'/);
+    expect(() => evalNumber("bearing('609', 'od')", {})).toThrow(
+      /Unknown bearing "609" .*\(did you mean "608"\?\): bearing\(\) knows 608, 688/,
+    );
+    expect(() => evalNumber("bearing('608', 'OD')", {})).toThrow(
+      /bearing\(\) has no dimension "OD" .*\(did you mean "od"\?\): use 'id', 'od', 'width'/,
+    );
     expect(() => evalNumber("stepper('NEMA 17', 'face')", {})).toThrow(/Unknown stepper size "NEMA 17" .*did you mean "NEMA17"/);
     expect(() => evalNumber("baering('608', 'od')", {})).toThrow(/Unknown function "baering" .*did you mean "bearing"/);
     expect(() => evalNumber("bearing(608, 'od')", {})).toThrow(/bearing\(\) takes two quoted names/);
@@ -199,14 +206,26 @@ describe("the documented example: a horizontal shaft in a bearing seat", () => {
     steps: [
       { op: "box", id: "block", size: ["w", "d", "h"], center: [true, true, false] },
       {
-        op: "part", id: "seat", kind: "bearing", designation: "608", mode: "pocket", axis: "-y",
+        op: "part",
+        id: "seat",
+        kind: "bearing",
+        designation: "608",
+        mode: "pocket",
+        axis: "-y",
         throughBoreDepth: "d - bearing('608', 'width') + 1",
       },
       { op: "translate", id: "seatAt", target: "seat", offset: [0, "-d / 2 + bearing('608', 'width')", "axleZ"] },
       { op: "subtract", id: "housing", target: "block", tool: "seatAt" },
       { op: "part", id: "brg", kind: "bearing", designation: "608", axis: "-y" },
       { op: "translate", id: "bearing", target: "brg", offset: [0, "-d / 2 + bearing('608', 'width')", "axleZ"] },
-      { op: "cylinder", id: "shaft", radius: "bearing('608', 'id') / 2", height: "shaftLen", axis: "-y", origin: [0, "shaftLen / 2", "axleZ"] },
+      {
+        op: "cylinder",
+        id: "shaft",
+        radius: "bearing('608', 'id') / 2",
+        height: "shaftLen",
+        axis: "-y",
+        origin: [0, "shaftLen / 2", "axleZ"],
+      },
     ],
     outputs: ["housing", "bearing", "shaft"],
     checks: [{ touching: ["housing", "bearing"] }, { touching: ["bearing", "shaft"] }, { apart: ["housing", "shaft"] }],

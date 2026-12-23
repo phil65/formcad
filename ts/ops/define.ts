@@ -35,14 +35,11 @@ export const STEP_EXPECT = {
 export const STEP_WHEN = {
   $ref: "#/definitions/numExpr",
   description:
-    "Build this step only when the expression is true (not 0): `\"withLid\"`, `\"len > 80 and holes\"`. When false the step is skipped: one that changes a body (it has a `target`) passes the target through unchanged under this id; one that makes a body is absent, and drops out of `union` and `group` members, `subtract` tools, `outputs` and `checks`. A step that needs an absent one (as `target`, `to`, `on`, `a` or `b`) is absent too.",
+    'Build this step only when the expression is true (not 0): `"withLid"`, `"len > 80 and holes"`. When false the step is skipped: one that changes a body (it has a `target`) passes the target through unchanged under this id; one that makes a body is absent, and drops out of `union` and `group` members, `subtract` tools, `outputs` and `checks`. A step that needs an absent one (as `target`, `to`, `on`, `a` or `b`) is absent too.',
 } as const;
 
 export const STEP_REPEAT = {
-  oneOf: [
-    { $ref: "#/definitions/numExpr" },
-    { type: "array", items: { $ref: "#/definitions/numExpr" }, minItems: 2, maxItems: 2 },
-  ],
+  oneOf: [{ $ref: "#/definitions/numExpr" }, { type: "array", items: { $ref: "#/definitions/numExpr" }, minItems: 2, maxItems: 2 }],
   description:
     "Run the step this many times (rounded down, at most 512; below 1 it is skipped as by `when`), with `$i` (the copy, from 0), `$n` (the count) and `$t` (`$i / ($n - 1)`, 0 .. 1; 0 for one copy) in its expressions. A step that makes a body makes `$n` copies, joined into one body (`separate: true` keeps them apart); a step that changes a body is applied `$n` times in a row, each time to the result before. A grid is `[columns, rows]`: `$i` and `$n` are the column and their count, `$j` (from 0) and `$m` the row and theirs. For copies that differ (ribs that grow along a length); uniform copies are a pattern. Not on `group`, `union`, `intersect`, `subtract`, `style`, `importStep`, placements and patterns.",
 } as const;
@@ -75,9 +72,7 @@ export interface StepSchema {
   readonly additionalProperties: false;
   readonly description: string;
   readonly examples: readonly unknown[];
-  readonly properties: { readonly op: { readonly const: string; readonly description: string } } & Readonly<
-    Record<string, unknown>
-  >;
+  readonly properties: { readonly op: { readonly const: string; readonly description: string } } & Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -273,8 +268,7 @@ export interface NoEffectText {
 /** The no-effect text of a feature without its own. */
 export const NO_EFFECT_DEFAULT: NoEffectText = {
   says: "changed nothing: the result has the volume, surface area, faces and edges of its target",
-  hint:
-    "Check that its selector picks the edges or faces meant (`inspect_model` lists them, each with a selector to copy) and that its sizes are not about 0.",
+  hint: "Check that its selector picks the edges or faces meant (`inspect_model` lists them, each with a selector to copy) and that its sizes are not about 0.",
 };
 
 /** Defines an op; the step type `S` checks the hooks. */

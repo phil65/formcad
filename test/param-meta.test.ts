@@ -1,13 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import {
-  type CadRecipe,
-  checkParams,
-  formatRecipeOutline,
-  init,
-  outlineRecipe,
-  runRecipe,
-  validateRecipe,
-} from "../ts/index.js";
+import { type CadRecipe, checkParams, formatRecipeOutline, init, outlineRecipe, runRecipe, validateRecipe } from "../ts/index.js";
 
 beforeAll(async () => {
   await init();
@@ -39,7 +31,7 @@ describe("paramMeta validation", () => {
       '"h" is an expression: only params given as a plain number take a range',
     );
     expect(messages({ params: { w: 30 }, paramMeta: { w: { min: 50, max: 10 } }, steps })).toEqual([
-      "$.paramMeta.w: \"w\": min 50 is above max 10",
+      '$.paramMeta.w: "w": min 50 is above max 10',
     ]);
     expect(messages({ params: { w: 30 }, paramMeta: { w: { max: 20 } }, steps })).toEqual([
       '$.paramMeta.w: "w" = 30 lies outside its range -∞ .. 20',
@@ -65,7 +57,13 @@ describe("builds with ranges", () => {
   test("an override outside the range builds, with a warning from params", () => {
     using res = runRecipe(tray({ w: { min: 10, max: 80 } }), { paramOverrides: { w: 100 } });
     expect(res.warnings).toEqual([
-      { stepId: "params", op: "params", message: "w = 100 is above its max 80: the design is not meant for it", kind: "params", code: "PARAM_OUT_OF_RANGE" },
+      {
+        stepId: "params",
+        op: "params",
+        message: "w = 100 is above its max 80: the design is not meant for it",
+        kind: "params",
+        code: "PARAM_OUT_OF_RANGE",
+      },
     ]);
     expect(res.summary).toContain("  - params: w = 100 is above its max 80");
   });

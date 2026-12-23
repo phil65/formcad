@@ -102,8 +102,7 @@ export const CAD_RECIPE_SCHEMA = {
     steps: {
       type: "array",
       minItems: 1,
-      description:
-        "The operations, run in order. A step can only refer to bodies of steps before it.",
+      description: "The operations, run in order. A step can only refer to bodies of steps before it.",
       items: { $ref: "#/definitions/step" },
     },
     outputs: {
@@ -122,7 +121,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "array",
       items: { $ref: "#/definitions/check" },
       description:
-        "Relations between parts and the walls of a part, checked after every build and by the param check: a lid's clearance in its case, wheels touching the frame, a pin apart from the frame, a cup's walls at least 1.2 mm. A check that doesn't hold is a warning (`check clearance \"lid\"/\"case\": 0.08 mm, wanted 0.2 .. 0.5`).",
+        'Relations between parts and the walls of a part, checked after every build and by the param check: a lid\'s clearance in its case, wheels touching the frame, a pin apart from the frame, a cup\'s walls at least 1.2 mm. A check that doesn\'t hold is a warning (`check clearance "lid"/"case": 0.08 mm, wanted 0.2 .. 0.5`).',
     },
     strict: {
       type: "boolean",
@@ -139,7 +138,7 @@ export const CAD_RECIPE_SCHEMA = {
       description: "A condition over the params and what to tell people when it is false (0).",
       examples: [{ condition: "shaftDistance > 2 * bore + 4", message: "the shafts are too close for this bore" }],
       properties: {
-        condition: { $ref: "#/definitions/numExpr", description: "Must be true (not 0): `\"z2 >= 17 and z2 <= 120\"`." },
+        condition: { $ref: "#/definitions/numExpr", description: 'Must be true (not 0): `"z2 >= 17 and z2 <= 120"`.' },
         message: { type: "string", minLength: 1, description: "Why these values can't work, for the person who chose them." },
       },
     },
@@ -175,7 +174,8 @@ export const CAD_RECIPE_SCHEMA = {
         },
         min: {
           $ref: "#/definitions/numExpr",
-          description: "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack.",
+          description:
+            "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack.",
         },
         max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm." },
         label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },
@@ -214,7 +214,8 @@ export const CAD_RECIPE_SCHEMA = {
         },
         paramMeta: {
           type: "object",
-          description: "Ranges and labels of its params, as the recipe's `paramMeta`. A `use` with a value outside a range builds, with a warning.",
+          description:
+            "Ranges and labels of its params, as the recipe's `paramMeta`. A `use` with a value outside a range builds, with a warning.",
           additionalProperties: { $ref: "#/definitions/paramMeta" },
         },
         steps: {
@@ -226,12 +227,13 @@ export const CAD_RECIPE_SCHEMA = {
         outputs: {
           type: "array",
           items: { type: "string", minLength: 1 },
-          description: "The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes.",
+          description:
+            "The bodies and groups it gives, as the recipe's `outputs` (default its last step). They become the members of the part a `use` makes.",
         },
         anchors: {
           type: "object",
           description:
-            "Named connection points of the part, by name (an identifier), for `attach`: `{ \"hub\": { \"at\": [0, \"w/2\", 0], \"dir\": [0, 1, 0] } }`. Expressions over its params, so they follow a size change; they move with every placement of the part.",
+            'Named connection points of the part, by name (an identifier), for `attach`: `{ "hub": { "at": [0, "w/2", 0], "dir": [0, 1, 0] } }`. Expressions over its params, so they follow a size change; they move with every placement of the part.',
           additionalProperties: { $ref: "#/definitions/anchor" },
         },
       },
@@ -244,7 +246,14 @@ export const CAD_RECIPE_SCHEMA = {
         "A component's connection point: a point, the direction out of the part there, and optionally `x` to fix the turn about that direction.",
       examples: [
         { at: [0, "w/2", 0], dir: [0, 1, 0] },
-        { at: [["-base/2", "-track/2", 10], ["base/2", "-track/2", 10]], dir: [0, -1, 0], x: [1, 0, 0] },
+        {
+          at: [
+            ["-base/2", "-track/2", 10],
+            ["base/2", "-track/2", 10],
+          ],
+          dir: [0, -1, 0],
+          x: [1, 0, 0],
+        },
       ],
       properties: {
         at: {
@@ -254,7 +263,8 @@ export const CAD_RECIPE_SCHEMA = {
         },
         dir: {
           $ref: "#/definitions/vec3Expr",
-          description: "Direction out of the part at that point, like a face normal (any length, not zero). `attach` turns a part so the two directions face each other.",
+          description:
+            "Direction out of the part at that point, like a face normal (any length, not zero). `attach` turns a part so the two directions face each other.",
         },
         x: {
           $ref: "#/definitions/vec3Expr",
@@ -266,8 +276,7 @@ export const CAD_RECIPE_SCHEMA = {
     paramMeta: {
       type: "object",
       additionalProperties: false,
-      description:
-        "What one param may be. `min` and `max` are plain numbers; the param's own value must lie between them.",
+      description: "What one param may be. `min` and `max` are plain numbers; the param's own value must lie between them.",
       properties: {
         min: { type: "number", description: "Smallest value the design allows (mm, degrees or a count)." },
         max: { type: "number", description: "Largest value the design allows." },
@@ -276,7 +285,10 @@ export const CAD_RECIPE_SCHEMA = {
         label: { type: "string", description: "The name people see, e.g. on a slider." },
         group: { type: "string", description: "A heading to group params under in a UI." },
       },
-      examples: [{ min: 1.2, max: 4, step: 0.1, label: "Wall" }, { min: 2, max: 12, integer: true, label: "Holes" }],
+      examples: [
+        { min: 1.2, max: 4, step: 0.1, label: "Wall" },
+        { min: 2, max: 12, integer: true, label: "Holes" },
+      ],
     },
     numExpr: {
       oneOf: [{ type: "number" }, { type: "string", minLength: 1 }],
@@ -296,7 +308,8 @@ export const CAD_RECIPE_SCHEMA = {
         },
         min: {
           $ref: "#/definitions/expectVec3",
-          description: "Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits), `null` for an axis not checked.",
+          description:
+            "Bounding box min corner `[x, y, z]`, mm; each within 0.05 mm (where the body sits), `null` for an axis not checked.",
         },
         volume: {
           oneOf: [
@@ -308,9 +321,12 @@ export const CAD_RECIPE_SCHEMA = {
               properties: {
                 approx: { $ref: "#/definitions/numExpr", description: "Expected volume, mm³." },
                 tol: {
-                  oneOf: [{ type: "number", minimum: 0 }, { type: "string", minLength: 1 }],
+                  oneOf: [
+                    { type: "number", minimum: 0 },
+                    { type: "string", minLength: 1 },
+                  ],
                   default: "5%",
-                  description: "Allowed difference: mm³ (a number) or a percentage of `approx` (`\"10%\"`).",
+                  description: 'Allowed difference: mm³ (a number) or a percentage of `approx` (`"10%"`).',
                 },
               },
             },
@@ -329,7 +345,8 @@ export const CAD_RECIPE_SCHEMA = {
       minItems: 3,
       maxItems: 3,
       items: { oneOf: [{ $ref: "#/definitions/numExpr" }, { type: "null" }] },
-      description: "`[x, y, z]` in mm for `expect`; each entry a number, an expression, or `null` (that axis not checked): `[null, null, 5]`.",
+      description:
+        "`[x, y, z]` in mm for `expect`; each entry a number, an expression, or `null` (that axis not checked): `[null, null, 5]`.",
     },
     vec2Expr: {
       type: "array",
@@ -390,7 +407,7 @@ export const CAD_RECIPE_SCHEMA = {
       ],
       default: "z",
       description:
-        "The direction a shape built along +Z runs instead: `\"x\"`, `\"y\"`, `\"z\"`, `\"-x\"`, `\"-y\"`, `\"-z\"` or a vector `[x, y, z]` (any length). The shape is built along +Z, then turned about its base point (`origin`) so +Z points along the axis, by the shortest turn (about Z × axis; -z: a half turn about X): `\"x\"` is +90° about Y, `\"-x\"` -90° about Y, `\"y\"` -90° about X, `\"-y\"` +90° about X.",
+        'The direction a shape built along +Z runs instead: `"x"`, `"y"`, `"z"`, `"-x"`, `"-y"`, `"-z"` or a vector `[x, y, z]` (any length). The shape is built along +Z, then turned about its base point (`origin`) so +Z points along the axis, by the shortest turn (about Z × axis; -z: a half turn about X): `"x"` is +90° about Y, `"-x"` -90° about Y, `"y"` -90° about X, `"-y"` +90° about X.',
       examples: ["x", "-y", [1, 1, 0]],
     },
     axisAlign: {
@@ -403,8 +420,7 @@ export const CAD_RECIPE_SCHEMA = {
         "this body ends where the other starts (this max = other min): placed before it",
         "this body starts where the other ends (this min = other max): placed after it",
       ],
-      description:
-        "How `align` moves the body along one axis, comparing axis-aligned bounding boxes.",
+      description: "How `align` moves the body along one axis, comparing axis-aligned bounding boxes.",
     },
     stackSide: {
       type: "string",
@@ -415,8 +431,7 @@ export const CAD_RECIPE_SCHEMA = {
     metricSize: {
       type: "string",
       enum: ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"],
-      description:
-        "ISO metric screw size; picks the hole diameter by `fit` and the standard counterbore and countersink dimensions.",
+      description: "ISO metric screw size; picks the hole diameter by `fit` and the standard counterbore and countersink dimensions.",
     },
     holeFit: {
       type: "string",
@@ -426,7 +441,7 @@ export const CAD_RECIPE_SCHEMA = {
         "ISO 273 normal clearance (M3: 3.4 mm)",
         "ISO 273 loose clearance (M3: 3.6 mm)",
       ],
-      description: "Which clearance diameter a metric `size` gives. A tapped hole is `thread` (`thread: \"M3\"`), not a fit.",
+      description: 'Which clearance diameter a metric `size` gives. A tapped hole is `thread` (`thread: "M3"`), not a fit.',
     },
     colorSpec: {
       oneOf: [
@@ -439,7 +454,7 @@ export const CAD_RECIPE_SCHEMA = {
         },
       ],
       description:
-        "A colour: hex `\"#rgb\"` or `\"#rrggbb\"` (the `#` is optional), or `[r, g, b]` with plain numbers 0..255. No colour names.",
+        'A colour: hex `"#rgb"` or `"#rrggbb"` (the `#` is optional), or `[r, g, b]` with plain numbers 0..255. No colour names.',
     },
     planeSpec: {
       oneOf: [
@@ -459,8 +474,7 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["origin", "x", "y"],
           additionalProperties: false,
-          description:
-            "A custom plane: sketch `[u, v]` lands at `origin + u*x + v*y`; the normal is `x × y`.",
+          description: "A custom plane: sketch `[u, v]` lands at `origin + u*x + v*y`; the normal is `x × y`.",
           properties: {
             origin: {
               $ref: "#/definitions/vec3Expr",
@@ -513,8 +527,7 @@ export const CAD_RECIPE_SCHEMA = {
             height: { $ref: "#/definitions/numExpr", description: "Size along sketch v, mm." },
             radius: {
               $ref: "#/definitions/numExpr",
-              description:
-                "Corner radius, mm: >= 0 and below half the shorter side (else an error; for a full round end use `slot`).",
+              description: "Corner radius, mm: >= 0 and below half the shorter side (else an error; for a full round end use `slot`).",
             },
             center: {
               $ref: "#/definitions/vec2Expr",
@@ -578,8 +591,7 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["kind", "points"],
           additionalProperties: false,
-          description:
-            "Closed polygon whose corners can be rounded with exact tangent arcs, each with its own radius.",
+          description: "Closed polygon whose corners can be rounded with exact tangent arcs, each with its own radius.",
           properties: {
             kind: { const: "path", description: "Filleted path." },
             fillet: {
@@ -619,8 +631,7 @@ export const CAD_RECIPE_SCHEMA = {
       type: "object",
       required: ["outer"],
       additionalProperties: false,
-      description:
-        "A planar region to extrude, revolve, sweep, loft or screw-sweep: one outer loop minus optional hole loops, on a plane.",
+      description: "A planar region to extrude, revolve, sweep, loft or screw-sweep: one outer loop minus optional hole loops, on a plane.",
       properties: {
         plane: {
           $ref: "#/definitions/planeSpec",
@@ -638,8 +649,7 @@ export const CAD_RECIPE_SCHEMA = {
       },
     },
     curve3Spec: {
-      description:
-        "One piece of a sweep path in world coordinates, plain numbers only (no expressions). Pieces must join end to start.",
+      description: "One piece of a sweep path in world coordinates, plain numbers only (no expressions). Pieces must join end to start.",
       oneOf: [
         {
           type: "object",
@@ -689,8 +699,7 @@ export const CAD_RECIPE_SCHEMA = {
               type: "array",
               minItems: 4,
               items: { type: "number" },
-              description:
-                "Knot vector, length = points + degree + 1; clamped (first and last values repeated degree + 1 times).",
+              description: "Knot vector, length = points + degree + 1; clamped (first and last values repeated degree + 1 times).",
             },
           },
         },
@@ -741,7 +750,7 @@ export const CAD_RECIPE_SCHEMA = {
         },
         up: {
           $ref: "#/definitions/vec3Num",
-          description: "Up direction for `frame: \"upright\"`.",
+          description: 'Up direction for `frame: "upright"`.',
         },
       },
     },
@@ -760,7 +769,7 @@ export const CAD_RECIPE_SCHEMA = {
             "edges lying entirely at the lowest Z of all edges",
             "straight edges",
             "circular edges (full circles and arcs)",
-            "edges whose two faces meet at an angle (the kernel's exact test): leaves out the smooth edges between a fillet and its faces, which cannot be filleted again. Combine it: `{ and: [\"sharp\", { of: \"top\" }] }`",
+            'edges whose two faces meet at an angle (the kernel\'s exact test): leaves out the smooth edges between a fillet and its faces, which cannot be filleted again. Combine it: `{ and: ["sharp", { of: "top" }] }`',
           ],
         },
         {
@@ -846,7 +855,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["of"],
           additionalProperties: false,
           description:
-            "The edges bounding the faces a face selector picks: `{ of: \"top\" }` = the outline of the top face (and of any hole in it), `{ of: { near: [0, 0, 10] } }` = the edges of the face nearest that point.",
+            'The edges bounding the faces a face selector picks: `{ of: "top" }` = the outline of the top face (and of any hole in it), `{ of: { near: [0, 0, 10] } }` = the edges of the face nearest that point.',
           properties: { of: { $ref: "#/definitions/faceSelector", description: "Which faces." } },
         },
         {
@@ -890,14 +899,14 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["between"],
           additionalProperties: false,
           description:
-            "The edges where a face of one feature meets a face of the other: `{ between: [\"boss.side\", \"base.top\"] }` is the boss's foot. Each is a feature name as `{ feature }` takes it (a step's role, or a step id for every face it named); follows the faces when params change.",
+            'The edges where a face of one feature meets a face of the other: `{ between: ["boss.side", "base.top"] }` is the boss\'s foot. Each is a feature name as `{ feature }` takes it (a step\'s role, or a step id for every face it named); follows the faces when params change.',
           properties: {
             between: {
               type: "array",
               minItems: 2,
               maxItems: 2,
               items: { type: "string", minLength: 1 },
-              description: "The two feature names: `[\"fillet1.face\", \"boss.side\"]`.",
+              description: 'The two feature names: `["fillet1.face", "boss.side"]`.',
             },
           },
         },
@@ -930,23 +939,11 @@ export const CAD_RECIPE_SCHEMA = {
     },
     faceSelector: {
       description:
-        "Chooses faces of the target body by the feature that made them (`{ feature: \"boss.top\" }`) or by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).",
+        'Chooses faces of the target body by the feature that made them (`{ feature: "boss.top" }`) or by geometry. The named sides (`top` ... `right`) compare with a tolerance of 0.01 mm, the other forms with 0.001 mm unless `tol` is given. `near` measures the distance from the point to the face itself (its surface within its edges); `max`, `min` and `atZ` compare the face centre (the area centroid, which for a face with a hole can lie in the hole). Matching nothing is an error (for `shell`, pass `openFaces: []` for a closed hollow body).',
       oneOf: [
         {
           type: "string",
-          enum: [
-            "all",
-            "top",
-            "bottom",
-            "front",
-            "back",
-            "left",
-            "right",
-            "planar",
-            "cylindrical",
-            "largest",
-            "smallest",
-          ],
+          enum: ["all", "top", "bottom", "front", "back", "left", "right", "planar", "cylindrical", "largest", "smallest"],
           enumDescriptions: [
             "every face",
             "the highest planar face(s) facing +Z",
@@ -1031,7 +1028,7 @@ export const CAD_RECIPE_SCHEMA = {
           required: ["feature"],
           additionalProperties: false,
           description:
-            "The faces an earlier step made, by its id and the face's role: `{ feature: \"boss.top\" }` (the boss's top face, wherever params move it), `{ feature: \"hole1.wall\" }`, `{ feature: \"fillet1\" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face's names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side` (`face`: a foot over the edge); pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs' names.",
+            'The faces an earlier step made, by its id and the face\'s role: `{ feature: "boss.top" }` (the boss\'s top face, wherever params move it), `{ feature: "hole1.wall" }`, `{ feature: "fillet1" }` (every face that step named). A face cut in pieces later keeps its name on every piece; `inspect_model` lists each face\'s names. Roles per op: box `top` `bottom` `front` `back` `left` `right`; cylinder `top` `bottom` `side`; extrude `start` `end` `side` `inner`; boss `top` `side` (`face`: a foot over the edge); pocket `floor` `wall`; hole `wall` `floor` `counterbore` `counterboreFloor` `countersink` (`thread`: a modelled thread); shell `inner`; fillet, chamfer `face`; split `cut`; offsetSolid `round`; other ops that make faces `face`. Booleans, moves, patterns, offsetFaces and draft give no names: their faces keep their inputs\' names.',
           properties: {
             feature: {
               type: "string",
@@ -1083,9 +1080,7 @@ export interface RecipeValidationIssue {
 }
 
 /** The result of `validateRecipe`: `valid`, or the problems. */
-export type RecipeValidationResult =
-  | { valid: true; errors: [] }
-  | { valid: false; errors: RecipeValidationIssue[] };
+export type RecipeValidationResult = { valid: true; errors: [] } | { valid: false; errors: RecipeValidationIssue[] };
 
 interface JsonSchemaNode {
   $ref?: string;
@@ -1195,13 +1190,7 @@ function describeValue(val: unknown): string {
   return typeof val === "object" ? "an object" : `${typeof val} ${JSON.stringify(val)}`;
 }
 
-function validateNode(
-  root: JsonSchemaNode,
-  node: JsonSchemaNode,
-  val: unknown,
-  path: string,
-  out: RecipeValidationIssue[],
-): void {
+function validateNode(root: JsonSchemaNode, node: JsonSchemaNode, val: unknown, path: string, out: RecipeValidationIssue[]): void {
   if (node.$ref) {
     validateNode(root, resolveRef(root, node.$ref), val, path, out);
     return;
@@ -1214,9 +1203,7 @@ function validateNode(
       const obj = val as Record<string, unknown>;
       for (const disc of ["op", "kind"]) {
         if (typeof obj[disc] === "string") {
-          const matched = candidates.filter(
-            (c) => c.properties?.[disc]?.const === obj[disc],
-          );
+          const matched = candidates.filter((c) => c.properties?.[disc]?.const === obj[disc]);
           if (matched.length === 1) {
             validateNode(root, matched[0], val, path, out);
             return;
@@ -1285,7 +1272,12 @@ function validateNode(
       out.push({
         path,
         message: `Expected one of [${node.enum.map((x) => JSON.stringify(x)).join(", ")}], got ${JSON.stringify(val)}${
-          typeof val === "string" ? didYouMean(val, node.enum.filter((x): x is string => typeof x === "string")) : ""
+          typeof val === "string"
+            ? didYouMean(
+                val,
+                node.enum.filter((x): x is string => typeof x === "string"),
+              )
+            : ""
         }`,
       });
     }
@@ -1374,8 +1366,7 @@ function validateNode(
       } else if (node.additionalProperties === false) {
         if (renamed?.[k]) continue;
         const s = typoOf.get(k);
-        const hint =
-          s !== undefined ? ` (did you mean "${s}"?)` : known.length ? `; the fields are: ${known.join(", ")}` : "";
+        const hint = s !== undefined ? ` (did you mean "${s}"?)` : known.length ? `; the fields are: ${known.join(", ")}` : "";
         out.push({ path: `${path}.${k}`, message: `Unknown property "${k}"${hint}` });
       } else if (node.additionalProperties && typeof node.additionalProperties === "object") {
         validateNode(root, node.additionalProperties, v, `${path}.${k}`, out);
@@ -1460,7 +1451,10 @@ function controlRules(step: Record<string, unknown>, path: string): RecipeValida
   if (counts.every((c) => typeof c === "number")) {
     const total = counts.reduce((a, c) => a * Math.max(0, Math.floor(c)), 1);
     if (total > REPEAT_MAX) {
-      issues.push({ path: `${path}.repeat`, message: `Step "${id}": repeat ${grid ? `${counts.join(" x ")} = ${total}` : total} is above the cap of ${REPEAT_MAX}` });
+      issues.push({
+        path: `${path}.repeat`,
+        message: `Step "${id}": repeat ${grid ? `${counts.join(" x ")} = ${total}` : total} is above the cap of ${REPEAT_MAX}`,
+      });
     }
   }
   if (step.separate !== undefined && COPY_OPS.has(op) && !repeated) {
@@ -1493,9 +1487,15 @@ function paramNameRules(params: unknown, base: string): RecipeValidationIssue[] 
   const out: RecipeValidationIssue[] = [];
   for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
     if (RESERVED_NAMES.includes(name)) {
-      out.push({ path: `${base}.params.${name}`, message: `"${name}" is a word of the expression language (${RESERVED_NAMES.join(", ")}): name the param otherwise` });
+      out.push({
+        path: `${base}.params.${name}`,
+        message: `"${name}" is a word of the expression language (${RESERVED_NAMES.join(", ")}): name the param otherwise`,
+      });
     } else if (name.startsWith("$")) {
-      out.push({ path: `${base}.params.${name}`, message: `Param names can't start with "$" (${REPEAT_NAMES.join(", ")} are bound by \`repeat\`)` });
+      out.push({
+        path: `${base}.params.${name}`,
+        message: `Param names can't start with "$" (${REPEAT_NAMES.join(", ")} are bound by \`repeat\`)`,
+      });
     }
     const repeatName = expressionNames(value).find((n) => n.startsWith("$"));
     if (repeatName) out.push({ path: `${base}.params.${name}`, message: `"${repeatName}" is only defined in a step with \`repeat\`` });
@@ -1714,7 +1714,10 @@ function anchorRules(raw: unknown, base: string): { issues: RecipeValidationIssu
   for (const [name, a] of Object.entries(raw as Record<string, unknown>)) {
     const path = `${base}.anchors.${name}`;
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-      issues.push({ path, message: `Anchor name "${name}" must be an identifier (letters, digits, _), as \`attach\` writes it in "<part>.<anchor>"` });
+      issues.push({
+        path,
+        message: `Anchor name "${name}" must be an identifier (letters, digits, _), as \`attach\` writes it in "<part>.<anchor>"`,
+      });
     }
     if (!a || typeof a !== "object" || Array.isArray(a)) continue;
     const { at, dir, x } = a as Record<string, unknown>;
@@ -1723,7 +1726,10 @@ function anchorRules(raw: unknown, base: string): { issues: RecipeValidationIssu
     if (numeric(dir) && numeric(x)) {
       const c = [dir[1] * x[2] - dir[2] * x[1], dir[2] * x[0] - dir[0] * x[2], dir[0] * x[1] - dir[1] * x[0]];
       if (Math.hypot(...c) <= 1e-9 * Math.max(1, Math.hypot(...dir) * Math.hypot(...x))) {
-        issues.push({ path: `${path}.x`, message: `Anchor "${name}": x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir` });
+        issues.push({
+          path: `${path}.x`,
+          message: `Anchor "${name}": x [${x.join(", ")}] is parallel to dir [${dir.join(", ")}] (or zero); x must point across dir`,
+        });
       }
     }
   }
@@ -1735,11 +1741,7 @@ function anchorRules(raw: unknown, base: string): { issues: RecipeValidationIssu
  * parts (a `use`, or a part moved from one), not a pattern of them, and name anchors their
  * component has, with an index in range.
  */
-function attachRules(
-  steps: readonly unknown[],
-  base: string,
-  components: ReadonlyMap<string, ComponentInfo>,
-): RecipeValidationIssue[] {
+function attachRules(steps: readonly unknown[], base: string, components: ReadonlyMap<string, ComponentInfo>): RecipeValidationIssue[] {
   const issues: RecipeValidationIssue[] = [];
   /** Parts by step id: the component they are. */
   const parts = new Map<string, string>();
@@ -1752,12 +1754,18 @@ function attachRules(
   const check = (path: string, stepId: string, part: string, ref: string, what: string) => {
     if (!defined.has(part)) return;
     if (patterns.has(part)) {
-      issues.push({ path, message: `Step "${stepId}" (attach): ${what} "${part}" is a pattern of parts; the anchors of its instances can't be addressed yet (attach the part first, then pattern it)` });
+      issues.push({
+        path,
+        message: `Step "${stepId}" (attach): ${what} "${part}" is a pattern of parts; the anchors of its instances can't be addressed yet (attach the part first, then pattern it)`,
+      });
       return;
     }
     const component = parts.get(part);
     if (component === undefined) {
-      issues.push({ path, message: `Step "${stepId}" (attach): ${what} "${part}" is not a part (anchors live on components: a \`use\` step, or a part moved from one)` });
+      issues.push({
+        path,
+        message: `Step "${stepId}" (attach): ${what} "${part}" is not a part (anchors live on components: a \`use\` step, or a part moved from one)`,
+      });
       return;
     }
     const info = components.get(component);
@@ -1775,9 +1783,15 @@ function attachRules(
         message: `Step "${stepId}" (attach): component "${component}" (part "${part}") has no anchor "${m[1]}"${didYouMean(m[1], names) || `; its anchors: ${names.join(", ") || "none"}`}`,
       });
     } else if (m[2] !== undefined && (Number(m[2]) < 1 || Number(m[2]) > count)) {
-      issues.push({ path, message: `Step "${stepId}" (attach): anchor ${m[1]}[${m[2]}] is out of range: "${m[1]}" of component "${component}" has ${count} point${count === 1 ? "" : "s"}` });
+      issues.push({
+        path,
+        message: `Step "${stepId}" (attach): anchor ${m[1]}[${m[2]}] is out of range: "${m[1]}" of component "${component}" has ${count} point${count === 1 ? "" : "s"}`,
+      });
     } else if (m[2] === undefined && count > 1) {
-      issues.push({ path, message: `Step "${stepId}" (attach): anchor "${m[1]}" of component "${component}" has ${count} points: name one, ${m[1]}[1] to ${m[1]}[${count}]` });
+      issues.push({
+        path,
+        message: `Step "${stepId}" (attach): anchor "${m[1]}" of component "${component}" has ${count} points: name one, ${m[1]}[1] to ${m[1]}[${count}]`,
+      });
     }
   };
   steps.forEach((raw, i) => {
@@ -1791,9 +1805,15 @@ function attachRules(
       if (typeof step.to === "string") {
         const to = parseAnchorRef(step.to);
         if (!to) {
-          issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"` });
+          issues.push({
+            path: `${path}.to`,
+            message: `Step "${id}" (attach): \`to\` "${step.to}" must be "<part>.<anchor>" or "<part>.<anchor>[i]"`,
+          });
         } else if (to.instance !== undefined) {
-          issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): \`to\` "${step.to}" names an instance of a pattern; the anchors of a pattern's instances can't be addressed yet (attach to the part before patterning it)` });
+          issues.push({
+            path: `${path}.to`,
+            message: `Step "${id}" (attach): \`to\` "${step.to}" names an instance of a pattern; the anchors of a pattern's instances can't be addressed yet (attach to the part before patterning it)`,
+          });
         } else if (to.part === target) {
           issues.push({ path: `${path}.to`, message: `Step "${id}" (attach): can't attach part "${target}" to itself` });
         } else {
@@ -1809,10 +1829,19 @@ function attachRules(
       // Repeated, it is a pattern of parts (or, joined, a body)
       if (step.repeat === undefined) parts.set(id, step.component);
       else if (step.separate !== false) patterns.add(id);
-    }
-    else if (target !== undefined && parts.has(target) && MOVES.has(String(step.op)) && !(step.op === "mirror" && step.keepOriginal === true)) {
+    } else if (
+      target !== undefined &&
+      parts.has(target) &&
+      MOVES.has(String(step.op)) &&
+      !(step.op === "mirror" && step.keepOriginal === true)
+    ) {
       parts.set(id, parts.get(target) as string);
-    } else if (target !== undefined && parts.has(target) && (step.op === "patternLinear" || step.op === "patternCircular") && step.separate !== false) {
+    } else if (
+      target !== undefined &&
+      parts.has(target) &&
+      (step.op === "patternLinear" || step.op === "patternCircular") &&
+      step.separate !== false
+    ) {
       patterns.add(id);
     }
   });
@@ -1914,7 +1943,10 @@ function stepsRules(
     const path = `${base}.steps[${i}]`;
     for (const ref of stepReferences(stepObj)) {
       if (!defined.has(ref)) {
-        errors.push({ path, message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"${stepObj.op === "attach" ? didYouMean(ref, defined) : ""}` });
+        errors.push({
+          path,
+          message: `Step "${String(stepObj.id ?? i)}" references unknown body "${ref}"${stepObj.op === "attach" ? didYouMean(ref, defined) : ""}`,
+        });
       }
     }
     // Field combinations the engine would otherwise ignore or resolve arbitrarily: each is an
@@ -1979,7 +2011,8 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
     for (const [name, raw] of Object.entries(defs as Record<string, unknown>)) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const comp = raw as Record<string, unknown>;
-      const params = comp.params && typeof comp.params === "object" && !Array.isArray(comp.params) ? (comp.params as Record<string, unknown>) : {};
+      const params =
+        comp.params && typeof comp.params === "object" && !Array.isArray(comp.params) ? (comp.params as Record<string, unknown>) : {};
       let singleBody = false;
       const anchors = anchorRules(comp.anchors, `$.components.${name}`);
       errors.push(...anchors.issues);
@@ -1989,8 +2022,7 @@ export function validateRecipe(input: unknown): RecipeValidationResult {
         const last = comp.steps[comp.steps.length - 1] as { id?: unknown } | undefined;
         const outs = Array.isArray(comp.outputs) && comp.outputs.length > 0 ? comp.outputs : [last?.id];
         const out = outs[0];
-        singleBody =
-          outs.length === 1 && typeof out === "string" && !groups.several.has(out) && (groups.bodies.get(out)?.size ?? 1) === 1;
+        singleBody = outs.length === 1 && typeof out === "string" && !groups.several.has(out) && (groups.bodies.get(out)?.size ?? 1) === 1;
       }
       components.set(name, { params, singleBody, anchors: anchors.anchors });
     }
@@ -2130,7 +2162,11 @@ function paramMetaRules(params: unknown, meta: unknown, base: string): RecipeVal
       out.push({ path: `${path}.step`, message: `"${name}": step must be > 0 (got ${m.step})` });
     }
     if (m.integer === true) {
-      for (const [key, v] of [["value", value], ["min", min], ["max", max]] as const) {
+      for (const [key, v] of [
+        ["value", value],
+        ["min", min],
+        ["max", max],
+      ] as const) {
         if (v !== undefined && !Number.isInteger(v)) {
           out.push({ path, message: `"${name}" is an integer param: its ${key} ${v} must be a whole number` });
         }

@@ -133,7 +133,10 @@ class Measure {
     let best = Number.POSITIVE_INFINITY;
     for (const p of this.pairs) {
       if (p.box >= best) break;
-      const d = Math.max(p.box, surfaceDistance(p.a, p.b, (s) => meshOf(this.#meshes, s)));
+      const d = Math.max(
+        p.box,
+        surfaceDistance(p.a, p.b, (s) => meshOf(this.#meshes, s)),
+      );
       best = Math.min(best, d);
     }
     return best;
@@ -166,7 +169,12 @@ function meshNote(reason: string): string {
   return ` (overlap measured on the tessellation, as the kernel can't intersect this pair: "${reason}"; an overlap thinner than the tessellation's deviation reads as contact)`;
 }
 
-function evaluatePairs(kind: Exclude<CheckKind, "minWall">, m: Measure, min: number | undefined, max: number | undefined): string | undefined {
+function evaluatePairs(
+  kind: Exclude<CheckKind, "minWall">,
+  m: Measure,
+  min: number | undefined,
+  max: number | undefined,
+): string | undefined {
   if (kind === "apart") {
     const v = m.overlap();
     return v > 0 ? `overlap ${fmt(v)} mm³, wanted apart` : undefined;

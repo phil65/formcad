@@ -58,7 +58,10 @@ describe("review fixes", () => {
   test("unknown string selectors raise ValidationError", () => {
     const run = (step: Record<string, unknown>) => () =>
       runRecipe({
-        steps: [{ op: "box", id: "b", size: [10, 10, 10] }, { id: "x", target: "b", ...step }],
+        steps: [
+          { op: "box", id: "b", size: [10, 10, 10] },
+          { id: "x", target: "b", ...step },
+        ],
       } as never);
     expect(run({ op: "fillet", edges: "foo", radius: 1 })).toThrow(ValidationError);
     expect(run({ op: "shell", openFaces: "foo", thickness: -1 })).toThrow(ValidationError);
@@ -66,9 +69,9 @@ describe("review fixes", () => {
 
   test("prototype names are not functions, params or bodies", () => {
     expect(() => evalNumber("constructor(1)", {})).toThrow(/Unknown function "constructor"/);
-    expect(() =>
-      runRecipe({ steps: [{ op: "translate", id: "t", target: "toString", offset: [1, 0, 0] }] } as never),
-    ).toThrow(/unknown body "toString"/);
+    expect(() => runRecipe({ steps: [{ op: "translate", id: "t", target: "toString", offset: [1, 0, 0] }] } as never)).toThrow(
+      /unknown body "toString"/,
+    );
   });
 });
 
@@ -79,7 +82,10 @@ describe("MCP stdio server", () => {
     proc.stdin.end();
     const out = await new Response(proc.stdout).text();
     expect(await proc.exited).toBe(0);
-    const lines = out.trim().split("\n").map((l) => JSON.parse(l));
+    const lines = out
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
     expect(lines.map((l) => l.error?.code ?? "ok")).toEqual([-32600, -32600, "ok"]);
     expect(lines[2].id).toBe(7);
   });
@@ -137,9 +143,7 @@ describe("MCP 2026-07-28 handshake", () => {
     expect(result.supportedVersions).toEqual(["2026-07-28"]);
     expect(result.capabilities).toEqual({ tools: {} });
     expect(typeof result.instructions).toBe("string");
-    expect((result._meta as Record<string, { name: string }>)["io.modelcontextprotocol/serverInfo"].name).toBe(
-      "formcad",
-    );
+    expect((result._meta as Record<string, { name: string }>)["io.modelcontextprotocol/serverInfo"].name).toBe("formcad");
   });
 
   test("stateless tools/list works without a handshake; unknown versions are refused", async () => {
@@ -206,9 +210,11 @@ describe("Agent guide split", () => {
 
   /** The step schemas by op, from `CAD_RECIPE_SCHEMA`. */
   function stepSchemas(): Map<string, { properties: Record<string, unknown> }> {
-    const steps = (CAD_RECIPE_SCHEMA.definitions.step as unknown as {
-      oneOf: { properties: Record<string, unknown> }[];
-    }).oneOf;
+    const steps = (
+      CAD_RECIPE_SCHEMA.definitions.step as unknown as {
+        oneOf: { properties: Record<string, unknown> }[];
+      }
+    ).oneOf;
     return new Map(steps.map((s) => [(s.properties.op as { const: string }).const, s]));
   }
 
@@ -306,7 +312,14 @@ describe("Agent guide split", () => {
       atZ: { spec: { atZ: "s", tol: 0.01 } },
       radius: { spec: { and: ["circles", { radius: 5, tol: 0.01 }] }, on: "rod" },
       near: { spec: { near: [20, 20, 10], maxDistance: 1 } },
-      within: { spec: { within: [[-1, -1, 19], [21, 21, 21]] } },
+      within: {
+        spec: {
+          within: [
+            [-1, -1, 19],
+            [21, 21, 21],
+          ],
+        },
+      },
       index: { spec: [0, 3] },
       and: { spec: { and: [{ max: "z" }, { axis: "x" }] } },
       or: { spec: { or: [{ max: "z" }, { min: "z" }] } },
@@ -351,7 +364,10 @@ describe("Agent guide split", () => {
     } as const;
     const failures: string[] = [];
     const built = new Set<string>();
-    for (const [kind, examples] of [["edges", edgeExamples], ["faces", faceExamples]] as const) {
+    for (const [kind, examples] of [
+      ["edges", edgeExamples],
+      ["faces", faceExamples],
+    ] as const) {
       for (const [form, { spec, on }] of Object.entries(examples)) {
         // a selector that matches nothing makes the step throw
         const step =
@@ -510,9 +526,7 @@ describe("Multi-body STL and SVG worker exports", () => {
 
     const combined = exportStlAssembly(res.outputs);
     expect(combined[0] === 0x50 && combined[1] === 0x4b).toBe(false); // not ZIP ("PK")
-    expect(new DataView(combined.buffer, combined.byteOffset, combined.byteLength).getUint32(80, true)).toBe(
-      expectedCount,
-    );
+    expect(new DataView(combined.buffer, combined.byteOffset, combined.byteLength).getUint32(80, true)).toBe(expectedCount);
     expect(combined.byteLength).toBe(84 + expectedCount * 50);
 
     // Empty and single-solid edge cases

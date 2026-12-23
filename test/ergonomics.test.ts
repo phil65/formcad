@@ -1,14 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import {
-  type CadRecipe,
-  init,
-  projectFourViewSvg,
-  RecipeCache,
-  runRecipe,
-  Sketch,
-  Solid,
-  withScope,
-} from "../ts/index.js";
+import { type CadRecipe, init, projectFourViewSvg, RecipeCache, runRecipe, Sketch, Solid, withScope } from "../ts/index.js";
 
 beforeAll(async () => {
   await init();
@@ -43,8 +34,14 @@ describe("face-relative Workplane & first-class hole()", () => {
   test("extrudes a boss on top face, cuts a blind pocket, and drills M3 counterbored holes", () => {
     const part = withScope(() => {
       const base = Solid.box(60, 40, 10, { center: [true, true, false] });
-      const withBoss = base.workplane((f) => f.top()).rect(24, 18).extrude(8);
-      const withPocket = withBoss.workplane((f) => f.top()).roundedRect(16, 10, 2).cut(4);
+      const withBoss = base
+        .workplane((f) => f.top())
+        .rect(24, 18)
+        .extrude(8);
+      const withPocket = withBoss
+        .workplane((f) => f.top())
+        .roundedRect(16, 10, 2)
+        .cut(4);
       // Drill 4 M3 counterbored through-holes in the outer flange (at z=10)
       return withPocket
         .hole({ at: [-22, -12, 10], size: "M3", counterbore: true })
@@ -76,14 +73,16 @@ describe("face-relative Workplane & first-class hole()", () => {
   test("drills countersunk holes cleanly via Workplane.hole()", () => {
     const plate = withScope(() => {
       const base = Solid.box(40, 40, 8, { center: [true, true, false] });
-      return base.workplane((f) => f.top()).hole({
-        at: [
-          [-12, 0],
-          [12, 0],
-        ],
-        size: "M4",
-        countersink: true,
-      });
+      return base
+        .workplane((f) => f.top())
+        .hole({
+          at: [
+            [-12, 0],
+            [12, 0],
+          ],
+          size: "M4",
+          countersink: true,
+        });
     });
 
     try {
@@ -100,16 +99,7 @@ describe("face-relative Workplane & first-class hole()", () => {
 
 describe("Path2DBuilder & 2D Sketch booleans", () => {
   test("builds a custom L-profile with automatic filleted corners via Sketch.path()", () => {
-    using bracket = Sketch.path((p) =>
-      p
-        .moveTo(0, 0)
-        .hLine(40)
-        .vLine(8)
-        .lineTo(8, 8)
-        .vLine(24)
-        .hLine(-8)
-        .filletCorners(2),
-    ).extrude(10);
+    using bracket = Sketch.path((p) => p.moveTo(0, 0).hLine(40).vLine(8).lineTo(8, 8).vLine(24).hLine(-8).filletCorners(2)).extrude(10);
 
     const m = bracket.measure();
     expect(m.isManifold).toBe(true);

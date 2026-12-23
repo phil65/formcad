@@ -179,10 +179,7 @@ function projectViewCombined(
         /stroke="#94a3b8" stroke-width="[^"]+" stroke-dasharray="[^"]+"/g,
         `stroke="#94a3b8" stroke-width="${(strokeW * 0.72).toFixed(3)}" stroke-dasharray="${dash.toFixed(3)} ${dash.toFixed(3)}"`,
       )
-      .replace(
-        /stroke="#0f172a" stroke-width="[^"]+"/g,
-        `stroke="#0f172a" stroke-width="${strokeW.toFixed(3)}"`,
-      ),
+      .replace(/stroke="#0f172a" stroke-width="[^"]+"/g, `stroke="#0f172a" stroke-width="${strokeW.toFixed(3)}"`),
   );
   return { viewBox, inner: normalized.join("\n"), widthMm, heightMm };
 }
@@ -246,10 +243,7 @@ function renderPanelDimensions(
  * with exact visible + dashed hidden lines via `solidcore_ops::hlr`, overall mm dimensions,
  * and a title block with bounding box, volume, and cylindrical diameter callouts.
  */
-export function projectFourViewSvg(
-  solidOrSolids: Solid | readonly Solid[],
-  options: FourViewDrawingOptions = {},
-): string {
+export function projectFourViewSvg(solidOrSolids: Solid | readonly Solid[], options: FourViewDrawingOptions = {}): string {
   const solids: readonly Solid[] = Array.isArray(solidOrSolids) ? solidOrSolids : [solidOrSolids];
   if (solids.length === 0) {
     throw new ValidationError("projectFourViewSvg requires at least one Solid.", {
@@ -276,11 +270,8 @@ export function projectFourViewSvg(
   const totalW = cellW * 2;
   const totalH = cellH * 2 + titleH + footerH;
   const m = combineMeasures(solids);
-  const defaultLabel =
-    solids.length === 1 ? solids[0].name || "Part" : `Assembly (${solids.length} bodies)`;
-  const title =
-    options.title ??
-    `${defaultLabel} — ${m.size.map((n) => fmtMm(n)).join(" × ")} mm (${(m.volume / 1000).toFixed(2)} cm³)`;
+  const defaultLabel = solids.length === 1 ? solids[0].name || "Part" : `Assembly (${solids.length} bodies)`;
+  const title = options.title ?? `${defaultLabel} — ${m.size.map((n) => fmtMm(n)).join(" × ")} mm (${(m.volume / 1000).toFixed(2)} cm³)`;
 
   const panels = views.map(({ label, view, col, row, ortho }) => {
     const { viewBox, inner, widthMm, heightMm } = projectViewCombined(solids, view, { showHidden });
@@ -288,10 +279,7 @@ export function projectFourViewSvg(
     const y = titleH + row * cellH;
     const drawW = cellW - padLeft - padRight;
     const drawH = cellH - padTop - padBottom;
-    const dims =
-      showDimensions && ortho
-        ? renderPanelDimensions(padLeft, padTop, drawW, drawH, widthMm, heightMm, viewBox)
-        : "";
+    const dims = showDimensions && ortho ? renderPanelDimensions(padLeft, padTop, drawW, drawH, widthMm, heightMm, viewBox) : "";
     return [
       `  <g transform="translate(${x}, ${y})">`,
       `    <rect x="0" y="0" width="${cellW}" height="${cellH}" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />`,

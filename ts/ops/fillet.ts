@@ -61,7 +61,6 @@ export const fillet = defineOp<FilletStep>({
   },
   noEffect: {
     says: "changed nothing: the selected edges are not rounded",
-    hint:
-      "Check that `edges` picks the edges meant (`inspect_model` with `edges: true` lists them, each with a selector to copy) and that `radius` is not about 0.",
+    hint: "Check that `edges` picks the edges meant (`inspect_model` with `edges: true` lists them, each with a selector to copy) and that `radius` is not about 0.",
   },
 });

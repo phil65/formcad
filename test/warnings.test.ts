@@ -23,7 +23,7 @@ describe("warnings by kind", () => {
       ["cut", "step"],
     ]);
     const at = (s: string) => res.summary.indexOf(s);
-    expect(at("Expectations not met (the recipe's own numbers):\n  - step \"base\" (box): expected size 20 x 20 x 6")).toBeGreaterThan(0);
+    expect(at('Expectations not met (the recipe\'s own numbers):\n  - step "base" (box): expected size 20 x 20 x 6')).toBeGreaterThan(0);
     expect(at("Expectations not met")).toBeLessThan(at("Steps that changed nothing (STEP_NO_EFFECT"));
   });
 
@@ -36,9 +36,11 @@ describe("warnings by kind", () => {
       params: { name: "build_recipe", arguments: { recipe, trace: false, paramCheck: false } },
     });
     const text = (r?.result as { content: { text: string }[] }).content[0].text;
-    expect(text).toStartWith("Expectations not met (the recipe's own numbers):\n  - step \"base\" (box)");
+    expect(text).toStartWith('Expectations not met (the recipe\'s own numbers):\n  - step "base" (box)');
     // The cut that missed comes right after them, above the summary
-    const noEffectAt = text.indexOf('Steps that changed nothing (STEP_NO_EFFECT: built, but the step left its target as it was; `strict: true` makes this an error):\n  - step "cut" (subtract)');
+    const noEffectAt = text.indexOf(
+      'Steps that changed nothing (STEP_NO_EFFECT: built, but the step left its target as it was; `strict: true` makes this an error):\n  - step "cut" (subtract)',
+    );
     expect(noEffectAt).toBeGreaterThan(0);
     expect(noEffectAt).toBeLessThan(text.indexOf('"cut": 20 × 20 × 5 mm'));
   });

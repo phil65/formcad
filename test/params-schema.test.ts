@@ -29,7 +29,8 @@ function validate(schema: ParamsJsonSchema, value: Record<string, unknown>): str
       errors.push(`${name}: not allowed`);
       continue;
     }
-    if (typeof v !== "number" || (p.type === "integer" && !Number.isInteger(v))) errors.push(`${name}: not ${p.type === "integer" ? "an integer" : "a number"}`);
+    if (typeof v !== "number" || (p.type === "integer" && !Number.isInteger(v)))
+      errors.push(`${name}: not ${p.type === "integer" ? "an integer" : "a number"}`);
     else {
       if (p.minimum !== undefined && v < p.minimum) errors.push(`${name}: below minimum`);
       if (p.maximum !== undefined && v > p.maximum) errors.push(`${name}: above maximum`);
@@ -86,7 +87,9 @@ describe("paramsSchema", () => {
       additionalProperties: false,
       "x-derived": { w: "d / 4" },
     });
-    expect(() => paramsSchema(recipe, { component: "wheal" })).toThrow('Unknown component "wheal" (did you mean "wheel"?): the recipe has wheel');
+    expect(() => paramsSchema(recipe, { component: "wheal" })).toThrow(
+      'Unknown component "wheal" (did you mean "wheel"?): the recipe has wheel',
+    );
   });
 
   test("a recipe without params", () => {

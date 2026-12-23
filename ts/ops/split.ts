@@ -29,9 +29,7 @@ export const split = defineOp<SplitStep>({
     required: ["op", "id", "target", "origin", "normal", "keep"],
     additionalProperties: false,
     description: "Cuts the body with an infinite plane and keeps one side.",
-    examples: [
-      { op: "split", id: "upper", target: "base", origin: [0, 0, 5], normal: [0, 0, 1], keep: "positive" },
-    ],
+    examples: [{ op: "split", id: "upper", target: "base", origin: [0, 0, 5], normal: [0, 0, 1], keep: "positive" }],
     properties: {
       op: { const: "split", description: "Plane split." },
       id: STEP_ID,

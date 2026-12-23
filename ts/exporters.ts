@@ -108,15 +108,14 @@ function buildZip(entries: { name: string; data: Uint8Array }[]): Uint8Array {
 }
 
 function xmlEscape(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
 function hexColor([r, g, b]: Rgb): string {
-  const h = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  const h = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
   return `#${h(r)}${h(g)}${h(b)}FF`.toUpperCase();
 }
 
@@ -166,15 +165,11 @@ export function export3mf(
     const { positions, indices } = entry.mesh;
     const verts: string[] = [];
     for (let i = 0; i < positions.length; i += 3) {
-      verts.push(
-        `          <vertex x="${positions[i]}" y="${positions[i + 1]}" z="${positions[i + 2]}" />`,
-      );
+      verts.push(`          <vertex x="${positions[i]}" y="${positions[i + 1]}" z="${positions[i + 2]}" />`);
     }
     const tris: string[] = [];
     for (let i = 0; i < indices.length; i += 3) {
-      tris.push(
-        `          <triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}" />`,
-      );
+      tris.push(`          <triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}" />`);
     }
 
     objects.push(
@@ -334,10 +329,7 @@ export function exportGlb(
       normOut[k + 2] = rotateZUp ? -ny : nz;
     }
 
-    const posView = pushChunk(
-      new Uint8Array(posOut.buffer, posOut.byteOffset, posOut.byteLength),
-      34962,
-    );
+    const posView = pushChunk(new Uint8Array(posOut.buffer, posOut.byteOffset, posOut.byteLength), 34962);
     const posAcc = accessors.length;
     accessors.push({
       bufferView: posView,
@@ -348,10 +340,7 @@ export function exportGlb(
       max: [maxX, maxY, maxZ],
     });
 
-    const normView = pushChunk(
-      new Uint8Array(normOut.buffer, normOut.byteOffset, normOut.byteLength),
-      34962,
-    );
+    const normView = pushChunk(new Uint8Array(normOut.buffer, normOut.byteOffset, normOut.byteLength), 34962);
     const normAcc = accessors.length;
     accessors.push({
       bufferView: normView,
@@ -360,10 +349,7 @@ export function exportGlb(
       type: "VEC3",
     });
 
-    const idxView = pushChunk(
-      new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength),
-      34963,
-    );
+    const idxView = pushChunk(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength), 34963);
     const idxAcc = accessors.length;
     accessors.push({
       bufferView: idxView,

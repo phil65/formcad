@@ -12,7 +12,19 @@ import type { TraceThread } from "../recipe.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { resolveFaceSpec } from "./select.js";
-import { checkModellable, mergeThreadFaces, openEnds, THREAD_WALL_FIELD, threadCutter, threadFace, threadFor, thinWallWarning, threadSpan, wallMargin, wallProbe } from "./threading.js";
+import {
+  checkModellable,
+  mergeThreadFaces,
+  openEnds,
+  THREAD_WALL_FIELD,
+  threadCutter,
+  threadFace,
+  threadFor,
+  thinWallWarning,
+  threadSpan,
+  wallMargin,
+  wallProbe,
+} from "./threading.js";
 import { type FaceSelectorSpec, type NumExpr, round2, type WithStepCommon } from "./values.js";
 
 /** A thread on a cylinder face (a shaft, or a hole). */
@@ -49,9 +61,7 @@ export const thread = defineOp<ThreadStep>({
     additionalProperties: false,
     description:
       "Puts a thread from the kernel's catalogue on cylinder faces: a shaft (a bolt, a stud: external) or a hole made by a cut (internal; for drilled holes `hole` takes `thread` itself). Whether the face is a shaft or a hole comes from the body. The thread runs the face's whole length, or `length` from one end (`from`). Cosmetic by default: the body is unchanged, the thread is recorded (step trace, `inspect_model`) and checked: a diameter that does not take the thread, or a wall too thin around it, gives a warning naming the size that fits. `modelled: true` cuts its groove.",
-    examples: [
-      { op: "thread", id: "stud", target: "tool", face: { radius: 4 }, thread: "M8" },
-    ],
+    examples: [{ op: "thread", id: "stud", target: "tool", face: { radius: 4 }, thread: "M8" }],
     properties: {
       op: { const: "thread", description: "Thread." },
       id: STEP_ID,
@@ -61,7 +71,7 @@ export const thread = defineOp<ThreadStep>({
       target: TARGET_REF,
       face: {
         $ref: "#/definitions/faceSelector",
-        description: "The cylinder face(s) to thread: `{ radius: r }`, `\"cylindrical\"`, `{ near: [x, y, z] }`.",
+        description: 'The cylinder face(s) to thread: `{ radius: r }`, `"cylindrical"`, `{ near: [x, y, z] }`.',
       },
       thread: {
         type: "string",
@@ -77,8 +87,7 @@ export const thread = defineOp<ThreadStep>({
       },
       length: {
         $ref: "#/definitions/numExpr",
-        description:
-          "Thread only this long, mm, from one end of the face (default: the whole face): a partly threaded shaft.",
+        description: "Thread only this long, mm, from one end of the face (default: the whole face): a partly threaded shaft.",
       },
       from: {
         type: "string",
@@ -95,7 +104,12 @@ export const thread = defineOp<ThreadStep>({
   },
   rules(step, path) {
     return step.from !== undefined && step.length === undefined
-      ? [{ path: `${path}.from`, message: "`from` names the end a thread of `length` starts at: give `length` too, or leave out `from` for the whole face" }]
+      ? [
+          {
+            path: `${path}.from`,
+            message: "`from` names the end a thread of `length` starts at: give `length` too, or leave out `from` for the whole face",
+          },
+        ]
       : [];
   },
   selectors: [["face", "face"]],
@@ -128,8 +142,14 @@ export const thread = defineOp<ThreadStep>({
               { op: "thread" },
             );
           }
-          const want = f.side === "external" ? `${round2(t.majorMm)} mm (its major diameter)` : `${round2(t.tapDrillMm ?? t.minorInternalMm ?? 0)} mm (its tap drill)`;
-          const instead = fit.size && fit.size !== t.designation ? ` This ${f.side === "external" ? "shaft" : "hole"} takes ${fit.size}: write \`thread: "${fit.size}"\`, or make the face Ø${want.split(" ")[0]}` : "";
+          const want =
+            f.side === "external"
+              ? `${round2(t.majorMm)} mm (its major diameter)`
+              : `${round2(t.tapDrillMm ?? t.minorInternalMm ?? 0)} mm (its tap drill)`;
+          const instead =
+            fit.size && fit.size !== t.designation
+              ? ` This ${f.side === "external" ? "shaft" : "hole"} takes ${fit.size}: write \`thread: "${fit.size}"\`, or make the face Ø${want.split(" ")[0]}`
+              : "";
           warn(
             `the ${f.side === "external" ? "shaft" : "hole"} ${where} does not take ${step.thread}: ${f.side === "external" ? "a shaft" : "a hole"} for it is Ø${want}.${instead}`,
           );
@@ -143,7 +163,8 @@ export const thread = defineOp<ThreadStep>({
         const margin = wallMargin(step.threadWall, t, p, "thread");
         if (f.side === "internal") {
           const closed: [boolean, boolean] = [!span.open[0], !span.open[1]];
-          const air = margin > 0 ? wallProbe(target, span.start, span.axis, span.length, t.majorMm / 2 + margin, t.pitchMm, closed) : undefined;
+          const air =
+            margin > 0 ? wallProbe(target, span.start, span.axis, span.length, t.majorMm / 2 + margin, t.pitchMm, closed) : undefined;
           if (air) warn(thinWallWarning(`the ${step.thread} thread on ${where}`, t, span.start, air, margin));
         }
         if (step.modelled) {
@@ -183,7 +204,7 @@ export const thread = defineOp<ThreadStep>({
     step.modelled
       ? {
           says: "cut no thread: the groove misses the face",
-          hint: "Check that `face` picks the cylinder meant (`inspect_model` with `kind: \"cylinder\"` lists them).",
+          hint: 'Check that `face` picks the cylinder meant (`inspect_model` with `kind: "cylinder"` lists them).',
         }
       : undefined,
 });

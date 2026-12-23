@@ -5,13 +5,7 @@
  *
  * @module formcad/worker
  */
-import {
-  analyzeAssembly,
-  type AssemblyReport,
-  inspectReference,
-  type MaterialName,
-  type ReferenceReport,
-} from "./analyze.js";
+import { analyzeAssembly, type AssemblyReport, inspectReference, type MaterialName, type ReferenceReport } from "./analyze.js";
 import { export3mfTree, exportGlbTree, exportStepTree, type OutputNode } from "./assembly.js";
 import { type DiffMetrics, diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
@@ -25,15 +19,7 @@ import {
   ValidationError,
   WasmTrapError,
 } from "./errors.js";
-import {
-  export3mfAssembly,
-  exportGlbAssembly,
-  exportStepAssembly,
-  exportStlAssembly,
-  importStep,
-  init,
-  type Solid,
-} from "./solid.js";
+import { export3mfAssembly, exportGlbAssembly, exportStepAssembly, exportStlAssembly, importStep, init, type Solid } from "./solid.js";
 import {
   type CadRecipe,
   RecipeCache,
@@ -226,15 +212,11 @@ async function packSolids(
   const tree = options.exportTree;
   let exported: Uint8Array | string | undefined;
   if (options.exportFormat === "step") {
-    exported = tree
-      ? exportStepTree(out, tree, `${options.baseName}.step`)
-      : exportStepAssembly(out, `${options.baseName}.step`);
+    exported = tree ? exportStepTree(out, tree, `${options.baseName}.step`) : exportStepAssembly(out, `${options.baseName}.step`);
   } else if (options.exportFormat === "stl" && out.length > 0) {
     exported = exportStlAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "3mf") {
-    exported = tree
-      ? export3mfTree(out, tree, options.chordTolerance)
-      : export3mfAssembly(out, options.chordTolerance);
+    exported = tree ? export3mfTree(out, tree, options.chordTolerance) : export3mfAssembly(out, options.chordTolerance);
   } else if (options.exportFormat === "glb") {
     exported = tree
       ? exportGlbTree(out, tree, { chordTolerance: options.chordTolerance })
@@ -255,12 +237,7 @@ async function packSolids(
 
   const transfer: Transferable[] = [];
   for (const b of bodies) {
-    transfer.push(
-      b.mesh.positions.buffer,
-      b.mesh.normals.buffer,
-      b.mesh.indices.buffer,
-      b.mesh.faceIds.buffer,
-    );
+    transfer.push(b.mesh.positions.buffer, b.mesh.normals.buffer, b.mesh.indices.buffer, b.mesh.faceIds.buffer);
   }
   if (exported instanceof Uint8Array) {
     transfer.push(exported.buffer);
@@ -283,13 +260,20 @@ function previewBodies(
   if (Object.hasOwn(res.groups, stepId)) {
     return {
       solids: res.groups[stepId].bodies,
-      preview: { stepId, mode: "solid", ...(mode === "delta" ? { note: reason ?? `step "${stepId}" makes a group, which has no delta` } : {}) },
+      preview: {
+        stepId,
+        mode: "solid",
+        ...(mode === "delta" ? { note: reason ?? `step "${stepId}" makes a group, which has no delta` } : {}),
+      },
       dispose: () => {},
     };
   }
   const gone = res.skipped.find((x) => x.id === stepId && x.absent);
   if (gone) {
-    throw new ValidationError(`step "${stepId}" is skipped in this build (${gone.reason}): it has no body to show`, { op: "preview", stepId });
+    throw new ValidationError(`step "${stepId}" is skipped in this build (${gone.reason}): it has no body to show`, {
+      op: "preview",
+      stepId,
+    });
   }
   const body = res.solids[stepId];
   if (mode === "delta" && base !== undefined) {
@@ -368,9 +352,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             checkpoint,
           );
           if (req.includeAnalysis) await checkpoint();
-          const analysis = req.includeAnalysis
-            ? analyzeAssembly(res.outputs, { material: req.material, tree: res.tree })
-            : undefined;
+          const analysis = req.includeAnalysis ? analyzeAssembly(res.outputs, { material: req.material, tree: res.tree }) : undefined;
           const reply: WorkerResponse = {
             id: req.id,
             ok: true,
@@ -408,9 +390,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             checkpoint,
           );
           if (req.includeAnalysis) await checkpoint();
-          const analysis = req.includeAnalysis
-            ? analyzeAssembly(solids, { material: req.material })
-            : undefined;
+          const analysis = req.includeAnalysis ? analyzeAssembly(solids, { material: req.material }) : undefined;
           const reference = req.includeAnalysis ? inspectReference(solids) : undefined;
           const reply: WorkerResponse = {
             id: req.id,
@@ -585,14 +565,10 @@ interface QueuedRequest {
  * request gets a fresh worker and the waiting requests carry on. Without a factory, those
  * events end the client like `terminate()`.
  */
-export function createCadWorkerClient(
-  workerOrFactory: CadWorkerLike | (() => CadWorkerLike),
-  options: CadWorkerClientOptions = {},
-) {
+export function createCadWorkerClient(workerOrFactory: CadWorkerLike | (() => CadWorkerLike), options: CadWorkerClientOptions = {}) {
   const factory = typeof workerOrFactory === "function" ? workerOrFactory : null;
   const graceMs = options.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
-  let activeWorker: CadWorkerLike | null =
-    typeof workerOrFactory === "function" ? null : workerOrFactory;
+  let activeWorker: CadWorkerLike | null = typeof workerOrFactory === "function" ? null : workerOrFactory;
   let nextId = 1;
   let restarts = 0;
   let terminated = false;
@@ -637,10 +613,7 @@ export function createCadWorkerClient(
     dropWorker();
     if (!factory) {
       shutDown(
-        new WasmTrapError(
-          "CAD worker stopped and cannot auto-restart without a worker factory `() => new Worker(...)`",
-          { op: "worker" },
-        ),
+        new WasmTrapError("CAD worker stopped and cannot auto-restart without a worker factory `() => new Worker(...)`", { op: "worker" }),
       );
     } else {
       pump();
@@ -736,10 +709,9 @@ export function createCadWorkerClient(
       if (!activeWorker && !factory) {
         if (settle(req)) {
           req.reject(
-            new WasmTrapError(
-              "CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`",
-              { op: "worker" },
-            ),
+            new WasmTrapError("CAD worker crashed and cannot auto-restart without a worker factory `() => new Worker(...)`", {
+              op: "worker",
+            }),
           );
         }
         continue;
@@ -787,10 +759,7 @@ export function createCadWorkerClient(
       if (!req.settled && timeoutMs !== undefined && Number.isFinite(timeoutMs)) {
         req.timer = setTimeout(
           () => {
-            stopRunning(
-              req,
-              new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }),
-            );
+            stopRunning(req, new BuildTimeoutError(`CAD build exceeded ${timeoutMs} ms`, { op: req.job.kind }));
           },
           Math.min(Math.max(timeoutMs, 0), MAX_TIMER_MS),
         );
@@ -798,14 +767,9 @@ export function createCadWorkerClient(
     }
   }
 
-  function send(
-    job: WorkerJob,
-    control: CadRequestControl = {},
-  ): Promise<Extract<WorkerResponse, { ok: true }>> {
+  function send(job: WorkerJob, control: CadRequestControl = {}): Promise<Extract<WorkerResponse, { ok: true }>> {
     if (terminated) {
-      return Promise.reject(
-        new WasmTrapError("CAD worker client has been terminated", { op: "worker" }),
-      );
+      return Promise.reject(new WasmTrapError("CAD worker client has been terminated", { op: "worker" }));
     }
     const { signal } = control;
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -910,10 +874,7 @@ export function createCadWorkerClient(
       } & CadRequestControl = {},
     ) {
       const { signal, timeoutMs, onStart, ...rest } = options;
-      return send(
-        { kind: "diffRecipes", beforeRecipe, afterRecipe, ...rest },
-        { signal, timeoutMs, onStart },
-      );
+      return send({ kind: "diffRecipes", beforeRecipe, afterRecipe, ...rest }, { signal, timeoutMs, onStart });
     },
     terminate,
     [Symbol.dispose]: terminate,

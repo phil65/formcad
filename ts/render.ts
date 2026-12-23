@@ -24,15 +24,7 @@ import { didYouMean } from "./suggest.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
 
 /** A named camera for the software renderer: isometric views and the six orthographic ones. */
-export type RenderViewName =
-  | "iso"
-  | "iso-back"
-  | "front"
-  | "back"
-  | "right"
-  | "left"
-  | "top"
-  | "bottom";
+export type RenderViewName = "iso" | "iso-back" | "front" | "back" | "right" | "left" | "top" | "bottom";
 
 /** A camera: a named view or an orbit (`azimuthDeg`, `elevationDeg`) around the model. */
 export type RenderCameraSpec =
@@ -112,8 +104,10 @@ export interface RenderPreviewOptions {
 }
 
 /** Options for `renderDiffPng` and `renderSolidDiffPng`. */
-export interface RenderDiffOptions
-  extends Omit<RenderPreviewOptions, "highlightOverhangs" | "maxOverhangDeg" | "labelFaces" | "explode" | "opacity" | "tree"> {
+export interface RenderDiffOptions extends Omit<
+  RenderPreviewOptions,
+  "highlightOverhangs" | "maxOverhangDeg" | "labelFaces" | "explode" | "opacity" | "tree"
+> {
   /** Opacity of the ghosted unchanged geometry in `(0, 1]` (default `0.28`). */
   ghostOpacity?: number;
   /** Draw a color-coded legend & volume summary bar along the bottom edge (default `true`). */
@@ -197,12 +191,7 @@ function crc32(typeBytes: Uint8Array, data: Uint8Array): number {
 }
 
 function pngChunk(type: string, data: Uint8Array): Uint8Array {
-  const typeBytes = new Uint8Array([
-    type.charCodeAt(0),
-    type.charCodeAt(1),
-    type.charCodeAt(2),
-    type.charCodeAt(3),
-  ]);
+  const typeBytes = new Uint8Array([type.charCodeAt(0), type.charCodeAt(1), type.charCodeAt(2), type.charCodeAt(3)]);
   const out = new Uint8Array(12 + data.length);
   const dv = new DataView(out.buffer);
   dv.setUint32(0, data.length, false);
@@ -254,21 +243,11 @@ export function encodePngRgb(rgb: Uint8Array, width: number, height: number): Ui
   ihdr[12] = 0;
 
   const compressed = zlibCompress(rgbToScanlines(rgb, width, height));
-  return concatBytes([
-    PNG_SIG,
-    pngChunk("IHDR", ihdr),
-    pngChunk("IDAT", compressed),
-    pngChunk("IEND", new Uint8Array(0)),
-  ]);
+  return concatBytes([PNG_SIG, pngChunk("IHDR", ihdr), pngChunk("IDAT", compressed), pngChunk("IEND", new Uint8Array(0))]);
 }
 
 /** Encodes an array of RGB24 frames into a looping APNG (full 24-bit color animated PNG). */
-export function encodeApngRgb(
-  frames: readonly Uint8Array[],
-  width: number,
-  height: number,
-  delayMs = 80,
-): Uint8Array {
+export function encodeApngRgb(frames: readonly Uint8Array[], width: number, height: number, delayMs = 80): Uint8Array {
   if (frames.length === 0) {
     throw new Error("encodeApngRgb requires at least one frame");
   }
@@ -372,7 +351,7 @@ const FONT_5X7: Record<string, readonly string[]> = {
   ")": ["01000", "00100", "00010", "00010", "00010", "00100", "01000"],
   "/": ["00001", "00010", "00100", "00100", "01000", "10000", "00000"],
   ",": ["00000", "00000", "00000", "00000", "01100", "00100", "01000"],
-  "_": ["00000", "00000", "00000", "00000", "00000", "00000", "11111"],
+  _: ["00000", "00000", "00000", "00000", "00000", "00000", "11111"],
   "=": ["00000", "00000", "11111", "00000", "11111", "00000", "00000"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
 };
@@ -411,16 +390,7 @@ export function drawRect(
 }
 
 /** @internal Text in the 5x7 pixel font (upper case) on an RGB24 framebuffer (for `evals/animate.ts`). */
-export function drawText(
-  buf: Uint8Array,
-  fbW: number,
-  fbH: number,
-  text: string,
-  x: number,
-  y: number,
-  color: Rgb,
-  scale = 1,
-): void {
+export function drawText(buf: Uint8Array, fbW: number, fbH: number, text: string, x: number, y: number, color: Rgb, scale = 1): void {
   const upper = text.toUpperCase();
   let cx = Math.round(x);
   const cy = Math.round(y);
@@ -480,15 +450,8 @@ function norm3(x: number, y: number, z: number): [number, number, number] {
   return l > 1e-12 ? [x / l, y / l, z / l] : [0, 0, 1];
 }
 
-function cross3(
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-): [number, number, number] {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
+function cross3(a: readonly [number, number, number], b: readonly [number, number, number]): [number, number, number] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function cameraFromSpec(spec: RenderCameraSpec): CameraFrame {
@@ -656,11 +619,7 @@ function rasterizePanel(
     -right[1] * 0.65 - up[1] * 0.2 + viewDir[1] * 0.4,
     -right[2] * 0.65 - up[2] * 0.2 + viewDir[2] * 0.4,
   );
-  const halfVec = norm3(
-    keyDir[0] + viewDir[0],
-    keyDir[1] + viewDir[1],
-    keyDir[2] + viewDir[2],
-  );
+  const halfVec = norm3(keyDir[0] + viewDir[0], keyDir[1] + viewDir[1], keyDir[2] + viewDir[2]);
   const overhangThresholdNz = -Math.sin((opts.maxOverhangDeg * Math.PI) / 180);
 
   const opaqueBodies = bodies.filter((b) => (b.opacity ?? 1) >= 0.999);
@@ -679,9 +638,15 @@ function rasterizePanel(
       const i1 = idx[t * 3 + 1] * 3;
       const i2 = idx[t * 3 + 2] * 3;
 
-      const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
-      const x1 = pos[i1], y1 = pos[i1 + 1], z1 = pos[i1 + 2];
-      const x2 = pos[i2], y2 = pos[i2 + 1], z2 = pos[i2 + 2];
+      const x0 = pos[i0],
+        y0 = pos[i0 + 1],
+        z0 = pos[i0 + 2];
+      const x1 = pos[i1],
+        y1 = pos[i1 + 1],
+        z1 = pos[i1 + 2];
+      const x2 = pos[i2],
+        y2 = pos[i2 + 1],
+        z2 = pos[i2 + 2];
 
       const sx0 = cx + (x0 * right[0] + y0 * right[1] + z0 * right[2] - midU) * scale - px0;
       const sy0 = cy - (x0 * up[0] + y0 * up[1] + z0 * up[2] - midV) * scale - py0;
@@ -705,8 +670,12 @@ function rasterizePanel(
       let colB = baseCol[2];
       if (opts.highlightOverhangs) {
         const triZ = (z0 + z1 + z2) / 3;
-        const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
-        const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
+        const ux = x1 - x0,
+          uy = y1 - y0,
+          uz = z1 - z0;
+        const vx = x2 - x0,
+          vy = y2 - y0,
+          vz = z2 - z0;
         const fnx = uy * vz - uz * vy;
         const fny = uz * vx - ux * vz;
         const fnz = ux * vy - uy * vx;
@@ -718,9 +687,15 @@ function rasterizePanel(
         }
       }
 
-      const nx0 = nrm[i0], ny0 = nrm[i0 + 1], nz0 = nrm[i0 + 2];
-      const nx1 = nrm[i1], ny1 = nrm[i1 + 1], nz1 = nrm[i1 + 2];
-      const nx2 = nrm[i2], ny2 = nrm[i2 + 1], nz2 = nrm[i2 + 2];
+      const nx0 = nrm[i0],
+        ny0 = nrm[i0 + 1],
+        nz0 = nrm[i0 + 2];
+      const nx1 = nrm[i1],
+        ny1 = nrm[i1 + 1],
+        nz1 = nrm[i1 + 2];
+      const nx2 = nrm[i2],
+        ny2 = nrm[i2 + 1],
+        nz2 = nrm[i2 + 2];
 
       const minX = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)));
       const maxX = Math.min(panelW - 1, Math.ceil(Math.max(sx0, sx1, sx2)));
@@ -841,9 +816,15 @@ function rasterizePanel(
         const i1 = idx[t * 3 + 1] * 3;
         const i2 = idx[t * 3 + 2] * 3;
 
-        const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
-        const x1 = pos[i1], y1 = pos[i1 + 1], z1 = pos[i1 + 2];
-        const x2 = pos[i2], y2 = pos[i2 + 1], z2 = pos[i2 + 2];
+        const x0 = pos[i0],
+          y0 = pos[i0 + 1],
+          z0 = pos[i0 + 2];
+        const x1 = pos[i1],
+          y1 = pos[i1 + 1],
+          z1 = pos[i1 + 2];
+        const x2 = pos[i2],
+          y2 = pos[i2 + 1],
+          z2 = pos[i2 + 2];
 
         const sx0 = cx + (x0 * right[0] + y0 * right[1] + z0 * right[2] - midU) * scale - px0;
         const sy0 = cy - (x0 * up[0] + y0 * up[1] + z0 * up[2] - midV) * scale - py0;
@@ -861,9 +842,15 @@ function rasterizePanel(
         if (Math.abs(area2) < 1e-5) continue;
         const invArea2 = 1 / area2;
 
-        const nx0 = nrm[i0], ny0 = nrm[i0 + 1], nz0 = nrm[i0 + 2];
-        const nx1 = nrm[i1], ny1 = nrm[i1 + 1], nz1 = nrm[i1 + 2];
-        const nx2 = nrm[i2], ny2 = nrm[i2 + 1], nz2 = nrm[i2 + 2];
+        const nx0 = nrm[i0],
+          ny0 = nrm[i0 + 1],
+          nz0 = nrm[i0 + 2];
+        const nx1 = nrm[i1],
+          ny1 = nrm[i1 + 1],
+          nz1 = nrm[i1 + 2];
+        const nx2 = nrm[i2],
+          ny2 = nrm[i2 + 1],
+          nz2 = nrm[i2 + 2];
 
         const minX = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)));
         const maxX = Math.min(panelW - 1, Math.ceil(Math.max(sx0, sx1, sx2)));
@@ -984,22 +971,12 @@ function rasterizePanel(
       const sorted = [...body.faces].sort((a, b) => b.area - a.area);
       for (const face of sorted) {
         if (face.normal) {
-          const nd =
-            face.normal[0] * viewDir[0] + face.normal[1] * viewDir[1] + face.normal[2] * viewDir[2];
+          const nd = face.normal[0] * viewDir[0] + face.normal[1] * viewDir[1] + face.normal[2] * viewDir[2];
           if (nd < 0.15) continue;
         }
-        const fx =
-          cx +
-          (face.center[0] * right[0] + face.center[1] * right[1] + face.center[2] * right[2] - midU) *
-            scale -
-          px0;
-        const fy =
-          cy -
-          (face.center[0] * up[0] + face.center[1] * up[1] + face.center[2] * up[2] - midV) *
-            scale -
-          py0;
-        const fd =
-          face.center[0] * viewDir[0] + face.center[1] * viewDir[1] + face.center[2] * viewDir[2];
+        const fx = cx + (face.center[0] * right[0] + face.center[1] * right[1] + face.center[2] * right[2] - midU) * scale - px0;
+        const fy = cy - (face.center[0] * up[0] + face.center[1] * up[1] + face.center[2] * up[2] - midV) * scale - py0;
+        const fd = face.center[0] * viewDir[0] + face.center[1] * viewDir[1] + face.center[2] * viewDir[2];
         const ix = Math.round(fx);
         const iy = Math.round(fy);
         if (ix < 12 || ix >= panelW - 18 || iy < padTop + 8 || iy >= panelH - 12) continue;
@@ -1062,7 +1039,9 @@ export function resolveOpacity(
         if (n.index < 0 || n.index >= solids.length) continue;
         targets.push({ id: n.id, name: n.name || bodyName(n.index), path: n.path, depth, indices: [n.index] });
       } else {
-        const indices = treeBodies(n.children).map((b) => b.index).filter((i) => i >= 0 && i < solids.length);
+        const indices = treeBodies(n.children)
+          .map((b) => b.index)
+          .filter((i) => i >= 0 && i < solids.length);
         targets.push({ id: n.id, name: n.name, path: n.path, depth, indices });
         walk(n.children, depth + 1);
       }
@@ -1072,7 +1051,9 @@ export function resolveOpacity(
   else solids.forEach((_, i) => targets.push({ name: bodyName(i), path: bodyName(i), depth: 0, indices: [i] }));
 
   // For the error: the top-level outputs first, then the others
-  const known = [...new Set([...targets].sort((a, b) => a.depth - b.depth).flatMap((t) => (t.id && t.id !== t.name ? [t.id, t.name] : [t.name])))].filter(Boolean);
+  const known = [
+    ...new Set([...targets].sort((a, b) => a.depth - b.depth).flatMap((t) => (t.id && t.id !== t.name ? [t.id, t.name] : [t.name]))),
+  ].filter(Boolean);
   const out: (number | undefined)[] = new Array(solids.length).fill(undefined);
   /** Per body: how specific the key is that set it (depth, then 1 for a path). */
   const rank: number[] = new Array(solids.length).fill(-1);
@@ -1088,9 +1069,13 @@ export function resolveOpacity(
     const outermost = Math.min(...byName.map((t) => t.depth));
     const named = byPath.length > 0 ? byPath : byName.filter((t) => t.depth === outermost);
     if (named.length === 0) {
-      const list = known.length > 0
-        ? `name an output (${known.slice(0, 12).map((k) => `"${k}"`).join(", ")}${known.length > 12 ? ", ..." : ""}) or a tree path`
-        : "there are no bodies to name";
+      const list =
+        known.length > 0
+          ? `name an output (${known
+              .slice(0, 12)
+              .map((k) => `"${k}"`)
+              .join(", ")}${known.length > 12 ? ", ..." : ""}) or a tree path`
+          : "there are no bodies to name";
       throw new ValidationError(`opacity: unknown body "${key}"${didYouMean(key, known)}: ${list}.`, { op: "render" });
     }
     for (const t of named) {
@@ -1120,11 +1105,7 @@ function prepareSolids(
       let target = solids[i];
       if (sectionPlane) {
         try {
-          const cut = target.splitKeep(
-            sectionPlane.origin,
-            sectionPlane.normal,
-            sectionPlane.keep ?? "negative",
-          );
+          const cut = target.splitKeep(sectionPlane.origin, sectionPlane.normal, sectionPlane.keep ?? "negative");
           tempSolids.push(cut);
           target = cut;
         } catch {
@@ -1168,10 +1149,7 @@ function prepareSolids(
  * contact sheet) completely in-process with zero browser or GPU dependencies.
  * Supports B-Rep edge overlays, overhang heatmaps, face-ID labels (`F0`, `F1`…), and cutaway section planes.
  */
-export function renderPreviewPng(
-  solids: Solid | readonly Solid[],
-  options: RenderPreviewOptions = {},
-): Uint8Array {
+export function renderPreviewPng(solids: Solid | readonly Solid[], options: RenderPreviewOptions = {}): Uint8Array {
   return renderPreviewWithMetrics(solids, options, false).png;
 }
 
@@ -1229,10 +1207,7 @@ function renderPreviewWithMetrics(
 }
 
 /** Translated copies of `solids` for an exploded render (the caller disposes them). */
-function explodedCopies(
-  solids: readonly Solid[],
-  explode: NonNullable<RenderPreviewOptions["explode"]>,
-): Solid[] {
+function explodedCopies(solids: readonly Solid[], explode: NonNullable<RenderPreviewOptions["explode"]>): Solid[] {
   const factor = explode.factor ?? 1;
   const offsets = explode.offsets ?? explodeOffsets(solids);
   const copies: Solid[] = [];
@@ -1256,21 +1231,14 @@ function renderPreview(
 ): { png: Uint8Array; rgb: Uint8Array; panels: PanelCapture[]; bodies: CapturedBody[]; width: number; height: number } {
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
-  const height =
-    options.height ?? (layout === "single" ? 480 : layout === "six-view" ? 640 : 720);
+  const height = options.height ?? (layout === "single" ? 480 : layout === "six-view" ? 640 : 720);
   const background = options.background ?? ([248, 250, 252] as const);
   const showEdges = options.showEdges ?? true;
   const highlightOverhangs = options.highlightOverhangs ?? false;
   const maxOverhangDeg = options.maxOverhangDeg ?? 45;
   const labelFaces = options.labelFaces ?? false;
 
-  const { bodies, disposeTemp } = prepareSolids(
-    list,
-    options.sectionPlane,
-    options.chordTolerance,
-    labelFaces || capture,
-    opacity,
-  );
+  const { bodies, disposeTemp } = prepareSolids(list, options.sectionPlane, options.chordTolerance, labelFaces || capture, opacity);
   try {
     const buf = new Uint8Array(width * height * 3);
     drawRect(buf, width, height, 0, 0, width, height, background);
@@ -1309,18 +1277,7 @@ function renderPreview(
       grid.forEach((cell, idx) => {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
-        rasterizePanel(
-          buf,
-          width,
-          height,
-          col * cw,
-          row * ch,
-          cw,
-          ch,
-          bodies,
-          cameraFromSpec(cell.view),
-          { ...common, label: cell.label },
-        );
+        rasterizePanel(buf, width, height, col * cw, row * ch, cw, ch, bodies, cameraFromSpec(cell.view), { ...common, label: cell.label });
       });
     } else {
       const cw = Math.floor(width / 2);
@@ -1332,18 +1289,10 @@ function renderPreview(
         { label: "ISO", view: "iso", col: 1, row: 1 },
       ];
       for (const cell of grid) {
-        rasterizePanel(
-          buf,
-          width,
-          height,
-          cell.col * cw,
-          cell.row * ch,
-          cw,
-          ch,
-          bodies,
-          cameraFromSpec(cell.view),
-          { ...common, label: cell.label },
-        );
+        rasterizePanel(buf, width, height, cell.col * cw, cell.row * ch, cw, ch, bodies, cameraFromSpec(cell.view), {
+          ...common,
+          label: cell.label,
+        });
       }
     }
 
@@ -1444,10 +1393,7 @@ export function occlusionByUnit(
  * Renders a 360° orbital turntable animation as a looping 24-bit APNG
  * completely in-process with zero external dependencies.
  */
-export function renderTurntableApng(
-  solids: Solid | readonly Solid[],
-  options: TurntableApngOptions = {},
-): Uint8Array {
+export function renderTurntableApng(solids: Solid | readonly Solid[], options: TurntableApngOptions = {}): Uint8Array {
   const list = Array.isArray(solids) ? solids : [solids];
   const frameCount = Math.max(4, Math.min(72, Math.round(options.frames ?? 24)));
   const width = options.width ?? 480;
@@ -1470,24 +1416,13 @@ export function renderTurntableApng(
     for (let i = 0; i < frameCount; i++) {
       const azimuthDeg = -45 + (360 * i) / frameCount;
       const buf = new Uint8Array(width * height * 3);
-      rasterizePanel(
-        buf,
-        width,
-        height,
-        0,
-        0,
-        width,
-        height,
-        bodies,
-        cameraFromSpec({ azimuthDeg, elevationDeg }),
-        {
-          background,
-          showEdges,
-          highlightOverhangs,
-          maxOverhangDeg,
-          labelFaces: false,
-        },
-      );
+      rasterizePanel(buf, width, height, 0, 0, width, height, bodies, cameraFromSpec({ azimuthDeg, elevationDeg }), {
+        background,
+        showEdges,
+        highlightOverhangs,
+        maxOverhangDeg,
+        labelFaces: false,
+      });
       frames.push(buf);
     }
     return encodeApngRgb(frames, width, height, options.delayMs ?? 80);
@@ -1586,13 +1521,8 @@ function drawDiffLegend(
 
   // Net delta
   const netSign = diff.volumeDeltaMm3 >= 0 ? "+" : "";
-  const pct =
-    diff.beforeVolumeMm3 > 1e-9
-      ? ` (${netSign}${fmtLegendVol(diff.volumeDeltaPercent)}%)`
-      : "";
-  const netLabel = diff.identical
-    ? "IDENTICAL"
-    : `NET ${netSign}${fmtLegendVol(diff.volumeDeltaMm3)} MM3${pct}`;
+  const pct = diff.beforeVolumeMm3 > 1e-9 ? ` (${netSign}${fmtLegendVol(diff.volumeDeltaPercent)}%)` : "";
+  const netLabel = diff.identical ? "IDENTICAL" : `NET ${netSign}${fmtLegendVol(diff.volumeDeltaMm3)} MM3${pct}`;
   if (x + netLabel.length * 6 < width - 8) {
     drawText(buf, width, height, netLabel, x, ty, [248, 250, 252], 1);
   }
@@ -1632,22 +1562,13 @@ function prepareDiffBodies(
  * - **Red (opaque):** removed geometry (`before \ after`)
  * - **Neutral gray (translucent ghost):** unchanged geometry (`before ∩ after`)
  */
-export function renderSolidDiffPng(
-  diff: SolidDiffResult,
-  options: RenderDiffOptions = {},
-): Uint8Array {
+export function renderSolidDiffPng(diff: SolidDiffResult, options: RenderDiffOptions = {}): Uint8Array {
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
   const showLegend = options.showLegend ?? true;
   const legendH = showLegend ? 26 : 0;
   const panelAreaH =
-    options.height !== undefined
-      ? Math.max(60, options.height - legendH)
-      : layout === "single"
-        ? 480
-        : layout === "six-view"
-          ? 640
-          : 720;
+    options.height !== undefined ? Math.max(60, options.height - legendH) : layout === "single" ? 480 : layout === "six-view" ? 640 : 720;
   const totalHeight = panelAreaH + legendH;
   const background = options.background ?? ([248, 250, 252] as const);
   const showEdges = options.showEdges ?? true;
@@ -1694,18 +1615,10 @@ export function renderSolidDiffPng(
       grid.forEach((cell, idx) => {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
-        rasterizePanel(
-          buf,
-          width,
-          totalHeight,
-          col * cw,
-          row * ch,
-          cw,
-          ch,
-          bodies,
-          cameraFromSpec(cell.view),
-          { ...common, label: cell.label },
-        );
+        rasterizePanel(buf, width, totalHeight, col * cw, row * ch, cw, ch, bodies, cameraFromSpec(cell.view), {
+          ...common,
+          label: cell.label,
+        });
       });
     } else {
       const cw = Math.floor(width / 2);
@@ -1717,18 +1630,10 @@ export function renderSolidDiffPng(
         { label: "ISO", view: "iso", col: 1, row: 1 },
       ];
       for (const cell of grid) {
-        rasterizePanel(
-          buf,
-          width,
-          totalHeight,
-          cell.col * cw,
-          cell.row * ch,
-          cw,
-          ch,
-          bodies,
-          cameraFromSpec(cell.view),
-          { ...common, label: cell.label },
-        );
+        rasterizePanel(buf, width, totalHeight, cell.col * cw, cell.row * ch, cw, ch, bodies, cameraFromSpec(cell.view), {
+          ...common,
+          label: cell.label,
+        });
       }
     }
 
@@ -1827,7 +1732,11 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
     for (const id of ids) {
       stepDeltaBase(recipe, id); // unknown ids fail before any drawing
       const gone = res.skipped.find((x) => x.id === id && x.absent);
-      if (gone) throw new ValidationError(`step "${id}" is skipped in this build (${gone.reason}): it has no body to show`, { op: "storyboard", stepId: id });
+      if (gone)
+        throw new ValidationError(`step "${id}" is skipped in this build (${gone.reason}): it has no body to show`, {
+          op: "storyboard",
+          stepId: id,
+        });
     }
 
     const columns = Math.max(1, Math.min(options.columns ?? 4, ids.length || 1));
@@ -1884,4 +1793,3 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
     res.dispose();
   }
 }
-

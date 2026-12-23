@@ -1,13 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { settleGc } from "./fixtures/settle-gc.js";
-import {
-  type CadRecipe,
-  checkParams,
-  defaultParamVariant,
-  init,
-  liveSolidCount,
-  runRecipe,
-} from "../ts/index.js";
+import { type CadRecipe, checkParams, defaultParamVariant, init, liveSolidCount, runRecipe } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 
 beforeAll(async () => {
@@ -48,9 +41,7 @@ describe("checkParams", () => {
     expect(res!.summary).toContain('"Axle" x max and "Wheel" x max were equal (20), now 24 and 20.8');
     expect(res!.summary).toContain('("Wheel" x centre stayed at 16)');
     expect(res!.summary).toContain("check for a plain number that should be an expression");
-    expect(res!.summary.split("\n")[0]).toBe(
-      "Param check (all params +20%: L=48, W=9.6, D=24): 1 issue",
-    );
+    expect(res!.summary.split("\n")[0]).toBe("Param check (all params +20%: L=48, W=9.6, D=24): 1 issue");
   });
 
   test("a wheel placed with an expression: ok in one line", () => {

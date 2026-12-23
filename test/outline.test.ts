@@ -77,7 +77,7 @@ describe("outlineRecipe", () => {
   test("text", () => {
     const text = formatRecipeOutline(outlineRecipe(recipe));
     expect(text).toStartWith("plate: 5 params, 6 steps; outputs: out (the last step)");
-    expect(text).toContain("  half = \"w / 2 - inset\"  used by: pinAt");
+    expect(text).toContain('  half = "w / 2 - inset"  used by: pinAt');
     expect(text).toContain("  #4  holes  subtract  reads: rounded, pinAt  read by: out");
     const focused = formatRecipeOutline(outlineRecipe(recipe, { focus: "rounded" }));
     expect(focused).not.toContain("steps:");

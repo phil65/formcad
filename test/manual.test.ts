@@ -70,7 +70,7 @@ describe("the manual by section", () => {
     const mixed = await call({ sections: ["box", "params", "filet"] });
     expect(mixed.isError).toBeUndefined();
     expect(mixed.content[0].text).toContain("### `box`");
-    expect(mixed.content[0].text).toContain('Not sections: params (sections about it: ');
+    expect(mixed.content[0].text).toContain("Not sections: params (sections about it: ");
     expect(mixed.content[0].text).toContain('filet (did you mean "fillet"?)');
   });
 });

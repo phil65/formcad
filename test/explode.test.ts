@@ -1,14 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  type CadRecipe,
-  type ExplodeOffset,
-  explodeOffsets,
-  init,
-  liveSolidCount,
-  renderPreviewPng,
-  runRecipe,
-} from "../ts/index.js";
+import { type CadRecipe, type ExplodeOffset, explodeOffsets, init, liveSolidCount, renderPreviewPng, runRecipe } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 import type { Solid } from "../ts/solid.js";
 import { settleGc } from "./fixtures/settle-gc.js";
@@ -224,8 +216,7 @@ describe("exploded render", () => {
         },
       });
     const image = (r: unknown) =>
-      ((r as { result: { content: { type: string; data?: string }[] } }).result.content.find((c) => c.type === "image"))!
-        .data;
+      (r as { result: { content: { type: string; data?: string }[] } }).result.content.find((c) => c.type === "image")!.data;
     expect(image(await call(1))).not.toBe(image(await call()));
   });
 });

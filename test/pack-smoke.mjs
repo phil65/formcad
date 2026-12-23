@@ -193,7 +193,7 @@ export async function runCheck(): Promise<number> {
         stdio: "pipe",
       });
       const bundledJs = await fs.readFile(path.join(consumerDir, "bundle", "browser-entry.js"), "utf8");
-      assert.ok(!bundledJs.includes("from \"node:fs"), "Browser bundle must not statically import node:fs");
+      assert.ok(!bundledJs.includes('from "node:fs'), "Browser bundle must not statically import node:fs");
       console.log("✓ External browser bundle (target=browser, formcad/wasm) passed");
     } catch (err) {
       if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {

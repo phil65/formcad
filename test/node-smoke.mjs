@@ -63,7 +63,14 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
       Solid.box(40, 30, 12, { center: [true, true, false] })
         .fillet((e) => e.vertical(), 3)
         .workplane((f) => f.top())
-        .hole({ at: [[-10, 0], [10, 0]], size: "M3", counterbore: true })
+        .hole({
+          at: [
+            [-10, 0],
+            [10, 0],
+          ],
+          size: "M3",
+          counterbore: true,
+        })
         .withName("NodePart")
         .withColor("#2563eb"),
     );
@@ -194,11 +201,7 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
       });
       assert.ok(valOut.includes('"valid": true'));
 
-      const buildOut = execFileSync(
-        process.execPath,
-        [CLI, "build", recipePath, "-o", stepPath, "--param", "w=30"],
-        { encoding: "utf8" },
-      );
+      const buildOut = execFileSync(process.execPath, [CLI, "build", recipePath, "-o", stepPath, "--param", "w=30"], { encoding: "utf8" });
       assert.ok(buildOut.includes("Geometry: ok"));
       assert.ok(buildOut.includes(`exports: [{"path":${JSON.stringify(stepPath)}`));
       const stepText = await fs.readFile(stepPath, "utf8");
@@ -242,10 +245,11 @@ describe("Node.js native ESM runtime & compiled dist/ exports", () => {
   });
 
   test("MCP stdio server (`formcad mcp`) responds to initialize and tools/list over stdio", () => {
-    const input = [
-      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
-      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-    ].join("\n") + "\n";
+    const input =
+      [
+        JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+        JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      ].join("\n") + "\n";
 
     const out = execFileSync(process.execPath, [CLI, "mcp"], {
       input,

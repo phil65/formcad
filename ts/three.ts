@@ -124,14 +124,7 @@ export function buildThreeBody<T extends ThreeBodyInput>(
     const segPts: number[] = [];
     for (const poly of edgePolylines) {
       for (let i = 0; i + 1 < poly.length; i++) {
-        segPts.push(
-          poly[i][0],
-          poly[i][1],
-          poly[i][2],
-          poly[i + 1][0],
-          poly[i + 1][1],
-          poly[i + 1][2],
-        );
+        segPts.push(poly[i][0], poly[i][1], poly[i][2], poly[i + 1][0], poly[i + 1][1], poly[i + 1][2]);
       }
     }
     if (segPts.length > 0) {
@@ -285,11 +278,7 @@ function dot3(a: readonly [number, number, number], b: readonly [number, number,
 }
 
 function cross3(a: readonly [number, number, number], b: readonly [number, number, number]): [number, number, number] {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function fmt(n: number, digits = 2): string {
@@ -383,11 +372,13 @@ function formatEdgePick(e: EdgeInfo, point: Vec3, where: string): string {
       ? `circle r=${fmt(e.radius)}${e.center ? ` around ${fmtPoint(e.center)}` : ""}${e.axis ? `, axis ${fmtPoint(norm3(e.axis))}` : ""}`
       : `${e.kind}, ${fmt(e.length)} mm from ${fmtPoint(e.start)} to ${fmtPoint(e.end)}`;
   const selector = edgeNearSelector(e);
-  return [
-    `Edge at ${fmtPoint(point)}${where}: ${shape}`,
-    `Edge selector (fillet, chamfer): ${selector}`,
-    `Edge index E${e.index} in the current build (changes with every edit)`,
-  ].join(". ") + ".";
+  return (
+    [
+      `Edge at ${fmtPoint(point)}${where}: ${shape}`,
+      `Edge selector (fillet, chamfer): ${selector}`,
+      `Edge index E${e.index} in the current build (changes with every edit)`,
+    ].join(". ") + "."
+  );
 }
 
 /**
@@ -396,11 +387,7 @@ function formatEdgePick(e: EdgeInfo, point: Vec3, where: string): string {
  * Distances are to the edge itself (exact for lines and circles), so a click anywhere along a
  * long edge finds it.
  */
-export function pickEdge(
-  topology: { readonly edges: readonly EdgeInfo[] },
-  point: Vec3,
-  maxDistance = 1,
-): EdgeInfo | undefined {
+export function pickEdge(topology: { readonly edges: readonly EdgeInfo[] }, point: Vec3, maxDistance = 1): EdgeInfo | undefined {
   let best: EdgeInfo | undefined;
   let bestD = maxDistance;
   for (const e of topology.edges) {

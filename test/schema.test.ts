@@ -87,7 +87,15 @@ describe("Recipe JSON Schema & runtime contract", () => {
           id: "s_rev",
           profile: {
             plane: "XZ",
-            outer: { kind: "polygon", points: [[5, 0], [10, 0], [10, 5], [5, 5]] },
+            outer: {
+              kind: "polygon",
+              points: [
+                [5, 0],
+                [10, 0],
+                [10, 5],
+                [5, 5],
+              ],
+            },
           },
           axis: [0, 0, 1],
           angleDeg: 180,
@@ -128,7 +136,17 @@ describe("Recipe JSON Schema & runtime contract", () => {
           op: "fillet",
           id: "s_fil",
           target: "s_box",
-          edges: { and: ["vertical", { within: [[-15, -15, -1], [15, 15, 15]] }] },
+          edges: {
+            and: [
+              "vertical",
+              {
+                within: [
+                  [-15, -15, -1],
+                  [15, 15, 15],
+                ],
+              },
+            ],
+          },
           radius: 1,
           followTangent: true,
         },
@@ -197,8 +215,24 @@ describe("Recipe JSON Schema & runtime contract", () => {
       ["unknown op", { steps: [{ op: "magic", id: "b" }] }],
       ["typo property on box", { steps: [{ op: "box", id: "b", sizes: [10, 10, 10] }] }],
       ["missing required radius", { steps: [{ op: "sphere", id: "s" }] }],
-      ["bad color string", { steps: [{ op: "box", id: "b", size: [1, 1, 1] }, { op: "style", id: "c", target: "b", color: "#zzzzzz" }] }],
-      ["duplicate step id", { steps: [{ op: "box", id: "b", size: [1, 1, 1] }, { op: "box", id: "b", size: [2, 2, 2] }] }],
+      [
+        "bad color string",
+        {
+          steps: [
+            { op: "box", id: "b", size: [1, 1, 1] },
+            { op: "style", id: "c", target: "b", color: "#zzzzzz" },
+          ],
+        },
+      ],
+      [
+        "duplicate step id",
+        {
+          steps: [
+            { op: "box", id: "b", size: [1, 1, 1] },
+            { op: "box", id: "b", size: [2, 2, 2] },
+          ],
+        },
+      ],
       ["unknown target ref", { steps: [{ op: "fillet", id: "f", target: "missing", edges: "vertical", radius: 1 }] }],
       ["dangling output ref", { steps: [{ op: "box", id: "b", size: [1, 1, 1] }], outputs: ["nope"] }],
     ];
@@ -220,21 +254,19 @@ describe("Recipe JSON Schema & runtime contract", () => {
 
   test("translate's old `by` is one issue that names `offset`", () => {
     const res = validateRecipe({
-      steps: [{ op: "box", id: "b", size: [1, 1, 1] }, { op: "translate", id: "t", target: "b", by: [0, 0, 1] }],
+      steps: [
+        { op: "box", id: "b", size: [1, 1, 1] },
+        { op: "translate", id: "t", target: "b", by: [0, 0, 1] },
+      ],
     });
-    expect(res.errors).toEqual([
-      { path: "$.steps[1].by", message: "translate: `by` was renamed to `offset` (the vector to move by)" },
-    ]);
+    expect(res.errors).toEqual([{ path: "$.steps[1].by", message: "translate: `by` was renamed to `offset` (the vector to move by)" }]);
   });
 
   for (const preset of PRESETS) {
     test(`playground preset "${preset.id}" conforms to CAD_RECIPE_SCHEMA, builds valid solids, and leaks 0 handles`, () => {
       const before = liveSolidCount();
       const checkSchema = validateRecipe(preset.recipe);
-      expect(
-        checkSchema,
-        `preset "${preset.id}" schema errors: ${JSON.stringify(checkSchema.errors)}`,
-      ).toEqual({
+      expect(checkSchema, `preset "${preset.id}" schema errors: ${JSON.stringify(checkSchema.errors)}`).toEqual({
         valid: true,
         errors: [],
       });

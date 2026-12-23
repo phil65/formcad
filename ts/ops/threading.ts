@@ -297,7 +297,9 @@ export function mergeThreadFaces(faces: readonly ThreadFace[]): ThreadFace[] {
       return Math.hypot(...add(w, g.axis, -dot(w, g.axis))) <= 1e-6;
     });
     const base = line?.base ?? f;
-    const ts = [f.start, add(f.start, f.axis, f.length)].map((p) => dot([p[0] - base.start[0], p[1] - base.start[1], p[2] - base.start[2]], base.axis));
+    const ts = [f.start, add(f.start, f.axis, f.length)].map((p) =>
+      dot([p[0] - base.start[0], p[1] - base.start[1], p[2] - base.start[2]], base.axis),
+    );
     const span = { t0: Math.min(...ts), t1: Math.max(...ts), f };
     if (line) line.spans.push(span);
     else lines.push({ base, spans: [span] });
@@ -361,17 +363,17 @@ export function threadFace(target: Solid, topo: TopologyInfo, f: FaceInfo, op: s
   const r = f.radius;
   const mid = add(o, a, (t0 + t1) / 2);
   if (!(t1 - t0 > 1e-6)) {
-    throw new ValidationError(`${op}: face F${f.index} has no length along its axis: no thread goes on it. Pick the cylinder's side face`, { op });
+    throw new ValidationError(`${op}: face F${f.index} has no length along its axis: no thread goes on it. Pick the cylinder's side face`, {
+      op,
+    });
   }
   // The normal at the face's centre, made radial (any radial direction where it has none)
   const n0 = (f.normal ?? across(a)[0]) as Vec3;
   const radial = add(n0, a, -dot(n0, a));
   const n = Math.hypot(...radial) > 1e-9 ? unit(radial) : across(a)[0];
   const eps = Math.min(0.05, r * 0.2);
-  const shaft =
-    target.classifyPoint(add(mid, n, r - eps)) === "inside" && target.classifyPoint(add(mid, n, r + eps)) !== "inside";
-  const hole =
-    target.classifyPoint(add(mid, n, -(r - eps))) !== "inside" && target.classifyPoint(add(mid, n, -(r + eps))) === "inside";
+  const shaft = target.classifyPoint(add(mid, n, r - eps)) === "inside" && target.classifyPoint(add(mid, n, r + eps)) !== "inside";
+  const hole = target.classifyPoint(add(mid, n, -(r - eps))) !== "inside" && target.classifyPoint(add(mid, n, -(r + eps))) === "inside";
   if (shaft === hole) {
     throw new ValidationError(
       `${op}: can't tell whether face F${f.index} (cylinder r=${fmt(r)}) is a shaft or a hole: probes beside it find material on both sides or neither. Pick a whole cylinder face`,

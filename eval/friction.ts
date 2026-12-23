@@ -9,7 +9,12 @@ import path from "node:path";
 const [label, only] = process.argv.slice(2);
 if (!label) throw new Error("usage: bun eval/friction.ts <label> [task,...]");
 const dir = path.join(import.meta.dir, "results", label);
-const tasks = only ? only.split(",") : fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -6));
+const tasks = only
+  ? only.split(",")
+  : fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((f) => f.slice(0, -6));
 
 /** What a tool call asked for, in one line. */
 function asked(name: string, args: Record<string, unknown>) {
@@ -28,12 +33,20 @@ function asked(name: string, args: Record<string, unknown>) {
   return JSON.stringify(args).slice(0, 160);
 }
 
-const indent = (text: string) => text.split("\n").map((l) => `      ${l}`).join("\n");
+const indent = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => `      ${l}`)
+    .join("\n");
 
 for (const task of tasks) {
   const file = path.join(dir, `${task}.jsonl`);
   if (!fs.existsSync(file)) continue;
-  const entries = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const entries = fs
+    .readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   console.log(`== ${task}`);
   let n = 0;
   let builds = 0;
@@ -62,8 +75,16 @@ for (const task of tasks) {
     if (geometryBad) console.log(indent(e.geometry));
     if (paramIssues) console.log(indent(e.paramCheck));
   }
-  console.log(`  ${n} tool calls, ${builds} builds; errors: ${Object.entries(errors).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
-  const final = entries.find((e) => e.type === "assistant" && e.userTurn === Math.max(...entries.filter((x) => x.type === "assistant").map((x) => x.userTurn ?? 0)));
+  console.log(
+    `  ${n} tool calls, ${builds} builds; errors: ${
+      Object.entries(errors)
+        .map(([k, v]) => `${v} ${k}`)
+        .join(", ") || "none"
+    }`,
+  );
+  const final = entries.find(
+    (e) => e.type === "assistant" && e.userTurn === Math.max(...entries.filter((x) => x.type === "assistant").map((x) => x.userTurn ?? 0)),
+  );
   if (final?.content) console.log(`  -- final answer\n${indent(String(final.content))}`);
   const refused = entries.filter((e) => e.type === "debrief-tool");
   if (refused.length) console.log(`  -- debrief: ${refused.length} tool calls refused (${refused.map((e) => e.name).join(", ")})`);

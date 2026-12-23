@@ -125,9 +125,7 @@ describe("runRecipe", () => {
       const built = topology.mock.calls.length;
       const summary = res.summary;
       expect(topology).toHaveBeenCalledTimes(built + res.outputs.length);
-      expect(summary).toBe(
-        [summarizeScene(res.outputs, { tree: res.tree }), formatWarnings(res.warnings)].filter(Boolean).join("\n\n"),
-      );
+      expect(summary).toBe([summarizeScene(res.outputs, { tree: res.tree }), formatWarnings(res.warnings)].filter(Boolean).join("\n\n"));
       expect(res.summary).toBe(summary);
     } finally {
       topology.mockRestore();

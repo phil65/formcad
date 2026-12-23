@@ -13,13 +13,7 @@ import {
 } from "../ts/index.js";
 import { deserializeError, serializeError } from "../ts/errors.js";
 import { yieldToEventLoop } from "../ts/recipe.js";
-import {
-  type CadWorkerLike,
-  createCadWorkerClient,
-  startCadWorker,
-  type WorkerRequest,
-  type WorkerResponse,
-} from "../ts/worker.js";
+import { type CadWorkerLike, createCadWorkerClient, startCadWorker, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();
@@ -169,9 +163,7 @@ describe("runRecipeAsync", () => {
   });
 
   test("errors keep their type; validation still fails before any step", async () => {
-    await expect(runRecipeAsync({ steps: [] } as unknown as CadRecipe)).rejects.toThrow(
-      "$.steps: Array must have at least 1 items",
-    );
+    await expect(runRecipeAsync({ steps: [] } as unknown as CadRecipe)).rejects.toThrow("$.steps: Array must have at least 1 items");
     const bad: CadRecipe = {
       steps: [
         { op: "box", id: "a", size: [10, 10, 10] },

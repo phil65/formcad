@@ -76,7 +76,7 @@ const DEBRIEF_PROMPT = [
   "4. Which tool, option or feature would have saved you the most steps?",
   "5. What would you do differently next time?",
   "",
-  "No praise, only friction; say \"nothing\" where nothing applies. Answer in text, without tool calls.",
+  'No praise, only friction; say "nothing" where nothing applies. Answer in text, without tool calls.',
 ].join("\n");
 
 // ---------------------------------------------------------------------------------------------
@@ -221,7 +221,15 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
   let endedAt: number | undefined;
 
   /** Counts a finished tools/call: tool, manual reads, builds and their errors, the stored model. */
-  function observe(name: string, args: Record<string, unknown>, text: string, isError: boolean, images: number, turn?: number, ms?: number) {
+  function observe(
+    name: string,
+    args: Record<string, unknown>,
+    text: string,
+    isError: boolean,
+    images: number,
+    turn?: number,
+    ms?: number,
+  ) {
     toolCallCount++;
     let paramCheck: string | undefined;
     let warnings: string | undefined;
@@ -248,7 +256,11 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       warnings = text.match(/^(Expectations not met|Checks not met|Warnings \(built)[^\n]*(\n {2}- [^\n]*)*/gm)?.join("\n");
       geometry = /^Geometry:[^\n]*(\n {2}! [^\n]*)*/m.exec(text)?.[0];
       if (!isError) {
-        const verdict = paramCheck ? (/: (ok|\d+ issues?|not run)\b/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error") : args.paramCheck === false ? "off" : "-";
+        const verdict = paramCheck
+          ? (/: (ok|\d+ issues?|not run)\b/m.exec(paramCheck.split("\n")[0])?.[1] ?? "error")
+          : args.paramCheck === false
+            ? "off"
+            : "-";
         result.paramChecks?.push(verdict);
       }
       result.builds++;
@@ -282,7 +294,11 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
     const out = (rpc?.result ?? {}) as { content?: McpBlock[]; isError?: boolean };
     const isError = Boolean(out.isError) || Boolean(rpc?.error);
     const blocks = out.content ?? [];
-    const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
+    const text =
+      blocks
+        .filter((b) => b.type === "text")
+        .map((b) => b.text)
+        .join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
     const images = blocks.filter((b) => b.type === "image" && b.data);
     observe(name, args, text, isError, images.length, turn, ms);
     return { text, isError, images };
@@ -299,18 +315,43 @@ function observedServer(task: EvalTask, result: TaskResult, record: (entry: Reco
       const name = String(params.name);
       if (debriefing) {
         record({ type: "debrief-tool", name, args: params.arguments ?? {} });
-        return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "No tool calls in the debrief: answer in text." }], isError: true } };
+        return {
+          jsonrpc: "2.0",
+          id: req.id ?? null,
+          result: { content: [{ type: "text", text: "No tool calls in the debrief: answer in text." }], isError: true },
+        };
       }
       if (toolCallCount - turnBase >= maxToolCalls(task)) {
-        return { jsonrpc: "2.0", id: req.id ?? null, result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true } };
+        return {
+          jsonrpc: "2.0",
+          id: req.id ?? null,
+          result: { content: [{ type: "text", text: "Tool budget used up: answer now." }], isError: true },
+        };
       }
       const t0 = performance.now();
-      const rpc = await handler.handleRequest({ jsonrpc: "2.0", id: req.id ?? 1, method: "tools/call", params: { name, arguments: params.arguments ?? {} } });
+      const rpc = await handler.handleRequest({
+        jsonrpc: "2.0",
+        id: req.id ?? 1,
+        method: "tools/call",
+        params: { name, arguments: params.arguments ?? {} },
+      });
       const ms = performance.now() - t0;
       const out = (rpc?.result ?? {}) as { content?: McpBlock[]; isError?: boolean };
       const blocks = out.content ?? [];
-      const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
-      observe(name, params.arguments ?? {}, text, Boolean(out.isError) || Boolean(rpc?.error), blocks.filter((b) => b.type === "image").length, undefined, ms);
+      const text =
+        blocks
+          .filter((b) => b.type === "text")
+          .map((b) => b.text)
+          .join("\n\n") || (rpc?.error ? JSON.stringify(rpc.error) : "");
+      observe(
+        name,
+        params.arguments ?? {},
+        text,
+        Boolean(out.isError) || Boolean(rpc?.error),
+        blocks.filter((b) => b.type === "image").length,
+        undefined,
+        ms,
+      );
       return rpc as never;
     },
   };
@@ -368,7 +409,14 @@ function newResult(task: EvalTask, manualTool: TaskResult["manualTool"]): TaskRe
 }
 
 /** OpenRouter: the chat loop with formcad's tools as functions. */
-async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnType<typeof observedServer>, ownManual: boolean, mcpTools: { name: string; description: string; inputSchema: unknown }[], record: (entry: Record<string, unknown>) => void) {
+async function runOpenRouter(
+  task: EvalTask,
+  result: TaskResult,
+  server: ReturnType<typeof observedServer>,
+  ownManual: boolean,
+  mcpTools: { name: string; description: string; inputSchema: unknown }[],
+  record: (entry: Record<string, unknown>) => void,
+) {
   const tools = [
     ...mcpTools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
     ...(ownManual ? [READ_MANUAL_TOOL] : []),
@@ -443,7 +491,8 @@ async function runOpenRouter(task: EvalTask, result: TaskResult, server: ReturnT
       } else {
         const out = await server.call(name, args, turn);
         text = out.text;
-        for (const b of out.images) images.push({ type: "image_url", image_url: { url: `data:${b.mimeType ?? "image/png"};base64,${b.data}` } });
+        for (const b of out.images)
+          images.push({ type: "image_url", image_url: { url: `data:${b.mimeType ?? "image/png"};base64,${b.data}` } });
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: text });
     }
@@ -464,7 +513,12 @@ function userTurns(task: EvalTask): string[] {
 }
 
 /** ACP: one session of a local agent, formcad's tools served to it over ACP (MCP over ACP). */
-async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typeof observedServer>, record: (entry: Record<string, unknown>) => void) {
+async function runAcp(
+  task: EvalTask,
+  result: TaskResult,
+  server: ReturnType<typeof observedServer>,
+  record: (entry: Record<string, unknown>) => void,
+) {
   // An empty working directory: nothing of this repo or the user's projects for the agent to read
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "formcad-eval-"));
   const [command, ...args] = String(opts["agent-cmd"]).split(/\s+/);
@@ -506,7 +560,11 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
     if (mode && mode.currentValue !== "default") await client.setConfigOption(sessionId, mode.configId, "default");
     if (MODEL) {
       const option = session.configOptions?.find(
-        (o) => o.type === "select" && (o.options as { value?: string; options?: { value: string }[] }[]).some((x) => x.value === MODEL || x.options?.some((y) => y.value === MODEL)),
+        (o) =>
+          o.type === "select" &&
+          (o.options as { value?: string; options?: { value: string }[] }[]).some(
+            (x) => x.value === MODEL || x.options?.some((y) => y.value === MODEL),
+          ),
       );
       if (!option) throw new Error(`The agent offers no model "${MODEL}"`);
       await client.setConfigOption(sessionId, option.configId, MODEL);
@@ -518,10 +576,13 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       server.beginTurn();
       if (userTurn > 0) record({ type: "user", userTurn, content: text });
       result.stopped = "max-turns";
-      timer = setTimeout(() => {
-        result.stopped = "timeout";
-        if (sessionId) void client.cancel(sessionId);
-      }, (task.limits?.timeoutS ?? TIMEOUT_S) * 1000);
+      timer = setTimeout(
+        () => {
+          result.stopped = "timeout";
+          if (sessionId) void client.cancel(sessionId);
+        },
+        (task.limits?.timeoutS ?? TIMEOUT_S) * 1000,
+      );
       const turn = await client.prompt(sessionId, text, {
         onUpdate: () => {
           if (server.turnToolCalls >= maxToolCalls(task) && result.stopped !== "max-tool-calls") {
@@ -532,7 +593,8 @@ async function runAcp(task: EvalTask, result: TaskResult, server: ReturnType<typ
       });
       clearTimeout(timer);
       record({ type: "assistant", userTurn, content: turn.text, stopReason: turn.stopReason, usage: turn.usage });
-      const u = turn.usage as { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
+      const u = turn.usage as
+        { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number } | undefined;
       result.promptTokens += (u?.inputTokens ?? 0) + (u?.cachedReadTokens ?? 0) + (u?.cachedWriteTokens ?? 0);
       result.completionTokens += u?.outputTokens ?? 0;
       if (result.stopped === "max-turns") result.stopped = turn.stopReason === "end_turn" ? "done" : "error";
@@ -607,9 +669,7 @@ async function runTask(task: EvalTask): Promise<TaskResult> {
   const lastRecipe = server.lastRecipe();
   let checks: Check[];
   try {
-    checks = lastRecipe
-      ? task.grade(lastRecipe)
-      : [{ name: "a successful build", pass: false, detail: "no build_recipe call succeeded" }];
+    checks = lastRecipe ? task.grade(lastRecipe) : [{ name: "a successful build", pass: false, detail: "no build_recipe call succeeded" }];
   } catch (e) {
     checks = [{ name: "grading", pass: false, detail: String((e as Error).message ?? e) }];
   }
@@ -637,24 +697,50 @@ function report(results: TaskResult[]) {
   const lines = [
     `# Eval ${opts.label}`,
     "",
-    `Agent \`${AGENT_LABEL}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, ${AGENT === "openrouter" ? `temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task` : `at most ${MAX_TOOL_CALLS} tool calls and ${TIMEOUT_S} s per user turn${selected.filter((t) => t.limits).map((t) => ` (${t.id}: ${maxToolCalls(t)} and ${t.limits?.timeoutS ?? TIMEOUT_S} s)`).join("")}; the agent's own tools, settings and system prompt off`}. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files, single sections or examples)" : "the harness's read_manual (whole files only)"}.`,
+    `Agent \`${AGENT_LABEL}\`, formcad ${version()}, ${new Date().toISOString().slice(0, 16)}Z, ${
+      AGENT === "openrouter"
+        ? `temperature ${opts.temperature}, at most ${MAX_TURNS} turns and $${MAX_COST} per task`
+        : `at most ${MAX_TOOL_CALLS} tool calls and ${TIMEOUT_S} s per user turn${selected
+            .filter((t) => t.limits)
+            .map((t) => ` (${t.id}: ${maxToolCalls(t)} and ${t.limits?.timeoutS ?? TIMEOUT_S} s)`)
+            .join("")}; the agent's own tools, settings and system prompt off`
+    }. Manual: ${results[0]?.manualTool === "server" ? "the server's read_manual (whole files, single sections or examples)" : "the harness's read_manual (whole files only)"}.`,
     "",
     `**${results.filter((r) => r.pass).length}/${results.length} tasks pass**, ${sum((r) => r.checksPassed)}/${sum((r) => r.checksTotal)} checks; ${cost}, ${sum((r) => r.promptTokens + r.completionTokens)} tokens, ${sum((r) => r.seconds).toFixed(0)} s.`,
     "",
     "| Task | Pass | Checks | Turns | Stopped | LLM calls | Builds (errors) | Tool errors | First build | Param check | Groups | Manual | Cost | Time |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...results.map((r) => {
-      const errs = Object.entries(r.buildErrors).map(([k, v]) => `${v} ${k}`).join(", ");
-      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.userTurns} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${Object.entries(r.toolErrors ?? {}).map(([k, v]) => `${v} ${k}`).join(", ") || "-"} | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.usesGroups ? "yes" : "no"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
+      const errs = Object.entries(r.buildErrors)
+        .map(([k, v]) => `${v} ${k}`)
+        .join(", ");
+      return `| ${r.id} | ${r.pass ? "yes" : "no"} | ${r.checksPassed}/${r.checksTotal} | ${r.userTurns} | ${r.stopped} | ${r.llmCalls ?? "-"} | ${r.builds}${errs ? ` (${errs})` : ""} | ${
+        Object.entries(r.toolErrors ?? {})
+          .map(([k, v]) => `${v} ${k}`)
+          .join(", ") || "-"
+      } | ${r.firstBuildOk === null ? "-" : r.firstBuildOk ? "ok" : "error"} | ${r.paramChecks?.length ? r.paramChecks.join(", ") : "-"} | ${r.usesGroups ? "yes" : "no"} | ${r.manualReads.length ? r.manualReads.join(", ") : "-"} | ${r.costUsd === null ? "-" : `$${r.costUsd.toFixed(3)}`} | ${r.seconds} s |`;
     }),
     "",
   ];
   for (const r of results) {
     if (r.profile) {
-      lines.push(`## ${r.id}: profile of the final recipe`, "", ...Object.entries(r.profile).map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join(", ") || "none" : String(v)}`), "");
+      lines.push(
+        `## ${r.id}: profile of the final recipe`,
+        "",
+        ...Object.entries(r.profile).map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join(", ") || "none" : String(v)}`),
+        "",
+      );
     }
     if (r.debrief) {
-      lines.push(`## ${r.id}: debrief (the agent's own account, not graded)`, "", ...r.debrief.trim().split("\n").map((l) => `> ${l}`), "");
+      lines.push(
+        `## ${r.id}: debrief (the agent's own account, not graded)`,
+        "",
+        ...r.debrief
+          .trim()
+          .split("\n")
+          .map((l) => `> ${l}`),
+        "",
+      );
     }
     if (r.failedChecks.length || r.error) {
       lines.push(`## ${r.id}: failed checks`, "");
@@ -678,6 +764,9 @@ for (const task of selected) {
   );
   results.push(r);
 }
-fs.writeFileSync(path.join(OUT, "summary.json"), `${JSON.stringify({ label: opts.label, agent: AGENT_LABEL, model: MODEL, formcad: version(), results }, null, 2)}\n`);
+fs.writeFileSync(
+  path.join(OUT, "summary.json"),
+  `${JSON.stringify({ label: opts.label, agent: AGENT_LABEL, model: MODEL, formcad: version(), results }, null, 2)}\n`,
+);
 fs.writeFileSync(path.join(OUT, "report.md"), report(results));
 console.log(`\n${report(results)}`);

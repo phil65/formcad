@@ -48,7 +48,12 @@ describe("face near measures to the face, not its centre", () => {
     const top = body.topology().faces.find((f) => f.kind === "plane" && f.normal?.[2] === 1)!;
     expect(top.center[0]).toBeCloseTo(0, 6); // in the hole
     // By centre, the right side face (centre [20, 0, 2.5]) was nearer to [15, 0, 5] than the top
-    expect(body.topology().faces.filter((f) => f.index !== top.index).some((f) => Math.hypot(f.center[0] - 15, f.center[1], f.center[2] - 5) < 15)).toBe(true);
+    expect(
+      body
+        .topology()
+        .faces.filter((f) => f.index !== top.index)
+        .some((f) => Math.hypot(f.center[0] - 15, f.center[1], f.center[2] - 5) < 15),
+    ).toBe(true);
     const near = new FaceQuery(body.topology().faces, undefined, () => body.faceSurfaces());
     expect(near.near([15, 0, 5]).resolve()).toEqual([top.index]);
     expect(near.near([15, 0, 5], 0.5).resolve()).toEqual([top.index]);
@@ -148,7 +153,10 @@ describe("a near selector that matched nothing says what was nearest", () => {
       /`near` \[0, 0, 5\] picks F\d+ \(plane, n=\[0,0,1\]\), which the other `and` selectors exclude \(each part of an `and` selects from the whole body\); the nearest face they match: F\d+ \(plane, n=\[0,0,1\]\) at 22\.83 mm\./,
     );
     const none = selectorError({
-      steps: [...FLANGE.slice(0, 3), { op: "fillet", id: "f", target: "joined", edges: { and: ["circles", { near: [0, 24, 16] }] }, radius: 1 }],
+      steps: [
+        ...FLANGE.slice(0, 3),
+        { op: "fillet", id: "f", target: "joined", edges: { and: ["circles", { near: [0, 24, 16] }] }, radius: 1 },
+      ],
     });
     expect(none.hint).toContain("`near` [0, 24, 16] picks E");
     expect(none.hint).toContain("and the other `and` selectors match no edge at all.");

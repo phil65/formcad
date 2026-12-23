@@ -5,16 +5,7 @@ import { renderPreviewPng, renderTurntableApng } from "./render.js";
 import { export3mfAssembly, exportGlbAssembly, exportStepAssembly, type Solid } from "./solid.js";
 
 /** File extensions accepted by `encodeExportFile` (lower case, with dot). */
-export const EXPORT_FILE_EXTENSIONS = [
-  ".step",
-  ".stp",
-  ".3mf",
-  ".stl",
-  ".glb",
-  ".svg",
-  ".png",
-  ".apng",
-] as const;
+export const EXPORT_FILE_EXTENSIONS = [".step", ".stp", ".3mf", ".stl", ".glb", ".svg", ".png", ".apng"] as const;
 
 function splitFileName(filePath: string): { base: string; ext: string } {
   const base = filePath.split(/[\\/]/).pop() ?? filePath;
@@ -55,17 +46,13 @@ export function encodeExportFile(
       return renderTurntableApng(solids);
     case ".stl":
       if (solids.length !== 1) {
-        throw new ValidationError(
-          `STL export requires exactly 1 output body (got ${solids.length}); use .3mf or .step for assemblies.`,
-          { op: "export" },
-        );
+        throw new ValidationError(`STL export requires exactly 1 output body (got ${solids.length}); use .3mf or .step for assemblies.`, {
+          op: "export",
+        });
       }
       return solids[0].toStl();
     default:
-      throw new ValidationError(
-        `Unsupported extension "${ext}" (use ${EXPORT_FILE_EXTENSIONS.join(", ")}).`,
-        { op: "export" },
-      );
+      throw new ValidationError(`Unsupported extension "${ext}" (use ${EXPORT_FILE_EXTENSIONS.join(", ")}).`, { op: "export" });
   }
 }
 

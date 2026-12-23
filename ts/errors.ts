@@ -143,10 +143,7 @@ export class DisposedSolidError extends FormCadError {
 
 /** Thrown for invalid arguments, non-finite numbers, invalid colors, or malformed recipe inputs. */
 export class ValidationError extends FormCadError {
-  constructor(
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, { ...opts, code: "VALIDATION_ERROR" });
   }
 }
@@ -156,10 +153,7 @@ export class ValidationError extends FormCadError {
  * is fine, these values aren't what it is made for; the message is the recipe's own.
  */
 export class RequirementError extends FormCadError {
-  constructor(
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, { ...opts, code: "REQUIREMENT_NOT_MET" });
   }
 }
@@ -168,17 +162,11 @@ export class RequirementError extends FormCadError {
 export class TopologySelectorError extends FormCadError {
   readonly entity: "edge" | "face";
 
-  constructor(
-    entity: "edge" | "face",
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(entity: "edge" | "face", message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, {
       ...opts,
       code: "TOPOLOGY_SELECTOR_ERROR",
-      hint:
-        opts.hint ??
-        `Inspect \`solid.topology().${entity}s\` to check available ${entity} positions, kinds, and normals.`,
+      hint: opts.hint ?? `Inspect \`solid.topology().${entity}s\` to check available ${entity} positions, kinds, and normals.`,
     });
     this.entity = entity;
   }
@@ -190,20 +178,14 @@ export class TopologySelectorError extends FormCadError {
 
 /** Thrown when the underlying B-Rep kernel cannot construct or modify the requested geometry. */
 export class GeometryError extends FormCadError {
-  constructor(
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, { ...opts, code: "GEOMETRY_ERROR" });
   }
 }
 
 /** Thrown for STEP / STL / 3MF / GLB / B-Rep JSON import or export failures. */
 export class IoError extends FormCadError {
-  constructor(
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, { ...opts, code: "IO_ERROR" });
   }
 }
@@ -213,10 +195,7 @@ export class IoError extends FormCadError {
  * In a Web Worker, `createCadWorkerClient` automatically recycles the worker after a `WasmTrapError`.
  */
 export class WasmTrapError extends FormCadError {
-  constructor(
-    message: string,
-    opts: Omit<FormCadErrorOptions, "code"> = {},
-  ) {
+  constructor(message: string, opts: Omit<FormCadErrorOptions, "code"> = {}) {
     super(message, {
       ...opts,
       code: "WASM_TRAP",

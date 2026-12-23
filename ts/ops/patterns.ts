@@ -70,13 +70,13 @@ function patternCopies(step: PatternStep, p: Record<string, number>, k: Kernel):
 }
 
 /** A linear pattern's counts and steps, checked as `Solid.patternLinear` checks them. */
-function linearPattern(
-  step: PatternLinearStep,
-  p: Record<string, number>,
-): { n1: number; n2: number; step1: Vec3; step2: Vec3 } {
+function linearPattern(step: PatternLinearStep, p: Record<string, number>): { n1: number; n2: number; step1: Vec3; step2: Vec3 } {
   const count = evalNumber(step.count, p);
   const count2 = step.count2 !== undefined ? evalNumber(step.count2, p) : 1;
-  for (const [name, v] of [["count", count], ["count2", count2]] as const) {
+  for (const [name, v] of [
+    ["count", count],
+    ["count2", count2],
+  ] as const) {
     if (!Number.isFinite(v) || v < 1) {
       throw new ValidationError(`patternLinear ${name} must be >= 1 (got ${v})`, { op: "patternLinear" });
     }
@@ -140,9 +140,10 @@ function patternGroup(step: PatternStep, ctx: GroupContext): AsmGroup | undefine
       name: step.id,
       definition: `group:${step.id}`,
       placement: k.RIGID_IDENTITY,
-      children: patternCopies(step, ctx.p, k).map(
-        (c, i): AsmBody => ({ ...(i === 0 ? leaf : (k.moveAsm(leaf, c.m, c.fn, own) as AsmBody)), instance: i + 1 }),
-      ),
+      children: patternCopies(step, ctx.p, k).map((c, i): AsmBody => ({
+        ...(i === 0 ? leaf : (k.moveAsm(leaf, c.m, c.fn, own) as AsmBody)),
+        instance: i + 1,
+      })),
     };
   }
   return {

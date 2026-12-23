@@ -58,11 +58,7 @@ function isDisposableSolid(val: unknown): val is DisposableSolid {
 }
 
 function isThenable(val: unknown): boolean {
-  return (
-    (typeof val === "object" || typeof val === "function") &&
-    val !== null &&
-    typeof (val as { then?: unknown }).then === "function"
-  );
+  return (typeof val === "object" || typeof val === "function") && val !== null && typeof (val as { then?: unknown }).then === "function";
 }
 
 /**

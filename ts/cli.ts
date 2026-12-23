@@ -98,7 +98,20 @@ const LONG_FLAGS: Record<string, string> = { "--param": "-p", "--out": "-o", "--
 
 /** Each command's flags (`--thickness` takes an optional point). */
 const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  build: ["-p", "-o", "--view", "--layout", "--label-faces", "--no-trace", "--no-param-check", "--param-check", "--strict", "--json", "--reference", "--opacity"],
+  build: [
+    "-p",
+    "-o",
+    "--view",
+    "--layout",
+    "--label-faces",
+    "--no-trace",
+    "--no-param-check",
+    "--param-check",
+    "--strict",
+    "--json",
+    "--reference",
+    "--opacity",
+  ],
   inspect: [
     "-p",
     "--strict",
@@ -220,7 +233,11 @@ function viewArgs(p: Parsed): Record<string, unknown> {
 const isStepFile = (file: string) => /\.(step|stp)$/i.test(file);
 
 /** The id a recipe file's model is stored under: its name without `.json` (and `.cad`). */
-const modelIdOf = (file: string) => path.basename(file).replace(/\.json$/i, "").replace(/\.cad$/i, "") || "model";
+const modelIdOf = (file: string) =>
+  path
+    .basename(file)
+    .replace(/\.json$/i, "")
+    .replace(/\.cad$/i, "") || "model";
 
 type Handler = ReturnType<typeof createMcpHandler>;
 
@@ -261,7 +278,10 @@ async function jsonArgs(text: string): Promise<Record<string, unknown>> {
   try {
     parsed = JSON.parse(source);
   } catch (err) {
-    throw new Error(`Tool arguments ${text.startsWith("@") ? `in ${text.slice(1)} ` : ""}are not valid JSON: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    throw new Error(
+      `Tool arguments ${text.startsWith("@") ? `in ${text.slice(1)} ` : ""}are not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`Tool arguments must be a JSON object (got ${text.slice(0, 40)})`);
@@ -318,7 +338,13 @@ class Session {
     const texts = result.content.flatMap((b) => (b.type === "text" ? [b.text] : []));
     if (this.calls) {
       if (result.isError) {
-        console.log(JSON.stringify({ ok: false, tool: name, error: result.structuredContent?.error ?? { message: texts.join("\n") }, results: this.calls }, null, 2));
+        console.log(
+          JSON.stringify(
+            { ok: false, tool: name, error: result.structuredContent?.error ?? { message: texts.join("\n") }, results: this.calls },
+            null,
+            2,
+          ),
+        );
         process.exit(1);
       }
       this.calls.push({
@@ -370,9 +396,7 @@ class Session {
 
 function needInput(p: Parsed, cmd: string, count = 1): string[] {
   if (p.positional.length !== count) {
-    throw new Error(
-      `\`formcad ${cmd}\` takes ${count === 1 ? "one file" : `${count} files`} (got ${p.positional.length})\n\n${USAGE}`,
-    );
+    throw new Error(`\`formcad ${cmd}\` takes ${count === 1 ? "one file" : `${count} files`} (got ${p.positional.length})\n\n${USAGE}`);
   }
   return p.positional;
 }
@@ -438,9 +462,7 @@ async function inspect(p: Parsed): Promise<void> {
       ? {
           ...(one(p, "--machine") ? { machine: one(p, "--machine") } : {}),
           ...(one(p, "--material") ? { material: one(p, "--material") } : {}),
-          ...(one(p, "--endmill-radius")
-            ? { minEndmillRadiusMm: num(one(p, "--endmill-radius") as string, "--endmill-radius") }
-            : {}),
+          ...(one(p, "--endmill-radius") ? { minEndmillRadiusMm: num(one(p, "--endmill-radius") as string, "--endmill-radius") } : {}),
         }
       : undefined;
   const printability =
@@ -450,7 +472,20 @@ async function inspect(p: Parsed): Promise<void> {
   const orient = has(p, "--orient") ? {} : undefined;
   const s = new Session(has(p, "--json"));
   if (isStepFile(file)) {
-    const recipeOnly = ["-p", "--strict", "--body", "--faces", "--edges", "--near", "--kind", "--facing", "--at-z", "--radius", "--limit", "--thickness"];
+    const recipeOnly = [
+      "-p",
+      "--strict",
+      "--body",
+      "--faces",
+      "--edges",
+      "--near",
+      "--kind",
+      "--facing",
+      "--at-z",
+      "--radius",
+      "--limit",
+      "--thickness",
+    ];
     const given = recipeOnly.filter((f) => has(p, f));
     if (given.length > 0) {
       throw new Error(
@@ -543,13 +578,15 @@ async function compare(p: Parsed): Promise<void> {
   const variants = specs.map((spec) => {
     const colon = spec.indexOf(":");
     if (colon <= 0) throw new Error(`--variant needs <label>:k=v[,k=v] (got "${spec}")`);
-    const pairs = spec.slice(colon + 1).split(",").filter(Boolean);
+    const pairs = spec
+      .slice(colon + 1)
+      .split(",")
+      .filter(Boolean);
     const values = params({ positional: [], flags: new Map([["--variant", pairs]]) }, "--variant") ?? {};
     return { label: spec.slice(0, colon), params: values };
   });
-  const printability = has(p, "--printability") || has(p, "--material")
-    ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) }
-    : undefined;
+  const printability =
+    has(p, "--printability") || has(p, "--material") ? { ...(one(p, "--material") ? { material: one(p, "--material") } : {}) } : undefined;
   const s = new Session();
   const out = one(p, "-o");
   await s.call("compare_variants", {

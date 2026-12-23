@@ -61,12 +61,28 @@ describe("FaceSurfaceIndex (review findings)", () => {
       face(1, "plane", [x0 + 10, 5, 5], { normal: [1, 0, 0], origin: [x0 + 10, 0, 0] }),
     ];
     const top: Tri[] = [
-      [[x0, 0, 10], [x0 + 10, 0, 10], [x0 + 10, 10, 10]],
-      [[x0, 0, 10], [x0 + 10, 10, 10], [x0, 10, 10]],
+      [
+        [x0, 0, 10],
+        [x0 + 10, 0, 10],
+        [x0 + 10, 10, 10],
+      ],
+      [
+        [x0, 0, 10],
+        [x0 + 10, 10, 10],
+        [x0, 10, 10],
+      ],
     ];
     const side: Tri[] = [
-      [[x0 + 10, 0, 0], [x0 + 10, 10, 0], [x0 + 10, 10, 10]],
-      [[x0 + 10, 0, 0], [x0 + 10, 10, 10], [x0 + 10, 0, 10]],
+      [
+        [x0 + 10, 0, 0],
+        [x0 + 10, 10, 0],
+        [x0 + 10, 10, 10],
+      ],
+      [
+        [x0 + 10, 0, 0],
+        [x0 + 10, 10, 10],
+        [x0 + 10, 0, 10],
+      ],
     ];
     const index = new FaceSurfaceIndex(faces, meshOf([top, side]));
     // 0.05 past the top face's edge (and 0.05 below its plane)
@@ -100,7 +116,18 @@ describe("FaceSurfaceIndex (review findings)", () => {
 
   test("degenerate triangles measure to their sides", () => {
     const faces = [face(0, "nurbs", [100, 2.5, 0])];
-    const index = new FaceSurfaceIndex(faces, meshOf([[[[100, 0, 0], [100, 0, 0], [100, 5, 0]]]]));
+    const index = new FaceSurfaceIndex(
+      faces,
+      meshOf([
+        [
+          [
+            [100, 0, 0],
+            [100, 0, 0],
+            [100, 5, 0],
+          ],
+        ],
+      ]),
+    );
     expect(index.distance(0, [0, 0, 0])).toBeCloseTo(100, 4);
     expect(index.distance(0, [100, 2, 0])).toBeLessThan(1e-6);
     expect(index.distance(0, [100, 2, 3])).toBeCloseTo(3, 5);

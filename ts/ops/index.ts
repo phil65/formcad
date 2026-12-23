@@ -42,16 +42,7 @@ import { style, type StyleStep } from "./style.js";
 import { sweep, type SweepStep } from "./sweep.js";
 import { text, type TextStep } from "./text.js";
 import { thread, type ThreadStep } from "./thread.js";
-import {
-  type MirrorStep,
-  mirror,
-  type RotateStep,
-  rotate,
-  type ScaleStep,
-  scale,
-  type TranslateStep,
-  translate,
-} from "./transforms.js";
+import { type MirrorStep, mirror, type RotateStep, rotate, type ScaleStep, scale, type TranslateStep, translate } from "./transforms.js";
 
 export type {
   AlignStep,

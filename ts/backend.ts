@@ -33,21 +33,8 @@ export interface KernelSolidHandle {
   tangentChain(edgeIndices: Uint32Array, angleRad?: number | null): Uint32Array;
   filletByPoints(pointsJson: string, radius: number, tolerance: number): KernelSolidHandle;
   chamferEdges(edgeIndices: Uint32Array, distance: number, followTangent?: boolean | null): KernelSolidHandle;
-  chamferAsymmetric(
-    edgeIndices: Uint32Array,
-    alongFaces: Uint32Array,
-    distance: number,
-    second: number,
-    mode: string,
-  ): KernelSolidHandle;
-  splitByPlane(
-    ox: number,
-    oy: number,
-    oz: number,
-    nx: number,
-    ny: number,
-    nz: number,
-  ): KernelSolidHandle[];
+  chamferAsymmetric(edgeIndices: Uint32Array, alongFaces: Uint32Array, distance: number, second: number, mode: string): KernelSolidHandle;
+  splitByPlane(ox: number, oy: number, oz: number, nx: number, ny: number, nz: number): KernelSolidHandle[];
   chamferByPoints(pointsJson: string, distance: number, tolerance: number): KernelSolidHandle;
   /** The shell; its inner faces named `innerName` alone (empty or absent: no name). */
   shellFaces(openFaceIndices: Uint32Array, thickness: number, innerName?: string | null): KernelSolidHandle;
@@ -67,25 +54,10 @@ export interface KernelSolidHandle {
     angleRad: number,
   ): KernelSolidHandle;
   translate(dx: number, dy: number, dz: number): KernelSolidHandle;
-  rotate(
-    ox: number,
-    oy: number,
-    oz: number,
-    ax: number,
-    ay: number,
-    az: number,
-    angleRad: number,
-  ): KernelSolidHandle;
+  rotate(ox: number, oy: number, oz: number, ax: number, ay: number, az: number, angleRad: number): KernelSolidHandle;
   scale(cx: number, cy: number, cz: number, factor: number): KernelSolidHandle;
   scaleXYZ(sx: number, sy: number, sz: number): KernelSolidHandle;
-  mirror(
-    ox: number,
-    oy: number,
-    oz: number,
-    nx: number,
-    ny: number,
-    nz: number,
-  ): KernelSolidHandle;
+  mirror(ox: number, oy: number, oz: number, nx: number, ny: number, nz: number): KernelSolidHandle;
   measureJson(): string;
   topologyJson(): string;
   /** Names faces in place, `[[record face index, name], ...]`: only on a body nobody else holds yet. */
@@ -104,38 +76,16 @@ export interface KernelSolidHandle {
   exportStep(name?: string | null): string;
   exportStlBinary(chordTolerance?: number | null): Uint8Array;
   toBrepJson(): string;
-  projectSvgJson(
-    viewName?: string | null,
-    dirJson?: string | null,
-    upJson?: string | null,
-    showHidden?: boolean | null,
-  ): string;
+  projectSvgJson(viewName?: string | null, dirJson?: string | null, upJson?: string | null, showHidden?: boolean | null): string;
 }
 
 export interface KernelSolidCtor {
   makeBox(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): KernelSolidHandle;
   makeCylinder(ox: number, oy: number, oz: number, radius: number, height: number): KernelSolidHandle;
-  makeCone(
-    ox: number,
-    oy: number,
-    oz: number,
-    baseRadius: number,
-    topRadius: number,
-    height: number,
-  ): KernelSolidHandle;
+  makeCone(ox: number, oy: number, oz: number, baseRadius: number, topRadius: number, height: number): KernelSolidHandle;
   makeSphere(cx: number, cy: number, cz: number, radius: number): KernelSolidHandle;
-  makeTorus(
-    cx: number,
-    cy: number,
-    cz: number,
-    majorRadius: number,
-    minorRadius: number,
-  ): KernelSolidHandle;
-  extrudeProfile(
-    profileJson: string,
-    distance: number,
-    optionsJson?: string | null,
-  ): KernelSolidHandle;
+  makeTorus(cx: number, cy: number, cz: number, majorRadius: number, minorRadius: number): KernelSolidHandle;
+  extrudeProfile(profileJson: string, distance: number, optionsJson?: string | null): KernelSolidHandle;
   revolveProfile(
     profileJson: string,
     ox: number,
@@ -146,11 +96,7 @@ export interface KernelSolidCtor {
     az: number,
     angleRad: number,
   ): KernelSolidHandle;
-  sweepProfile(
-    profileJson: string,
-    pathJson: string,
-    optionsJson?: string | null,
-  ): KernelSolidHandle;
+  sweepProfile(profileJson: string, pathJson: string, optionsJson?: string | null): KernelSolidHandle;
   loftProfiles(sectionsJson: string, degree: number): KernelSolidHandle;
   screwSweep(
     profileJson: string,
@@ -310,11 +256,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    filletEdges(
-      edgeIndices: Uint32Array,
-      radius: number,
-      followTangent?: boolean | null,
-    ): KernelSolidHandle {
+    filletEdges(edgeIndices: Uint32Array, radius: number, followTangent?: boolean | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "filletEdges",
         handle: this.#handle,
@@ -356,11 +298,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    chamferEdges(
-      edgeIndices: Uint32Array,
-      distance: number,
-      followTangent?: boolean | null,
-    ): KernelSolidHandle {
+    chamferEdges(edgeIndices: Uint32Array, distance: number, followTangent?: boolean | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "chamferEdges",
         handle: this.#handle,
@@ -390,14 +328,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    splitByPlane(
-      ox: number,
-      oy: number,
-      oz: number,
-      nx: number,
-      ny: number,
-      nz: number,
-    ): KernelSolidHandle[] {
+    splitByPlane(ox: number, oy: number, oz: number, nx: number, ny: number, nz: number): KernelSolidHandle[] {
       const { handles } = call<{ handles: number[] }>({
         op: "splitByPlane",
         handle: this.#handle,
@@ -489,15 +420,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    rotate(
-      ox: number,
-      oy: number,
-      oz: number,
-      ax: number,
-      ay: number,
-      az: number,
-      angleRad: number,
-    ): KernelSolidHandle {
+    rotate(ox: number, oy: number, oz: number, ax: number, ay: number, az: number, angleRad: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "rotate",
         handle: this.#handle,
@@ -535,14 +458,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    mirror(
-      ox: number,
-      oy: number,
-      oz: number,
-      nx: number,
-      ny: number,
-      nz: number,
-    ): KernelSolidHandle {
+    mirror(ox: number, oy: number, oz: number, nx: number, ny: number, nz: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "mirror",
         handle: this.#handle,
@@ -622,12 +538,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return call<{ value: string }>({ op: "toBrepJson", handle: this.#handle }).value;
     }
 
-    projectSvgJson(
-      viewName?: string | null,
-      dirJson?: string | null,
-      upJson?: string | null,
-      showHidden?: boolean | null,
-    ): string {
+    projectSvgJson(viewName?: string | null, dirJson?: string | null, upJson?: string | null, showHidden?: boolean | null): string {
       return call<{ value: string }>({
         op: "projectSvgJson",
         handle: this.#handle,
@@ -638,25 +549,12 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       }).value;
     }
 
-    static makeBox(
-      ox: number,
-      oy: number,
-      oz: number,
-      dx: number,
-      dy: number,
-      dz: number,
-    ): KernelSolidHandle {
+    static makeBox(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({ op: "makeBox", ox, oy, oz, dx, dy, dz });
       return new NativeSolid(handle);
     }
 
-    static makeCylinder(
-      ox: number,
-      oy: number,
-      oz: number,
-      radius: number,
-      height: number,
-    ): KernelSolidHandle {
+    static makeCylinder(ox: number, oy: number, oz: number, radius: number, height: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "makeCylinder",
         ox,
@@ -668,14 +566,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    static makeCone(
-      ox: number,
-      oy: number,
-      oz: number,
-      baseRadius: number,
-      topRadius: number,
-      height: number,
-    ): KernelSolidHandle {
+    static makeCone(ox: number, oy: number, oz: number, baseRadius: number, topRadius: number, height: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "makeCone",
         ox,
@@ -693,13 +584,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    static makeTorus(
-      cx: number,
-      cy: number,
-      cz: number,
-      majorRadius: number,
-      minorRadius: number,
-    ): KernelSolidHandle {
+    static makeTorus(cx: number, cy: number, cz: number, majorRadius: number, minorRadius: number): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "makeTorus",
         cx,
@@ -711,11 +596,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    static extrudeProfile(
-      profileJson: string,
-      distance: number,
-      optionsJson?: string | null,
-    ): KernelSolidHandle {
+    static extrudeProfile(profileJson: string, distance: number, optionsJson?: string | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "extrudeProfile",
         profile_json: profileJson,
@@ -749,11 +630,7 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       return new NativeSolid(handle);
     }
 
-    static sweepProfile(
-      profileJson: string,
-      pathJson: string,
-      optionsJson?: string | null,
-    ): KernelSolidHandle {
+    static sweepProfile(profileJson: string, pathJson: string, optionsJson?: string | null): KernelSolidHandle {
       const { handle } = call<{ handle: number }>({
         op: "sweepProfile",
         profile_json: profileJson,

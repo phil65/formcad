@@ -58,16 +58,7 @@ export const HEX_NUTS: Record<MetricSize, HexNutSpec> = {
 };
 
 /** The ball bearing designations in `BEARINGS` (`"608"`, `"6000"`, `"MR105"`, ...). */
-export type BearingDesignation =
-  | "608"
-  | "6000"
-  | "6001"
-  | "6002"
-  | "6200"
-  | "6203"
-  | "6800"
-  | "688"
-  | "MR105";
+export type BearingDesignation = "608" | "6000" | "6001" | "6002" | "6200" | "6203" | "6800" | "688" | "MR105";
 
 /** Dimensions of a deep-groove ball bearing, in mm. */
 export interface BearingSpec {

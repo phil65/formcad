@@ -93,9 +93,7 @@ export function formatJson(value: unknown, indent = 0, width = 96): string {
     const items = value.map((v) => pad + formatJson(v, indent + 1, width));
     return `[\n${items.join(",\n")}\n${end}]`;
   }
-  const entries = Object.entries(value).map(
-    ([k, v]) => `${pad}${JSON.stringify(k)}: ${formatJson(v, indent + 1, width)}`,
-  );
+  const entries = Object.entries(value).map(([k, v]) => `${pad}${JSON.stringify(k)}: ${formatJson(v, indent + 1, width)}`);
   return `{\n${entries.join(",\n")}\n${end}}`;
 }
 
@@ -154,8 +152,7 @@ export function typeLabel(node: SchemaNode): string {
   switch (node.type) {
     case "array": {
       const item = node.items ? typeLabel(node.items) : "any";
-      const n =
-        node.minItems !== undefined && node.minItems === node.maxItems ? ` (${node.minItems})` : "";
+      const n = node.minItems !== undefined && node.minItems === node.maxItems ? ` (${node.minItems})` : "";
       return `${item.includes(" ") ? `(${item})` : item}[]${n}`;
     }
     case "object":
@@ -198,13 +195,8 @@ function propertyTable(node: SchemaNode, skip: readonly string[] = []): string {
   };
   const rows = Object.entries(node.properties ?? {})
     .filter(([k]) => !skip.includes(k))
-    .flatMap(([key, prop]) => [
-      row(key, prop, required.has(key)),
-      ...nestedFields(prop, key).map(([k, sub, req]) => row(k, sub, req)),
-    ]);
-  return ["| Field | Type | Req. | Default | Description |", "| --- | --- | --- | --- | --- |", ...rows].join(
-    "\n",
-  );
+    .flatMap(([key, prop]) => [row(key, prop, required.has(key)), ...nestedFields(prop, key).map(([k, sub, req]) => row(k, sub, req))]);
+  return ["| Field | Type | Req. | Default | Description |", "| --- | --- | --- | --- | --- |", ...rows].join("\n");
 }
 
 /** Lists of enum values with their descriptions, for the fields that have them. */
@@ -212,9 +204,7 @@ function enumNotes(node: SchemaNode): string {
   const notes: string[] = [];
   for (const [key, prop] of Object.entries(node.properties ?? {})) {
     if (prop.enum && prop.enumDescriptions) {
-      const values = prop.enum.map(
-        (v, i) => `- \`${JSON.stringify(v)}\`: ${prop.enumDescriptions?.[i] ?? ""}`,
-      );
+      const values = prop.enum.map((v, i) => `- \`${JSON.stringify(v)}\`: ${prop.enumDescriptions?.[i] ?? ""}`);
       notes.push(`\`${key}\` values:\n\n${values.join("\n")}`);
     }
   }
@@ -230,7 +220,13 @@ function fence(value: unknown, tag = "json step"): string {
 // ---------------------------------------------------------------------------------------------
 
 function renderOperation(op: string, node: SchemaNode): string {
-  const parts = [`### \`${op}\``, "", node.description ?? "", "", propertyTable(node, ["op", "id", "expect", "when", "repeat", ...(op.startsWith("pattern") ? [] : ["separate"])])];
+  const parts = [
+    `### \`${op}\``,
+    "",
+    node.description ?? "",
+    "",
+    propertyTable(node, ["op", "id", "expect", "when", "repeat", ...(op.startsWith("pattern") ? [] : ["separate"])]),
+  ];
   const notes = enumNotes(node);
   if (notes) parts.push("", notes);
   const examples = node.examples ?? [];
@@ -271,9 +267,7 @@ function renderSelector(name: string, node: SchemaNode): string {
       const extra = Object.entries(variant.properties ?? {})
         .filter(([k]) => !(variant.required ?? []).includes(k))
         .map(([k, p]) => `\`${k}\`: ${p.description ?? ""}${p.default !== undefined ? ` Default ${JSON.stringify(p.default)}.` : ""}`);
-      rows.push(
-        `| \`${escapeCell(`{ ${keys.join(", ")} }`)}\` | ${escapeCell([variant.description ?? "", ...extra].join(" "))} |`,
-      );
+      rows.push(`| \`${escapeCell(`{ ${keys.join(", ")} }`)}\` | ${escapeCell([variant.description ?? "", ...extra].join(" "))} |`);
     }
   }
   return [`### ${name}`, "", node.description ?? "", "", ...rows].join("\n");
@@ -302,14 +296,7 @@ function renderDefinition(name: string, node: SchemaNode): string {
   for (const variant of node.oneOf ?? []) {
     const kind = variant.properties?.kind?.const;
     if (kind !== undefined) {
-      parts.push(
-        "",
-        `#### \`kind: ${JSON.stringify(kind)}\``,
-        "",
-        variant.description ?? "",
-        "",
-        propertyTable(variant, ["kind"]),
-      );
+      parts.push("", `#### \`kind: ${JSON.stringify(kind)}\``, "", variant.description ?? "", "", propertyTable(variant, ["kind"]));
       const notes = enumNotes(variant);
       if (notes) parts.push("", notes);
     } else if (variant.enum) {
@@ -371,9 +358,7 @@ export function renderOperationsReference(): string {
     "",
     "| Group | Operations |",
     "| --- | --- |",
-    ...OPERATION_GROUPS.map(
-      (g) => `| ${g.title} | ${g.ops.map((op) => `[\`${op}\`](#${op.toLowerCase()})`).join(", ")} |`,
-    ),
+    ...OPERATION_GROUPS.map((g) => `| ${g.title} | ${g.ops.map((op) => `[\`${op}\`](#${op.toLowerCase()})`).join(", ")} |`),
   ];
 
   for (const group of OPERATION_GROUPS) {
@@ -381,12 +366,7 @@ export function renderOperationsReference(): string {
     for (const op of group.ops) out.push("", renderOperation(op, ops.get(op)!));
   }
 
-  out.push(
-    "",
-    "## Definitions",
-    "",
-    "The value types the operations share.",
-  );
+  out.push("", "## Definitions", "", "The value types the operations share.");
   for (const [name, node] of Object.entries(SCHEMA.definitions)) {
     if (name === "step") continue;
     out.push("", renderDefinition(name, node));
@@ -438,9 +418,7 @@ export function loadAgentDocs(overrides: Record<string, string> = {}): {
   const overridden = Object.keys(overrides)
     .filter((rel) => path.dirname(rel) === `${AGENT_DIR}/references`)
     .map((rel) => path.basename(rel));
-  const onDisk = [
-    ...new Set([...fs.readdirSync(refDir).filter((f) => f.endsWith(".md")), ...overridden]),
-  ].sort();
+  const onDisk = [...new Set([...fs.readdirSync(refDir).filter((f) => f.endsWith(".md")), ...overridden])].sort();
   // everything under docs/agent ships in the package: only SKILL.md and the listed references
   const stray = fs
     .readdirSync(path.join(REPO_ROOT, AGENT_DIR), { recursive: true, withFileTypes: true })

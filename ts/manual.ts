@@ -92,7 +92,10 @@ function summaryOf(section: string): string {
  * then one anywhere in it. Best first, at most `limit`.
  */
 export function findManualSections(query: string, limit = 5): ManualMatch[] {
-  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  const words = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1);
   if (words.length === 0) return [];
   const scored: { name: string; section: string; score: number }[] = [];
   for (const [name, section] of [...SECTIONS, ...TOPICS]) {

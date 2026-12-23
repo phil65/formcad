@@ -249,11 +249,7 @@ export function outlineRecipe(recipe: CadRecipe, options: OutlineOptions = {}): 
   }));
 
   const outputsGiven = Array.isArray(recipe.outputs) && recipe.outputs.length > 0;
-  const outputs = outputsGiven
-    ? (recipe.outputs as unknown[]).map(String)
-    : ids.length
-      ? [ids[ids.length - 1]]
-      : [];
+  const outputs = outputsGiven ? (recipe.outputs as unknown[]).map(String) : ids.length ? [ids[ids.length - 1]] : [];
 
   const components = Object.entries(recipe.components ?? {}).map(([name, c]): OutlineComponent => {
     const cMeta = c.paramMeta ?? {};
@@ -373,7 +369,9 @@ function paramText(p: { name: string; value: number | string; meta?: ParamMeta }
 export function formatRecipeOutline(outline: RecipeOutline): string {
   const out: string[] = [];
   const counts = `${outline.params.length} param${outline.params.length === 1 ? "" : "s"}, ${outline.steps.length} step${outline.steps.length === 1 ? "" : "s"}`;
-  out.push(`${outline.name ? `${outline.name}: ` : ""}${counts}; outputs: ${list(outline.outputs)}${outline.outputsGiven ? "" : " (the last step)"}`);
+  out.push(
+    `${outline.name ? `${outline.name}: ` : ""}${counts}; outputs: ${list(outline.outputs)}${outline.outputsGiven ? "" : " (the last step)"}`,
+  );
   const f = outline.focus;
   if (f) {
     // A question about one name: the answer, not the whole outline again

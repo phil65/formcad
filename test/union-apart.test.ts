@@ -19,7 +19,10 @@ describe("unionAll puts bodies that are apart side by side", () => {
     "boxes sharing a face": () => ({ solids: [0, 5, 10].map((x) => Solid.box(5, 5, 5, { origin: [x, 0, 0] })), bodies: 1 }),
     "boxes 0.005 mm apart": () => ({ solids: [Solid.box(5, 5, 5), Solid.box(5, 5, 5, { origin: [5.005, 0, 0] })], bodies: 2 }),
     "bounding boxes overlap, bodies apart": () => ({ solids: [Solid.sphere(5), Solid.box(4, 4, 4, { origin: [4, 4, 4] })], bodies: 2 }),
-    "a body inside another": () => ({ solids: [Solid.box(20, 20, 20), pin(10, 10), Solid.box(2, 2, 2, { origin: [40, 0, 0] })], bodies: 2 }),
+    "a body inside another": () => ({
+      solids: [Solid.box(20, 20, 20), pin(10, 10), Solid.box(2, 2, 2, { origin: [40, 0, 0] })],
+      bodies: 2,
+    }),
   };
   for (const [name, make] of Object.entries(cases)) {
     test(name, () => {

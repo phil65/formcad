@@ -99,10 +99,7 @@ export function resolveHoleDimensions(opts: HoleOptions): {
   }
   const diameter = opts.diameter ?? (spec ? spec[opts.fit ?? "normal"] : undefined);
   if (diameter === undefined || !Number.isFinite(diameter) || diameter <= 0) {
-    throw new ValidationError(
-      "hole: specify a positive `diameter` or standard metric `size` (e.g. 'M3')",
-      { op: "hole" },
-    );
+    throw new ValidationError("hole: specify a positive `diameter` or standard metric `size` (e.g. 'M3')", { op: "hole" });
   }
   if (opts.depth !== undefined && (!Number.isFinite(opts.depth) || opts.depth <= 0)) {
     throw new ValidationError(`hole: depth must be > 0 (got ${opts.depth})`, { op: "hole" });
@@ -147,10 +144,7 @@ export function resolveHoleDimensions(opts: HoleOptions): {
       angleDeg <= 0 ||
       angleDeg >= 180
     ) {
-      throw new ValidationError(
-        "hole: countersink diameter must be > 0 and angleDeg must be in (0, 180)",
-        { op: "hole" },
-      );
+      throw new ValidationError("hole: countersink diameter must be > 0 and angleDeg must be in (0, 180)", { op: "hole" });
     }
     countersink = {
       diameter: opts.countersink.diameter,

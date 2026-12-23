@@ -22,8 +22,20 @@ const FRAME: RecipeComponent = {
   params: { base: 90, track: 70, h: 10 },
   steps: [{ op: "box", id: "plate", size: ["base", "track", "h"], center: true }],
   anchors: {
-    axleL: { at: [["-base/2", "-track/2", 0], ["base/2", "-track/2", 0]], dir: [0, -1, 0] },
-    axleR: { at: [["-base/2", "track/2", 0], ["base/2", "track/2", 0]], dir: [0, 1, 0] },
+    axleL: {
+      at: [
+        ["-base/2", "-track/2", 0],
+        ["base/2", "-track/2", 0],
+      ],
+      dir: [0, -1, 0],
+    },
+    axleR: {
+      at: [
+        ["-base/2", "track/2", 0],
+        ["base/2", "track/2", 0],
+      ],
+      dir: [0, 1, 0],
+    },
     top: { at: [0, 0, "h/2"], dir: [0, 0, 1], x: [1, 0, 0] },
     topFree: { at: [0, 0, "h/2"], dir: [0, 0, 1] },
   },
@@ -91,14 +103,22 @@ const bar: RecipeStep = { op: "use", id: "bar", component: "bar" };
 
 describe("validation", () => {
   test("a recipe with attach validates", () => {
-    expect(messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chassis.axleL[1]" }]))).toEqual([]);
+    expect(messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chassis.axleL[1]" }]))).toEqual(
+      [],
+    );
   });
 
   test("unknown anchors and parts say what is there", () => {
-    const badAnchor = messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hubb", to: "chassis.axleL[1]" }]));
-    expect(badAnchor).toEqual(['$.steps[2].anchor: Step "w1" (attach): component "wheel" (part "wheel") has no anchor "hubb" (did you mean "hub"?)']);
+    const badAnchor = messages(
+      recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hubb", to: "chassis.axleL[1]" }]),
+    );
+    expect(badAnchor).toEqual([
+      '$.steps[2].anchor: Step "w1" (attach): component "wheel" (part "wheel") has no anchor "hubb" (did you mean "hub"?)',
+    ]);
     const badTo = messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chassis.axel[1]" }]));
-    expect(badTo).toEqual(['$.steps[2].to: Step "w1" (attach): component "frame" (part "chassis") has no anchor "axel" (did you mean "axleL"?)']);
+    expect(badTo).toEqual([
+      '$.steps[2].to: Step "w1" (attach): component "frame" (part "chassis") has no anchor "axel" (did you mean "axleL"?)',
+    ]);
     const badPart = messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chasis.axleL[1]" }]));
     expect(badPart.some((m) => m.includes('references unknown body "chasis" (did you mean "chassis"?)'))).toBe(true);
     const badForm = messages(recipe([chassis, wheel, { op: "attach", id: "w1", target: "wheel", anchor: "hub", to: "chassis" }]));
@@ -114,10 +134,14 @@ describe("validation", () => {
 
   test("x parallel to dir, or a zero dir, is refused", () => {
     const parallel = messages({
-      components: { c: { steps: [{ op: "box", id: "b", size: [1, 1, 1] }], anchors: { a: { at: [0, 0, 0], dir: [0, 0, 1], x: [0, 0, -2] } } } },
+      components: {
+        c: { steps: [{ op: "box", id: "b", size: [1, 1, 1] }], anchors: { a: { at: [0, 0, 0], dir: [0, 0, 1], x: [0, 0, -2] } } },
+      },
       steps: [{ op: "use", id: "u", component: "c" }],
     });
-    expect(parallel).toEqual(["$.components.c.anchors.a.x: Anchor \"a\": x [0, 0, -2] is parallel to dir [0, 0, 1] (or zero); x must point across dir"]);
+    expect(parallel).toEqual([
+      '$.components.c.anchors.a.x: Anchor "a": x [0, 0, -2] is parallel to dir [0, 0, 1] (or zero); x must point across dir',
+    ]);
     const zero = messages({
       components: { c: { steps: [{ op: "box", id: "b", size: [1, 1, 1] }], anchors: { a: { at: [0, 0, 0], dir: [0, 0, 0] } } } },
       steps: [{ op: "use", id: "u", component: "c" }],
@@ -126,7 +150,13 @@ describe("validation", () => {
     // With expressions the build checks it
     expect(() =>
       runRecipe({
-        components: { c: { params: { k: 1 }, steps: [{ op: "box", id: "b", size: [1, 1, 1] }], anchors: { a: { at: [0, 0, 0], dir: [0, 0, "k"], x: [0, 0, "2*k"] } } } },
+        components: {
+          c: {
+            params: { k: 1 },
+            steps: [{ op: "box", id: "b", size: [1, 1, 1] }],
+            anchors: { a: { at: [0, 0, 0], dir: [0, 0, "k"], x: [0, 0, "2*k"] } },
+          },
+        },
         steps: [{ op: "use", id: "u", component: "c" }],
       }),
     ).toThrow('anchor "a" of component "c": x [0, 0, 2] is parallel to dir [0, 0, 1]');
@@ -138,10 +168,21 @@ describe("validation", () => {
     const onStep = messages({ steps: [{ op: "box", id: "b", size: [1, 1, 1], anchors: {} }] });
     expect(onStep.some((m) => m.includes('Unknown property "anchors"'))).toBe(true);
     // A body is no part
-    const body = messages(recipe([chassis, { op: "box", id: "b", size: [1, 1, 1] }, { op: "attach", id: "x", target: "b", anchor: "hub", to: "chassis.top" }]));
-    expect(body).toEqual(['$.steps[2].anchor: Step "x" (attach): target "b" is not a part (anchors live on components: a `use` step, or a part moved from one)']);
+    const body = messages(
+      recipe([chassis, { op: "box", id: "b", size: [1, 1, 1] }, { op: "attach", id: "x", target: "b", anchor: "hub", to: "chassis.top" }]),
+    );
+    expect(body).toEqual([
+      '$.steps[2].anchor: Step "x" (attach): target "b" is not a part (anchors live on components: a `use` step, or a part moved from one)',
+    ]);
     expect(() =>
-      runRecipe(recipe([chassis, { op: "box", id: "b", size: [1, 1, 1] }, { op: "attach", id: "x", target: "b", anchor: "hub", to: "chassis.top" }]), { validate: false }),
+      runRecipe(
+        recipe([
+          chassis,
+          { op: "box", id: "b", size: [1, 1, 1] },
+          { op: "attach", id: "x", target: "b", anchor: "hub", to: "chassis.top" },
+        ]),
+        { validate: false },
+      ),
     ).toThrow('target "b" is a body, not a part');
   });
 
@@ -282,34 +323,58 @@ describe("attach", () => {
     expectVec(boundsOf(second, "w2").center, [70, -39, 0]);
     expect(second.cacheStats.hits).toBe(1);
     // spin and offset take outer expressions
-    using c = build([chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "chassis.axleL[1]", offset: "gap * 2" }], { params: { gap: 1.5 } });
+    using c = build(
+      [chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "chassis.axleL[1]", offset: "gap * 2" }],
+      { params: { gap: 1.5 } },
+    );
     expect(boundsOf(c, "w").max[1]).toBeCloseTo(-38, 4);
   });
 
   test("the anchors of a pattern's instances are not addressable yet", () => {
     const pattern: RecipeStep = { op: "patternLinear", id: "frames", target: "chassis", count: 2, step: [200, 0, 0] };
-    const viaPattern = messages(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames.axleL[1]" }]));
-    expect(viaPattern).toEqual([expect.stringContaining('"frames" is a pattern of parts; the anchors of its instances can\'t be addressed yet')]);
-    const instance = messages(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames[2].axleL[1]" }]));
+    const viaPattern = messages(
+      recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames.axleL[1]" }]),
+    );
+    expect(viaPattern).toEqual([
+      expect.stringContaining('"frames" is a pattern of parts; the anchors of its instances can\'t be addressed yet'),
+    ]);
+    const instance = messages(
+      recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames[2].axleL[1]" }]),
+    );
     expect(instance).toEqual([expect.stringContaining("names an instance of a pattern")]);
-    const target = messages(recipe([chassis, wheel, { op: "patternLinear", id: "ws", target: "wheel", count: 2, step: [0, 0, 40] }, { op: "attach", id: "w", target: "ws", anchor: "hub", to: "chassis.top" }]));
+    const target = messages(
+      recipe([
+        chassis,
+        wheel,
+        { op: "patternLinear", id: "ws", target: "wheel", count: 2, step: [0, 0, 40] },
+        { op: "attach", id: "w", target: "ws", anchor: "hub", to: "chassis.top" },
+      ]),
+    );
     expect(target).toEqual([expect.stringContaining('target "ws" is a pattern of parts')]);
     // The build says the same without validation
     expect(() =>
-      runRecipe(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames.axleL[1]" }]), { validate: false }),
+      runRecipe(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames.axleL[1]" }]), {
+        validate: false,
+      }),
     ).toThrow("is a pattern of parts: the anchors of its instances can't be addressed yet");
     expect(() =>
-      runRecipe(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames[2].axleL[1]" }]), { validate: false }),
+      runRecipe(recipe([chassis, pattern, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "frames[2].axleL[1]" }]), {
+        validate: false,
+      }),
     ).toThrow("the anchors of a pattern's instances can't be addressed yet");
   });
 
   test("build errors without validation: unknown anchor, index out of range", () => {
     expect(() =>
-      runRecipe(recipe([chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hubb", to: "chassis.top" }]), { validate: false }),
+      runRecipe(recipe([chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hubb", to: "chassis.top" }]), {
+        validate: false,
+      }),
     ).toThrow('part "wheel" has no anchor "hubb" (did you mean "hub"?)');
     expect(() =>
-      runRecipe(recipe([chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "chassis.axleR[5]" }]), { validate: false }),
-    ).toThrow("anchor axleR[5] of part \"chassis\" is out of range: it has 2 points");
+      runRecipe(recipe([chassis, wheel, { op: "attach", id: "w", target: "wheel", anchor: "hub", to: "chassis.axleR[5]" }]), {
+        validate: false,
+      }),
+    ).toThrow('anchor axleR[5] of part "chassis" is out of range: it has 2 points');
   });
 
   test("outline: attach reads the target and the part in `to`; components list their anchors", () => {

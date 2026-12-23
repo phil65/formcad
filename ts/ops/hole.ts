@@ -24,7 +24,17 @@ import {
   type Vec3Expr,
   type WithStepCommon,
 } from "./values.js";
-import { across, checkModellable, exactCrossing, THREAD_WALL_FIELD, threadCutter, threadFor, thinWallWarning, wallMargin, wallProbe } from "./threading.js";
+import {
+  across,
+  checkModellable,
+  exactCrossing,
+  THREAD_WALL_FIELD,
+  threadCutter,
+  threadFor,
+  thinWallWarning,
+  wallMargin,
+  wallProbe,
+} from "./threading.js";
 import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** Drills holes into a body. */
@@ -77,12 +87,35 @@ export const hole = defineOp<HoleStep>({
     required: ["op", "id", "target", "at"],
     additionalProperties: false,
     description:
-      "Drills round holes: through, blind, counterbored or countersunk, by metric size, diameter or thread (a tapped hole: `thread: \"M5\"`, any designation of the kernel's thread catalogue, drills its tap drill and records the thread), at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).",
+      'Drills round holes: through, blind, counterbored or countersunk, by metric size, diameter or thread (a tapped hole: `thread: "M5"`, any designation of the kernel\'s thread catalogue, drills its tap drill and records the thread), at one or many points. Either on a planar `face` (`at` are 2D points on it, the drill goes into the material: the safe way) or at world points `at` along `direction`. The drill starts 0.5 mm before the entry point. On a face, `[u, v]` are world coordinates projected onto it: u right and v up as seen from outside (top face: u = x, v = y; front face, facing -Y: u = x, v = z; right face, facing +X: u = y, v = z; bottom face: u = x, v = -y).',
     examples: [
-      { op: "hole", id: "drilled", target: "base", face: "top", at: [[-12, 0], [12, 0]], size: "M3", counterbore: true },
+      {
+        op: "hole",
+        id: "drilled",
+        target: "base",
+        face: "top",
+        at: [
+          [-12, 0],
+          [12, 0],
+        ],
+        size: "M3",
+        counterbore: true,
+      },
       { op: "hole", id: "sideHole", target: "base", face: "front", at: [0, 5], diameter: 4, depth: 6 },
       { op: "hole", id: "worldHole", target: "base", at: [0, 0, 10], diameter: 3 },
-      { op: "hole", id: "tapped", target: "base", face: "top", at: [[-12, 8], [12, 8]], thread: "M4", depth: 10, threadDepth: 8 },
+      {
+        op: "hole",
+        id: "tapped",
+        target: "base",
+        face: "top",
+        at: [
+          [-12, 8],
+          [12, 8],
+        ],
+        thread: "M4",
+        depth: 10,
+        threadDepth: 8,
+      },
     ],
     properties: {
       op: { const: "hole", description: "Hole." },
@@ -122,7 +155,8 @@ export const hole = defineOp<HoleStep>({
       fit: { $ref: "#/definitions/holeFit", default: "normal", description: "Clearance class for `size`." },
       depth: {
         $ref: "#/definitions/numExpr",
-        description: "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5.",
+        description:
+          "Blind hole depth from `at`, > 0, mm. Omit for a hole through everything along `direction`: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5.",
       },
       counterbore: {
         oneOf: [
@@ -215,7 +249,10 @@ export const hole = defineOp<HoleStep>({
     } else {
       for (const field of ["threadDepth", "modelled", "threadWall"]) {
         if (step[field] !== undefined) {
-          issues.push({ path: `${path}.${field}`, message: `\`${field}\` is for a tapped hole: it needs \`thread\` (e.g. \`thread: "M5"\`)` });
+          issues.push({
+            path: `${path}.${field}`,
+            message: `\`${field}\` is for a tapped hole: it needs \`thread\` (e.g. \`thread: "M5"\`)`,
+          });
         }
       }
     }
@@ -343,10 +380,22 @@ export const hole = defineOp<HoleStep>({
           const entry: Vec3 = [pt[0] + d[0] * start, pt[1] + d[1] * start, pt[2] + d[2] * start];
           const margin = wallMargin(step.threadWall, thread, p, "hole");
           // On the drilled body: the step's other holes count as air
-          const air = margin > 0 ? wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin, thread.pitchMm, [false, !exits]) : undefined;
+          const air =
+            margin > 0 ? wallProbe(drilledBody, entry, d, length, thread.majorMm / 2 + margin, thread.pitchMm, [false, !exits]) : undefined;
           if (air) warn(thinWallWarning(`the ${step.thread} tapped hole`, thread, pt, air, margin));
           if (step.modelled) {
-            const cutter = threadCutter(k, step.thread, thread, "internal", entry, d, length, (diameter as number) / 2, [true, exits], "hole");
+            const cutter = threadCutter(
+              k,
+              step.thread,
+              thread,
+              "internal",
+              entry,
+              d,
+              length,
+              (diameter as number) / 2,
+              [true, exits],
+              "hole",
+            );
             try {
               const cut = result.subtract(cutter);
               if (result !== drilledBody) result.dispose();
@@ -382,7 +431,6 @@ export const hole = defineOp<HoleStep>({
   },
   noEffect: {
     says: "drilled nothing: the holes miss the body",
-    hint:
-      "Check `at` (with `face`: [u, v] on the face, world coordinates projected onto it; without: world [x, y, z]), `direction` (default [0, 0, -1], straight down: it may point away from the body) and `depth`. The step trace lists where each hole went in.",
+    hint: "Check `at` (with `face`: [u, v] on the face, world coordinates projected onto it; without: world [x, y, z]), `direction` (default [0, 0, -1], straight down: it may point away from the body) and `depth`. The step trace lists where each hole went in.",
   },
 });

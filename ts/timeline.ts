@@ -135,9 +135,7 @@ export function recipeTimeline(recipe: CadRecipe, options: TimelineOptions = {})
     overrides && Object.keys(overrides).some((k) => Object.hasOwn(params, k))
       ? {
           ...recipe,
-          params: Object.fromEntries(
-            Object.entries(params).map(([k, v]) => [k, Object.hasOwn(overrides, k) ? overrides[k] : v]),
-          ),
+          params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Object.hasOwn(overrides, k) ? overrides[k] : v])),
         }
       : recipe;
   const outline = outlineRecipe(effective, options.source !== undefined ? { source: options.source } : {});
@@ -190,18 +188,7 @@ function stepBuild(t: StepTraceEntry): TimelineStepBuild {
 
 /** A number of a step trace entry that `diffStepTraces` compares. */
 export type StepTraceField =
-  | "op"
-  | "volume"
-  | "volumeDelta"
-  | "size"
-  | "min"
-  | "solidCount"
-  | "bodies"
-  | "warnings"
-  | "holes"
-  | "repeat"
-  | "skipped"
-  | "slower";
+  "op" | "volume" | "volumeDelta" | "size" | "min" | "solidCount" | "bodies" | "warnings" | "holes" | "repeat" | "skipped" | "slower";
 
 /** One step that differs between two step traces. */
 export interface StepTraceChange {
@@ -275,12 +262,7 @@ export function diffStepTraces(before: readonly StepTraceEntry[], after: readonl
     }
     if (a.repeat !== b.repeat) fields.push("repeat");
     if (a.skipped !== b.skipped || Boolean(a.absent) !== Boolean(b.absent)) fields.push("skipped");
-    if (
-      !a.cached &&
-      !b.cached &&
-      a.durationMs > SLOWER_FACTOR * b.durationMs &&
-      a.durationMs > SLOWER_MS
-    ) {
+    if (!a.cached && !b.cached && a.durationMs > SLOWER_FACTOR * b.durationMs && a.durationMs > SLOWER_MS) {
       fields.push("slower");
     }
     if (fields.length > 0) changes.push({ id: a.id, op: a.op, status: "changed", index, fields, before: b, after: a });
@@ -354,7 +336,9 @@ function changeLine(c: StepTraceChange): string {
     else {
       const i = ah.findIndex((h, k) => fmtVec(h.at, 2) !== fmtVec(bh[k].at, 2) || h.diameter !== bh[k].diameter);
       const k = Math.max(0, i);
-      parts.push(`hole ${k + 1} Ø${fmt(ah[k].diameter, 2)} at ${fmtVec(ah[k].at, 2)} (was Ø${fmt(bh[k].diameter, 2)} at ${fmtVec(bh[k].at, 2)})`);
+      parts.push(
+        `hole ${k + 1} Ø${fmt(ah[k].diameter, 2)} at ${fmtVec(ah[k].at, 2)} (was Ø${fmt(bh[k].diameter, 2)} at ${fmtVec(bh[k].at, 2)})`,
+      );
     }
   }
   if (has("repeat")) parts.push(`repeat ${a.repeat ?? "-"} (was ${b.repeat ?? "-"})`);

@@ -24,7 +24,7 @@ function roundTrip(data: Uint8Array): Uint8Array {
 function idat(png: Uint8Array): Uint8Array {
   const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
   const parts: Uint8Array[] = [];
-  for (let off = 8; off < png.length; ) {
+  for (let off = 8; off < png.length;) {
     const len = dv.getUint32(off);
     const type = String.fromCharCode(...png.subarray(off + 4, off + 8));
     if (type === "IDAT") parts.push(png.subarray(off + 8, off + 8 + len));

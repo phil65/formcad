@@ -22,8 +22,7 @@ export const style = defineOp<StyleStep>({
     type: "object",
     required: ["op", "id", "target"],
     additionalProperties: false,
-    description:
-      "Names and colours a body for exports (STEP, 3MF, GLB) and previews. Geometry is unchanged.",
+    description: "Names and colours a body for exports (STEP, 3MF, GLB) and previews. Geometry is unchanged.",
     examples: [{ op: "style", id: "finished", target: "base", name: "Base plate", color: "#3b82f6" }],
     properties: {
       op: { const: "style", description: "Name and colour." },

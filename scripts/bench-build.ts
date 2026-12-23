@@ -36,7 +36,13 @@ console.log(
 );
 const byOp = new Map<string, number>();
 for (const t of trace) byOp.set(t.op, (byOp.get(t.op) ?? 0) + t.durationMs);
-console.log(`  by op: ${[...byOp].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([op, v]) => `${op} ${ms(v)}`).join(", ")}`);
+console.log(
+  `  by op: ${[...byOp]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([op, v]) => `${op} ${ms(v)}`)
+    .join(", ")}`,
+);
 const slowest = [...trace].sort((a, b) => b.durationMs - a.durationMs).slice(0, 5);
 console.log(`  slowest steps: ${slowest.map((t) => `${t.id} (${t.op}) ${ms(t.durationMs)}`).join(", ")}`);
 const [, summaryMs] = time(() => res.summary);

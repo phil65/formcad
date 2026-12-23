@@ -128,9 +128,7 @@ function direction(d: V, snapDeg: number | false): V {
  * they overlap along every axis or are apart along several (placed diagonally).
  */
 function separatingAxis(part: Box, main: Box, tol: number): V | undefined {
-  const sides = [0, 1, 2].map((k) =>
-    part.min[k] >= main.max[k] - tol ? 1 : part.max[k] <= main.min[k] + tol ? -1 : 0,
-  );
+  const sides = [0, 1, 2].map((k) => (part.min[k] >= main.max[k] - tol ? 1 : part.max[k] <= main.min[k] + tol ? -1 : 0));
   return sides.filter((side) => side !== 0).length === 1 ? (sides as V) : undefined;
 }
 
@@ -142,13 +140,7 @@ function separatingAxis(part: Box, main: Box, tol: number): V | undefined {
  * minus side, so tied siblings alternate sides instead of all sticking out of one. Anything else
  * comes out the top, like a board out of a case.
  */
-function exitOf(
-  part: Box,
-  container: Box | undefined,
-  world: V,
-  tol: number,
-  flip = false,
-): { dir: V; tie: boolean } {
+function exitOf(part: Box, container: Box | undefined, world: V, tol: number, flip = false): { dir: V; tie: boolean } {
   const out: V = [0, 0, 1];
   if (!container) return { dir: out, tie: false };
   const fills = [0, 1, 2].filter((k) => size(part)[k] >= FILLS * size(container)[k]);
@@ -241,12 +233,7 @@ function unitOf(node: OutputNode, boxes: readonly Box[], world: V, options: Requ
 }
 
 /** The nodes of one level exploded: one unit holding all their bodies. */
-function explodeLevel(
-  nodes: readonly OutputNode[],
-  boxes: readonly Box[],
-  world: V,
-  options: Required<ExplodeOptions>,
-): Unit {
+function explodeLevel(nodes: readonly OutputNode[], boxes: readonly Box[], world: V, options: Required<ExplodeOptions>): Unit {
   const units = nodes.map((n) => unitOf(n, boxes, world, options)).filter((u) => u.bodies.length > 0);
   const offsets = levelOffsets(units, world, options);
   const inner = new Map<number, V>();
@@ -267,11 +254,7 @@ function explodeLevel(
  * a part of its own. The rules are in this module's description; the result depends only on
  * the bodies' bounds and the tree, and the solids are left as they are.
  */
-export function explodeOffsets(
-  outputs: readonly Solid[],
-  tree: readonly OutputNode[] = [],
-  options: ExplodeOptions = {},
-): ExplodeOffset[] {
+export function explodeOffsets(outputs: readonly Solid[], tree: readonly OutputNode[] = [], options: ExplodeOptions = {}): ExplodeOffset[] {
   const resolved: Required<ExplodeOptions> = {
     snap: options.snap ?? DEFAULT_SNAP_DEG,
     spacing: options.spacing ?? DEFAULT_SPACING,

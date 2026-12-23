@@ -5,8 +5,7 @@ import type { Solid } from "./solid.js";
 import type { MeshData, Vec3 } from "./types.js";
 
 /** Options for `suggestPrintOrientation`, `orientForPrint`, and `suggestAssemblyPrintOrientations`. */
-export interface PrintOrientationOptions
-  extends Pick<PrintabilityOptions, "maxOverhangDeg" | "bedSizeMm" | "chordTolerance" | "tree"> {
+export interface PrintOrientationOptions extends Pick<PrintabilityOptions, "maxOverhangDeg" | "bedSizeMm" | "chordTolerance" | "tree"> {
   /** Maximum number of ranked candidate orientations returned (default `8`). */
   maxCandidates?: number;
   /** Also extract resting facets from the 3D convex hull of the mesh (default `true`). */
@@ -76,22 +75,14 @@ export interface AssemblyPrintOrientationReport {
 const OVERHANG_TOLERANCE_DEG = 0.5;
 const BED_TOL_MM = 0.15;
 
-type Mat3 = readonly [
-  number, number, number,
-  number, number, number,
-  number, number, number,
-];
+type Mat3 = readonly [number, number, number, number, number, number, number, number, number];
 
 function dot3(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 function cross3(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function normalize3(v: Vec3): Vec3 | null {
@@ -146,9 +137,15 @@ function rotationToNegZ(downDir: Vec3): { axis: Vec3; angleDeg: number; mat: Mat
   const co = Math.cos(angleRad);
   const t = 1 - co;
   const mat: Mat3 = [
-    co + kx * kx * t, kx * ky * t - kz * s, kx * kz * t + ky * s,
-    ky * kx * t + kz * s, co + ky * ky * t, ky * kz * t - kx * s,
-    kz * kx * t - ky * s, kz * ky * t + kx * s, co + kz * kz * t,
+    co + kx * kx * t,
+    kx * ky * t - kz * s,
+    kx * kz * t + ky * s,
+    ky * kx * t + kz * s,
+    co + ky * ky * t,
+    ky * kz * t - kx * s,
+    kz * kx * t - ky * s,
+    kz * ky * t + kx * s,
+    co + kz * kz * t,
   ];
   const angleDeg = cleanZero((angleRad * 180) / Math.PI);
   return {
@@ -249,18 +246,14 @@ function convexHullFacetNormals(positions: Float32Array, vertexCount: number): V
   }
   if (i2 < 0) return [];
 
-  const n012 = normalize3(
-    cross3(e01, [pts[i2][0] - pts[i0][0], pts[i2][1] - pts[i0][1], pts[i2][2] - pts[i0][2]]),
-  );
+  const n012 = normalize3(cross3(e01, [pts[i2][0] - pts[i0][0], pts[i2][1] - pts[i0][1], pts[i2][2] - pts[i0][2]]));
   if (!n012) return [];
 
   let i3 = -1;
   let maxPlaneDist = 1e-6;
   for (let i = 0; i < pts.length; i++) {
     if (i === i0 || i === i1 || i === i2) continue;
-    const dist = Math.abs(
-      dot3(n012, [pts[i][0] - pts[i0][0], pts[i][1] - pts[i0][1], pts[i][2] - pts[i0][2]]),
-    );
+    const dist = Math.abs(dot3(n012, [pts[i][0] - pts[i0][0], pts[i][1] - pts[i0][1], pts[i][2] - pts[i0][2]]));
     if (dist > maxPlaneDist) {
       maxPlaneDist = dist;
       i3 = i;
@@ -624,10 +617,7 @@ function evaluateCandidate(
   // 3. Bed adhesion penalty when contact footprint is poor + small reward for strong flat contact
   const xyFootprint = Math.max(dx * dy, 1);
   const contactFraction = Math.min(1, bedContactAreaMm2 / xyFootprint);
-  const lowContactPenalty =
-    bedContactAreaMm2 < Math.min(25, xyFootprint * 0.02)
-      ? 0.8
-      : Math.max(0, 0.25 - contactFraction) * 0.6;
+  const lowContactPenalty = bedContactAreaMm2 < Math.min(25, xyFootprint * 0.02) ? 0.8 : Math.max(0, 0.25 - contactFraction) * 0.6;
   // 4. Floating islands penalty
   const islandPenalty = floatingIslandCount * 0.25;
   // 5. Stability & print-height tie-breakers (gentle so they never override real overhang savings)
@@ -669,10 +659,7 @@ function evaluateCandidate(
  * and optional 3D convex-hull resting facets) and ranks them by overhang area, support volume proxy,
  * bed contact footprint, floating islands, build-plate fit, and stability.
  */
-export function suggestPrintOrientation(
-  solid: Solid,
-  options: PrintOrientationOptions = {},
-): PrintOrientationReport {
+export function suggestPrintOrientation(solid: Solid, options: PrintOrientationOptions = {}): PrintOrientationReport {
   const maxOverhangDeg = options.maxOverhangDeg ?? 45;
   const bed = options.bedSizeMm ?? ([250, 250, 250] as const);
   const maxCandidates = options.maxCandidates ?? 8;
@@ -728,9 +715,7 @@ export function suggestPrintOrientation(
     }
   }
 
-  const evaluated = dirs.map(({ dir, source }) =>
-    evaluateCandidate(pre, m.volume, dir, source, overhangThresholdNz, bed),
-  );
+  const evaluated = dirs.map(({ dir, source }) => evaluateCandidate(pre, m.volume, dir, source, overhangThresholdNz, bed));
   const currentRaw = evaluated[0];
 
   const sorted = [...evaluated].sort((a, b) => {
@@ -746,8 +731,7 @@ export function suggestPrintOrientation(
   const topCandidate = rankedAll[0];
 
   const shouldRotate =
-    topCandidate.source !== "current" &&
-    (!current.fitsBuildPlate || current.score - topCandidate.score >= keepCurrentMargin);
+    topCandidate.source !== "current" && (!current.fitsBuildPlate || current.score - topCandidate.score >= keepCurrentMargin);
 
   const best = shouldRotate ? topCandidate : current;
   const candidates = rankedAll.slice(0, maxCandidates);
@@ -800,10 +784,7 @@ export function suggestPrintOrientation(
  * rotated into that orientation with its bottom resting on `Z = 0`.
  * (Caller owns the returned `Solid` and should dispose it when done.)
  */
-export function orientForPrint(
-  solid: Solid,
-  options: PrintOrientationOptions = {},
-): { solid: Solid; report: PrintOrientationReport } {
+export function orientForPrint(solid: Solid, options: PrintOrientationOptions = {}): { solid: Solid; report: PrintOrientationReport } {
   const report = suggestPrintOrientation(solid, options);
   const chosen = report.best;
 
@@ -836,9 +817,6 @@ export function suggestAssemblyPrintOrientations(
     const rep = suggestPrintOrientation(s, options);
     return labels[i] ? { ...rep, name: labels[i] } : rep;
   });
-  const summary =
-    bodies.length === 1
-      ? bodies[0].summary
-      : bodies.map((b) => b.summary).join("\n\n");
+  const summary = bodies.length === 1 ? bodies[0].summary : bodies.map((b) => b.summary).join("\n\n");
   return { bodies, summary };
 }

@@ -111,7 +111,13 @@ describe("Single-view SVG (projectViewSvg)", () => {
     using plate = withScope(() =>
       Solid.box(60, 40, 8, { center: [true, true, false] })
         .workplane((f) => f.top())
-        .hole({ at: [[-18, 0], [18, 0]], diameter: 6 }),
+        .hole({
+          at: [
+            [-18, 0],
+            [18, 0],
+          ],
+          diameter: 6,
+        }),
     );
     const top = projectViewSvg(plate, { view: "top", showHidden: false, title: "Plate & co" });
     expect(top.widthMm).toBeCloseTo(60, 1);
@@ -124,9 +130,7 @@ describe("Single-view SVG (projectViewSvg)", () => {
 
     // From the front the holes are hidden: dashed edges unless turned off
     expect(projectViewSvg(plate, { view: "front" }).svg).toContain("stroke-dasharray");
-    expect(projectViewSvg(plate, { view: "front", showHidden: false }).svg).not.toContain(
-      "stroke-dasharray",
-    );
+    expect(projectViewSvg(plate, { view: "front", showHidden: false }).svg).not.toContain("stroke-dasharray");
     expect(projectViewSvg(plate, { view: "front" }).heightMm).toBeCloseTo(8, 1);
 
     // A sight direction overrides the view: looking down -Z is the top view
@@ -155,7 +159,13 @@ describe("Dimensioned 2D engineering drawing sheets", () => {
     using plate = withScope(() =>
       Solid.box(60, 40, 8, { center: [true, true, false] })
         .workplane((f) => f.top())
-        .hole({ at: [[-18, 0], [18, 0]], diameter: 6 })
+        .hole({
+          at: [
+            [-18, 0],
+            [18, 0],
+          ],
+          diameter: 6,
+        })
         .withName("DimPlate"),
     );
 
@@ -180,9 +190,7 @@ describe("Dimensioned 2D engineering drawing sheets", () => {
     using right = withScope(() => Solid.box(20, 12, 10, { origin: [30, 0, 0] }).withName("Right"));
 
     // Single-solid array matches single-solid call verbatim
-    expect(projectFourViewSvg([left], { title: "Single" })).toBe(
-      projectFourViewSvg(left, { title: "Single" }),
-    );
+    expect(projectFourViewSvg([left], { title: "Single" })).toBe(projectFourViewSvg(left, { title: "Single" }));
 
     const combined = projectFourViewSvg([left, right], { title: "SideBySide" });
     // Combined X span: [0..20] + [30..50] => 50 mm overall width
@@ -204,7 +212,13 @@ describe("formcad/three adapter, caliper math & shareable URLs", () => {
     using plate = withScope(() =>
       Solid.box(50, 30, 12, { center: [true, true, false] })
         .workplane((f) => f.top())
-        .hole({ at: [[-15, 0], [15, 0]], diameter: 5 }),
+        .hole({
+          at: [
+            [-15, 0],
+            [15, 0],
+          ],
+          diameter: 5,
+        }),
     );
     const topo = plate.topology();
     const topFace = topo.faces.find((f) => f.kind === "plane" && (f.normal?.[2] ?? 0) > 0.99)!;

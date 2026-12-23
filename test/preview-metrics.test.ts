@@ -26,7 +26,19 @@ const plate = (hx: number): CadRecipe => ({
   params: { hx },
   steps: [
     { op: "box", id: "b", size: [80, 50, 6], center: [true, true, false] },
-    { op: "hole", id: "h", target: "b", face: "top", at: [["hx", 12], ["-hx", 12], ["hx", -12], ["-hx", -12]], diameter: 5 },
+    {
+      op: "hole",
+      id: "h",
+      target: "b",
+      face: "top",
+      at: [
+        ["hx", 12],
+        ["-hx", 12],
+        ["hx", -12],
+        ["-hx", -12],
+      ],
+      diameter: 5,
+    },
     { op: "hole", id: "s", target: "h", face: "front", at: [0, 3], diameter: 3, depth: 10 },
   ],
 });
@@ -80,7 +92,9 @@ describe("framing per view", () => {
       { x: 480, y: 360, width: 480, height: 360 },
     ]);
     for (const v of views) expect(v.cropped).toEqual([]);
-    expect(formatPreviewMetrics(views)).toMatch(/^Preview numbers .*\n {2}FRONT: part \d+ x \d+ px at \[\d+, \d+\], [\d.]+ % of the panel .*framed whole/);
+    expect(formatPreviewMetrics(views)).toMatch(
+      /^Preview numbers .*\n {2}FRONT: part \d+ x \d+ px at \[\d+, \d+\], [\d.]+ % of the panel .*framed whole/,
+    );
   });
 });
 
@@ -185,7 +199,12 @@ describe("reference comparison", () => {
     const img = decodePng(encodePngRgb(rgb, 5, 3));
     expect([img.width, img.height]).toEqual([5, 3]);
     for (let i = 0; i < 15; i++) {
-      expect([img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2], img.data[i * 4 + 3]]).toEqual([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255]);
+      expect([img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2], img.data[i * 4 + 3]]).toEqual([
+        rgb[i * 3],
+        rgb[i * 3 + 1],
+        rgb[i * 3 + 2],
+        255,
+      ]);
     }
     expect(() => decodePng(new Uint8Array([1, 2, 3]))).toThrow("not a PNG");
   });
@@ -243,12 +262,27 @@ describe("MCP and CLI", () => {
 
   test("CLI build -o x.png --reference --json: the views with the comparison", () => {
     const proc = Bun.spawnSync(
-      [process.execPath, path.resolve("ts/cli.ts"), "build", "plate.json", "--no-param-check", "--no-trace", "-o", "out.png", "--reference", "wanted.png", "--json"],
+      [
+        process.execPath,
+        path.resolve("ts/cli.ts"),
+        "build",
+        "plate.json",
+        "--no-param-check",
+        "--no-trace",
+        "-o",
+        "out.png",
+        "--reference",
+        "wanted.png",
+        "--json",
+      ],
       { cwd: dir },
     );
     expect(proc.exitCode).toBe(0);
     const out = JSON.parse(proc.stdout.toString("utf8")) as {
-      results: { tool: string; data?: { outputPath?: string; views?: { view: string; reference?: { edgeDistanceMm: { max: number } } }[] } }[];
+      results: {
+        tool: string;
+        data?: { outputPath?: string; views?: { view: string; reference?: { edgeDistanceMm: { max: number } } }[] };
+      }[];
     };
     expect(out.results.map((r) => r.tool)).toEqual(["build_recipe", "render_preview_png"]);
     expect(out.results[1].data?.outputPath).toBe("out.png");

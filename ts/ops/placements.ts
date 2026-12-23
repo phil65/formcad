@@ -102,8 +102,7 @@ export const stack = defineOp<StackStep>({
     type: "object",
     required: ["op", "id", "target", "on", "side"],
     additionalProperties: false,
-    description:
-      "Places a body (or a group) against one side of another (bounding boxes), centred on the other two axes by default.",
+    description: "Places a body (or a group) against one side of another (bounding boxes), centred on the other two axes by default.",
     examples: [{ op: "stack", id: "stacked", target: "tool", on: "base", side: "top", offset: -0.5 }],
     properties: {
       op: { const: "stack", description: "Stacking." },

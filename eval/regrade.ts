@@ -14,7 +14,10 @@ const label = process.argv[2];
 if (!label) throw new Error("usage: bun eval/regrade.ts <label>");
 await init();
 const dir = new URL(`./results/${label}/`, import.meta.url);
-for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort()) {
+for (const file of fs
+  .readdirSync(dir)
+  .filter((f) => f.endsWith(".jsonl"))
+  .sort()) {
   const lines: { type: string; id?: string; suite?: number; recipe?: unknown }[] = fs
     .readFileSync(new URL(file, dir), "utf8")
     .trim()

@@ -21,12 +21,7 @@ import {
   Workplane,
 } from "../ts/index.js";
 import { deserializeError, serializeError } from "../ts/errors.js";
-import {
-  type CadWorkerLike,
-  createCadWorkerClient,
-  type WorkerRequest,
-  type WorkerResponse,
-} from "../ts/worker.js";
+import { type CadWorkerLike, createCadWorkerClient, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
 
 beforeAll(async () => {
   await init();
@@ -105,7 +100,13 @@ describe("Memory lifecycle & leak safety", () => {
       expect(() =>
         box
           .workplane((f) => f.top())
-          .hole({ at: [[0, 0], [5, 5]], diameter: -3 }),
+          .hole({
+            at: [
+              [0, 0],
+              [5, 5],
+            ],
+            diameter: -3,
+          }),
       ).toThrow(ValidationError);
       expect(liveSolidCount()).toBe(before + 1);
     } finally {
@@ -235,12 +236,8 @@ describe("Typed error hierarchy", () => {
 
 describe("Unit consistency", () => {
   test("Path2DBuilder.arcDeg matches Path2DBuilder.arc in radians", () => {
-    using fromRad = Sketch.path((p) =>
-      p.moveTo(10, 0).arc(0, 0, 10, 0, Math.PI).lineTo(10, 0),
-    ).extrude(5);
-    using fromDeg = Sketch.path((p) =>
-      p.moveTo(10, 0).arcDeg(0, 0, 10, 0, 180).lineTo(10, 0),
-    ).extrude(5);
+    using fromRad = Sketch.path((p) => p.moveTo(10, 0).arc(0, 0, 10, 0, Math.PI).lineTo(10, 0)).extrude(5);
+    using fromDeg = Sketch.path((p) => p.moveTo(10, 0).arcDeg(0, 0, 10, 0, 180).lineTo(10, 0)).extrude(5);
 
     const expectedVol = 0.5 * Math.PI * 10 * 10 * 5;
     expect(fromRad.measure().volume).toBeCloseTo(expectedVol, 1);

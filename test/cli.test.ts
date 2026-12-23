@@ -13,7 +13,17 @@ const plate: CadRecipe = {
   paramMeta: { w: { min: 30, max: 60 } },
   steps: [
     { op: "box", id: "blank", size: ["w", 30, 6], center: [true, true, false] },
-    { op: "hole", id: "holed", target: "blank", face: "top", at: [[-10, 0], [10, 0]], size: "M3" },
+    {
+      op: "hole",
+      id: "holed",
+      target: "blank",
+      face: "top",
+      at: [
+        [-10, 0],
+        [10, 0],
+      ],
+      size: "M3",
+    },
   ],
 };
 
@@ -147,7 +157,9 @@ describe("formcad CLI over the MCP tools", () => {
   });
 
   test("tools lists every tool; manual and validate are read_manual and validate_recipe", () => {
-    const listed = cli("tools").out.split("\n").filter((l) => /^[a-z_]+ {2}/.test(l));
+    const listed = cli("tools")
+      .out.split("\n")
+      .filter((l) => /^[a-z_]+ {2}/.test(l));
     expect(listed.map((l) => l.split(" ")[0])).toEqual(createMcpHandler().tools.map((t) => t.name));
     expect(cli("manual", "fillet").out).toContain("fillet");
     expect(cli("manual", "--find", "round edges").out).toContain("- fillet:");

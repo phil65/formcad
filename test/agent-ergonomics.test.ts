@@ -147,9 +147,7 @@ describe("DFM Printability & Assembly Interference Analysis", () => {
     const before = liveSolidCount();
 
     // 1. Clean printable box
-    using cleanBox = withScope(() =>
-      Solid.box(40, 30, 15, { center: [true, true, false] }).withName("CleanBox"),
-    );
+    using cleanBox = withScope(() => Solid.box(40, 30, 15, { center: [true, true, false] }).withName("CleanBox"));
     const cleanReport = analyzePrintability(cleanBox);
     expect(cleanReport.printable).toBe(true);
     expect(cleanReport.bedContactAreaMm2).toBeCloseTo(1200, 0);

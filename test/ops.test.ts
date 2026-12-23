@@ -49,7 +49,16 @@ describe("op catalog", () => {
     expect([...COPY_OPS].sort()).toEqual(
       ["box", "cylinder", "cone", "sphere", "torus", "extrude", "revolve", "sweep", "loft", "screwSweep", "part", "text", "use"].sort(),
     );
-    expect(opsWithEffect("moves", "copies")).toEqual(["translate", "rotate", "mirror", "align", "stack", "attach", "patternLinear", "patternCircular"]);
+    expect(opsWithEffect("moves", "copies")).toEqual([
+      "translate",
+      "rotate",
+      "mirror",
+      "align",
+      "stack",
+      "attach",
+      "patternLinear",
+      "patternCircular",
+    ]);
   });
 
   test("opInfo", () => {

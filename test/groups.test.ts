@@ -47,12 +47,22 @@ describe("group validation", () => {
   const issues = (recipe: unknown) => validateRecipe(recipe).errors.map((e) => e.message);
 
   test("a member must be an earlier step (so a group cannot contain itself)", () => {
-    expect(issues({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, { op: "group", id: "g", members: ["a", "nope"] }] })).toEqual([
-      'Step "g" references unknown body "nope"',
-    ]);
-    expect(issues({ steps: [{ op: "box", id: "a", size: [1, 1, 1] }, { op: "group", id: "g", members: ["g"] }] })).toEqual([
-      'Step "g" references unknown body "g"',
-    ]);
+    expect(
+      issues({
+        steps: [
+          { op: "box", id: "a", size: [1, 1, 1] },
+          { op: "group", id: "g", members: ["a", "nope"] },
+        ],
+      }),
+    ).toEqual(['Step "g" references unknown body "nope"']);
+    expect(
+      issues({
+        steps: [
+          { op: "box", id: "a", size: [1, 1, 1] },
+          { op: "group", id: "g", members: ["g"] },
+        ],
+      }),
+    ).toEqual(['Step "g" references unknown body "g"']);
   });
 
   test("a body is in a group once, also through a nested group", () => {
@@ -227,7 +237,10 @@ describe("building groups", () => {
 
   test("expect on a group checks the bounds of all its bodies", () => {
     const recipe = applyRecipePatches(LID, [
-      { kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, "lift"], expect: { size: [40, 30, 8], min: [-20, -15, 0] } } },
+      {
+        kind: "upsertStep",
+        step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, "lift"], expect: { size: [40, 30, 8], min: [-20, -15, 0] } },
+      },
     ]);
     using res = runRecipe(recipe);
     expect(res.warnings.map((w) => w.message)).toEqual(["expected min corner [-20, -15, 0], got [-20, -15, 14]"]);
@@ -290,7 +303,9 @@ describe("building groups", () => {
     using cache = new RecipeCache();
     using first = runRecipe(LID, { cache });
     expect(first.cacheStats.misses).toBe(4); // plate, pinBody, pin, tray
-    const moved = applyRecipePatches(LID, [{ kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, 25] } }]);
+    const moved = applyRecipePatches(LID, [
+      { kind: "upsertStep", step: { op: "translate", id: "lidUp", target: "lid", offset: [0, 0, 25] } },
+    ]);
     using second = runRecipe(moved, { cache });
     expect(second.cacheStats).toEqual({ hits: 4, misses: 0 });
     expect(round(second.outputs[1].measure().bounds.min)).toEqual([-20, -15, 25]);
@@ -421,15 +436,18 @@ describe("no leaked solids", () => {
       expect(res2.outputs.length).toBe(6);
     }
     expect(() =>
-      runRecipe({
-        steps: [
-          { op: "box", id: "a", size: [1, 1, 1] },
-          { op: "box", id: "b", size: [1, 1, 1], origin: [5, 0, 0] },
-          { op: "group", id: "g", members: ["a", "b"] },
-          { op: "translate", id: "m", target: "g", offset: [1, 0, 0] },
-          { op: "fillet", id: "x", target: "m", edges: "all", radius: 0.1 },
-        ],
-      }, { validate: false }),
+      runRecipe(
+        {
+          steps: [
+            { op: "box", id: "a", size: [1, 1, 1] },
+            { op: "box", id: "b", size: [1, 1, 1], origin: [5, 0, 0] },
+            { op: "group", id: "g", members: ["a", "b"] },
+            { op: "translate", id: "m", target: "g", offset: [1, 0, 0] },
+            { op: "fillet", id: "x", target: "m", edges: "all", radius: 0.1 },
+          ],
+        },
+        { validate: false },
+      ),
     ).toThrow();
     expect(liveSolidCount()).toBe(before);
   });
@@ -466,9 +484,9 @@ describe("review fixes", () => {
     using box = Solid.box(1, 1, 1);
     const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     expect(() => exportStepProducts([], 0)).toThrow(/root 0 is not a product/);
-    expect(() =>
-      exportStepProducts([{ name: "a", bodies: [box], children: [{ product: 3, placement: id, name: "x" }] }], 0),
-    ).toThrow(/places product 3/);
+    expect(() => exportStepProducts([{ name: "a", bodies: [box], children: [{ product: 3, placement: id, name: "x" }] }], 0)).toThrow(
+      /places product 3/,
+    );
     expect(() =>
       exportStepProducts(
         [

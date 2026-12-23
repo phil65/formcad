@@ -8,7 +8,20 @@ beforeAll(async () => {
 const recipe: CadRecipe = {
   steps: [
     { op: "box", id: "b", size: [40, 30, 10], center: [true, true, false] },
-    { op: "hole", id: "h", target: "b", face: "top", size: "M3", at: [[-15, -10], [15, -10], [-15, 10], [15, 10], [0, 0]] },
+    {
+      op: "hole",
+      id: "h",
+      target: "b",
+      face: "top",
+      size: "M3",
+      at: [
+        [-15, -10],
+        [15, -10],
+        [-15, 10],
+        [15, 10],
+        [0, 0],
+      ],
+    },
     { op: "hole", id: "side", target: "h", face: "front", diameter: 4, at: [0, 5], depth: 6 },
   ],
 };

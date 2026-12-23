@@ -76,7 +76,10 @@ describe("recipeTimeline", () => {
     expect(t.params.find((p) => p.name === "withHole")?.value).toBe(0);
     // the count before any build, at the slider's value
     expect(recipeTimeline(plate(1), { paramOverrides: { ribs: 5 } }).steps.find((s) => s.id === "rib")?.repeatCount).toBe(5);
-    expect(recipeTimeline(plate(1), { paramOverrides: { ribs: 0 } }).steps.find((s) => s.id === "rib")).toMatchObject({ off: true, repeatCount: 0 });
+    expect(recipeTimeline(plate(1), { paramOverrides: { ribs: 0 } }).steps.find((s) => s.id === "rib")).toMatchObject({
+      off: true,
+      repeatCount: 0,
+    });
   });
 
   test("with a build: the numbers of each step", () => {
@@ -97,7 +100,10 @@ describe("recipeTimeline", () => {
       expect(JSON.parse(JSON.stringify(t))).toEqual(t);
 
       // a trace of an older recipe fills only the steps that are still the same op
-      const edited: CadRecipe = { ...recipe, steps: recipe.steps.map((s) => (s.id === "lid" ? { op: "cylinder", id: "lid", radius: 5, height: 2 } : s)) };
+      const edited: CadRecipe = {
+        ...recipe,
+        steps: recipe.steps.map((s) => (s.id === "lid" ? { op: "cylinder", id: "lid", radius: 5, height: 2 } : s)),
+      };
       const stale = recipeTimeline(edited, { stepTrace: res.stepTrace });
       expect(stale.steps.find((s) => s.id === "lid")?.build).toBeUndefined();
       expect(stale.steps.find((s) => s.id === "base")?.build).toBeDefined();

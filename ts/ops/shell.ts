@@ -24,8 +24,7 @@ export const shell = defineOp<ShellStep>({
     type: "object",
     required: ["op", "id", "target", "openFaces", "thickness"],
     additionalProperties: false,
-    description:
-      "Hollows the body to walls of `thickness`, removing the `openFaces` (enclosures, cups, housings).",
+    description: "Hollows the body to walls of `thickness`, removing the `openFaces` (enclosures, cups, housings).",
     examples: [{ op: "shell", id: "tray", target: "base", openFaces: "top", thickness: -2 }],
     properties: {
       op: { const: "shell", description: "Shell." },

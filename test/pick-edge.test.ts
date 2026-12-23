@@ -44,7 +44,7 @@ describe("edge picks", () => {
     const rim = pickEdge(topo, [0, 3, 20])!; // on the rim, away from the seam line at +x
     expect(rim.kind).toBe("circle");
     const text = formatPickForAgent({ point: [0, 3, 20], edge: rim });
-    expect(text).toContain('circle r=3 around [0, 0, 20]');
+    expect(text).toContain("circle r=3 around [0, 0, 20]");
     expect(text).toContain('{ "and": [{ "radius": 3 }, { "near": ');
   });
 });

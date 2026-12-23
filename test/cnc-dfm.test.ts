@@ -2,15 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  analyzeCncAssembly,
-  analyzeMachinability,
-  init,
-  liveSolidCount,
-  Sketch,
-  Solid,
-  withScope,
-} from "../ts/index.js";
+import { analyzeCncAssembly, analyzeMachinability, init, liveSolidCount, Sketch, Solid, withScope } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 
 beforeAll(async () => {
@@ -24,7 +16,12 @@ describe("CNC machinability DFM (analyzeMachinability)", () => {
       const plate = Solid.box(60, 40, 8, { center: [true, true, false] })
         .workplane((f) => f.top())
         .hole({
-          at: [[-20, -10], [20, -10], [-20, 10], [20, 10]],
+          at: [
+            [-20, -10],
+            [20, -10],
+            [-20, 10],
+            [20, 10],
+          ],
           size: "M3",
         });
       return analyzeMachinability(plate, { machine: "3axis", material: "Aluminum6061" });
@@ -188,7 +185,13 @@ describe("CNC machinability DFM (analyzeMachinability)", () => {
         "long narrow slot, open at one end": [block(60, 40, 8).subtract(block(50, 4, 30, [5, 0, -5])), 2],
       };
       for (const [name, [part, corners]] of Object.entries(parts)) {
-        const turned = [part, part.rotate([1, 0, 0], 90), part.rotate([0, 1, 0], 90), part.rotate([1, 0, 0], 180), part.rotate([1, 2, 3], 37)];
+        const turned = [
+          part,
+          part.rotate([1, 0, 0], 90),
+          part.rotate([0, 1, 0], 90),
+          part.rotate([1, 0, 0], 180),
+          part.rotate([1, 2, 3], 37),
+        ];
         for (const s of turned) expect([name, issues(s).length, analyzeMachinability(s).estimatedSetups]).toEqual([name, corners, 1]);
       }
     });
@@ -201,7 +204,10 @@ describe("CNC machinability DFM (analyzeMachinability)", () => {
       // Divided by a rib: two fillets, each as good
       const ribbed = eased.union(block(30, 4, 30, [-5, 0, 0]));
       expect(issues(ribbed)).not.toContain("deep_narrow_corner");
-      const pocket = block(50, 40, 40).workplane((f) => f.top()).roundedRect(24, 18, 2).cut(30);
+      const pocket = block(50, 40, 40)
+        .workplane((f) => f.top())
+        .roundedRect(24, 18, 2)
+        .cut(30);
       expect(issues(pocket)).toEqual(Array(4).fill("deep_narrow_corner"));
     });
   });
@@ -217,7 +223,9 @@ describe("CNC machinability DFM (analyzeMachinability)", () => {
 
   test("the holes in a clevis are two short bores, a bore with a groove is one", () => {
     withScope(() => {
-      const arms = block(50, 20, 4).union(block(4, 20, 30, [-23, 0, 0])).union(block(4, 20, 30, [23, 0, 0]));
+      const arms = block(50, 20, 4)
+        .union(block(4, 20, 30, [-23, 0, 0]))
+        .union(block(4, 20, 30, [23, 0, 0]));
       const pin = Solid.cylinder(2.5, 80, { center: true }).rotate([0, 1, 0], 90).translate(0, 0, 20);
       const clevis = analyzeMachinability(arms.subtract(pin));
       expect(clevis.bores.map((b) => Math.round(b.depthMm))).toEqual([4, 4]);
@@ -225,7 +233,11 @@ describe("CNC machinability DFM (analyzeMachinability)", () => {
       const grooved = block(20, 20, 20)
         .subtract(Solid.cylinder(2.5, 60, { center: true }))
         .subtract(Solid.cylinder(4, 2, { origin: [0, 0, 9] }));
-      expect(analyzeMachinability(grooved).bores.filter((b) => b.diameterMm < 6).map((b) => Math.round(b.depthMm))).toEqual([20]);
+      expect(
+        analyzeMachinability(grooved)
+          .bores.filter((b) => b.diameterMm < 6)
+          .map((b) => Math.round(b.depthMm)),
+      ).toEqual([20]);
     });
   });
 

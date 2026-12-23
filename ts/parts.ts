@@ -5,7 +5,15 @@
  * @module formcad/parts
  */
 import { ValidationError } from "./errors.js";
-import { BEARINGS, type BearingDesignation, HEAT_SET_INSERTS, type HeatSetSize, HEX_NUTS, NEMA_STEPPERS, type NemaSize } from "./part-specs.js";
+import {
+  BEARINGS,
+  type BearingDesignation,
+  HEAT_SET_INSERTS,
+  type HeatSetSize,
+  HEX_NUTS,
+  NEMA_STEPPERS,
+  type NemaSize,
+} from "./part-specs.js";
 import { METRIC_HOLES, type MetricSize } from "./holes.js";
 import { withScope } from "./scope.js";
 import { Sketch, Solid } from "./solid.js";
@@ -51,10 +59,9 @@ export interface HeatSetBossOptions {
 export function heatSetBoss(options: HeatSetBossOptions): Solid {
   const spec = HEAT_SET_INSERTS[options.size];
   if (!spec) {
-    throw new ValidationError(
-      `heatSetBoss: unknown size "${String(options.size)}" (use ${Object.keys(HEAT_SET_INSERTS).join(", ")})`,
-      { op: "heatSetBoss" },
-    );
+    throw new ValidationError(`heatSetBoss: unknown size "${String(options.size)}" (use ${Object.keys(HEAT_SET_INSERTS).join(", ")})`, {
+      op: "heatSetBoss",
+    });
   }
   const height = options.height;
   const od = options.outerDiameter ?? spec.minBossDiameter;
@@ -65,10 +72,9 @@ export function heatSetBoss(options: HeatSetBossOptions): Solid {
     });
   }
   if (!Number.isFinite(od) || od <= spec.leadInDiameter + 0.4) {
-    throw new ValidationError(
-      `heatSetBoss: outerDiameter (${od}) must exceed leadInDiameter (${spec.leadInDiameter}) + 0.4 mm`,
-      { op: "heatSetBoss" },
-    );
+    throw new ValidationError(`heatSetBoss: outerDiameter (${od}) must exceed leadInDiameter (${spec.leadInDiameter}) + 0.4 mm`, {
+      op: "heatSetBoss",
+    });
   }
 
   return withScope(() => {
@@ -86,11 +92,7 @@ export function heatSetBoss(options: HeatSetBossOptions): Solid {
       0,
       through ? -1 : height - holeDepth,
     );
-    const leadIn = Solid.cylinder(spec.leadInDiameter / 2, spec.leadInDepth + 1).translate(
-      0,
-      0,
-      height - spec.leadInDepth,
-    );
+    const leadIn = Solid.cylinder(spec.leadInDiameter / 2, spec.leadInDepth + 1).translate(0, 0, height - spec.leadInDepth);
     return body
       .subtract(bore)
       .subtract(leadIn)
@@ -123,10 +125,9 @@ export function hexNutTrap(options: HexNutTrapOptions): Solid {
   const nut = HEX_NUTS[options.size];
   const bolt = METRIC_HOLES[options.size];
   if (!nut || !bolt) {
-    throw new ValidationError(
-      `hexNutTrap: unknown size "${String(options.size)}" (use ${Object.keys(HEX_NUTS).join(", ")})`,
-      { op: "hexNutTrap" },
-    );
+    throw new ValidationError(`hexNutTrap: unknown size "${String(options.size)}" (use ${Object.keys(HEX_NUTS).join(", ")})`, {
+      op: "hexNutTrap",
+    });
   }
   const clearance = options.clearance ?? 0.25;
   const af = nut.acrossFlats + clearance;
@@ -184,10 +185,9 @@ export interface BearingOptions {
 export function bearing(options: BearingOptions): Solid {
   const spec = BEARINGS[options.designation];
   if (!spec) {
-    throw new ValidationError(
-      `bearing: unknown designation "${String(options.designation)}" (use ${Object.keys(BEARINGS).join(", ")})`,
-      { op: "bearing" },
-    );
+    throw new ValidationError(`bearing: unknown designation "${String(options.designation)}" (use ${Object.keys(BEARINGS).join(", ")})`, {
+      op: "bearing",
+    });
   }
   const mode = options.mode ?? "solid";
   const clearance = options.clearance ?? 0.2;
@@ -200,11 +200,7 @@ export function bearing(options: BearingOptions): Solid {
       if (throughDepth > 0) {
         const shoulder = options.shoulder ?? 1.5;
         const innerBoreD = Math.max(spec.innerDiameter + 0.5, spec.outerDiameter - shoulder * 2);
-        const bore = Solid.cylinder(innerBoreD / 2, throughDepth + spec.width + 0.2).translate(
-          0,
-          0,
-          -throughDepth,
-        );
+        const bore = Solid.cylinder(innerBoreD / 2, throughDepth + spec.width + 0.2).translate(0, 0, -throughDepth);
         return seat.union(bore).withName(options.name ?? `BearingPocket_${options.designation}`);
       }
       return seat.withName(options.name ?? `BearingPocket_${options.designation}`);
@@ -230,9 +226,7 @@ export function bearing(options: BearingOptions): Solid {
         .translate(0, 0, -0.5);
       body = body.subtract(topGroove).subtract(botGroove);
     }
-    return body
-      .withName(options.name ?? `Bearing_${options.designation}`)
-      .withColor("#94a3b8");
+    return body.withName(options.name ?? `Bearing_${options.designation}`).withColor("#94a3b8");
   });
 }
 
@@ -258,10 +252,9 @@ export interface StepperMountOptions {
 export function stepperMountPlate(options: StepperMountOptions): Solid {
   const spec = NEMA_STEPPERS[options.size];
   if (!spec) {
-    throw new ValidationError(
-      `stepperMountPlate: unknown size "${String(options.size)}" (use ${Object.keys(NEMA_STEPPERS).join(", ")})`,
-      { op: "stepperMountPlate" },
-    );
+    throw new ValidationError(`stepperMountPlate: unknown size "${String(options.size)}" (use ${Object.keys(NEMA_STEPPERS).join(", ")})`, {
+      op: "stepperMountPlate",
+    });
   }
   const thickness = options.thickness ?? 6;
   const mode = options.mode ?? "plate";
@@ -356,10 +349,7 @@ export function extrusion2020(options: Extrusion2020Options): Solid {
       [-mouthHalf, lip],
     ];
     const cutter = (toXY: (u: number, d: number) => Vec2) =>
-      Solid.extrude(
-        { plane: "XY", outer: { kind: "polygon", points: slot.map(([u, d]) => toXY(u, d)) } },
-        length + 2,
-      ).translate(0, 0, -1);
+      Solid.extrude({ plane: "XY", outer: { kind: "polygon", points: slot.map(([u, d]) => toXY(u, d)) } }, length + 2).translate(0, 0, -1);
 
     const cutters: Solid[] = [];
     for (const cx of cells) {
@@ -370,9 +360,7 @@ export function extrusion2020(options: Extrusion2020Options): Solid {
     cutters.push(cutter((u, d) => [-totalW / 2 + d, u]));
     body = body.subtract(Solid.unionAll(cutters));
 
-    return body
-      .withName(options.name ?? `Extrusion_${profile}`)
-      .withColor("#cbd5e1");
+    return body.withName(options.name ?? `Extrusion_${profile}`).withColor("#cbd5e1");
   });
 }
 
@@ -421,9 +409,7 @@ export function gussetRib(options: GussetRibOptions): Solid {
     const sk = Sketch.polygon(pts, {
       plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
     });
-    return sk
-      .extrude(thickness, { symmetric: true })
-      .withName(options.name ?? "GussetRib");
+    return sk.extrude(thickness, { symmetric: true }).withName(options.name ?? "GussetRib");
   });
 }
 
@@ -842,7 +828,7 @@ const GLYPHS: Record<string, readonly (readonly Vec2[])[]> = {
       [0.54, 0.5],
     ],
   ],
-  "_": [
+  _: [
     [
       [0, 0],
       [0.62, 0],
@@ -982,12 +968,7 @@ export function engraveText(options: EngraveTextOptions): Solid {
         for (let i = 0; i < poly.length - 1; i++) {
           const p0 = poly[i];
           const p1 = poly[i + 1];
-          addSeg(
-            cx + p0[0] * height,
-            yStart + p0[1] * height,
-            cx + p1[0] * height,
-            yStart + p1[1] * height,
-          );
+          addSeg(cx + p0[0] * height, yStart + p0[1] * height, cx + p1[0] * height, yStart + p1[1] * height);
         }
       }
     }

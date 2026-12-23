@@ -124,7 +124,9 @@ describe("step trace", () => {
     const lines = text.split("\n");
     expect(lines.length).toBe(plate.steps.length + 1);
     // with the feature names each step added (a subtract adds its tool's)
-    expect(lines[1]).toMatch(/^ {2}#0 base \(box\): 40 x 30 x 10 at \[-20, -15, 0\], 12000 mm³ \+base\.back,bottom,front,left,right,top, \d+ ms$/);
+    expect(lines[1]).toMatch(
+      /^ {2}#0 base \(box\): 40 x 30 x 10 at \[-20, -15, 0\], 12000 mm³ \+base\.back,bottom,front,left,right,top, \d+ ms$/,
+    );
     expect(lines[5]).toMatch(/^ {2}#4 drilled \(subtract\): .* \(-503\)( \+\S+)*, \d+ ms$/);
   });
 
@@ -142,7 +144,12 @@ describe("MCP build_recipe trace", () => {
   const handler = () => {
     const mcp = createMcpHandler();
     const call = async (args: Record<string, unknown>) => {
-      const r = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build_recipe", arguments: { paramCheck: false, ...args } } });
+      const r = await mcp.handleRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "build_recipe", arguments: { paramCheck: false, ...args } },
+      });
       return (r?.result as { content: { type: string; text?: string }[] }).content[0].text ?? "";
     };
     return { mcp, call };
@@ -243,9 +250,7 @@ describe("expect", () => {
   });
 
   test("each mismatch is a named warning", () => {
-    using res = runRecipe(
-      withExpect({ size: [40, 30, 12], min: [0, 0, 0], volume: { approx: 12000, tol: "1%" }, solids: 2 }),
-    );
+    using res = runRecipe(withExpect({ size: [40, 30, 12], min: [0, 0, 0], volume: { approx: 12000, tol: "1%" }, solids: 2 }));
     expect(res.warnings.map((w) => [w.stepId, w.op, w.message])).toEqual([
       ["drilled", "subtract", "expected size 40 x 30 x 12, got 40 x 30 x 10"],
       ["drilled", "subtract", "expected min corner [0, 0, 0], got [-20, -15, 0]"],
@@ -320,7 +325,14 @@ describe("formatPickForAgent", () => {
     using again = runRecipe({
       steps: [
         ...recipe.steps,
-        { op: "pocket", id: "p", target: "drilled", face: { near: [-12.35, 4, 20] }, outer: { kind: "circle", radius: 3, center: [-10, 0] }, depth: 1 },
+        {
+          op: "pocket",
+          id: "p",
+          target: "drilled",
+          face: { near: [-12.35, 4, 20] },
+          outer: { kind: "circle", radius: 3, center: [-10, 0] },
+          depth: 1,
+        },
       ],
     });
     expect(again.warnings).toEqual([]);

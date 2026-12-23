@@ -54,7 +54,8 @@ export const union = defineOp<UnionStep>({
         type: "array",
         minItems: 1,
         items: { type: "string", minLength: 1 },
-        description: "Ids of the bodies to join. The result keeps the first body's colour, and its name if that was given on purpose (`style`, a part, text).",
+        description:
+          "Ids of the bodies to join. The result keeps the first body's colour, and its name if that was given on purpose (`style`, a part, text).",
       },
     },
   },
@@ -81,8 +82,7 @@ export const union = defineOp<UnionStep>({
       ? undefined
       : {
           says: "added nothing: the other bodies lie inside the first",
-          hint:
-            "The bodies after the first add no material: they lie inside it (or are the same body). Check their position and size; to join a body it must reach out of the first one.",
+          hint: "The bodies after the first add no material: they lie inside it (or are the same body). Check their position and size; to join a body it must reach out of the first one.",
         },
   check(step, result, get) {
     const most = Math.max(...step.bodies.map((id) => get(id).measure().solidCount));
@@ -160,8 +160,7 @@ export const subtract = defineOp<SubtractStep>({
   },
   noEffect: {
     says: "removed nothing: the tool does not overlap the body",
-    hint:
-      "Check the tool's position and size against the target's (the step trace lists both): its `origin` or `center`, a sign, an axis or a `center` flag that puts it beside the body, a height or depth of about 0. A tool that only touches a face removes nothing: let it pass through by 0.5 mm or more.",
+    hint: "Check the tool's position and size against the target's (the step trace lists both): its `origin` or `center`, a sign, an axis or a `center` flag that puts it beside the body, a height or depth of about 0. A tool that only touches a face removes nothing: let it pass through by 0.5 mm or more.",
   },
 });
 
@@ -200,7 +199,6 @@ export const intersect = defineOp<IntersectStep>({
   },
   noEffect: {
     says: "cut away nothing: `b` contains all of `a`",
-    hint:
-      "`b` holds all of `a`, so the result is `a` unchanged: check `b`'s position and size, and whether `a` and `b` are the right way round. Fine where the intersect only trims at other param values.",
+    hint: "`b` holds all of `a`, so the result is `a` unchanged: check `b`'s position and size, and whether `a` and `b` are the right way round. Fine where the intersect only trims at other param values.",
   },
 });

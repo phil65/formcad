@@ -9,15 +9,7 @@ import {
   TopologySelectorError,
   ValidationError,
 } from "./errors.js";
-import {
-  bearing,
-  engraveText,
-  extrusion2020,
-  gussetRib,
-  heatSetBoss,
-  hexNutTrap,
-  stepperMountPlate,
-} from "./parts.js";
+import { bearing, engraveText, extrusion2020, gussetRib, heatSetBoss, hexNutTrap, stepperMountPlate } from "./parts.js";
 import { releaseFromScopes } from "./scope.js";
 import {
   type AsmAnchor,
@@ -45,7 +37,15 @@ import * as threads from "./threads.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
 import { OP_CATALOG, OP_NAMES } from "./ops.js";
-import { type BuildContext, changedNothing, type GroupContext, type Kernel, madeRole, NO_EFFECT_DEFAULT, type NoEffectText } from "./ops/define.js";
+import {
+  type BuildContext,
+  changedNothing,
+  type GroupContext,
+  type Kernel,
+  madeRole,
+  NO_EFFECT_DEFAULT,
+  type NoEffectText,
+} from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
 import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
@@ -72,7 +72,17 @@ import {
   usesFeatureNames,
 } from "./ops/select.js";
 import { betweenNamesFor, featureNameFor, selectableName } from "./face-names.js";
-import { type EdgeSelectorSpec, evalVec3, type ExpectVec3, type FaceSelectorSpec, type NumExpr, type RepeatCopies, round2, type StepExpect, type Vec3Expr } from "./ops/values.js";
+import {
+  type EdgeSelectorSpec,
+  evalVec3,
+  type ExpectVec3,
+  type FaceSelectorSpec,
+  type NumExpr,
+  type RepeatCopies,
+  round2,
+  type StepExpect,
+  type Vec3Expr,
+} from "./ops/values.js";
 import type { BoundsInfo, Vec3 } from "./types.js";
 
 export { evalNumber, resolveParams };
@@ -100,28 +110,29 @@ export type {
  * use: `solid.ts` and this module import each other.
  */
 let kernelFns: Kernel | undefined;
-const kernel = (): Kernel => (kernelFns ??= {
-  Solid,
-  importStep,
-  alignOffset,
-  stackAlignOptions,
-  heatSetBoss,
-  hexNutTrap,
-  bearing,
-  stepperMountPlate,
-  extrusion2020,
-  gussetRib,
-  engraveText,
-  translationRigid,
-  rotationRigid,
-  applyRigid,
-  attachRigid,
-  moveAsm,
-  mirrorAsm,
-  measureAsm,
-  RIGID_IDENTITY,
-  threads,
-});
+const kernel = (): Kernel =>
+  (kernelFns ??= {
+    Solid,
+    importStep,
+    alignOffset,
+    stackAlignOptions,
+    heatSetBoss,
+    hexNutTrap,
+    bearing,
+    stepperMountPlate,
+    extrusion2020,
+    gussetRib,
+    engraveText,
+    translationRigid,
+    rotationRigid,
+    applyRigid,
+    attachRigid,
+    moveAsm,
+    mirrorAsm,
+    measureAsm,
+    RIGID_IDENTITY,
+    threads,
+  });
 
 /**
  * The steps whose body nothing uses: no step reads it, no `checks` entry names it, and it is no
@@ -187,9 +198,7 @@ function noEffectText(step: RecipeStep): NoEffectText | undefined {
 function noEffectsIn(step: RecipeStep, messages: readonly string[]): StepNoEffect[] {
   const text = noEffectText(step);
   if (!text) return [];
-  return messages
-    .filter((m) => m === text.says || m.endsWith(`: ${text.says}`))
-    .map((message) => ({ message, hint: text.hint }));
+  return messages.filter((m) => m === text.says || m.endsWith(`: ${text.says}`)).map((message) => ({ message, hint: text.hint }));
 }
 
 /**
@@ -260,7 +269,8 @@ function checkExpect(expect: StepExpect, m: Measured, params: Record<string, num
     const spec = typeof expect.volume === "object" ? expect.volume : { approx: expect.volume };
     const approx = evalNumber(spec.approx, params);
     const tol = volumeTolerance(spec.tol, approx);
-    if (!(Math.abs(m.volume - approx) <= tol)) { // NaN fails, not passes
+    if (!(Math.abs(m.volume - approx) <= tol)) {
+      // NaN fails, not passes
       const rel = approx !== 0 ? ` (${m.volume > approx ? "+" : ""}${round2(((m.volume - approx) / approx) * 100)} %)` : "";
       out.push(`expected volume ${fmtNum(approx)} mm³ ± ${fmtNum(tol)}, got ${fmtNum(m.volume)} mm³${rel}`);
     }
@@ -461,10 +471,9 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
         if (idx >= 0) next.steps.splice(idx, 1);
         const afterIdx = next.steps.findIndex((s) => s.id === patch.afterStepId);
         if (afterIdx < 0) {
-          throw new ValidationError(
-            `upsertStep: afterStepId "${patch.afterStepId}" does not exist in recipe`,
-            { op: "applyRecipePatches" },
-          );
+          throw new ValidationError(`upsertStep: afterStepId "${patch.afterStepId}" does not exist in recipe`, {
+            op: "applyRecipePatches",
+          });
         }
         next.steps.splice(afterIdx + 1, 0, patch.step);
         break;
@@ -525,10 +534,9 @@ export function applyRecipePatches(recipe: CadRecipe, patches: readonly RecipePa
         break;
       }
       default:
-        throw new ValidationError(
-          `Unknown recipe patch kind "${String((patch as { kind?: unknown }).kind)}"`,
-          { op: "applyRecipePatches" },
-        );
+        throw new ValidationError(`Unknown recipe patch kind "${String((patch as { kind?: unknown }).kind)}"`, {
+          op: "applyRecipePatches",
+        });
     }
   }
   return next;
@@ -1036,16 +1044,12 @@ export const MODIFYING_OPS: ReadonlySet<RecipeStep["op"]> = new Set(OP_NAMES.fil
  * (its first input). For other ops `base` is absent and `reason` says why there is no delta.
  * An unknown id is a `ValidationError` that lists the steps.
  */
-export function stepDeltaBase(
-  recipe: CadRecipe,
-  stepId: string,
-): { step: RecipeStep; base?: string; reason?: string } {
+export function stepDeltaBase(recipe: CadRecipe, stepId: string): { step: RecipeStep; base?: string; reason?: string } {
   const step = recipe.steps.find((s) => s.id === stepId);
   if (!step) {
-    throw new ValidationError(
-      `"${stepId}" is not a step of the recipe (steps: ${recipe.steps.map((s) => s.id).join(", ")})`,
-      { op: "preview" },
-    );
+    throw new ValidationError(`"${stepId}" is not a step of the recipe (steps: ${recipe.steps.map((s) => s.id).join(", ")})`, {
+      op: "preview",
+    });
   }
   if (!MODIFYING_OPS.has(step.op)) {
     return {
@@ -1109,7 +1113,6 @@ function digestKey(text: string): string {
 /** What a group can be used for: said when a body operation is given one. */
 const GROUP_USE_HINT =
   "A group of one body counts as that body. A group of several can be moved (translate, rotate, mirror, align, stack), patterned (patternLinear, patternCircular: separate copies, or one body with `separate: false`), used as the reference of align `to` / stack `on`, put into another group and output. Body operations (union, subtract, fillet, hole, style, ...) take its member bodies: change a member before the `group` step.";
-
 
 /** The component a `use` step builds; an unknown name is a `ValidationError` with "did you mean". */
 function componentOf(recipe: CadRecipe, step: UseStep): RecipeComponent {
@@ -1194,7 +1197,13 @@ function asmFromTree(
 /** A warning from inside a component, as the `use` step's: the inner step named in the message. */
 function useWarning(step: UseStep, w: RecipeWarning): RecipeWarning {
   return w.kind === "params"
-    ? { stepId: step.id, op: "use", kind: "params", code: w.code, message: `component "${step.component}" (step "${step.id}"): ${w.message}` }
+    ? {
+        stepId: step.id,
+        op: "use",
+        kind: "params",
+        code: w.code,
+        message: `component "${step.component}" (step "${step.id}"): ${w.message}`,
+      }
     : {
         stepId: step.id,
         op: "use",
@@ -1206,11 +1215,7 @@ function useWarning(step: UseStep, w: RecipeWarning): RecipeWarning {
 }
 
 /** A component's anchors at its resolved params, in its own frame (where its bodies sit after `use`). */
-function componentAnchors(
-  name: string,
-  anchors: Record<string, RecipeAnchor>,
-  p: Record<string, number>,
-): Record<string, AsmAnchor[]> {
+function componentAnchors(name: string, anchors: Record<string, RecipeAnchor>, p: Record<string, number>): Record<string, AsmAnchor[]> {
   const out: Record<string, AsmAnchor[]> = {};
   for (const [anchorName, a] of Object.entries(anchors)) {
     const points = Array.isArray(a.at[0]) ? (a.at as Vec3Expr[]) : [a.at as Vec3Expr];
@@ -1269,10 +1274,7 @@ export interface RunRecipeAsyncOptions extends RunRecipeOptions {
  * Evaluates a declarative JSON `CadRecipe` into exact B-Rep `Solid` objects.
  * Supports overriding any parameter via `paramOverrides` and step-level memoization via `cache`.
  */
-export function runRecipe(
-  recipe: CadRecipe,
-  paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {},
-): RecipeResult {
+export function runRecipe(recipe: CadRecipe, paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {}): RecipeResult {
   // Options, or (the older form) the overrides themselves. An override is a number, so an
   // option key holding something else marks options (a param may be called "cache")
   const o = paramOverridesOrOpts as Record<string, unknown>;
@@ -1302,16 +1304,14 @@ export function runRecipe(
  * whole, finished steps. The recipe is validated at once; no step runs in the caller's turn
  * (so a surrounding `withScope()` can't adopt the build's solids).
  */
-export async function runRecipeAsync(
-  recipe: CadRecipe,
-  options: RunRecipeAsyncOptions = {},
-): Promise<RecipeResult> {
+export async function runRecipeAsync(recipe: CadRecipe, options: RunRecipeAsyncOptions = {}): Promise<RecipeResult> {
   const { signal, paramOverrides, cache, validate, assets, trace, strict, strictSkip } = options;
   const cancelled = (stepId?: string) =>
-    new BuildCancelledError(
-      stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`,
-      { op: "runRecipe", stepId, cause: signal?.reason },
-    );
+    new BuildCancelledError(stepId === undefined ? "CAD build cancelled" : `CAD build cancelled before step "${stepId}"`, {
+      op: "runRecipe",
+      stepId,
+      cause: signal?.reason,
+    });
   if (signal?.aborted) throw cancelled();
   const run = evaluateRecipe(recipe, { paramOverrides, cache, validate, assets, trace, strict, strictSkip });
   let next = run.next(); // validates, stops before the first step
@@ -1422,7 +1422,8 @@ function runChecks(
       });
       return;
     }
-    if (found) out.push({ stepId: `checks[${i}]`, op: "check", kind: "check", code: "CHECK_MISS", message: `${checkTitle(check)}: ${found}` });
+    if (found)
+      out.push({ stepId: `checks[${i}]`, op: "check", kind: "check", code: "CHECK_MISS", message: `${checkTitle(check)}: ${found}` });
   });
   return out;
 }
@@ -1431,10 +1432,7 @@ function runChecks(
  * Overrides outside their param's range (`paramMeta`), or fractional for an integer param: the
  * recipe still builds (a host may explore past the range), with a warning from `params`.
  */
-function paramRangeWarnings(
-  meta: CadRecipe["paramMeta"],
-  overrides: Readonly<Record<string, number>>,
-): RecipeWarning[] {
+function paramRangeWarnings(meta: CadRecipe["paramMeta"], overrides: Readonly<Record<string, number>>): RecipeWarning[] {
   const out: RecipeWarning[] = [];
   if (!meta) return out;
   for (const [name, value] of Object.entries(overrides)) {
@@ -1467,19 +1465,13 @@ class NothingToOutputError extends ValidationError {
   override name = "ValidationError";
 }
 
-function* evaluateRecipe(
-  recipe: CadRecipe,
-  opts: RunRecipeOptions,
-): Generator<string, RecipeResult, undefined> {
+function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Generator<string, RecipeResult, undefined> {
   const startedAt = opts.trace ? now() : 0;
   if (!recipe || typeof recipe !== "object") {
     throw new ValidationError("Recipe must be an object", { op: "runRecipe" });
   }
   if (recipe.schemaVersion !== undefined && recipe.schemaVersion !== 1) {
-    throw new ValidationError(
-      `Unsupported recipe schemaVersion: ${String(recipe.schemaVersion)} (supported: 1)`,
-      { op: "runRecipe" },
-    );
+    throw new ValidationError(`Unsupported recipe schemaVersion: ${String(recipe.schemaVersion)} (supported: 1)`, { op: "runRecipe" });
   }
   if (opts.validate !== false) {
     assertValidRecipe(recipe);
@@ -1522,8 +1514,7 @@ function* evaluateRecipe(
   const namedOnPurpose: Record<string, boolean> = {};
   const noteName = (step: RecipeStep) => {
     const first = stepDependencies(step)[0];
-    namedOnPurpose[step.id] =
-      opDef(step.op)?.namesBody?.(step) === true || (first !== undefined && namedOnPurpose[first] === true);
+    namedOnPurpose[step.id] = opDef(step.op)?.namesBody?.(step) === true || (first !== undefined && namedOnPurpose[first] === true);
   };
   /** The current step's warnings (cached with its body). */
   let stepWarnings: string[] = [];
@@ -1560,7 +1551,9 @@ function* evaluateRecipe(
         // as well, though only a selectable name can be offered as the fix
         const pairs = (i: number) => {
           const [f, g] = topo.edges[i].faces;
-          return f === undefined || g === undefined ? [] : (names[f] ?? []).flatMap((a) => (names[g] ?? []).map((b) => [a, b].sort().join(" | ")));
+          return f === undefined || g === undefined
+            ? []
+            : (names[f] ?? []).flatMap((a) => (names[g] ?? []).map((b) => [a, b].sort().join(" | ")));
         };
         const listed = entity === "face" ? picked.flatMap((i) => names[i] ?? []) : picked.flatMap(pairs);
         const whole = entity === "face" ? featureNameFor(topo, names, picked) : betweenNamesFor(topo, names, picked);
@@ -1571,7 +1564,9 @@ function* evaluateRecipe(
           entity,
           selector: JSON.stringify(spec),
           names: [...new Set(listed)].sort(),
-          ...(whole ? { feature: typeof whole === "string" ? `{ "feature": "${whole}" }` : `{ "between": ["${whole[0]}", "${whole[1]}"] }` } : {}),
+          ...(whole
+            ? { feature: typeof whole === "string" ? `{ "feature": "${whole}" }` : `{ "between": ["${whole[0]}", "${whole[1]}"] }` }
+            : {}),
         });
       } catch {
         // a pick that can't be read again has its own error at its step
@@ -1767,7 +1762,8 @@ function* evaluateRecipe(
    */
   const buildBody = (step: RecipeStep, p: Record<string, number>, input: (id: string) => Solid): Solid => {
     const def = opDef(step.op);
-    if (!def?.build) throw new Error(`unreachable: "${step.op}" makes no body (group steps are built by buildGroupStep, \`use\` on its own)`);
+    if (!def?.build)
+      throw new Error(`unreachable: "${step.op}" makes no body (group steps are built by buildGroupStep, \`use\` on its own)`);
     const read: Solid[] = [];
     const made = def.build(
       step,
@@ -2147,7 +2143,12 @@ function* evaluateRecipe(
         }
 
         const result =
-          count === undefined ? named(buildBody(eff, params, (id) => getSolid(id, step.id)), step.id) : buildRepeated(eff, count);
+          count === undefined
+            ? named(
+                buildBody(eff, params, (id) => getSolid(id, step.id)),
+                step.id,
+              )
+            : buildRepeated(eff, count);
         owned.push(result); // owned before anything below can throw, so an error disposes it
         if (count === undefined) stepWarnings.push(...checkStepResult(eff, result, (id) => getSolid(id, step.id)));
         // Before the copy: `clone()` keeps the measurement, so the cached body has it too
@@ -2197,13 +2198,10 @@ function* evaluateRecipe(
     // An output switched off by `when` drops out; only when none is left is that an error
     const outputIds = requested.filter((id) => !absent.has(id));
     if (outputIds.length === 0) {
-      throw new NothingToOutputError(
-        `Nothing to output: ${requested.map((id) => `"${id}" is absent (${absent.get(id)})`).join("; ")}`,
-        {
-          op: "outputs",
-          hint: "Output a step that is always built as well, or change the param that switches the outputs off.",
-        },
-      );
+      throw new NothingToOutputError(`Nothing to output: ${requested.map((id) => `"${id}" is absent (${absent.get(id)})`).join("; ")}`, {
+        op: "outputs",
+        hint: "Output a step that is always built as well, or change the param that switches the outputs off.",
+      });
     }
     const unused: RecipeWarning[] = unusedSteps(recipe.steps, requested, recipe.checks, absent).map((step) => {
       const name = (step as { name?: unknown }).name;
@@ -2235,12 +2233,17 @@ function* evaluateRecipe(
       groupResults[id] = { id, name: g.name, bodies, tree: node as OutputGroupNode };
     }
     const outputsDoneAt = opts.trace ? now() : 0;
-    const checkMisses = runChecks(recipe.checks, params, (id) => {
-      if (isGroup(id)) return asmSolids(groups[id]);
-      if (Object.hasOwn(solids, id)) return [solids[id]];
-      // Validation refuses it; a build with `validate: false` gets here
-      throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
-    }, isAbsent);
+    const checkMisses = runChecks(
+      recipe.checks,
+      params,
+      (id) => {
+        if (isGroup(id)) return asmSolids(groups[id]);
+        if (Object.hasOwn(solids, id)) return [solids[id]];
+        // Validation refuses it; a build with `validate: false` gets here
+        throw new ValidationError(`Check names unknown step "${id}"`, { op: "check" });
+      },
+      isAbsent,
+    );
     const checkMiss = strictFirst(checkMisses);
     if (checkMiss) throw strictError(checkMiss);
     warnings.push(...checkMisses);

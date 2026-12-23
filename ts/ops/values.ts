@@ -176,9 +176,7 @@ export interface RepeatCopies {
 }
 
 /** Adds the common fields to each operation's step type, as one plain object type per op. */
-export type WithStepCommon<S> = S extends unknown
-  ? { [K in keyof (S & RecipeStepCommon)]: (S & RecipeStepCommon)[K] }
-  : never;
+export type WithStepCommon<S> = S extends unknown ? { [K in keyof (S & RecipeStepCommon)]: (S & RecipeStepCommon)[K] } : never;
 
 export function resolveLoop(spec: RecipeLoopSpec, p: Record<string, number>): LoopSpec {
   switch (spec.kind) {

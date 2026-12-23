@@ -26,7 +26,10 @@ describe("extruded circles and arcs are cylinder faces", () => {
 
   test("a workplane bore: walls by cylindrical().radius(), rims as circles, seams as lines", () => {
     using part = withScope(() =>
-      Solid.box(60, 40, 8, { center: [true, true, false] }).workplane((f) => f.top()).circle(3).cutThruAll(),
+      Solid.box(60, 40, 8, { center: [true, true, false] })
+        .workplane((f) => f.top())
+        .circle(3)
+        .cutThruAll(),
     );
     const { faces, edges } = part.topology();
     const walls = new FaceQuery(faces).cylindrical().radius(3).resolve();

@@ -61,7 +61,12 @@ describe("opacity: see-through bodies", () => {
     try {
       const opts = { layout: "single", view: "iso", width: SIZE, height: SIZE } as const;
       expect(isRed(centre(renderPreviewPng(res.outputs, opts)))).toBe(false);
-      const keys: Record<string, number>[] = [{ frame: 0.3 }, { Frame: 0.3 }, { Lower: 0.3, upper: 0.3 }, { "Frame/Upper": 0.3, "Frame/Lower": 0.3 }];
+      const keys: Record<string, number>[] = [
+        { frame: 0.3 },
+        { Frame: 0.3 },
+        { Lower: 0.3, upper: 0.3 },
+        { "Frame/Upper": 0.3, "Frame/Lower": 0.3 },
+      ];
       for (const opacity of keys) {
         expect(isRed(centre(renderPreviewPng(res.outputs, { ...opts, opacity, tree: res.tree })))).toBe(true);
       }
@@ -103,16 +108,30 @@ describe("opacity: see-through bodies", () => {
     });
 
     test("an id or name names the outermost nodes that have it", () => {
-      const tree = [group("frame", "Frame", "Frame", [body("plate", "Plate", "Frame/Plate", 0)]), group("drive", "Drive", "Drive", [group("frame", "Sub", "Drive/Sub", [body("arm", "Arm", "Drive/Sub/Arm", 1)])])];
+      const tree = [
+        group("frame", "Frame", "Frame", [body("plate", "Plate", "Frame/Plate", 0)]),
+        group("drive", "Drive", "Drive", [group("frame", "Sub", "Drive/Sub", [body("arm", "Arm", "Drive/Sub/Arm", 1)])]),
+      ];
       expect(resolveOpacity(solids("Plate", "Arm"), { frame: 0.3 }, tree)).toEqual([0.3, undefined]);
     });
 
     test("the most specific key wins whatever the order", () => {
-      const housing = [group("housing", "Housing", "Housing", [group("motor", "Motor", "Housing/Motor", [body("m", "M", "Housing/Motor/M", 0)]), body("shell", "Shell", "Housing/Shell", 1)])];
-      for (const opacity of [{ motor: 1, housing: 0.3 }, { housing: 0.3, motor: 1 }]) {
+      const housing = [
+        group("housing", "Housing", "Housing", [
+          group("motor", "Motor", "Housing/Motor", [body("m", "M", "Housing/Motor/M", 0)]),
+          body("shell", "Shell", "Housing/Shell", 1),
+        ]),
+      ];
+      for (const opacity of [
+        { motor: 1, housing: 0.3 },
+        { housing: 0.3, motor: 1 },
+      ]) {
         expect(resolveOpacity(solids("M", "Shell"), opacity, housing)).toEqual([1, 0.3]);
       }
-      const pins = [group("pins", "Pin", "Pin[1]", [body("dowel", "Dowel pin", "Pin[1]/Dowel pin", 0)]), group("pins", "Pin", "Pin[2]", [body("dowel", "Dowel pin", "Pin[2]/Dowel pin", 1)])];
+      const pins = [
+        group("pins", "Pin", "Pin[1]", [body("dowel", "Dowel pin", "Pin[1]/Dowel pin", 0)]),
+        group("pins", "Pin", "Pin[2]", [body("dowel", "Dowel pin", "Pin[2]/Dowel pin", 1)]),
+      ];
       expect(resolveOpacity(solids("Dowel pin", "Dowel pin"), { "Pin[1]/Dowel pin": 1, "Dowel pin": 0.3 }, pins)).toEqual([1, 0.3]);
       const frame = [group("frame", "Frame", "Frame", [body("f", "Frame", "Frame/Frame", 0), body("g", "Gear", "Frame/Gear", 1)])];
       expect(resolveOpacity(solids("Frame", "Gear"), { "Frame/Frame": 1, Frame: 0.3 }, frame)).toEqual([1, 0.3]);
@@ -141,7 +160,13 @@ describe("opacity: see-through bodies", () => {
 
   test("render_preview_png, build_recipe preview and pass opacity on", async () => {
     const mcp = createMcpHandler();
-    const ok = await mcp.callTool("render_preview_png", { recipe: BOXED, layout: "single", width: SIZE, height: SIZE, opacity: { frame: 0.3 } });
+    const ok = await mcp.callTool("render_preview_png", {
+      recipe: BOXED,
+      layout: "single",
+      width: SIZE,
+      height: SIZE,
+      opacity: { frame: 0.3 },
+    });
     expect(ok.isError).toBeUndefined();
     const image = ok.content.find((b) => b.type === "image");
     expect(image && isRed(centre(png64(image.data)))).toBe(true);

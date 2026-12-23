@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { BuildCancelledError, BuildTimeoutError, WasmTrapError } from "../ts/errors.js";
-import {
-  type CadWorkerLike,
-  createCadWorkerClient,
-  type WorkerRequest,
-  type WorkerResponse,
-} from "../ts/worker.js";
+import { type CadWorkerLike, createCadWorkerClient, type WorkerRequest, type WorkerResponse } from "../ts/worker.js";
 
 /**
  * A mock worker: each request waits until the test answers it with `reply(id)`, `trap(id)` or
@@ -17,8 +12,7 @@ function mockPool() {
 
   class MockWorker implements CadWorkerLike {
     onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null = null;
-    onerror: ((event: { message?: string; error?: unknown }) => void) | null =
-      null;
+    onerror: ((event: { message?: string; error?: unknown }) => void) | null = null;
     readonly received: WorkerRequest[] = [];
     readonly index = workers.length + 1;
     /** Ids of the build requests received (without `cancel` messages). */
@@ -136,9 +130,7 @@ describe("createCadWorkerClient queue, cancellation and timeouts", () => {
   test("an already aborted signal rejects at once", async () => {
     const pool = mockPool();
     using client = createCadWorkerClient(pool.factory);
-    await expect(
-      client.runRecipe(recipe, { signal: AbortSignal.abort(new Error("no")) }),
-    ).rejects.toThrow("no");
+    await expect(client.runRecipe(recipe, { signal: AbortSignal.abort(new Error("no")) })).rejects.toThrow("no");
     expect(pool.workers.length).toBe(0);
   });
 

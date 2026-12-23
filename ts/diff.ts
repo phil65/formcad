@@ -79,12 +79,7 @@ export interface SolidDiffResult extends DiffMetrics {
   [Symbol.dispose](): void;
 }
 
-function safeBoolean(
-  a: Solid,
-  b: Solid,
-  op: "subtract" | "intersect",
-  tolMm3: number,
-): Solid | null {
+function safeBoolean(a: Solid, b: Solid, op: "subtract" | "intersect", tolMm3: number): Solid | null {
   let out: Solid;
   try {
     out = op === "subtract" ? a.subtract(b) : a.intersect(b);
@@ -130,10 +125,7 @@ export function formatDiffSummary(metrics: Omit<DiffMetrics, "summary">): string
     return `Geometric diff: identical geometry (${fmtNum(metrics.afterVolumeMm3)} mm³, 0 mm³ added/removed).`;
   }
   const sign = metrics.volumeDeltaMm3 >= 0 ? "+" : "";
-  const pct =
-    metrics.beforeVolumeMm3 > 1e-9
-      ? ` (${sign}${fmtNum(metrics.volumeDeltaPercent, 2)}%)`
-      : "";
+  const pct = metrics.beforeVolumeMm3 > 1e-9 ? ` (${sign}${fmtNum(metrics.volumeDeltaPercent, 2)}%)` : "";
   const parts = [
     `Geometric diff: +${fmtNum(metrics.addedVolumeMm3)} mm³ added, -${fmtNum(metrics.removedVolumeMm3)} mm³ removed, ${fmtNum(metrics.unchangedVolumeMm3)} mm³ unchanged (net ${sign}${fmtNum(metrics.volumeDeltaMm3)} mm³${pct}).`,
   ];
@@ -285,8 +277,7 @@ export function diffSolids(
     const volumeDeltaMm3 = afterVolumeMm3 - beforeVolumeMm3;
     const volumeDeltaPercent = beforeVolumeMm3 > 1e-9 ? (volumeDeltaMm3 / beforeVolumeMm3) * 100 : 0;
     const boundsChanged = !boundsEqual(boundsBefore, boundsAfter);
-    const identical =
-      added.length === 0 && removed.length === 0 && !boundsChanged && !parts.some((p) => p.failed);
+    const identical = added.length === 0 && removed.length === 0 && !boundsChanged && !parts.some((p) => p.failed);
 
     const baseMetrics: Omit<DiffMetrics, "summary"> = {
       identical,

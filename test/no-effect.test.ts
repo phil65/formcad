@@ -141,8 +141,25 @@ describe("what is not a step that changed nothing", () => {
     ]);
     expect(quiet).toEqual([]);
     // The catalog decides: exactly the ops that change their first input in place (`delta`)
-    const checked = Object.entries(OP_CATALOG).filter(([, i]) => i.delta).map(([op]) => op);
-    expect(checked).toEqual(["union", "subtract", "intersect", "fillet", "chamfer", "hole", "thread", "boss", "pocket", "shell", "split", "offsetFaces", "offsetSolid", "draft"]);
+    const checked = Object.entries(OP_CATALOG)
+      .filter(([, i]) => i.delta)
+      .map(([op]) => op);
+    expect(checked).toEqual([
+      "union",
+      "subtract",
+      "intersect",
+      "fillet",
+      "chamfer",
+      "hole",
+      "thread",
+      "boss",
+      "pocket",
+      "shell",
+      "split",
+      "offsetFaces",
+      "offsetSolid",
+      "draft",
+    ]);
   });
 
   test("a union of one body (the others switched off by when) is the body on purpose", () => {
@@ -162,13 +179,25 @@ describe("what is not a step that changed nothing", () => {
       { op: "subtract", id: "cut", target: "block", tool: "pin" },
     ]);
     expect(quiet).toEqual([]);
-    using res = runRecipe({ steps: [BLOCK, { op: "cylinder", id: "pin", radius: 0.25, height: 1, origin: [50, 30, 19.5] }, { op: "subtract", id: "cut", target: "block", tool: "pin" }] }, { trace: true });
+    using res = runRecipe(
+      {
+        steps: [
+          BLOCK,
+          { op: "cylinder", id: "pin", radius: 0.25, height: 1, origin: [50, 30, 19.5] },
+          { op: "subtract", id: "cut", target: "block", tool: "pin" },
+        ],
+      },
+      { trace: true },
+    );
     expect(res.warnings).toEqual([]);
     expect(res.stepTrace?.[2].volumeDelta).toBeCloseTo(-0.0982, 3);
   });
 
   test("tolerance: a 0.001 mm chamfer barely changes the volume, but the area and the faces do", () => {
-    using res = runRecipe({ steps: [BLOCK, { op: "chamfer", id: "eased", target: "block", edges: "top", distance: 0.001 }] }, { trace: true });
+    using res = runRecipe(
+      { steps: [BLOCK, { op: "chamfer", id: "eased", target: "block", edges: "top", distance: 0.001 }] },
+      { trace: true },
+    );
     expect(Math.abs(res.stepTrace?.[1].volumeDelta ?? 1)).toBeLessThan(1e-3);
     expect(res.warnings.filter((w) => w.code === "STEP_NO_EFFECT")).toEqual([]);
   });
@@ -213,7 +242,9 @@ describe("where the warning shows", () => {
   test("the summary lists it in its own section with the hint", () => {
     using res = runRecipe(MISSED);
     expect(res.summary).toContain("Steps that changed nothing (STEP_NO_EFFECT");
-    expect(res.summary).toContain('step "drilled" (subtract): removed nothing: the tool does not overlap the body [STEP_NO_EFFECT]\n    hint: Check');
+    expect(res.summary).toContain(
+      'step "drilled" (subtract): removed nothing: the tool does not overlap the body [STEP_NO_EFFECT]\n    hint: Check',
+    );
   });
 
   test("a cache hit reports it again", () => {
@@ -360,7 +391,13 @@ describe("strict mode", () => {
     };
     const before = liveSolidCount();
     expect(
-      failsWith({ steps: [BLOCK, { op: "box", id: "far", size: [5, 5, 5], origin: [200, 0, 0] }, { op: "union", id: "apart", bodies: ["block", "far"] }] }),
+      failsWith({
+        steps: [
+          BLOCK,
+          { op: "box", id: "far", size: [5, 5, 5], origin: [200, 0, 0] },
+          { op: "union", id: "apart", bodies: ["block", "far"] },
+        ],
+      }),
     ).toEqual(["NOT_TOUCHING", "apart"]);
     expect(failsWith({ steps: [{ op: "box", id: "a", size: [10, 10, 10], expect: { volume: 5 } }] })).toEqual(["EXPECT_MISS", "a"]);
     expect(
@@ -374,7 +411,10 @@ describe("strict mode", () => {
       }),
     ).toEqual(["CHECK_MISS", "checks[0]"]);
     expect(
-      failsWith({ params: { w: 10 }, paramMeta: { w: { min: 5, max: 20 } }, steps: [{ op: "box", id: "a", size: ["w", 10, 10] }] }, { w: 30 }),
+      failsWith(
+        { params: { w: 10 }, paramMeta: { w: { min: 5, max: 20 } }, steps: [{ op: "box", id: "a", size: ["w", 10, 10] }] },
+        { w: 30 },
+      ),
     ).toEqual(["PARAM_OUT_OF_RANGE", "params"]);
     expect(liveSolidCount()).toBe(before);
   });
@@ -408,7 +448,9 @@ describe("strict mode", () => {
       },
       { values: { w: 30 } },
     );
-    expect(apart?.variants[0].issues).toEqual([expect.objectContaining({ kind: "error", message: expect.stringContaining("NOT_TOUCHING") })]);
+    expect(apart?.variants[0].issues).toEqual([
+      expect.objectContaining({ kind: "error", message: expect.stringContaining("NOT_TOUCHING") }),
+    ]);
   });
 
   test("a recipe without such a step builds as before in strict mode", () => {
@@ -476,10 +518,15 @@ describe("CLI", () => {
   test("build --json: the warnings as data; --strict --json: the error as data", () => {
     const r = cli("build", "missed.json", "--no-param-check", "--json");
     expect(r.code).toBe(0);
-    const out = JSON.parse(r.out) as { ok: boolean; results: { tool: string; data: { warnings: { code?: string; stepId: string; hint?: string }[] } }[] };
+    const out = JSON.parse(r.out) as {
+      ok: boolean;
+      results: { tool: string; data: { warnings: { code?: string; stepId: string; hint?: string }[] } }[];
+    };
     expect(out.ok).toBe(true);
     expect(out.results[0].tool).toBe("build_recipe");
-    expect(out.results[0].data.warnings).toEqual([expect.objectContaining({ code: "STEP_NO_EFFECT", stepId: "drilled", hint: expect.any(String) })]);
+    expect(out.results[0].data.warnings).toEqual([
+      expect.objectContaining({ code: "STEP_NO_EFFECT", stepId: "drilled", hint: expect.any(String) }),
+    ]);
     const failed = cli("build", "missed.json", "--strict", "--json");
     expect(failed.code).toBe(1);
     expect(JSON.parse(failed.out)).toMatchObject({ ok: false, tool: "build_recipe", error: { code: "STEP_NO_EFFECT", stepId: "drilled" } });

@@ -135,7 +135,11 @@ describe("validation", () => {
     // A pattern of one body's part has several copies: no longer one body
     const copies = messages({
       components,
-      steps: [...steps, { op: "patternLinear", id: "p", target: "pin", count: 3, step: [5, 0, 0] }, { op: "subtract", id: "x", target: "a", tool: "p" }],
+      steps: [
+        ...steps,
+        { op: "patternLinear", id: "p", target: "pin", count: 3, step: [5, 0, 0] },
+        { op: "subtract", id: "x", target: "a", tool: "p" },
+      ],
     });
     expect(copies.length).toBe(1);
   });
@@ -434,7 +438,13 @@ describe("outline, MCP, async", () => {
       steps: Array.from({ length: 8 }, (_, i) => ({ op: "box" as const, id: `b${i}`, size: [1, 1, 1 + i] as const })),
       outputs: ["b0", "b7"],
     };
-    const recipe: CadRecipe = { components: { long }, steps: [{ op: "use", id: "wheelFL", component: "long" }, { op: "box", id: "after", size: [1, 1, 1] }] };
+    const recipe: CadRecipe = {
+      components: { long },
+      steps: [
+        { op: "use", id: "wheelFL", component: "long" },
+        { op: "box", id: "after", size: [1, 1, 1] },
+      ],
+    };
     const pending = runRecipeAsync(recipe, { signal: controller.signal });
     // A few turns in: inside the component's steps
     for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));

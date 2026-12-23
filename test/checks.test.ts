@@ -56,7 +56,9 @@ describe("validation", () => {
 
   test("clearance without min or max; min/max on another kind; min above max", () => {
     expect(errorsOf(cubes([{ clearance: ["a", "b"] }]))).toEqual(["$.checks[0]: A clearance check needs `min`, `max` or both (mm)"]);
-    expect(errorsOf(cubes([{ apart: ["a", "b"], min: 1 } as RecipeCheck]))).toEqual(["$.checks[0].min: `min` belongs to clearance checks, not apart"]);
+    expect(errorsOf(cubes([{ apart: ["a", "b"], min: 1 } as RecipeCheck]))).toEqual([
+      "$.checks[0].min: `min` belongs to clearance checks, not apart",
+    ]);
     expect(errorsOf(cubes([{ clearance: ["a", "b"], min: 2, max: 1 }]))).toEqual(["$.checks[0]: Clearance min 2 is above max 1"]);
   });
 
@@ -73,10 +75,23 @@ describe("validation", () => {
   });
 
   test("minWall: one id (did-you-mean), `min` required, no `max`", () => {
-    expect(errorsOf(cubes([{ minWall: "a", min: 1.2 }, { minWall: "b", min: "gap + 1", label: "x" }]))).toEqual([]);
-    expect(errorsOf(cubes([{ minWall: "aa", min: 1 }]))).toEqual(['$.checks[0].minWall: Check names unknown step "aa" (did you mean "a"?)']);
-    expect(errorsOf(cubes([{ minWall: "a" } as unknown as RecipeCheck]))).toEqual(["$.checks[0]: A minWall check needs `min`: the thinnest wall allowed (mm)"]);
-    expect(errorsOf(cubes([{ minWall: "a", min: 1, max: 2 } as RecipeCheck]))).toEqual(["$.checks[0].max: `max` belongs to clearance checks, not minWall"]);
+    expect(
+      errorsOf(
+        cubes([
+          { minWall: "a", min: 1.2 },
+          { minWall: "b", min: "gap + 1", label: "x" },
+        ]),
+      ),
+    ).toEqual([]);
+    expect(errorsOf(cubes([{ minWall: "aa", min: 1 }]))).toEqual([
+      '$.checks[0].minWall: Check names unknown step "aa" (did you mean "a"?)',
+    ]);
+    expect(errorsOf(cubes([{ minWall: "a" } as unknown as RecipeCheck]))).toEqual([
+      "$.checks[0]: A minWall check needs `min`: the thinnest wall allowed (mm)",
+    ]);
+    expect(errorsOf(cubes([{ minWall: "a", min: 1, max: 2 } as RecipeCheck]))).toEqual([
+      "$.checks[0].max: `max` belongs to clearance checks, not minWall",
+    ]);
     expect(errorsOf(cubes([{ minWall: ["a", "b"], min: 1 } as unknown as RecipeCheck]))[0]).toMatch(/^\$\.checks\[0\]\.minWall: /);
   });
 
@@ -214,9 +229,11 @@ describe("each kind", () => {
 
   test("a check that can't be measured is a warning, never a build failure", () => {
     // Not reachable with healthy bodies; the message form is what matters here
-    expect(formatWarnings([{ stepId: "checks[0]", op: "check", kind: "check", code: "CHECK_MISS", message: 'apart "a"/"b": could not be measured: x' }])).toBe(
-      `Checks not met (the recipe's checks):\n  - check apart "a"/"b": could not be measured: x`,
-    );
+    expect(
+      formatWarnings([
+        { stepId: "checks[0]", op: "check", kind: "check", code: "CHECK_MISS", message: 'apart "a"/"b": could not be measured: x' },
+      ]),
+    ).toBe(`Checks not met (the recipe's checks):\n  - check apart "a"/"b": could not be measured: x`);
   });
 });
 
@@ -290,7 +307,15 @@ describe("groups and parts", () => {
   const FRAME: RecipeComponent = {
     params: { base: 90, track: 70 },
     steps: [{ op: "box", id: "plate", size: ["base", "track", 10], center: true }],
-    anchors: { axle: { at: [["-base/2", "-track/2", 0], ["base/2", "-track/2", 0]], dir: [0, -1, 0] } },
+    anchors: {
+      axle: {
+        at: [
+          ["-base/2", "-track/2", 0],
+          ["base/2", "-track/2", 0],
+        ],
+        dir: [0, -1, 0],
+      },
+    },
   };
   const WHEEL: RecipeComponent = {
     params: { d: 30, w: 8 },
@@ -359,7 +384,7 @@ describe("reporting", () => {
     using res = runRecipe(recipe);
     const text = formatWarnings(res.warnings);
     const expectAt = text.indexOf("Expectations not met");
-    const checksAt = text.indexOf("Checks not met (the recipe's checks):\n  - check apart \"a\"/\"b\": overlap 100 mm³, wanted apart");
+    const checksAt = text.indexOf('Checks not met (the recipe\'s checks):\n  - check apart "a"/"b": overlap 100 mm³, wanted apart');
     const othersAt = text.indexOf("Steps that changed nothing");
     expect(expectAt).toBe(0);
     expect(checksAt).toBeGreaterThan(expectAt);
@@ -394,7 +419,9 @@ describe("reporting", () => {
       return result.content.map((c) => c.text ?? "").join("\n");
     };
     const missed = await call(cubes([{ touching: ["a", "b"] }], 0.5));
-    expect(missed.startsWith(`Checks not met (the recipe's checks):\n  - check touching "a"/"b": 0.5 mm apart, wanted touching`)).toBe(true);
+    expect(missed.startsWith(`Checks not met (the recipe's checks):\n  - check touching "a"/"b": 0.5 mm apart, wanted touching`)).toBe(
+      true,
+    );
     const variant = await call({
       params: { caseW: 40, lidW: 39 },
       paramMeta: { lidW: { min: 36, max: 40 } },
@@ -412,7 +439,11 @@ describe("reporting", () => {
 });
 
 describe("a bearing in its seat", () => {
-  const seated = (dz: number, dx = 0, checks: RecipeCheck[] = [{ touching: ["housing", "brg"] }, { apart: ["housing", "brg"] }]): CadRecipe => ({
+  const seated = (
+    dz: number,
+    dx = 0,
+    checks: RecipeCheck[] = [{ touching: ["housing", "brg"] }, { apart: ["housing", "brg"] }],
+  ): CadRecipe => ({
     params: { dx, dz },
     steps: [
       { op: "box", id: "block", size: [40, 40, 10], center: [true, true, false] },
@@ -446,7 +477,9 @@ describe("a bearing in its seat", () => {
       const msgs = checkMessages(seated(0, 2));
       expect(refuse).toHaveBeenCalled();
       expect(msgs).toHaveLength(2);
-      expect(msgs[0]).toMatch(/^touching "housing"\/"brg": overlap 2\d\d(\.\d+)? mm³, wanted touching without overlap \(overlap measured on the tessellation/);
+      expect(msgs[0]).toMatch(
+        /^touching "housing"\/"brg": overlap 2\d\d(\.\d+)? mm³, wanted touching without overlap \(overlap measured on the tessellation/,
+      );
       expect(msgs[1]).toMatch(/^apart "housing"\/"brg": overlap 2\d\d/);
     } finally {
       refuse.mockRestore();

@@ -67,8 +67,8 @@ function checkTranslateSweep(plane: PlaneSpec, path: readonly Curve3Spec[]): voi
     const nl = Math.hypot(n[0], n[1], n[2]);
     if (len > 0 && Math.abs((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) / (len * nl)) < 1e-6) {
       throw new GeometryError(
-        "sweep: with frame \"translate\" the path runs along the profile's plane (the profile keeps its orientation, so the solid has no thickness there)",
-        { op: "sweep", hint: "Use frame \"follow\" (the default): the profile turns with the path." },
+        'sweep: with frame "translate" the path runs along the profile\'s plane (the profile keeps its orientation, so the solid has no thickness there)',
+        { op: "sweep", hint: 'Use frame "follow" (the default): the profile turns with the path.' },
       );
     }
   }
@@ -125,10 +125,10 @@ export const sweep = defineOp<SweepStep>({
       const frame = step.options?.frame ?? "follow";
       const hint =
         frame === "upright"
-          ? "frame \"upright\" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame \"follow\"."
+          ? 'frame "upright" keeps `up` upright: choose an `up` across the path (it fails where the path runs along `up`), or use frame "follow".'
           : frame === "translate"
-            ? "frame \"translate\" keeps the profile's orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame \"follow\"."
-            : "With frame \"follow\": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile's plane must cross the path, not contain its direction.";
+            ? 'frame "translate" keeps the profile\'s orientation: on a bend the profile gets thin where the path turns toward its plane. Use frame "follow".'
+            : 'With frame "follow": the path must be tangent-continuous (arcs between lines, no sharp corners), and the profile\'s plane must cross the path, not contain its direction.';
       if (err instanceof GeometryError) {
         throw new GeometryError(err.message, { op: "sweep", hint: err.hint ?? hint });
       }

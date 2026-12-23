@@ -29,15 +29,10 @@ describe("Golden mechanical CAD parts suite", () => {
   test("1. Precision Bearing Pillow Block with fillets, bore, and M4 holes", () => {
     const before = liveSolidCount();
     using part = withScope(() => {
-      const base = Solid.box(80, 36, 10, { center: [true, true, false] })
-        .fillet((e) => e.vertical(), 4);
-      const housing = Solid.cylinder(18, 30, { center: true })
-        .rotateX(90)
-        .translate(0, 0, 22);
+      const base = Solid.box(80, 36, 10, { center: [true, true, false] }).fillet((e) => e.vertical(), 4);
+      const housing = Solid.cylinder(18, 30, { center: true }).rotateX(90).translate(0, 0, 22);
       const combined = base.union(housing);
-      const bore = Solid.cylinder(10, 40, { center: true })
-        .rotateX(90)
-        .translate(0, 0, 22);
+      const bore = Solid.cylinder(10, 40, { center: true }).rotateX(90).translate(0, 0, 22);
       return combined
         .subtract(bore)
         .workplane((f) => f.atZ(10))
@@ -75,10 +70,7 @@ describe("Golden mechanical CAD parts suite", () => {
   test("2. Two-Part Electronics Enclosure Assembly (Base + Lid) with multi-format export round-trip", () => {
     const before = liveSolidCount();
     const [base, lid] = withScope(() => {
-      const outer = Solid.box(70, 50, 22, { center: [true, true, false] }).fillet(
-        (e) => e.vertical(),
-        4,
-      );
+      const outer = Solid.box(70, 50, 22, { center: [true, true, false] }).fillet((e) => e.vertical(), 4);
       const shelled = outer.shell((f) => f.top(), -2.5);
       const standoff = Solid.cylinder(3.2, 6, { origin: [-25, -16, 2] });
       const s2 = standoff.translate(50, 0, 0);
@@ -147,9 +139,7 @@ describe("Golden mechanical CAD parts suite", () => {
         ],
         { plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] } },
       );
-      const revolved = profile
-        .revolve([0, 0, 1], 360)
-        .chamfer((e) => e.top(), 1.2);
+      const revolved = profile.revolve([0, 0, 1], 360).chamfer((e) => e.top(), 1.2);
       const keyway = Solid.box(4, 5, 22, { origin: [-2, 6, 24] });
       return revolved.subtract(keyway).withName("SteppedShaft");
     });
@@ -222,15 +212,7 @@ describe("Golden mechanical CAD parts suite", () => {
     const before = liveSolidCount();
     using bracket = withScope(() => {
       const arm = Sketch.path(
-        (p) =>
-          p
-            .moveTo(0, 0)
-            .lineTo(45, 0)
-            .lineTo(45, 6)
-            .lineTo(6, 6, { fillet: 4 })
-            .lineTo(6, 36)
-            .lineTo(0, 36)
-            .filletCorners(1.5),
+        (p) => p.moveTo(0, 0).lineTo(45, 0).lineTo(45, 6).lineTo(6, 6, { fillet: 4 }).lineTo(6, 36).lineTo(0, 36).filletCorners(1.5),
         { plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] } },
       ).extrude(30, { symmetric: true });
 
@@ -282,11 +264,11 @@ describe("Golden mechanical CAD parts suite", () => {
     const before = liveSolidCount();
     using tray = withScope(() => {
       const block = Solid.box(50, 40, 18, { center: [true, true, false] });
-      const drafted = block.draft(
-        (f) => f.planar().where((face) => Math.abs(face.normal?.[2] ?? 1) < 0.1),
-        3,
-        { neutralOrigin: [0, 0, 0], neutralNormal: [0, 0, 1], pull: [0, 0, 1] },
-      );
+      const drafted = block.draft((f) => f.planar().where((face) => Math.abs(face.normal?.[2] ?? 1) < 0.1), 3, {
+        neutralOrigin: [0, 0, 0],
+        neutralNormal: [0, 0, 1],
+        pull: [0, 0, 1],
+      });
       return drafted.shell((f) => f.top(), -2).withName("MoldedTray");
     });
 

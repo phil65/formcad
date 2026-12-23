@@ -8,7 +8,12 @@
 import fs from "node:fs";
 import { promptWithoutStart, TASKS } from "../eval/tasks.js";
 
-const TAGS: Record<string, string[]> = { invent: ["open"], engine: ["from-scratch", "mechanism"], gearbox: ["from-scratch", "search"], machine: ["open", "mechanism"] };
+const TAGS: Record<string, string[]> = {
+  invent: ["open"],
+  engine: ["from-scratch", "mechanism"],
+  gearbox: ["from-scratch", "search"],
+  machine: ["open", "mechanism"],
+};
 /** Seconds the check may take: the grader builds several variants. */
 const CHECK_TIMEOUT: Record<string, number> = { invent: 900, gearbox: 900, machine: 1200 };
 /** Seconds the construction animation (`animate.ts`) may take: it builds every model of the run again. */
@@ -68,7 +73,13 @@ function taskYaml(task: (typeof TASKS)[number]): string {
     "    description: construction animation",
     `    timeout: ${POST_RUN_TIMEOUT[task.id] ?? 300}`,
     ...(JUDGE[task.id]
-      ? ["judge:", `  rubric: ${block(JUDGE[task.id], "    ")}`.trimEnd(), "  inputs: [final.png, construction.webp]", "  optional_inputs: [inside.png]", "  include_summary: false"]
+      ? [
+          "judge:",
+          `  rubric: ${block(JUDGE[task.id], "    ")}`.trimEnd(),
+          "  inputs: [final.png, construction.webp]",
+          "  optional_inputs: [inside.png]",
+          "  include_summary: false",
+        ]
       : []),
     "",
   ].join("\n");
@@ -80,7 +91,10 @@ const only = process.argv.includes("--check");
 let stale = 0;
 for (const task of TASKS) {
   const dir = new URL(`./${task.id}/`, import.meta.url);
-  for (const [file, text] of [["task.yaml", taskYaml(task)], ["check.ts", checkTs(task.id)]] as const) {
+  for (const [file, text] of [
+    ["task.yaml", taskYaml(task)],
+    ["check.ts", checkTs(task.id)],
+  ] as const) {
     const url = new URL(file, dir);
     const now = fs.existsSync(url) ? fs.readFileSync(url, "utf8") : undefined;
     if (now === text) continue;

@@ -142,9 +142,15 @@ class MeshIndex {
         v[t * 9 + k * 3 + 2] = pos[i + 2];
       }
       const o = t * 9;
-      const ux = v[o + 3] - v[o], uy = v[o + 4] - v[o + 1], uz = v[o + 5] - v[o + 2];
-      const wx = v[o + 6] - v[o], wy = v[o + 7] - v[o + 1], wz = v[o + 8] - v[o + 2];
-      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const ux = v[o + 3] - v[o],
+        uy = v[o + 4] - v[o + 1],
+        uz = v[o + 5] - v[o + 2];
+      const wx = v[o + 6] - v[o],
+        wy = v[o + 7] - v[o + 1],
+        wz = v[o + 8] - v[o + 2];
+      const nx = uy * wz - uz * wy,
+        ny = uz * wx - ux * wz,
+        nz = ux * wy - uy * wx;
       const len = Math.hypot(nx, ny, nz);
       area[t] = len / 2;
       if (len > 1e-12) {
@@ -209,7 +215,9 @@ class MeshIndex {
   #build(): void {
     const tris = this.tris;
     const v = this.v;
-    const cx = new Float64Array(tris), cy = new Float64Array(tris), cz = new Float64Array(tris);
+    const cx = new Float64Array(tris),
+      cy = new Float64Array(tris),
+      cz = new Float64Array(tris);
     for (let t = 0; t < tris; t++) {
       const o = t * 9;
       cx[t] = (v[o] + v[o + 3] + v[o + 6]) / 3;
@@ -225,7 +233,12 @@ class MeshIndex {
       const count = this.#count[node];
       // The node's box, and the box of its triangles' centres to split by
       const box = this.#box;
-      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let minX = Infinity,
+        minY = Infinity,
+        minZ = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity,
+        maxZ = -Infinity;
       const cMin = [Infinity, Infinity, Infinity];
       const cMax = [-Infinity, -Infinity, -Infinity];
       for (let i = start; i < start + count; i++) {
@@ -284,7 +297,9 @@ class MeshIndex {
    * its index and distance, or `-1`.
    */
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, tMax: number, skip: number): [number, number] {
-    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
+    const ix = 1 / dx,
+      iy = 1 / dy,
+      iz = 1 / dz;
     const box = this.#box;
     const v = this.v;
     let best = tMax;
@@ -294,8 +309,10 @@ class MeshIndex {
       const node = stack.pop() as number;
       const b = node * 6;
       // Slab test: where the ray is inside the box
-      let t0 = (box[b] - ox) * ix, t1 = (box[b + 3] - ox) * ix;
-      let lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+      let t0 = (box[b] - ox) * ix,
+        t1 = (box[b + 3] - ox) * ix;
+      let lo = Math.min(t0, t1),
+        hi = Math.max(t0, t1);
       t0 = (box[b + 1] - oy) * iy;
       t1 = (box[b + 4] - oy) * iy;
       lo = Math.max(lo, Math.min(t0, t1));
@@ -317,16 +334,26 @@ class MeshIndex {
         if (t === skip) continue;
         // Möller-Trumbore
         const o = t * 9;
-        const e1x = v[o + 3] - v[o], e1y = v[o + 4] - v[o + 1], e1z = v[o + 5] - v[o + 2];
-        const e2x = v[o + 6] - v[o], e2y = v[o + 7] - v[o + 1], e2z = v[o + 8] - v[o + 2];
-        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+        const e1x = v[o + 3] - v[o],
+          e1y = v[o + 4] - v[o + 1],
+          e1z = v[o + 5] - v[o + 2];
+        const e2x = v[o + 6] - v[o],
+          e2y = v[o + 7] - v[o + 1],
+          e2z = v[o + 8] - v[o + 2];
+        const px = dy * e2z - dz * e2y,
+          py = dz * e2x - dx * e2z,
+          pz = dx * e2y - dy * e2x;
         const det = e1x * px + e1y * py + e1z * pz;
         if (Math.abs(det) < 1e-14) continue;
         const inv = 1 / det;
-        const sx = ox - v[o], sy = oy - v[o + 1], sz = oz - v[o + 2];
+        const sx = ox - v[o],
+          sy = oy - v[o + 1],
+          sz = oz - v[o + 2];
         const u = (sx * px + sy * py + sz * pz) * inv;
         if (u < -1e-9 || u > 1 + 1e-9) continue;
-        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const qx = sy * e1z - sz * e1y,
+          qy = sz * e1x - sx * e1z,
+          qz = sx * e1y - sy * e1x;
         const w = (dx * qx + dy * qy + dz * qz) * inv;
         if (w < -1e-9 || u + w > 1 + 1e-9) continue;
         const dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
@@ -396,7 +423,9 @@ function wedgeEnd(
   const n = index.n;
   const [ax, ay, az] = normal ?? [n[t * 3], n[t * 3 + 1], n[t * 3 + 2]];
   // The outward normals of the two sides add up to the direction the wedge narrows towards
-  const ux = ax + n[hit * 3], uy = ay + n[hit * 3 + 1], uz = az + n[hit * 3 + 2];
+  const ux = ax + n[hit * 3],
+    uy = ay + n[hit * 3 + 1],
+    uz = az + n[hit * 3 + 2];
   const len = Math.hypot(ux, uy, uz);
   // |a + b| = 2 sin(θ/2): the rate at which the probe nears each plane
   const sinHalf = len / 2;
@@ -567,14 +596,24 @@ function angleOf(cos: number): number {
 
 /** The point of triangle `v[o..o+9]` nearest to `p` (Ericson, Real-Time Collision Detection 5.1.5). */
 function closestOnTriangle(p: Vec3, v: Float64Array, o: number): Vec3 {
-  const ax = v[o], ay = v[o + 1], az = v[o + 2];
-  const abx = v[o + 3] - ax, aby = v[o + 4] - ay, abz = v[o + 5] - az;
-  const acx = v[o + 6] - ax, acy = v[o + 7] - ay, acz = v[o + 8] - az;
-  const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az;
+  const ax = v[o],
+    ay = v[o + 1],
+    az = v[o + 2];
+  const abx = v[o + 3] - ax,
+    aby = v[o + 4] - ay,
+    abz = v[o + 5] - az;
+  const acx = v[o + 6] - ax,
+    acy = v[o + 7] - ay,
+    acz = v[o + 8] - az;
+  const apx = p[0] - ax,
+    apy = p[1] - ay,
+    apz = p[2] - az;
   const d1 = abx * apx + aby * apy + abz * apz;
   const d2 = acx * apx + acy * apy + acz * apz;
   if (d1 <= 0 && d2 <= 0) return [ax, ay, az];
-  const bpx = p[0] - v[o + 3], bpy = p[1] - v[o + 4], bpz = p[2] - v[o + 5];
+  const bpx = p[0] - v[o + 3],
+    bpy = p[1] - v[o + 4],
+    bpz = p[2] - v[o + 5];
   const d3 = abx * bpx + aby * bpy + abz * bpz;
   const d4 = acx * bpx + acy * bpy + acz * bpz;
   if (d3 >= 0 && d4 <= d3) return [v[o + 3], v[o + 4], v[o + 5]];
@@ -583,7 +622,9 @@ function closestOnTriangle(p: Vec3, v: Float64Array, o: number): Vec3 {
     const s = d1 / (d1 - d3);
     return [ax + s * abx, ay + s * aby, az + s * abz];
   }
-  const cpx = p[0] - v[o + 6], cpy = p[1] - v[o + 7], cpz = p[2] - v[o + 8];
+  const cpx = p[0] - v[o + 6],
+    cpy = p[1] - v[o + 7],
+    cpz = p[2] - v[o + 8];
   const d5 = abx * cpx + aby * cpy + abz * cpz;
   const d6 = acx * cpx + acy * cpy + acz * cpz;
   if (d6 >= 0 && d5 <= d6) return [v[o + 6], v[o + 7], v[o + 8]];
@@ -595,7 +636,9 @@ function closestOnTriangle(p: Vec3, v: Float64Array, o: number): Vec3 {
   const va = d3 * d6 - d5 * d4;
   if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
     const s = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    const bx = v[o + 3], by = v[o + 4], bz = v[o + 5];
+    const bx = v[o + 3],
+      by = v[o + 4],
+      bz = v[o + 5];
     return [bx + s * (v[o + 6] - bx), by + s * (v[o + 7] - by), bz + s * (v[o + 8] - bz)];
   }
   const denom = 1 / (va + vb + vc);

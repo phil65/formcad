@@ -100,10 +100,7 @@ export function summarizeScene(solids: readonly Solid[], options: SceneSummaryOp
   const { tree, ...rest } = options;
   if (!tree || !treeHasGroups(tree)) return solids.map((s) => summarizeSolid(s, rest)).join("\n\n");
   const labels = treeBodyLabels(tree, solids.length);
-  return [
-    formatOutputTree(tree),
-    ...solids.map((s, i) => summarizeSolid(s, { ...rest, label: labels[i] || undefined })),
-  ].join("\n\n");
+  return [formatOutputTree(tree), ...solids.map((s, i) => summarizeSolid(s, { ...rest, label: labels[i] || undefined }))].join("\n\n");
 }
 
 function fmtVolume(v: number): string {
@@ -165,7 +162,10 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
     if (t.holes && t.holes.length > 0) {
       // where the holes went in: the volume says they were drilled, not where
       const diameters = [...new Set(t.holes.map((h) => fmt(h.diameter, 2)))].map((d) => `Ø${d}`).join("/");
-      const at = t.holes.slice(0, 4).map((h) => fmtVec(h.at, 2)).join(", ");
+      const at = t.holes
+        .slice(0, 4)
+        .map((h) => fmtVec(h.at, 2))
+        .join(", ");
       const more = t.holes.length > 4 ? ` +${t.holes.length - 4} more` : "";
       parts.push(`holes ${diameters} at ${at}${more}`);
     }
@@ -179,10 +179,9 @@ export function formatStepTrace(trace: readonly StepTraceEntry[]): string {
     if (t.warnings.length > 0) parts.push(`[${t.warnings.length} warning${t.warnings.length === 1 ? "" : "s"}]`);
     return `  ${parts.join(" ")}, ${t.cached ? "cached" : fmtSeconds(t.durationMs)}`;
   });
-  return [
-    "Steps (size, min corner, volume; in brackets the change against the step's first input; then the step's time):",
-    ...lines,
-  ].join("\n");
+  return ["Steps (size, min corner, volume; in brackets the change against the step's first input; then the step's time):", ...lines].join(
+    "\n",
+  );
 }
 
 export { formatStepTraceDiff } from "./timeline.js";

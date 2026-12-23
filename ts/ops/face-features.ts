@@ -95,8 +95,7 @@ export const boss = defineOp<BossStep>({
   },
   noEffect: {
     says: "added nothing: the boss lies inside the body",
-    hint:
-      "The extruded profile adds no material: check `face` (it grows out along the face's normal), the profile's `center` and size (u, v are world coordinates projected onto the face) and `height`.",
+    hint: "The extruded profile adds no material: check `face` (it grows out along the face's normal), the profile's `center` and size (u, v are world coordinates projected onto the face) and `height`.",
   },
 });
 
@@ -127,7 +126,11 @@ export const pocket = defineOp<PocketStep>({
       face: { $ref: "#/definitions/faceSelector", description: "The planar face it is cut into (one plane)." },
       outer: { $ref: "#/definitions/loopSpec", description: "Outline on the face, in face coordinates." },
       holes: { type: "array", items: { $ref: "#/definitions/loopSpec" }, description: "Islands left standing inside the outline." },
-      depth: { $ref: "#/definitions/numExpr", description: "Depth from the face, > 0, mm. Omit to cut through everything behind the face: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5." },
+      depth: {
+        $ref: "#/definitions/numExpr",
+        description:
+          "Depth from the face, > 0, mm. Omit to cut through everything behind the face: in a hollow part also the far wall (the build warns). Through one wall: `depth` = the wall plus 0.5.",
+      },
     },
   },
   selectors: [["face", "face"]],
@@ -173,7 +176,6 @@ export const pocket = defineOp<PocketStep>({
   },
   noEffect: {
     says: "removed nothing: the profile lies outside the face",
-    hint:
-      "The pocket's profile reaches no material: u, v are world coordinates projected onto the face (not measured from its corner). Check `face`, the profile's `center` and size, and `depth`.",
+    hint: "The pocket's profile reaches no material: u, v are world coordinates projected onto the face (not measured from its corner). Check `face`, the profile's `center` and size, and `depth`.",
   },
 });

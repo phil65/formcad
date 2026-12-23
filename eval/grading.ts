@@ -152,7 +152,9 @@ export function paramValues(checks: Check[], recipe: CadRecipe, want: Record<str
   const p = recipe.params ?? {};
   const wrong = Object.entries(want).filter(([k, v]) => typeof p[k] !== "number" || !near(p[k] as number, v, 1e-9));
   checks.push({
-    name: `parameter values ${Object.entries(want).map(([k, v]) => `${k} = ${v}`).join(", ")}`,
+    name: `parameter values ${Object.entries(want)
+      .map(([k, v]) => `${k} = ${v}`)
+      .join(", ")}`,
     pass: wrong.length === 0,
     detail: wrong.length ? wrong.map(([k]) => `${k} is ${JSON.stringify(p[k])}`).join(", ") : undefined,
   });

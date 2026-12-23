@@ -34,8 +34,7 @@ export const chamfer = defineOp<ChamferStep>({
     type: "object",
     required: ["op", "id", "target", "edges", "distance"],
     additionalProperties: false,
-    description:
-      "Bevels the selected edges: equal legs (`distance`), two legs (`distance2`) or leg and angle (`angleDeg`).",
+    description: "Bevels the selected edges: equal legs (`distance`), two legs (`distance2`) or leg and angle (`angleDeg`).",
     examples: [{ op: "chamfer", id: "eased", target: "base", edges: "top", distance: 1 }],
     properties: {
       op: { const: "chamfer", description: "Edge chamfer." },
@@ -73,10 +72,17 @@ export const chamfer = defineOp<ChamferStep>({
     const issues: RecipeValidationIssue[] = [];
     const asymmetric = step.distance2 !== undefined || step.angleDeg !== undefined;
     if (asymmetric && step.alongFaces === undefined) {
-      issues.push({ path: `${path}.alongFaces`, message: "An asymmetric chamfer (`distance2` or `angleDeg`) needs `alongFaces`: the face that takes `distance` (without it the legs land on either side)" });
+      issues.push({
+        path: `${path}.alongFaces`,
+        message:
+          "An asymmetric chamfer (`distance2` or `angleDeg`) needs `alongFaces`: the face that takes `distance` (without it the legs land on either side)",
+      });
     }
     if (asymmetric && step.followTangent === true) {
-      issues.push({ path: `${path}.followTangent`, message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)" });
+      issues.push({
+        path: `${path}.followTangent`,
+        message: "`followTangent` works only with a symmetric chamfer (no `distance2` or `angleDeg`)",
+      });
     }
     return issues;
   },
@@ -105,7 +111,6 @@ export const chamfer = defineOp<ChamferStep>({
   },
   noEffect: {
     says: "changed nothing: the selected edges are not chamfered",
-    hint:
-      "Check that `edges` picks the edges meant (`inspect_model` with `edges: true` lists them, each with a selector to copy) and that `distance` is not about 0.",
+    hint: "Check that `edges` picks the edges meant (`inspect_model` with `edges: true` lists them, each with a selector to copy) and that `distance` is not about 0.",
   },
 });

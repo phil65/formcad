@@ -148,11 +148,7 @@ describe("declarative JSON CAD recipes", () => {
       expect(res.outputs.length).toBe(1);
       const part = res.outputs[0];
       const m = part.measure();
-      const expectedArea =
-        60 * 60 -
-        (4 - Math.PI) * 36 -
-        Math.PI * (22.5 / 2) ** 2 -
-        4 * Math.PI * (3.4 / 2) ** 2;
+      const expectedArea = 60 * 60 - (4 - Math.PI) * 36 - Math.PI * (22.5 / 2) ** 2 - 4 * Math.PI * (3.4 / 2) ** 2;
       expect(m.volume).toBeCloseTo(expectedArea * 6, 0);
       expect(m.isManifold).toBe(true);
       expect(part.name).toBe("NEMA17_Mount");

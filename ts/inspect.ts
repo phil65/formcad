@@ -130,9 +130,7 @@ export function faceNearSelector(face: FaceInfo, point: readonly number[]): stri
  */
 export function edgeNearSelector(edge: EdgeInfo): string {
   const near = `{ "near": ${fmtPoint(edge.midpoint)} }`;
-  return edge.kind === "circle" && edge.radius !== undefined
-    ? `{ "and": [{ "radius": ${fmt(edge.radius, 4)} }, ${near}] }`
-    : near;
+  return edge.kind === "circle" && edge.radius !== undefined ? `{ "and": [{ "radius": ${fmt(edge.radius, 4)} }, ${near}] }` : near;
 }
 
 function describeFace(f: FaceInfo): string {
@@ -352,11 +350,13 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
   out.push("Selectors after each row find the same face or edge again; F/E indices change with every edit.");
   if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.some(selectableName)))) {
     out.push(
-      "Names in brackets are feature names (`stepId.role`): `{ \"feature\": name }` picks the faces, `{ \"between\": [a, b] }` the edges where two meet; both follow the feature when params change.",
+      'Names in brackets are feature names (`stepId.role`): `{ "feature": name }` picks the faces, `{ "between": [a, b] }` the edges where two meet; both follow the feature when params change.',
     );
   }
   if (bodies.some(({ solid }) => solid.faceNames().some((n) => n.some((x) => !selectableName(x))))) {
-    out.push("Names `component/step.role` come from inside a part (`use`): no selector of this recipe names them yet, pick those faces with `near`.");
+    out.push(
+      "Names `component/step.role` come from inside a part (`use`): no selector of this recipe names them yet, pick those faces with `near`.",
+    );
   }
   return out.join("\n");
 }
@@ -407,7 +407,9 @@ export function inspectThickness(bodies: readonly InspectBody[], query: Thicknes
   const line = `Wall at ${fmtPoint(wall.at)} (${faceLabel(solid, wall.face)}${on}${asked}): ${fmt(wall.thicknessMm)} mm, straight inward through to ${fmtPoint(wall.to)} (${faceLabel(solid, wall.toFace)})`;
   if (wall.wall && wall.edge) return `${line}: a sharp edge, the two faces meet at ${fmt(wall.angleDeg, 1)}°`;
   if (wall.wall) return wall.angleDeg >= 1 ? `${line}, leaving at ${fmt(wall.angleDeg, 1)}° (the width across a slanted wall)` : line;
-  if (wall.tip) return `${line}: the tip of a tapering feature (a tooth tip, a thread crest), not a wall (the thinnest-wall measurement skips it).`;
-  if (wall.speck) return `${line}: between two faces barely larger than that, a speck, not a wall (the thinnest-wall measurement skips it).`;
+  if (wall.tip)
+    return `${line}: the tip of a tapering feature (a tooth tip, a thread crest), not a wall (the thinnest-wall measurement skips it).`;
+  if (wall.speck)
+    return `${line}: between two faces barely larger than that, a speck, not a wall (the thinnest-wall measurement skips it).`;
   return `${line}; the ray left at ${fmt(wall.angleDeg, 1)}° to that face: a corner, not a wall across (the thinnest-wall measurement skips it).`;
 }

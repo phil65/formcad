@@ -53,7 +53,22 @@ describe("the kernel's thread catalogue", () => {
 describe("tapped holes", () => {
   test("the tap drill, the thread in the trace and in the result, also from the cache", () => {
     const recipe: CadRecipe = {
-      steps: [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [[-15, 0], [15, 0]], thread: "M4", depth: 10, threadDepth: 8 }],
+      steps: [
+        block,
+        {
+          op: "hole",
+          id: "tapped",
+          target: "block",
+          face: "top",
+          at: [
+            [-15, 0],
+            [15, 0],
+          ],
+          thread: "M4",
+          depth: 10,
+          threadDepth: 8,
+        },
+      ],
     };
     const cache = new RecipeCache();
     for (const pass of [1, 2]) {
@@ -62,7 +77,14 @@ describe("tapped holes", () => {
       expect({ pass, cached: step.cached }).toEqual({ pass, cached: pass === 2 });
       expect(step.holes![0].diameter).toBe(3.3);
       expect(res.threads).toHaveLength(2);
-      expect(res.threads[0]).toMatchObject({ stepId: "tapped", designation: "M4", side: "internal", at: [-15, 0, 12], length: 8, modelled: false });
+      expect(res.threads[0]).toMatchObject({
+        stepId: "tapped",
+        designation: "M4",
+        side: "internal",
+        at: [-15, 0, 12],
+        length: 8,
+        modelled: false,
+      });
       expect(formatStepTrace(res.stepTrace!)).toContain("thread M4 tapped 8 long ×2");
       expect(res.warnings).toEqual([]);
     }
@@ -75,24 +97,36 @@ describe("tapped holes", () => {
     const text = issues.errors.map((i) => `${i.path}: ${i.message}`).join("\n");
     expect(text).toContain("steps[1].size: `size` is a clearance hole");
     expect(text).toContain("steps[1].counterbore: a tapped hole takes no counterbore");
-    const loose = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], diameter: 4, modelled: true }] } as CadRecipe);
+    const loose = validateRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], diameter: 4, modelled: true }],
+    } as CadRecipe);
     expect(loose.errors.map((i) => i.message).join()).toContain("it needs `thread`");
   });
 
   test("a thread deeper than the hole, a shaft thread in a hole", () => {
-    const hole = (extra: object) => ({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], ...extra }] }) as CadRecipe;
+    const hole = (extra: object) =>
+      ({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], ...extra }] }) as CadRecipe;
     expect(() => runRecipe(hole({ thread: "M5", depth: 6, threadDepth: 8 }))).toThrow(/deeper than the hole/);
     expect(() => runRecipe(hole({ thread: "R 1/8" }))).toThrow(/write "Rc 1\/8" \(taper\) or "Rp 1\/8"/);
   });
 
   test("a thread too close to the edge warns THREAD_WALL", () => {
-    using res = runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [23, 0], thread: "M5", depth: 8 }] } as CadRecipe);
+    using res = runRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [23, 0], thread: "M5", depth: 8 }],
+    } as CadRecipe);
     expect(res.warnings.map((w) => w.code)).toEqual(["THREAD_WALL"]);
   });
 
   test("a modelled thread cuts the groove beyond the drill", () => {
-    using cosmetic = runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M6", depth: 10, threadDepth: 8 }] } as CadRecipe);
-    using modelled = runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M6", depth: 10, threadDepth: 8, modelled: true }] } as CadRecipe);
+    using cosmetic = runRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M6", depth: 10, threadDepth: 8 }],
+    } as CadRecipe);
+    using modelled = runRecipe({
+      steps: [
+        block,
+        { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M6", depth: 10, threadDepth: 8, modelled: true },
+      ],
+    } as CadRecipe);
     const [a, b] = [cosmetic.outputs[0].measure(), modelled.outputs[0].measure()];
     expect(b.volume).toBeLessThan(a.volume - 10);
     expect(b.isManifold).toBe(true);
@@ -113,7 +147,9 @@ describe("the thread op", () => {
     using ok = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6" }] } as CadRecipe);
     expect(ok.warnings).toEqual([]);
     expect(ok.threads[0]).toMatchObject({ side: "external", diameter: 6, length: 14, at: [0, 0, 12], direction: [0, 0, 1] });
-    using wrong = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M8" }] } as CadRecipe);
+    using wrong = runRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M8" }],
+    } as CadRecipe);
     expect(wrong.warnings.map((w) => w.code)).toEqual(["THREAD_FIT"]);
     expect(wrong.warnings[0].message).toContain('write `thread: "M6"`');
   });
@@ -149,13 +185,20 @@ describe("MCP inspect_model", () => {
     const recipe = { steps: [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [10, 0], thread: "M5x0.8", depth: 10 }] };
     await call("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
     const text = await call("inspect_model", { modelId: "t", limit: 1 });
-    expect(text).toContain("Threads (1):\n  M5x0.8 (catalogue M5) tapped hole, step \"tapped\": from [10, 0, 12] along [0, 0, -1], drill Ø4.2");
+    expect(text).toContain(
+      'Threads (1):\n  M5x0.8 (catalogue M5) tapped hole, step "tapped": from [10, 0, 12] along [0, 0, -1], drill Ø4.2',
+    );
   });
 });
 
 describe("settled review findings", () => {
   const hole = (extra: object, steps: object[] = [block]) =>
-    ({ steps: [...steps, { op: "hole", id: "h", target: steps[steps.length - 1] === block ? "block" : "body", face: "top", at: [0, 0], ...extra }] }) as CadRecipe;
+    ({
+      steps: [
+        ...steps,
+        { op: "hole", id: "h", target: steps[steps.length - 1] === block ? "block" : "body", face: "top", at: [0, 0], ...extra },
+      ],
+    }) as CadRecipe;
 
   test("countersink: true with thread validates and chamfers to the major diameter", () => {
     const recipe = hole({ thread: "M5", depth: 10, countersink: true });
@@ -180,7 +223,16 @@ describe("settled review findings", () => {
   });
 
   test("two tapped holes of one step too close together warn THREAD_WALL", () => {
-    using res = runRecipe(hole({ at: [[0, 0], [5.2, 0]], thread: "M5", depth: 8 }));
+    using res = runRecipe(
+      hole({
+        at: [
+          [0, 0],
+          [5.2, 0],
+        ],
+        thread: "M5",
+        depth: 8,
+      }),
+    );
     expect(res.warnings.map((w) => w.code)).toEqual(["THREAD_WALL", "THREAD_WALL"]);
   });
 
@@ -200,9 +252,11 @@ describe("settled review findings", () => {
       { op: "cylinder", id: "pin", radius: 3, height: 15, origin: [0, 0, 11] },
       { op: "union", id: "joined", bodies: ["block", "pin"] },
     ];
-    expect(() => runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M8", modelled: true }] } as CadRecipe)).toThrow(
-      /does not take M8, so its groove can't be cut there\. It takes M6/,
-    );
+    expect(() =>
+      runRecipe({
+        steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M8", modelled: true }],
+      } as CadRecipe),
+    ).toThrow(/does not take M8, so its groove can't be cut there\. It takes M6/);
   });
 
   test("a modelled thread on a hollow boss stops at the base plate", () => {
@@ -218,14 +272,25 @@ describe("settled review findings", () => {
     } as CadRecipe);
     expect(res.threads).toHaveLength(1);
     // Just below the boss, in the groove's band: still the plate
-    for (const [x, y] of [[4.6, 0], [0, 4.6], [-4.6, 0], [0, -4.6]]) expect(res.outputs[0].classifyPoint([x, y, 11.7])).toBe("inside");
+    for (const [x, y] of [
+      [4.6, 0],
+      [0, 4.6],
+      [-4.6, 0],
+      [0, -4.6],
+    ])
+      expect(res.outputs[0].classifyPoint([x, y, 11.7])).toBe("inside");
   }, 30_000);
 });
 
 describe("thread helpers", () => {
   test("grooveRun: open ends run a pitch out, closed ends stop at the section's own edge, too short is an error", async () => {
     const { grooveRun } = await import("../ts/ops/threading.js");
-    const buttress: [number, number][] = [[1, -0.2], [2, -0.1], [2, 0.5], [1, 0.3]];
+    const buttress: [number, number][] = [
+      [1, -0.2],
+      [2, -0.1],
+      [2, 0.5],
+      [1, 0.3],
+    ];
     expect(grooveRun(buttress, 1, 10, [true, true], "t")).toEqual({ from: -1, to: 11 });
     expect(grooveRun(buttress, 1, 10, [false, false], "t")).toEqual({ from: 0.2, to: 9.5 });
     expect(() => grooveRun(buttress, 1, 0.8, [false, false], "t")).toThrow(/too short for a modelled thread/);
@@ -248,7 +313,9 @@ describe("thread helpers", () => {
 
 describe("owner's decisions", () => {
   test('fit: "tap" is gone: the error says to write thread', () => {
-    const res = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], size: "M4", fit: "tap" }] } as unknown as CadRecipe);
+    const res = validateRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], size: "M4", fit: "tap" }],
+    } as unknown as CadRecipe);
     expect(res.errors.map((e) => e.message)).toEqual([
       '`fit: "tap"` is gone: a tapped hole is `thread`. Write `thread: "M4"` instead of `size` and `fit` (it drills the tap drill and records the thread)',
     ]);
@@ -256,7 +323,21 @@ describe("owner's decisions", () => {
 
   test("threadWall sets the THREAD_WALL margin; 0 turns it off", () => {
     const at = (threadWall?: number) =>
-      runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [21, 0], thread: "M5", depth: 8, ...(threadWall === undefined ? {} : { threadWall }) }] } as CadRecipe);
+      runRecipe({
+        steps: [
+          block,
+          {
+            op: "hole",
+            id: "h",
+            target: "block",
+            face: "top",
+            at: [21, 0],
+            thread: "M5",
+            depth: 8,
+            ...(threadWall === undefined ? {} : { threadWall }),
+          },
+        ],
+      } as CadRecipe);
     using byDefault = at();
     using looser = at(0.3);
     using off = at(0);
@@ -271,27 +352,47 @@ describe("owner's decisions", () => {
   ];
 
   test("thread length from the free end by default, or from the end `from` names", () => {
-    using free = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 8 }] } as CadRecipe);
+    using free = runRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 8 }],
+    } as CadRecipe);
     expect(free.threads[0]).toMatchObject({ at: [0, 0, 18], direction: [0, 0, 1], length: 8 });
-    using low = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 5, from: "start" }] } as CadRecipe);
+    using low = runRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 5, from: "start" }],
+    } as CadRecipe);
     expect(low.threads[0]).toMatchObject({ at: [0, 0, 12], length: 5 });
-    expect(() => runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 20 }] } as CadRecipe)).toThrow(
-      /longer than the face/,
-    );
-    const lone = validateRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", from: "end" }] } as CadRecipe);
+    expect(() =>
+      runRecipe({
+        steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 20 }],
+      } as CadRecipe),
+    ).toThrow(/longer than the face/);
+    const lone = validateRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", from: "end" }],
+    } as CadRecipe);
     expect(lone.errors.map((e) => e.message).join()).toContain("give `length` too");
   });
 
   test("a modelled partial thread stays within its length", () => {
-    using res = runRecipe({ steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 6, modelled: true }] } as CadRecipe);
+    using res = runRecipe({
+      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6", length: 6, modelled: true }],
+    } as CadRecipe);
     const body = res.outputs[0];
     // The lower part of the stud keeps its full radius all round
-    for (const [x, y] of [[2.9, 0], [0, 2.9], [-2.9, 0], [0, -2.9]]) expect(body.classifyPoint([x, y, 15])).toBe("inside");
+    for (const [x, y] of [
+      [2.9, 0],
+      [0, 2.9],
+      [-2.9, 0],
+      [0, -2.9],
+    ])
+      expect(body.classifyPoint([x, y, 15])).toBe("inside");
   }, 30_000);
 
   test("cosmetic threads are the names of their faces in STEP", () => {
     using res = runRecipe({
-      steps: [...stud, { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6" }, { op: "hole", id: "h", target: "t", face: { near: [15, 0, 12] }, at: [15, 0], thread: "M4x0.7", depth: 8 }],
+      steps: [
+        ...stud,
+        { op: "thread", id: "t", target: "joined", face: { radius: 3 }, thread: "M6" },
+        { op: "hole", id: "h", target: "t", face: { near: [15, 0, 12] }, at: [15, 0], thread: "M4x0.7", depth: 8 },
+      ],
     } as CadRecipe);
     const step = exportStepAssembly(res.outputs);
     expect(step).toContain("ADVANCED_FACE('M6 thread 14'");
@@ -344,7 +445,9 @@ describe("second review", () => {
   }, 30_000);
 
   test("single-body toStep keeps the names; a rigid move keeps the face order", () => {
-    using res = runRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M5", depth: 8 }] } as CadRecipe);
+    using res = runRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M5", depth: 8 }],
+    } as CadRecipe);
     expect(named(res.outputs[0].toStep())).toEqual(["M5 tapped 8"]);
     const body = res.outputs[0];
     using turned = body.rotate([1, 1, 0], 30, [0, 0, 0]);
@@ -362,7 +465,10 @@ describe("second review", () => {
       { op: "subtract", id: "bored", target: "clevis", tool: "pin" },
       { op: "thread", id: "t", target: "bored", face: { radius: 2.5 }, thread: "M6" },
     ]);
-    expect(threads.map((t) => [t.at[2], t.length]).sort()).toEqual([[0, 5], [25, 5]]);
+    expect(threads.map((t) => [t.at[2], t.length]).sort()).toEqual([
+      [0, 5],
+      [25, 5],
+    ]);
     expect(warnings).toEqual([]);
   });
 
@@ -394,19 +500,35 @@ describe("second review", () => {
         { op: "thread", id: "t", target: "bored", face: { radius: 4.25 }, thread: "M10", modelled: true },
       ],
     } as CadRecipe);
-    for (const [x, y] of [[4.6, 0], [0, 4.6], [-4.6, 0], [0, -4.6], [0, 0]]) expect(res.outputs[0].classifyPoint([x, y, 0.3])).toBe("inside");
+    for (const [x, y] of [
+      [4.6, 0],
+      [0, 4.6],
+      [-4.6, 0],
+      [0, -4.6],
+      [0, 0],
+    ])
+      expect(res.outputs[0].classifyPoint([x, y, 0.3])).toBe("inside");
   }, 30_000);
 
   test("a 45° axis names its ends the same way whatever its last bit", async () => {
     const { threadSpan } = await import("../ts/ops/threading.js");
-    const face = (axis: [number, number, number]) => ({ index: 0, axis, start: [0, 0, 0] as [number, number, number], length: 10, radius: 3, side: "external" as const });
+    const face = (axis: [number, number, number]) => ({
+      index: 0,
+      axis,
+      start: [0, 0, 0] as [number, number, number],
+      length: 10,
+      radius: 3,
+      side: "external" as const,
+    });
     const a = threadSpan(face([-0.7071067811865476, 0.7071067811865475, 0]), [true, true], undefined, undefined, "t");
     const b = threadSpan(face([-0.7071067811865475, 0.7071067811865476, 0]), [true, true], undefined, undefined, "t");
     expect(a.start.map((v) => v.toFixed(6))).toEqual(b.start.map((v) => v.toFixed(6)));
   });
 
   test('fit: "tap" with thread is one error', () => {
-    const res = validateRecipe({ steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M4", fit: "tap" }] } as unknown as CadRecipe);
+    const res = validateRecipe({
+      steps: [block, { op: "hole", id: "h", target: "block", face: "top", at: [0, 0], thread: "M4", fit: "tap" }],
+    } as unknown as CadRecipe);
     expect(res.errors.map((e) => e.path)).toEqual(["$.steps[1].fit"]);
   });
 });
@@ -414,7 +536,14 @@ describe("second review", () => {
 describe("Solid.hole in TypeScript", () => {
   test("thread drills the tap drill and names the face in STEP; fit tap is an error naming thread", () => {
     using plate = Solid.box(40, 30, 10);
-    using tapped = plate.hole({ at: [[10, 10, 10], [30, 10, 10]], thread: "M5", depth: 8 });
+    using tapped = plate.hole({
+      at: [
+        [10, 10, 10],
+        [30, 10, 10],
+      ],
+      thread: "M5",
+      depth: 8,
+    });
     using through = plate.hole({ at: [20, 20, 10], thread: "M4" });
     const named = (s: string) => [...s.matchAll(/ADVANCED_FACE\('([^']+)'/g)].map((m) => m[1]);
     expect(named(tapped.toStep())).toEqual(["M5 tapped 8", "M5 tapped 8"]);
@@ -431,13 +560,23 @@ describe("Solid.threads", () => {
 
   test("a tapped hole records its threads; moves move them, booleans keep those whose face survives, scaling drops them", () => {
     using plate = Solid.box(40, 30, 10);
-    using tapped = plate.hole({ at: [[10, 10, 10], [30, 10, 10]], thread: "M5", depth: 8 });
+    using tapped = plate.hole({
+      at: [
+        [10, 10, 10],
+        [30, 10, 10],
+      ],
+      thread: "M5",
+      depth: 8,
+    });
     expect(tapped.threads.map((t) => [t.designation, t.at, t.length])).toEqual([
       ["M5", [10, 10, 10], 8],
       ["M5", [30, 10, 10], 8],
     ]);
     using moved = tapped.translate(5, 0, 0);
-    expect(moved.threads.map((t) => t.at)).toEqual([[15, 10, 10], [35, 10, 10]]);
+    expect(moved.threads.map((t) => t.at)).toEqual([
+      [15, 10, 10],
+      [35, 10, 10],
+    ]);
     using turned = tapped.rotate([0, 0, 1], 90);
     expect(named(turned.toStep())).toEqual(["M5 tapped 8", "M5 tapped 8"]);
     using mirrored = tapped.mirror([1, 0, 0]);
@@ -445,7 +584,13 @@ describe("Solid.threads", () => {
     using cutter = Solid.box(10, 30, 20, { origin: [25, 0, -5] });
     using cut = tapped.subtract(cutter);
     expect(cut.threads.map((t) => t.at)).toEqual([[10, 10, 10]]);
-    using filleted = tapped.filletByPoints([[0, 0, 5], [40, 30, 5]], 2);
+    using filleted = tapped.filletByPoints(
+      [
+        [0, 0, 5],
+        [40, 30, 5],
+      ],
+      2,
+    );
     expect(filleted.threads).toHaveLength(2);
     using scaled = tapped.scale(2);
     expect(scaled.threads).toEqual([]);

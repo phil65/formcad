@@ -13,18 +13,11 @@ function normalize3(v: Vec3): [number, number, number] {
 }
 
 function cross3(a: Vec3, b: Vec3): [number, number, number] {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 /** Builds a right-handed orthonormal plane frame `{ origin, x, y }` with `x × y = normal`. */
-export function planeFromOriginNormal(
-  origin: Vec3,
-  normal: Vec3,
-): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
+export function planeFromOriginNormal(origin: Vec3, normal: Vec3): { origin: Vec3; x: Vec3; y: Vec3; normal: Vec3 } {
   const n = normalize3(normal);
   // Pick a predictable horizontal X axis for top/bottom faces
   let x: [number, number, number];
@@ -116,10 +109,7 @@ export class Workplane {
 
   /** The XZ plane at `y` (u = +X, v = -Z, normal +Y), the same frame as the named plane `"XZ"`. */
   static xz(y = 0, base: Solid | null = null): Workplane {
-    return new Workplane(
-      { origin: [0, y, 0], x: [1, 0, 0], y: [0, 0, -1], normal: [0, 1, 0] },
-      base,
-    );
+    return new Workplane({ origin: [0, y, 0], x: [1, 0, 0], y: [0, 0, -1], normal: [0, 1, 0] }, base);
   }
 
   /** The YZ plane at `x` (u = +Y, v = +Z, normal +X). */
@@ -242,41 +232,28 @@ export class Workplane {
   path(build: (p: Path2DBuilder) => Path2DBuilder | void): Workplane {
     const pb = new Path2DBuilder(this.plane);
     build(pb);
-    return new Workplane(
-      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
-      this.#base,
-      pb.toLoop(),
-      [],
-    );
+    return new Workplane({ origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal }, this.#base, pb.toLoop(), []);
   }
 
   /** Adds a 2D hole loop inside the pending workplane sketch. */
   addHole(loop: LoopSpec): Workplane {
-    return new Workplane(
-      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
-      this.#base,
-      this.#pendingLoop,
-      [...this.#pendingHoles, loop],
-    );
+    return new Workplane({ origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal }, this.#base, this.#pendingLoop, [
+      ...this.#pendingHoles,
+      loop,
+    ]);
   }
 
   /** Uses an existing `Sketch`'s loops on this workplane. */
   fromSketch(sketch: Sketch): Workplane {
     const prof = sketch.toProfile();
-    return new Workplane(
-      { origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal },
-      this.#base,
-      prof.outer,
-      prof.holes ?? [],
-    );
+    return new Workplane({ origin: this.#origin, x: this.#x, y: this.#y, normal: this.#normal }, this.#base, prof.outer, prof.holes ?? []);
   }
 
   #requireLoop(): LoopSpec {
     if (!this.#pendingLoop) {
-      throw new ValidationError(
-        "Workplane has no active 2D profile; call .rect(), .circle(), .slot(), .polygon(), or .path() first",
-        { op: "workplane" },
-      );
+      throw new ValidationError("Workplane has no active 2D profile; call .rect(), .circle(), .slot(), .polygon(), or .path() first", {
+        op: "workplane",
+      });
     }
     return this.#pendingLoop;
   }
@@ -293,11 +270,7 @@ export class Workplane {
     // Slight inward start overlap when bossing onto a parent face avoids coplanar tangency
     const start = opts.start ?? (combine && distance > 0 ? -0.05 : undefined);
     const end = opts.end ?? (start !== undefined ? distance : undefined);
-    const feature = SolidCtor.extrude(
-      { plane: this.plane, outer, holes: this.#pendingHoles },
-      distance,
-      { ...opts, start, end },
-    );
+    const feature = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, distance, { ...opts, start, end });
     if (!combine || !this.#base) return feature;
     try {
       return this.#base.union(feature);
@@ -312,10 +285,7 @@ export class Workplane {
    */
   cut(depth: number, opts: { draftDeg?: number } = {}): Solid {
     if (!this.#base) {
-      throw new ValidationError(
-        "Workplane.cut() requires a parent Solid (create via solid.workplane(...))",
-        { op: "workplane.cut" },
-      );
+      throw new ValidationError("Workplane.cut() requires a parent Solid (create via solid.workplane(...))", { op: "workplane.cut" });
     }
     if (!Number.isFinite(depth) || depth <= 0) {
       throw new ValidationError(`Workplane.cut() depth must be > 0 (got ${depth})`, {
@@ -324,11 +294,11 @@ export class Workplane {
     }
     const outer = this.#requireLoop();
     const SolidCtor = getSolidCtor();
-    const tool = SolidCtor.extrude(
-      { plane: this.plane, outer, holes: this.#pendingHoles },
-      -(depth + 0.5),
-      { start: -depth, end: 0.5, draftDeg: opts.draftDeg },
-    );
+    const tool = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, -(depth + 0.5), {
+      start: -depth,
+      end: 0.5,
+      draftDeg: opts.draftDeg,
+    });
     try {
       return this.#base.subtract(tool);
     } finally {
@@ -360,9 +330,7 @@ export class Workplane {
     }
     const rawAt = opts.at ?? ([0, 0] as Vec2);
     const positions: readonly Vec2[] =
-      Array.isArray(rawAt) && typeof rawAt[0] === "number"
-        ? [rawAt as unknown as Vec2]
-        : (rawAt as readonly Vec2[]);
+      Array.isArray(rawAt) && typeof rawAt[0] === "number" ? [rawAt as unknown as Vec2] : (rawAt as readonly Vec2[]);
     if (positions.length === 0) {
       throw new ValidationError("Workplane.hole() requires at least one 2D position in `at`", {
         op: "workplane.hole",

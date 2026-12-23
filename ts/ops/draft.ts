@@ -32,11 +32,8 @@ export const draft = defineOp<DraftStep>({
     type: "object",
     required: ["op", "id", "target", "faces", "angleDeg"],
     additionalProperties: false,
-    description:
-      "Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.",
-    examples: [
-      { op: "draft", id: "drafted", target: "base", faces: { not: { or: ["top", "bottom"] } }, angleDeg: 3 },
-    ],
+    description: "Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.",
+    examples: [{ op: "draft", id: "drafted", target: "base", faces: { not: { or: ["top", "bottom"] } }, angleDeg: 3 }],
     properties: {
       op: { const: "draft", description: "Draft." },
       id: STEP_ID,

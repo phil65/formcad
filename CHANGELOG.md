@@ -4,23 +4,25 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
-### Added
-
-- `fullRound` (op and `Solid.fullRound`): rounds a flat end over completely, such as the top of a rib or the end of a tab, without a radius to work out.
-- `fillet` takes `smooth: true`: a curvature-continuous (G2) round, with no visible line where it meets the faces.
-- `loft` takes a `tip` to end in (`Solid.loftToPoint`): a cone, a pyramid or a spike from one section; `roundTip` closes it in a dome.
+## [0.38.0] - 2026-12-23
 
 ### Changed
 
-- solidcore 4f54d68 -> b127c88 (351 upstream merges). Its new commands beyond those above are not exposed.
+- **A chamfer wider than a low step beside its edge stops at the step's foot.** This comes with the new kernel. Before, it ran on into the face below, so a recipe with such a chamfer gives another part now.
+- solidcore 4f54d68 -> b127c88 (351 upstream merges). Its new commands beyond those below are not exposed.
   - More fillets and chamfers build: blends that take a face whole or stop just short of it, corners of unequal rounds, a round running into an earlier round, a cone or a taller wall, both edges of a narrow strip, notched rings, parts far from the origin. A refused round names only a radius whose result passes the check.
-  - **A chamfer wider than a low step beside its edge stops at the step's foot.** Before, it ran on into the face below, so a recipe with such a chamfer gives another part now.
   - A fillet that would remove a hole or a boss inside its band is refused and names it; the rim of a slot near a plate's side is refused instead of returned unchanged.
   - More shells and offsets build: a box whose rounds are thinner than the wall, a fully rounded cube, a ring with a hole through its side, open capsules, parts far from the origin.
   - Booleans: cones, spheres and tori that only just touch, near-tangent and parallel cylinders, bodies of several regions. A union that would lose material is refused instead of returned. Cuts with many separate pockets, coils and walls full of holes are faster.
   - Lofts: sections that end a rounding error from where they start build; a loft whose straight wall would pass through itself is refused.
   - STEP import: more spheres, closed splines and cross-drilled cylinders come in whole, and healing is faster. STEP export writes a ball so that other programs don't read it as empty.
   - Meshes: a ball exports as STL with a third of the triangles; faces with a pole at one corner and long helical pipes mesh whole.
+
+### Added
+
+- `fullRound` (op and `Solid.fullRound`): rounds a flat end over completely, such as the top of a rib or the end of a tab, without a radius to work out.
+- `fillet` takes `smooth: true`: a curvature-continuous (G2) round, with no visible line where it meets the faces.
+- `loft` takes a `tip` to end in (`Solid.loftToPoint`): a cone, a pyramid or a spike from one section; `roundTip` closes it in a dome.
 
 ## [0.37.0] - 2026-12-23
 
@@ -40,7 +42,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Changed
 
-- solidcore 5ebc253 -> 4f54d68 (206 upstream merges). Its new commands beyond those above are not exposed.
+- solidcore 5ebc253 -> 4f54d68 (206 upstream merges). Its new commands beyond those below are not exposed.
   - More fillets and chamfers build: a round running into a wall or past a pocket, beside earlier blends, wider than a low step or a narrow tangent strip, on edges that are neither lines nor circles; four chamfers meeting at a corner; a ball's rim chamfered to its centre.
   - More shells build: rounds a hair larger than the wall, a boss as high as the wall, a capsule with a flat side, a neck thinner than two walls.
   - Booleans: a coaxial cut keeps the thin tube on its base, a cut along a wall a hair off parallel builds, a result whose loops would touch is refused instead of returned invalid.

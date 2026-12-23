@@ -117,6 +117,15 @@ describe("checkParams request", () => {
     const given = await client.checkParams(axle, { values: { L: 30 } });
     expect(given!.variants.map((v) => v.name)).toEqual(["given values"]);
     expect(await client.checkParams({ steps: [{ op: "box", id: "b", size: [1, 1, 1] }] })).toBeNull();
+    // Nothing to vary is answered without a build: a recipe that doesn't build says null too
+    const broken = {
+      steps: [
+        { op: "box", id: "b", size: [1, 1, 1] },
+        { op: "fillet", id: "f", target: "b", edges: "all", radius: 5 },
+      ],
+    } as CadRecipe;
+    expect(await client.checkParams(broken)).toBeNull();
+    await expect(client.checkParams(axle, { values: { nope: 1 } })).rejects.toThrow('"nope" is not a parameter');
     expect(client.restartCount).toBe(0);
   });
 

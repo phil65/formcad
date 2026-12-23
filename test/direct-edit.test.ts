@@ -36,9 +36,9 @@ import {
 const cache = new RecipeCache(64);
 let builds = 0;
 const probe = recipeFaceProbe({ cache, readThrough: false });
-const build: FaceProbe = (variant, signal) => {
+const build: FaceProbe = (variant, signal, pick) => {
   builds++;
-  return probe(variant, signal);
+  return probe(variant, signal, pick);
 };
 
 beforeAll(async () => {
@@ -313,6 +313,145 @@ describe("direct editing with formcad builds", () => {
     // At t = 4.2 the expect misses: a strict build would throw, a probe measures
     const found = await findFaceDrivers({ recipe, pick, build, bodyIds: ["b"] });
     expect(names(found.drivers)).toEqual(["t"]);
+  });
+});
+
+describe("direct editing: review fixes", () => {
+  /** A tube: the outer wall and the bore share their axis. */
+  const tube = (R: number, r: number) =>
+    ({
+      params: { R, r },
+      steps: [
+        { op: "cylinder", id: "o", radius: "R", height: 10 },
+        { op: "cylinder", id: "i", radius: "r", height: 10 },
+        { op: "subtract", id: "t", target: "o", tool: "i" },
+      ],
+    }) as CadRecipe;
+  const wall = (faces: readonly FaceInfo[], radius: number) =>
+    faces.find((f) => f.kind === "cylinder" && Math.abs(f.radius! - radius) < 1e-6)!;
+
+  test("a tube's outer wall is never taken for its bore, however thin the wall", async () => {
+    const thin = tube(20, 19.5);
+    const outer = facePick(0, wall(await facesOf(thin), 20), [20, 0, 5], [1, 0, 0])!;
+    // Without bodyIds: the whole recipe, the bore in every build
+    const found = await findFaceDrivers({ recipe: thin, pick: outer, build });
+    expect(names(found.drivers)).toEqual(["R"]);
+    expect(found.drivers[0].rate).toBeCloseTo(1, 6);
+    const thick = tube(10, 8);
+    const pick = facePick(0, wall(await facesOf(thick), 10), [10, 0, 5], [1, 0, 0])!;
+    const driver = (await findFaceDrivers({ recipe: thick, pick, build })).drivers[0];
+    // Further than the wall is thick: the bore would be nearer
+    expect(await solveFaceOffset({ recipe: thick, pick, driver, offset: 3, build })).toMatchObject({ value: 13, hit: true });
+    // The bore itself: pulling into it makes it smaller
+    const bore = facePick(0, wall(await facesOf(thick), 8), [8, 0, 5], [-1, 0, 0])!;
+    const byBore = await findFaceDrivers({ recipe: thick, pick: bore, build });
+    expect(byBore.drivers.map((d) => [names([d])[0], Math.round(d.rate * 1000) / 1000])).toEqual([["r", -1]]);
+  });
+
+  test("a component's body: its ids stop at the use step, even where they repeat the recipe's", () => {
+    const recipe = {
+      params: { outerH: 10, compH: 10 },
+      components: {
+        block: {
+          params: { h: 10 },
+          steps: [
+            { op: "box", id: "base", size: [5, 5, "h"] },
+            { op: "style", id: "body", target: "base", name: "Block" },
+          ],
+        },
+      },
+      steps: [
+        { op: "box", id: "base", size: [5, 5, "outerH"] },
+        { op: "style", id: "body", target: "base", name: "Outer" },
+        { op: "use", id: "part", component: "block", params: { h: "compH" } },
+      ],
+      outputs: ["body", "part"],
+    } as unknown as CadRecipe;
+    expect([...bodySteps(recipe, ["part", "body"])!]).toEqual(["part"]);
+    expect(
+      relevantKnobs(recipe, paramKnobs(recipe), bodySteps(recipe, ["part", "body"])).map((k) => (k.kind === "param" ? k.name : "")),
+    ).toEqual(["compH"]);
+  });
+
+  test("a component's body gets no shortcut", async () => {
+    const recipe = {
+      params: { outerH: 10, compH: 10 },
+      components: {
+        block: {
+          params: { h: 10 },
+          steps: [
+            { op: "box", id: "base", size: [5, 5, "h"] },
+            { op: "style", id: "body", target: "base", name: "Block" },
+          ],
+        },
+      },
+      steps: [
+        { op: "box", id: "base", size: [5, 5, "outerH"] },
+        { op: "style", id: "body", target: "base", name: "Outer" },
+        { op: "use", id: "part", component: "block", params: { h: "compH" } },
+      ],
+      outputs: ["body", "part"],
+    } as unknown as CadRecipe;
+    const res = runRecipe(recipe, { cache });
+    const ids = outputBodyIds(res.tree);
+    const top = res.outputs[1].topology().faces.find((f) => f.kind === "plane" && f.normal?.[2] === 1)!;
+    res.dispose();
+    expect(ids[1]).toEqual(["part", "body"]);
+    const pick = facePick(1, top)!;
+    expect(await faceOrigin({ recipe, pick, bodyIds: ids[1], build })).toBeNull();
+    const found = await findFaceDrivers({ recipe, pick, build, bodyIds: ids[1] });
+    expect(found.origin).toBeNull();
+    expect(names(found.drivers)).toEqual(["compH"]);
+  });
+
+  test("a group's other members don't count as the body's steps", () => {
+    const recipe = {
+      params: { h1: 5, h2: 6, h3: 7 },
+      steps: [
+        { op: "box", id: "p1", size: [5, 5, "h1"] },
+        { op: "box", id: "p2", size: [5, 5, "h2"], origin: [10, 0, 0] },
+        { op: "box", id: "p3", size: [5, 5, "h3"], origin: [20, 0, 0] },
+        { op: "group", id: "asm", members: ["p1", "p2", "p3"] },
+      ],
+      outputs: ["asm"],
+    } as unknown as CadRecipe;
+    expect([...bodySteps(recipe, ["asm", "p2"])!].sort()).toEqual(["asm", "p2"]);
+    expect(
+      relevantKnobs(recipe, paramKnobs(recipe), bodySteps(recipe, ["asm", "p2"])).map((k) => (k.kind === "param" ? k.name : "")),
+    ).toEqual(["h2"]);
+  });
+
+  test("a size compared in a `when` is still a knob; a 0/1 switch isn't", () => {
+    const recipe = {
+      params: { width: 60, withRib: 1 },
+      steps: [
+        { op: "box", id: "plate", size: ["width", 40, 5] },
+        { op: "box", id: "rib", size: [2, 40, 5], when: "width >= 50" },
+        { op: "box", id: "lug", size: [2, 2, 2], when: "withRib" },
+      ],
+    } as unknown as CadRecipe;
+    expect(paramKnobs(recipe).map((k) => (k.kind === "param" ? k.name : ""))).toEqual(["width"]);
+  });
+
+  test("a narrow range is nudged inside itself", async () => {
+    const recipe = {
+      params: { t: 0.08 },
+      paramMeta: { t: { min: 0.05, max: 0.1 } },
+      steps: [{ op: "box", id: "b", size: [10, 10, "t"] }],
+    } as unknown as CadRecipe;
+    const pick = planePick(await facesOf(recipe), [0, 0, 1]);
+    const { drivers, failed } = await sensitivity(recipe, pick);
+    expect(failed).toEqual([]);
+    expect(names(drivers)).toEqual(["t"]);
+    expect(drivers[0].rate).toBeCloseTo(1, 6);
+  });
+
+  test("a literal's path never reaches a prototype", () => {
+    const recipe = { steps: [{ op: "box", id: "b", size: [1, 2, 3] }] } as CadRecipe;
+    const knob: FaceKnob = { kind: "literal", path: "$.steps.__proto__.length", value: 0, stepId: "b", field: "x" };
+    expect(() => knobVariant(recipe, knob, 5)).toThrow("not a number");
+    expect(() => knobVariant(recipe, { ...knob, path: "$.steps.length" }, 5)).toThrow("not a number");
+    expect([1, 2].length).toBe(2);
   });
 });
 

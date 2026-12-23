@@ -428,10 +428,16 @@ export async function checkParamsAsync(recipe: CadRecipe, options: ParamCheckAsy
 }
 
 /** The check shared by `checkParams` and `checkParamsAsync`: yields the id of each step before it builds it. */
-function* paramCheckRun(recipe: CadRecipe, options: ParamCheckOptions): Generator<string, ParamCheckResult | null, undefined> {
+/**
+ * The variants `checkParams` would build, and the params it keeps; empty when there is nothing
+ * to vary. Unknown names in `values` are a `ValidationError`. No build.
+ * @internal
+ */
+export function planParamCheck(
+  recipe: CadRecipe,
+  options: Pick<ParamCheckOptions, "values" | "paramOverrides"> = {},
+): { planned: { name: string; values: Record<string, number> }[]; kept: string[] } {
   const paramOverrides = options.paramOverrides ?? {};
-  let planned: { name: string; values: Record<string, number> }[];
-  let kept: string[] = [];
   if (options.values) {
     const names = Object.keys(recipe.params ?? {});
     for (const [name, value] of Object.entries(options.values)) {
@@ -445,15 +451,19 @@ function* paramCheckRun(recipe: CadRecipe, options: ParamCheckOptions): Generato
         throw new ValidationError(`paramCheck: "${name}" must be a finite number`, { op: "checkParams" });
       }
     }
-    planned = [{ name: "given values", values: { ...options.values } }];
-  } else {
-    const ranges = rangeParamVariants(recipe, paramOverrides);
-    const scaled = defaultParamVariant(recipe, paramOverrides);
-    kept = scaled.kept;
-    planned = [...ranges, { name: ranges.length > 0 ? "other params +20%" : "all params +20%", values: scaled.values }].filter(
-      (v) => Object.keys(v.values).length > 0,
-    );
+    return { planned: [{ name: "given values", values: { ...options.values } }], kept: [] };
   }
+  const ranges = rangeParamVariants(recipe, paramOverrides);
+  const scaled = defaultParamVariant(recipe, paramOverrides);
+  const planned = [...ranges, { name: ranges.length > 0 ? "other params +20%" : "all params +20%", values: scaled.values }].filter(
+    (v) => Object.keys(v.values).length > 0,
+  );
+  return { planned, kept: scaled.kept };
+}
+
+function* paramCheckRun(recipe: CadRecipe, options: ParamCheckOptions): Generator<string, ParamCheckResult | null, undefined> {
+  const paramOverrides = options.paramOverrides ?? {};
+  const { planned, kept } = planParamCheck(recipe, options);
   if (planned.length === 0) return null;
 
   const ownBase = options.base

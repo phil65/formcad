@@ -42,6 +42,9 @@ few ms. Over the eval's reference parts and a two-stage gearbox the kernel's fix
 cost more than the build (the trolley: 0.4 s against 0.15 s): the kernel's check of each body (~0.45 ms per
 face, so it shows on gears) and its booleans of bodies that touch or sit within a few hundredths of a mm.
 
+- **`classifyPoint` costs ~20 ms on a plate with 20 holes** (WASM, 2026-12-23, a busy machine): 40 calls
+  took longer than building the plate without the cache. Direct editing's probes (`recipeFaceProbe`)
+  classify only the cylinders around the picked one's axis (to tell a tube's wall from its bore).
 - **An extrude proved its result three times** at `5ebc253` where one proof was enough, and the
   proof's cost grew with the face count: with one proof a 664-sided outline extruded in ~425 ms
   instead of ~740 ms. Reported as [solidcore#3716](https://github.com/tangency-labs/solidcore/issues/3716).

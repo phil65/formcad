@@ -16,7 +16,7 @@
  */
 import type { OutputNode } from "./assembly.js";
 import { BuildCancelledError } from "./errors.js";
-import { resolveParams } from "./expr.js";
+import { expressionNames, resolveParams } from "./expr.js";
 import { opInfo } from "./ops.js";
 import { opDef } from "./ops/index.js";
 import { outlineRecipe } from "./outline.js";
@@ -110,10 +110,11 @@ function level(pick: FacePick, face: FaceInfo): number {
 
 /**
  * The face of `faces` that is the picked one in another build: the same kind, facing the same
- * way (a cylinder: the same axis direction), and of those the one that moved least sideways and
- * changed least in size. Null when none is close enough (it split, merged or went away).
+ * way (a cylinder: the same axis direction and, where the face says, its material on the same
+ * side), and of those the one that moved least sideways and changed least in size. Null when
+ * none is close enough (it split, merged or went away).
  */
-export function matchFace(pick: FacePick, faces: readonly FaceInfo[]): FaceInfo | null {
+export function matchFace(pick: FacePick, faces: readonly FaceProbeFace[]): FaceInfo | null {
   const base = pick.face;
   const size = Math.sqrt(base.area);
   let best: FaceInfo | null = null;
@@ -127,6 +128,9 @@ export function matchFace(pick: FacePick, faces: readonly FaceInfo[]): FaceInfo 
       shape = length(across(sub(face.center, base.center), pick.direction)) + Math.abs(Math.sqrt(face.area) - size);
     } else {
       if (!face.axis || !face.origin || !base.axis || !base.origin) continue;
+      // The other wall of a tube shares the axis: the side tells them apart
+      const side = sideOf(face);
+      if (side !== undefined && side !== pick.side) continue;
       const axis = unit(base.axis);
       if (!axis || Math.abs(dot(face.axis, axis)) < PARALLEL) continue;
       // The radius may change (the measurement), the axis should stay put
@@ -149,7 +153,7 @@ export function matchFace(pick: FacePick, faces: readonly FaceInfo[]): FaceInfo 
  * How far the picked face moved along the pick's direction in another build (`faces`: its
  * body's faces there), mm; null when it can't be found there.
  */
-export function faceDisplacement(pick: FacePick, faces: readonly FaceInfo[] | null | undefined): number | null {
+export function faceDisplacement(pick: FacePick, faces: readonly FaceProbeFace[] | null | undefined): number | null {
   if (!faces) return null;
   const face = matchFace(pick, faces);
   return face ? level(pick, face) - level(pick, pick.face) : null;
@@ -195,11 +199,52 @@ export interface FaceProbeVariant {
 }
 
 /**
+ * A face as a probe returns it: a `FaceInfo`, and on a cylinder the side its material is on
+ * when the probe can tell (`recipeFaceProbe` asks the kernel for the cylinders around the
+ * pick's axis): `1` inside the radius (a boss, a shaft), `-1` outside it (a hole, a bore). It
+ * keeps the walls of a tube apart.
+ */
+export type FaceProbeFace = FaceInfo & { side?: 1 | -1 };
+
+/**
  * Builds a variant and returns each output body's faces, in output order; null when the variant
  * doesn't build. It throws when `signal` cancelled it. Backed by the caller's engine and its
- * recipe cache, so a variant rebuilds only the steps its number reaches.
+ * recipe cache, so a variant rebuilds only the steps its number reaches. `pick` is the face
+ * being looked for: a probe may describe the faces that could be it more closely (`side`).
  */
-export type FaceProbe = (variant: FaceProbeVariant, signal?: AbortSignal) => Promise<readonly (readonly FaceInfo[])[] | null>;
+export type FaceProbe = (
+  variant: FaceProbeVariant,
+  signal?: AbortSignal,
+  pick?: FacePick,
+) => Promise<readonly (readonly FaceProbeFace[])[] | null>;
+
+/**
+ * Whether `face` is a cylinder that could be the picked one in another build: parallel to its
+ * axis and its axis no further off than `matchFace` lets a face move (half the face's size).
+ */
+export function nearPickAxis(pick: FacePick, face: FaceInfo): boolean {
+  const base = pick.face;
+  if (pick.kind !== "cylinder" || face.kind !== "cylinder" || !face.axis || !face.origin || !base.axis || !base.origin) return false;
+  const axis = unit(base.axis);
+  if (!axis || Math.abs(dot(face.axis, axis)) < PARALLEL) return false;
+  return length(across(sub(face.origin, base.origin), axis)) <= 0.5 * Math.sqrt(base.area) + 1e-6;
+}
+
+/**
+ * The side of a cylinder's material from the face alone (`FaceProbeFace.side`), where its centre
+ * is off the axis (a partial cylinder: its normal there points away from the axis on a boss,
+ * towards it in a hole); a whole cylinder doesn't say.
+ */
+function sideOf(face: FaceProbeFace): 1 | -1 | undefined {
+  if (face.side !== undefined) return face.side;
+  if (!face.axis || !face.origin || !face.normal || !face.radius) return undefined;
+  const axis = unit(face.axis);
+  if (!axis) return undefined;
+  const off = across(sub(face.center, face.origin), axis);
+  if (length(off) < face.radius * 1e-3) return undefined;
+  const d = dot(off, face.normal);
+  return Math.abs(d) < 1e-9 ? undefined : d > 0 ? 1 : -1;
+}
 
 /**
  * The recipe with one knob set to `value`, on top of the build's `paramOverrides`. A literal is
@@ -214,12 +259,17 @@ export function knobVariant(
   if (knob.kind === "param") return { recipe, paramOverrides: { ...paramOverrides, [knob.name]: value } };
   const copy = structuredClone(recipe) as unknown as Record<string, unknown>;
   const keys = pathKeys(knob.path);
+  const notANumber = () => new TypeError(`${knob.path} is not a number of this recipe`);
+  // Own properties only: a path never reaches a prototype
+  const child = (node: unknown, key: string | number): unknown => {
+    if (!node || typeof node !== "object" || !Object.hasOwn(node, key)) throw notANumber();
+    if (Array.isArray(node) !== (typeof key === "number")) throw notANumber();
+    return (node as Record<string | number, unknown>)[key];
+  };
   let at: unknown = copy;
-  for (const key of keys.slice(0, -1)) at = (at as Record<string | number, unknown> | undefined)?.[key];
+  for (const key of keys.slice(0, -1)) at = child(at, key);
   const last = keys.at(-1);
-  if (!at || typeof at !== "object" || last === undefined || typeof (at as Record<string | number, unknown>)[last] !== "number") {
-    throw new TypeError(`${knob.path} is not a number of this recipe`);
-  }
+  if (last === undefined || typeof child(at, last) !== "number") throw notANumber();
   (at as Record<string | number, unknown>)[last] = value;
   return { recipe: copy as unknown as CadRecipe, paramOverrides: { ...paramOverrides } };
 }
@@ -236,7 +286,7 @@ function pathKeys(path: string): (string | number)[] {
 /**
  * The parameters direct editing can set: those written as plain numbers, except integers
  * (`paramMeta.integer`), and those the param check leaves alone (`paramKinds`): angles, pattern
- * counts and switches (`when`), with or without a range. Parameters written as expressions
+ * counts and switches (a 0/1 param in a `when`), with or without a range. Parameters written as expressions
  * follow the others: their sources are the knobs.
  */
 export function paramKnobs(recipe: CadRecipe, paramOverrides: Readonly<Record<string, number>> = {}): FaceKnob[] {
@@ -245,10 +295,12 @@ export function paramKnobs(recipe: CadRecipe, paramOverrides: Readonly<Record<st
   const values = resolveParams(raw, paramOverrides);
   const metas = recipe.paramMeta ?? {};
   return Object.keys(raw).flatMap((name): FaceKnob[] => {
-    if (typeof raw[name] !== "number" || angles.has(name) || switches.has(name)) return [];
+    if (typeof raw[name] !== "number" || angles.has(name)) return [];
     const meta = Object.hasOwn(metas, name) ? metas[name] : undefined;
-    if (meta?.integer || (counts.has(name) && Number.isInteger(values[name]))) return [];
-    return [{ kind: "param", name, value: values[name], ...(meta ? { meta } : {}) }];
+    const v = values[name];
+    // A switch is a 0/1 param in a `when`; a size compared there (`width >= 50`) is a size
+    if (meta?.integer || (counts.has(name) && Number.isInteger(v)) || (switches.has(name) && (v === 0 || v === 1))) return [];
+    return [{ kind: "param", name, value: v, ...(meta ? { meta } : {}) }];
   });
 }
 
@@ -298,34 +350,64 @@ export function outputBodyIds(tree: readonly OutputNode[]): string[][] {
 }
 
 /**
- * The steps a body comes from: its own step and the groups, placements and patterns around it
- * (`bodyIds`, one entry of `outputBodyIds`), and what they read, further back. Null when none of
- * the ids is a step of the recipe (a component's body): then any step may matter.
+ * The ids of `bodyIds` that are the recipe's own steps, outermost first: a `use` step ends them
+ * (the ids under it are the component's, which may repeat the recipe's own). `inside` is true
+ * when the body is a component's (the list was cut at a `use`).
+ */
+function ownBodyIds(recipe: CadRecipe, bodyIds: readonly string[]): { ids: string[]; inside: boolean } {
+  const byId = new Map(recipe.steps.map((step) => [step.id, step]));
+  const ids: string[] = [];
+  for (const [i, id] of bodyIds.entries()) {
+    const step = byId.get(id);
+    if (!step) continue;
+    ids.push(id);
+    if (step.op === "use") return { ids, inside: i < bodyIds.length - 1 };
+  }
+  return { ids, inside: false };
+}
+
+/**
+ * The steps a body comes from: its own step and what it reads, further back, and the groups,
+ * placements and patterns around it (`bodyIds`, one entry of `outputBodyIds`) themselves (not
+ * what they read: a group's other members don't shape this body). A component's body stops at
+ * its `use` step. Null when none of the ids is a step of the recipe: then any step may matter.
  */
 export function bodySteps(recipe: CadRecipe, bodyIds: readonly string[]): Set<string> | null {
-  const ids = new Set(recipe.steps.map((step) => step.id));
-  const own = bodyIds.filter((id) => ids.has(id));
-  if (own.length === 0) return null;
-  const steps = new Set<string>();
-  for (const id of own) {
-    steps.add(id);
-    for (const dep of outlineRecipe(recipe, { focus: id }).focus?.dependsOn ?? []) steps.add(dep);
-  }
+  const { ids } = ownBodyIds(recipe, bodyIds);
+  const own = ids.at(-1);
+  if (own === undefined) return null;
+  const steps = new Set(ids);
+  for (const dep of outlineRecipe(recipe, { focus: own }).focus?.dependsOn ?? []) steps.add(dep);
   return steps;
 }
 
 /**
- * The knobs that can move the body at all: a parameter that reaches none of its steps (directly
- * or through other parameters), or a literal in another step, is left out without a build. All
- * of them when the body's steps aren't known (`steps` null).
+ * The knobs that can move the body at all: a parameter that none of its steps reads (directly or
+ * through parameters computed from it), or a literal in another step, is left out without a
+ * build. All of them when the body's steps aren't known (`steps` null).
  */
 export function relevantKnobs(recipe: CadRecipe, knobs: readonly FaceKnob[], steps: ReadonlySet<string> | null): FaceKnob[] {
   if (!steps) return [...knobs];
-  return knobs.filter((knob) => {
-    if (knob.kind === "literal") return steps.has(knob.stepId);
-    const affects = outlineRecipe(recipe, { focus: knob.name }).focus?.affects ?? [];
-    return affects.some((id) => steps.has(id));
-  });
+  const raw = recipe.params ?? {};
+  const names = new Set(Object.keys(raw));
+  const read = new Set<string>();
+  const add = (name: string) => {
+    if (read.has(name)) return;
+    read.add(name);
+    for (const id of expressionNames(raw[name])) if (names.has(id)) add(id);
+  };
+  const walk = (value: unknown) => {
+    if (typeof value === "string") {
+      for (const id of expressionNames(value)) if (names.has(id)) add(id);
+    } else if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+    } else if (value && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) if (!NOT_GEOMETRY.has(key)) walk(item);
+    }
+  };
+  // What the steps read themselves: a group's other members read params of their own
+  for (const step of recipe.steps) if (steps.has(step.id)) walk(step);
+  return knobs.filter((knob) => (knob.kind === "literal" ? steps.has(knob.stepId) : read.has(knob.name)));
 }
 
 /**
@@ -356,14 +438,17 @@ function firstInput(step: RecipeStep): string | undefined {
  * The body's own history, latest last: the steps that changed it in place (cuts, fillets, unions:
  * the op catalog's `delta`, and restyling), back to the step that made it or last moved or copied
  * it. Empty when a group, placement or pattern around it moves it (`bodyIds`), or the body isn't
- * a step of the recipe.
+ * a step of the recipe (a component's body).
  */
 function bodyLineage(recipe: CadRecipe, bodyIds: readonly string[]): RecipeStep[] {
   const byId = new Map(recipe.steps.map((step) => [step.id, step]));
-  const around = bodyIds.slice(0, -1).map((id) => byId.get(id));
+  const { ids, inside } = ownBodyIds(recipe, bodyIds);
+  // A component's body, or not the recipe's own step at all: no shortcut
+  if (inside || ids.at(-1) !== bodyIds.at(-1)) return [];
+  const around = ids.slice(0, -1).map((id) => byId.get(id));
   if (around.some((step) => step && ["moves", "copies"].includes(opInfo(step.op)?.effect ?? ""))) return [];
   const lineage: RecipeStep[] = [];
-  let step = byId.get(bodyIds.at(-1) ?? "");
+  let step = byId.get(ids.at(-1) ?? "");
   while (step && !lineage.includes(step)) {
     lineage.unshift(step);
     const info = opInfo(step.op);
@@ -405,7 +490,7 @@ export async function faceOrigin({
   for (const step of bodyLineage(recipe, bodyIds).slice(0, -1).slice(0, maxBuilds)) {
     stopIfAborted(signal, "faceOrigin");
     const prefix = probeRecipe(recipePrefix(recipe, step.id));
-    const bodies = await build({ recipe: prefix, paramOverrides: { ...paramOverrides } }, signal);
+    const bodies = await build({ recipe: prefix, paramOverrides: { ...paramOverrides } }, signal, local);
     builds++;
     if (bodies?.length !== 1) continue;
     const face = matchFace(local, bodies[0]);
@@ -428,12 +513,19 @@ export interface FaceSensitivity {
   builds: number;
 }
 
-/** The nudge for a knob: 5 % of its value (at least 0.1), down instead where its `max` is in the way. */
+/**
+ * The nudge for a knob: 5 % of its value (at least 0.1) up, else down, staying in its range
+ * (`knobRange`); in a range narrower than that, half the room on the wider side. 0 when the
+ * range leaves no room.
+ */
 function nudgeOf(knob: FaceKnob): number {
   const step = Math.max(Math.abs(knob.value) * 0.05, 0.1);
-  const meta = knob.kind === "param" ? knob.meta : undefined;
-  if (meta?.max !== undefined && knob.value + step > meta.max) return -step;
-  return step;
+  const [min, max] = knobRange(knob);
+  if (knob.value + step <= max) return step;
+  if (knob.value - step >= min) return -step;
+  const up = max - knob.value;
+  const down = knob.value - min;
+  return up >= down ? Math.max(up, 0) / 2 : -down / 2;
 }
 
 /**
@@ -459,11 +551,16 @@ export async function faceSensitivity({
 }): Promise<FaceSensitivity> {
   const drivers: FaceDriver[] = [];
   const failed: FaceKnob[] = [];
-  const tried = knobs.slice(0, maxProbes);
-  for (const knob of tried) {
+  let builds = 0;
+  for (const knob of knobs.slice(0, maxProbes)) {
     stopIfAborted(signal, "faceSensitivity");
     const nudge = nudgeOf(knob);
-    const bodies = await build(knobVariant(recipe, knob, knob.value + nudge, paramOverrides), signal);
+    if (nudge === 0) {
+      failed.push(knob);
+      continue;
+    }
+    const bodies = await build(knobVariant(recipe, knob, knob.value + nudge, paramOverrides), signal, pick);
+    builds++;
     const moved = faceDisplacement(pick, bodies?.[pick.body]);
     if (moved === null) {
       failed.push(knob);
@@ -473,7 +570,7 @@ export async function faceSensitivity({
     if (Math.abs(rate) >= MIN_RATE) drivers.push({ knob, rate });
   }
   drivers.sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate));
-  return { drivers, failed, capped: knobs.slice(maxProbes), builds: tried.length };
+  return { drivers, failed, capped: knobs.slice(maxProbes), builds };
 }
 
 /** Options of `findFaceDrivers`. */
@@ -534,9 +631,9 @@ export async function findFaceDrivers(options: FaceDriversOptions): Promise<Face
   const paramOverrides = options.paramOverrides ?? {};
   const recipe = probeRecipe(options.recipe);
   let builds = 0;
-  const build: FaceProbe = (variant, s) => {
+  const build: FaceProbe = (variant, s, p) => {
     builds++;
-    return options.build(variant, s);
+    return options.build(variant, s, p);
   };
   const origin = bodyIds ? await faceOrigin({ recipe, pick, bodyIds, build, paramOverrides, signal }) : null;
   const probed = origin ?? { recipe, pick };
@@ -685,7 +782,7 @@ export async function solveFaceOffset(options: FaceSolveOptions): Promise<FaceSo
   let builds = 0;
   for (let round = 0; round <= maxRebuilds; round++) {
     stopIfAborted(signal, "solveFaceOffset");
-    const bodies = await build(knobVariant(recipe, knob, value, paramOverrides), signal);
+    const bodies = await build(knobVariant(recipe, knob, value, paramOverrides), signal, pick);
     builds++;
     moved = faceDisplacement(pick, bodies?.[pick.body]);
     if (moved === null || Math.abs(moved - target) <= tolerance || round === maxRebuilds) break;

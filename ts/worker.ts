@@ -44,7 +44,7 @@ import {
   solveFaceOffset,
 } from "./direct-edit.js";
 import { recipeFaceProbe } from "./face-probe.js";
-import { checkParamsAsync, type ParamCheckResult } from "./param-check.js";
+import { checkParamsAsync, type ParamCheckResult, planParamCheck } from "./param-check.js";
 import { assertValidRecipe } from "./schema.js";
 import { summarizeScene } from "./summary.js";
 import type { MeasureInfo, MeshData, Rgb, TopologyInfo, Vec3 } from "./types.js";
@@ -381,6 +381,8 @@ function previewBodies(
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
+const NOTHING_TO_VARY = "Param check: nothing to vary (no parameter written as a plain number)";
+
 const knobName = (driver: FaceDriver) => (driver.knob.kind === "param" ? driver.knob.name : driver.knob.path);
 
 /** The `summary` of a `faceDrivers` answer. */
@@ -559,6 +561,19 @@ export function startCadWorker(wasmUrl?: string | URL): void {
         }
       } else if (req.kind === "checkParams") {
         assertValidRecipe(req.recipe);
+        // Nothing to vary (or unknown names in `values`): answered without a build
+        if (planParamCheck(req.recipe, req).planned.length === 0) {
+          const reply: WorkerResponse = {
+            id: req.id,
+            ok: true,
+            params: resolveParams(req.recipe.params ?? {}, req.paramOverrides),
+            bodies: [],
+            summary: NOTHING_TO_VARY,
+            paramCheck: null,
+          };
+          scope.postMessage(reply);
+          return;
+        }
         const started = performance.now();
         const res = await runRecipeAsync(req.recipe, {
           validate: false,
@@ -584,7 +599,7 @@ export function startCadWorker(wasmUrl?: string | URL): void {
             ok: true,
             params: res.params,
             bodies: [],
-            summary: check?.summary ?? "Param check: nothing to vary (no parameter written as a plain number)",
+            summary: check?.summary ?? NOTHING_TO_VARY,
             paramCheck: check,
             cacheStats: res.cacheStats,
           };

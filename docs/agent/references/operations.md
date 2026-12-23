@@ -1073,8 +1073,20 @@ One check: exactly one of `clearance`, `touching`, `apart`, each naming two step
 | `apart` | [checkPair](#checkpair) |  |  | The two share no volume; touching is fine. |
 | `minWall` | string |  |  | A step id (a body, or a group or part: all its bodies): its thinnest wall is at least `min` mm, measured on the tessellation from points all over the surface straight inward to the other side (a corner where two faces meet at an angle is not a wall). Curved walls read a few hundredths of a mm thin: put `min` a little below the nominal wall. |
 | `min` | [number \| expr](#numexpr) |  |  | For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack. |
-| `max` | [number \| expr](#numexpr) |  |  | For `clearance`: the largest gap allowed, mm. |
+| `max` | [number \| expr](#numexpr) |  |  | For `clearance`: the largest gap allowed, mm. Not with `motion`. |
+| `motion` | [checkMotion](#checkmotion) |  |  | For `clearance` with `min`: the gap stays at least `min` while the first part moves like this from where it stands (the second stands still). Parts that rub or bear on each other with no gap always miss: model the running clearance. |
 | `label` | string |  |  | A name for the check, shown in its message (`lid fit`). |
+
+### checkMotion
+
+How the first part of a check moves: a turn (`axis`, `angleDeg`, optional `origin`, as in `rotate`) or a straight slide (`offset`, as in `translate`). Nothing between start and end is skipped. For both ways from a middle position write two checks.
+
+| Field | Type | Req. | Default | Description |
+| --- | --- | --- | --- | --- |
+| `axis` | [[x, y, z]](#vec3expr) |  |  | The turn's axis direction (non-zero). |
+| `angleDeg` | [number \| expr](#numexpr) |  |  | How far it turns, degrees (right-hand rule; at most 360 either way). |
+| `origin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the axis. |
+| `offset` | [[x, y, z]](#vec3expr) |  |  | The slide from start to end, mm. |
 
 ### checkPair
 

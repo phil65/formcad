@@ -48,7 +48,8 @@ import {
 } from "./ops/define.js";
 import type { UseStep } from "./ops/group.js";
 import { opDef, type RecipeStep } from "./ops/index.js";
-import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, measureError } from "./checks.js";
+import type { Motion } from "./motion.js";
+import { type CheckMeshes, checkSides, checkTitle, evaluateCheck, evaluateMinWall, evaluateMotion, measureError } from "./checks.js";
 import { didYouMean } from "./suggest.js";
 import {
   describeCondition,
@@ -353,17 +354,25 @@ export interface RecipeRequirement {
 }
 
 /**
+ * How a check's first part moves, from where it is built: a turn of `angleDeg` about the axis
+ * through `origin` (default the world's; the fields of `rotate`), or a straight slide by `offset`.
+ */
+export type CheckMotion = { axis: Vec3Expr; angleDeg: NumExpr; origin?: Vec3Expr } | { offset: Vec3Expr };
+
+/**
  * A relation between two parts, or a property of one, checked after every build (`checks`).
  * Each side is a step id: a body, or a group or part (all its bodies together). `label` names
  * the check in its message.
  * - `clearance`: the smallest gap between the two lies within `min` .. `max` (at least one;
- *   numbers or expressions over the params); an overlap always misses.
+ *   numbers or expressions over the params); an overlap always misses. With `motion`, the gap stays
+ *   at least `min` while the first part turns or slides from where it stands.
  * - `touching`: they meet (a gap under 0.02 mm) without overlapping.
  * - `apart`: they share no volume (touching is fine).
  * - `minWall`: the part's thinnest wall is at least `min` mm (`wallThickness`).
  */
 export type RecipeCheck =
   | { clearance: [string, string]; min?: NumExpr; max?: NumExpr; label?: string }
+  | { clearance: [string, string]; min: NumExpr; motion: CheckMotion; label?: string }
   | { touching: [string, string]; label?: string }
   | { apart: [string, string]; label?: string }
   | { minWall: string; min: NumExpr; label?: string };
@@ -1387,6 +1396,19 @@ export function formatWarnings(warnings: readonly RecipeWarning[]): string {
     .join("\n");
 }
 
+/** A check's `motion` at these param values. */
+function evalMotion(motion: CheckMotion, params: Record<string, number>): Motion {
+  if ("offset" in motion) return { offset: evalVec3(motion.offset, params) };
+  const axis = evalVec3(motion.axis, params);
+  if (!(Math.hypot(...axis) > 0)) throw new ValidationError("a check's `motion` needs an `axis` that is not [0, 0, 0]", { op: "check" });
+  return {
+    axis,
+    // More than a turn goes nowhere new
+    angleDeg: Math.max(-360, Math.min(360, evalNumber(motion.angleDeg, params))),
+    origin: motion.origin ? evalVec3(motion.origin, params) : [0, 0, 0],
+  };
+}
+
 /**
  * The recipe's `checks` against the built bodies: a warning for each that doesn't hold, or that
  * the kernel can't measure (never a build failure). Not cached: changing a check rebuilds nothing.
@@ -1407,12 +1429,18 @@ function runChecks(
     const range = check as { min?: NumExpr; max?: NumExpr };
     const min = kind !== "touching" && kind !== "apart" && range.min !== undefined ? evalNumber(range.min, params) : undefined;
     const max = kind === "clearance" && range.max !== undefined ? evalNumber(range.max, params) : undefined;
+    const motion = "motion" in check && check.motion ? evalMotion(check.motion, params) : undefined;
+    if (motion && !((min ?? 0) > 0)) {
+      throw new ValidationError(`${checkTitle(check)}: with \`motion\`, \`min\` must be above 0 mm (got ${min})`, { op: "check" });
+    }
     let found: string | undefined;
     try {
       found =
         kind === "minWall"
           ? evaluateMinWall(bodiesOf(sides[0]), min ?? 0, meshes)
-          : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max, meshes);
+          : motion
+            ? evaluateMotion(bodiesOf(sides[0]), bodiesOf(sides[1]), min ?? 0, motion, meshes)
+            : evaluateCheck(kind, bodiesOf(sides[0]), bodiesOf(sides[1]), min, max, meshes);
     } catch (err) {
       // A trap leaves the engine unusable: that one stays an error
       if (!(err instanceof GeometryError)) throw err;

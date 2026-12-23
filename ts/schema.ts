@@ -152,6 +152,7 @@ export const CAD_RECIPE_SCHEMA = {
         { touching: ["wheelFL", "chassis"] },
         { apart: ["pin", "frame"] },
         { minWall: "cup", min: 1.2 },
+        { clearance: ["crank", "housing"], min: 0.3, motion: { axis: [0, 1, 0], angleDeg: 360 } },
       ],
       properties: {
         clearance: {
@@ -177,8 +178,26 @@ export const CAD_RECIPE_SCHEMA = {
           description:
             "For `clearance`: the smallest gap allowed, mm. For `minWall` (required): the thinnest wall allowed, mm. Both are measured on the tessellation, a few hundredths of a mm off on curved faces: a limit at the nominal size needs that much slack.",
         },
-        max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm." },
+        max: { $ref: "#/definitions/numExpr", description: "For `clearance`: the largest gap allowed, mm. Not with `motion`." },
+        motion: {
+          $ref: "#/definitions/checkMotion",
+          description:
+            "For `clearance` with `min`: the gap stays at least `min` while the first part moves like this from where it stands (the second stands still). Parts that rub or bear on each other with no gap always miss: model the running clearance.",
+        },
         label: { type: "string", description: "A name for the check, shown in its message (`lid fit`)." },
+      },
+    },
+    checkMotion: {
+      type: "object",
+      additionalProperties: false,
+      description:
+        "How the first part of a check moves: a turn (`axis`, `angleDeg`, optional `origin`, as in `rotate`) or a straight slide (`offset`, as in `translate`). Nothing between start and end is skipped. For both ways from a middle position write two checks.",
+      examples: [{ axis: [1, 0, 0], angleDeg: -110, origin: [0, "depth / 2", "h"] }, { offset: [0, "-travel", 0] }],
+      properties: {
+        axis: { $ref: "#/definitions/vec3Expr", description: "The turn's axis direction (non-zero)." },
+        angleDeg: { $ref: "#/definitions/numExpr", description: "How far it turns, degrees (right-hand rule; at most 360 either way)." },
+        origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
+        offset: { $ref: "#/definitions/vec3Expr", description: "The slide from start to end, mm." },
       },
     },
     checkPair: {
@@ -2105,6 +2124,7 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
       const names = expressionNames(c[key]).filter((n) => n.startsWith("$"));
       if (names.length) out.push({ path: `${path}.${key}`, message: `"${names[0]}" is only defined in a step with \`repeat\`` });
     }
+    if (c.motion !== undefined) out.push(...motionRules(c, kind, path));
     if (kind === "clearance") {
       if (c.min === undefined && c.max === undefined) {
         out.push({ path, message: "A clearance check needs `min`, `max` or both (mm)" });
@@ -2120,6 +2140,35 @@ function checkRules(checks: readonly unknown[], steps: readonly unknown[]): Reci
       }
     }
   });
+  return out;
+}
+
+/** A check's `motion`: on a `clearance` with a `min` above 0 and no `max`, and either a turn or a slide. */
+function motionRules(c: Record<string, unknown>, kind: string, path: string): RecipeValidationIssue[] {
+  const at = `${path}.motion`;
+  if (kind !== "clearance") return [{ path: at, message: `\`motion\` belongs to clearance checks, not ${kind}` }];
+  const out: RecipeValidationIssue[] = [];
+  if (c.max !== undefined)
+    out.push({ path: `${path}.max`, message: "With `motion` a check has only `min`: the gap that stays free all the way" });
+  if (c.max !== undefined && c.min === undefined) out.push({ path, message: "A check with `motion` needs `min` (mm)" });
+  if (typeof c.min === "number" && c.min <= 0) out.push({ path: `${path}.min`, message: "With `motion`, `min` must be above 0 (mm)" });
+  const m = c.motion;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+  const { axis, angleDeg, origin, offset } = m as Record<string, unknown>;
+  const turn = axis !== undefined || angleDeg !== undefined || origin !== undefined;
+  if (turn === (offset !== undefined)) {
+    out.push({ path: at, message: "A motion is a turn (`axis` and `angleDeg`) or a slide (`offset`): give one of them" });
+  } else if (turn && (axis === undefined || angleDeg === undefined)) {
+    out.push({ path: at, message: `A turn needs \`${axis === undefined ? "axis" : "angleDeg"}\`` });
+  }
+  if (Array.isArray(axis) && axis.length === 3 && axis.every((v) => v === 0)) {
+    out.push({ path: `${at}.axis`, message: "The axis needs a direction: [0, 0, 0] has none" });
+  }
+  const name = [axis, angleDeg, origin, offset]
+    .flat()
+    .flatMap(expressionNames)
+    .find((n) => n.startsWith("$"));
+  if (name) out.push({ path: at, message: `"${name}" is only defined in a step with \`repeat\`` });
   return out;
 }
 

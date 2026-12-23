@@ -5,7 +5,7 @@
  * apart without the kernel's boolean.
  * @internal
  */
-import type { MeshData } from "./types.js";
+import type { MeshData, Vec3 } from "./types.js";
 
 /** Triangle corners (9 per triangle) and a BVH over them. */
 interface TriSet {
@@ -20,6 +20,9 @@ interface TriSet {
   start: Int32Array;
   count: Int32Array;
   order: Int32Array;
+  /** For a mesh placed elsewhere: works out a node's box, or a leaf's triangles, before they are read. */
+  needBox?: (node: number) => void;
+  needLeaf?: (node: number) => void;
 }
 
 const LEAF = 4;
@@ -128,6 +131,89 @@ function triSet(mesh: MeshData): TriSet {
   }
   sets.set(mesh, set);
   return set;
+}
+
+/** A rigid placement: `p` goes to `r p + t` (`r` a rotation, row by row). */
+export interface Placement {
+  r: [number, number, number, number, number, number, number, number, number];
+  t: Vec3;
+}
+
+/**
+ * A mesh to be measured at many places: the function puts it at one and gives it back, for
+ * `meshDistance` alone (its `positions` stay the old ones) and only until the next call. The BVH
+ * is kept, and only the boxes and triangles a search looks at are moved: a place costs next to
+ * nothing on a large mesh.
+ */
+export function placeable(mesh: MeshData): (placement: Placement) => MeshData {
+  const from = triSet(mesh);
+  const nodes = from.left.length;
+  const v = new Float64Array(from.v.length);
+  const normal = new Float64Array(from.normal.length);
+  const triBox = new Float64Array(from.triBox.length);
+  const box = new Float64Array(from.box.length);
+  // The place a node's box and a leaf's triangles were last worked out for
+  const boxAt = new Int32Array(nodes);
+  const leafAt = new Int32Array(nodes);
+  let now = 0;
+  let r: Placement["r"] = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  let t: Vec3 = [0, 0, 0];
+
+  const needBox = (node: number) => {
+    if (boxAt[node] === now) return;
+    boxAt[node] = now;
+    const b = node * 6;
+    const cx = (from.box[b] + from.box[b + 3]) / 2,
+      cy = (from.box[b + 1] + from.box[b + 4]) / 2,
+      cz = (from.box[b + 2] + from.box[b + 5]) / 2;
+    const hx = from.box[b + 3] - cx,
+      hy = from.box[b + 4] - cy,
+      hz = from.box[b + 5] - cz;
+    for (let a = 0; a < 3; a++) {
+      const c = r[a * 3] * cx + r[a * 3 + 1] * cy + r[a * 3 + 2] * cz + t[a];
+      // The box around the turned box, and a hair for rounding
+      const h = Math.abs(r[a * 3]) * hx + Math.abs(r[a * 3 + 1]) * hy + Math.abs(r[a * 3 + 2]) * hz + 1e-9;
+      box[b + a] = c - h;
+      box[b + 3 + a] = c + h;
+    }
+  };
+  const needLeaf = (node: number) => {
+    if (leafAt[node] === now) return;
+    leafAt[node] = now;
+    for (let i = from.start[node]; i < from.start[node] + from.count[node]; i++) {
+      const tri = from.order[i];
+      const o = tri * 9;
+      for (let k = 0; k < 9; k += 3) {
+        const x = from.v[o + k],
+          y = from.v[o + k + 1],
+          z = from.v[o + k + 2];
+        for (let a = 0; a < 3; a++) v[o + k + a] = r[a * 3] * x + r[a * 3 + 1] * y + r[a * 3 + 2] * z + t[a];
+      }
+      const n = tri * 3;
+      for (let a = 0; a < 3; a++) {
+        normal[n + a] = r[a * 3] * from.normal[n] + r[a * 3 + 1] * from.normal[n + 1] + r[a * 3 + 2] * from.normal[n + 2];
+        triBox[tri * 6 + a] = Math.min(v[o + a], v[o + 3 + a], v[o + 6 + a]);
+        triBox[tri * 6 + 3 + a] = Math.max(v[o + a], v[o + 3 + a], v[o + 6 + a]);
+      }
+    }
+  };
+  const placed = { ...mesh };
+  sets.set(placed, { ...from, v, normal, triBox, box, needBox, needLeaf });
+  return (placement) => {
+    ({ r, t } = placement);
+    now++;
+    return placed;
+  };
+}
+
+/** Only these triangles of the mesh (its vertices stay as they are). */
+export function subMesh(mesh: MeshData, triangles: readonly number[]): MeshData {
+  return {
+    ...mesh,
+    indices: Uint32Array.from(triangles.flatMap((t) => [mesh.indices[t * 3], mesh.indices[t * 3 + 1], mesh.indices[t * 3 + 2]])),
+    faceIds: Uint32Array.from(triangles, (t) => mesh.faceIds[t]),
+    triangleCount: triangles.length,
+  };
 }
 
 function boxBoxDistSq(a: Float64Array, ao: number, b: Float64Array, bo: number): number {
@@ -327,6 +413,8 @@ export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0, up
   const B = triSet(meshB);
   const stopSq = stopBelow * stopBelow;
   let bestSq = upTo * upTo;
+  A.needBox?.(0);
+  B.needBox?.(0);
   const stack: number[] = [0, 0];
   while (stack.length > 0) {
     const nb = stack.pop() as number;
@@ -335,6 +423,8 @@ export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0, up
     const la = A.left[na];
     const lb = B.left[nb];
     if (la < 0 && lb < 0) {
+      A.needLeaf?.(na);
+      B.needLeaf?.(nb);
       for (let i = A.start[na]; i < A.start[na] + A.count[na]; i++) {
         const ta = A.order[i];
         for (let j = B.start[nb]; j < B.start[nb] + B.count[nb]; j++) {
@@ -355,11 +445,15 @@ export function meshDistance(meshA: MeshData, meshB: MeshData, stopBelow = 0, up
     const sizeA = la < 0 ? -1 : boxSize(A.box, na * 6);
     const sizeB = lb < 0 ? -1 : boxSize(B.box, nb * 6);
     if (sizeA >= sizeB) {
+      A.needBox?.(la);
+      A.needBox?.(la + 1);
       const d1 = boxBoxDistSq(A.box, la * 6, B.box, nb * 6);
       const d2 = boxBoxDistSq(A.box, (la + 1) * 6, B.box, nb * 6);
       if (d1 < d2) stack.push(la + 1, nb, la, nb);
       else stack.push(la, nb, la + 1, nb);
     } else {
+      B.needBox?.(lb);
+      B.needBox?.(lb + 1);
       const d1 = boxBoxDistSq(A.box, na * 6, B.box, lb * 6);
       const d2 = boxBoxDistSq(A.box, na * 6, B.box, (lb + 1) * 6);
       if (d1 < d2) stack.push(na, lb + 1, na, lb);

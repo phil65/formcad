@@ -5,9 +5,10 @@
  * what they can (a lower bound on the real gap), so parts far apart cost no mesh distance and
  * no boolean.
  */
-import { sharedVolumeOrMesh, surfaceDistance, wallText } from "./analyze.js";
+import { defaultChord, meshesApart, sharedVolumeOrMesh, surfaceDistance, wallText } from "./analyze.js";
 import { FormCadError } from "./errors.js";
 import type { CheckKind } from "./check-sides.js";
+import { type Motion, type MotionGap, motionGap, motionPlace } from "./motion.js";
 import type { Solid } from "./solid.js";
 import type { BoundsInfo, MeshData } from "./types.js";
 import { type WallThickness, wallThickness } from "./wall-thickness.js";
@@ -162,6 +163,60 @@ export function evaluateCheck(
   if (m.pairs.length === 0) return undefined;
   const found = evaluatePairs(kind, m, min, max);
   return found && m.onMesh ? `${found}${meshNote(m.onMesh)}` : found;
+}
+
+/** The finest tessellation a moving check asks for, mm: 1/20 of a 0.05 mm gap. */
+const FINEST_CHORD = 0.0025;
+/** How far the gap may dip under a moving check's limit between two places measured, mm. */
+const MOTION_SLACK = 0.05;
+
+/**
+ * Checks that the gap between two sides stays at least `min` mm (> 0) while all of the first goes
+ * through `motion` from where it stands: what was found when it doesn't (`hits at 43.2° of 180°,
+ * wanted >= 0.2`), otherwise `undefined`. Measured on tessellations fine enough for `min`: their
+ * deviation, the slack between places and the tolerance add up to less than `min` (from 0.05 mm
+ * up), so a check that holds means the parts don't touch.
+ */
+export function evaluateMotion(
+  a: readonly Solid[],
+  b: readonly Solid[],
+  min: number,
+  motion: Motion,
+  meshes: CheckMeshes = new Map(),
+): string | undefined {
+  const still = "offset" in motion ? motion.offset.every((v) => v === 0) : motion.angleDeg === 0;
+  if (still) return evaluateCheck("clearance", a, b, min, undefined, meshes);
+  const range = `wanted ${rangeText(min, undefined)}`;
+  const fine: CheckMeshes = new Map();
+  const mesh = (s: Solid) => {
+    const chord = Math.max(min / 20, FINEST_CHORD);
+    if (defaultChord(s) <= chord) return meshOf(meshes, s);
+    let m = fine.get(s);
+    if (!m) fine.set(s, (m = s.tessellate(chord)));
+    return m;
+  };
+  const limit = Math.max(min - GAP_TOL, min / 2);
+  const slack = Math.min(MOTION_SLACK, min / 4);
+  const key = `motion ${limit} ${JSON.stringify(motion)}`;
+  let worst: MotionGap | undefined;
+  for (const x of a) {
+    for (const y of b) {
+      const g = x._pair(y, key, () => motionGap(mesh(x), mesh(y), motion, limit, slack));
+      // Surfaces that don't meet at the start: a part wholly inside the other's material shows only here
+      if (!(g?.gap === 0 && g.at === 0) && !x._pair(y, `${key} apart`, () => meshesApart(mesh(x), mesh(y)))) {
+        const start = new Measure([x], [y], meshes);
+        const shared = start.overlap();
+        if (shared > 0) return `overlap ${fmt(shared)} mm³ before it moves, ${range}${start.onMesh ? meshNote(start.onMesh) : ""}`;
+      }
+      if (g && (!worst || g.gap < worst.gap || (g.gap === worst.gap && g.at < worst.at))) worst = g;
+    }
+  }
+  if (!worst) return undefined;
+  if (worst.gap === 0 && worst.at === 0) return `no gap where it stands, before it moves, ${range}`;
+  const place = motionPlace(motion, worst.at);
+  return worst.gap === 0
+    ? `hits at ${place}, ${range}`
+    : `${fmt(worst.gap)} mm at ${place}, ${range}${nearNote(worst.gap, min, undefined)}`;
 }
 
 /** Said with a miss whose overlap was measured on the tessellation. */

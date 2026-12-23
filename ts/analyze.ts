@@ -481,8 +481,9 @@ export function surfaceDistance(a: Solid, b: Solid, mesh: (s: Solid) => MeshData
 /**
  * The chord tolerance of a body's default tessellation, mm, as the kernel picks it: 1/1000 of its
  * box diagonal, at least 1 µm.
+ * @internal
  */
-function defaultChord(s: Solid): number {
+export function defaultChord(s: Solid): number {
   const { min, max } = s.measure().bounds;
   const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
   return diag > 1e-6 ? Math.max(diag * 1e-3, 1e-3) : 0.01;
@@ -503,8 +504,11 @@ const DEVIATION = 2;
  */
 const apartGap = (ca: number, cb: number) => DEVIATION * (ca + cb) + APART_SLACK;
 
-/** Whether two meshes whose surfaces don't meet are apart: closed, and neither inside the other. */
-function meshesApart(ma: MeshData, mb: MeshData): boolean {
+/**
+ * Whether two meshes whose surfaces don't meet are apart: closed, and neither inside the other.
+ * @internal
+ */
+export function meshesApart(ma: MeshData, mb: MeshData): boolean {
   if (!isClosed(ma) || !isClosed(mb)) return false;
   return somePieceInside(ma, mb) === false && somePieceInside(mb, ma) === false;
 }

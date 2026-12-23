@@ -5,7 +5,7 @@
  */
 import { checkSides } from "./check-sides.js";
 import { describeRepeat, describeWhen, evalNumber, expressionNames, repeatCount, resolveParams } from "./expr.js";
-import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep } from "./recipe.js";
+import type { CadRecipe, NumExpr, ParamMeta, RecipeCheck, RecipeStep, Vec3Expr } from "./recipe.js";
 import { stepReferences } from "./schema.js";
 
 export interface OutlineParam {
@@ -161,7 +161,14 @@ function checkLine(check: RecipeCheck): string {
         : max !== undefined
           ? ` <= ${v(max)}`
           : "";
-  return `${kind} ${sides.map((id) => `"${id}"`).join("/")}${range}${check.label ? ` (${check.label})` : ""}`;
+  const move = "motion" in check ? check.motion : undefined;
+  const vec = (e: Vec3Expr) => `[${[...e].map(v).join(", ")}]`;
+  const moving = !move
+    ? ""
+    : "offset" in move
+      ? `, sliding ${vec(move.offset)}`
+      : `, turning ${v(move.angleDeg)}° about ${vec(move.axis)}${move.origin ? ` through ${vec(move.origin)}` : ""}`;
+  return `${kind} ${sides.map((id) => `"${id}"`).join("/")}${range}${moving}${check.label ? ` (${check.label})` : ""}`;
 }
 
 /** The outline of a recipe (see the module comment). Needs no build and no engine. */

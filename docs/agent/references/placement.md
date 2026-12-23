@@ -324,6 +324,7 @@ The frame and wheels of the components example, now by anchors: change `base` or
 `expect` checks one body; `checks` (beside `steps`) checks how parts sit together, and the walls of a part, after every build. Each check names step ids, a body or a group or part (all its bodies together):
 
 - `{ "clearance": ["lip", "case"], "min": 0.2, "max": 0.4 }`: the smallest gap between them lies in the range (give `min`, `max` or both). An overlap always misses.
+- `{ "clearance": ["crank", "housing"], "min": 0.3, "motion": { "axis": [0, 1, 0], "angleDeg": 360 } }`: the gap stays at least `min` while the first part turns, or slides by an `offset`: see [Moving parts](#moving-parts).
 - `{ "touching": ["lid", "case"] }`: they meet (a gap under 0.02 mm) and don't overlap.
 - `{ "apart": ["pin", "frame"] }`: they share no volume; touching is fine.
 - `{ "minWall": "cup", "min": 1.2 }`: one part's thinnest wall is at least `min` mm (required). For walls the design thins somewhere you can't see from the numbers: ribs between cells cut through a curved wall, a floor under a pocket, a hole near an edge.
@@ -387,6 +388,40 @@ The same tray with a 0.8 mm floor:
 ```
 
 `inspect_model` with `thickness` measures a wall at a point (see [selectors.md](selectors.md#finding-the-right-edge-or-face)); builds don't judge walls on their own: a `minWall` check states the limit the part needs, and `inspect_model` `printability` (asked for when the part is meant to be printed) names the thinnest wall of each output and warns below `minWallMm` (default 1.2 mm).
+
+### Moving parts
+
+A clearance check with a `motion` moves its first part (a group or part: all of it) from where it is built and tests that the gap to the second, which stands still, never falls below `min`:
+
+- a turn: `{ "axis": [0, 0, 1], "angleDeg": 110, "origin": [0, 20, 5] }`, the fields of `rotate` (`origin` defaults to the world's; a negative angle turns the other way; at most 360);
+- a straight slide: `{ "offset": [0, "-travel", 0] }`.
+
+It has `min` (above 0) and no `max`. Nothing between start and end is skipped, however thin the obstacle, so it replaces building the design at several angles. A miss says where: `check clearance "arm"/"post": hits at 81.2° of 180°, wanted >= 0.3`, or the smallest gap: `0.12 mm at 45° of 180°`. One check per pair and direction: a lever that swings both ways from its middle position takes two.
+
+Parts that bear on each other with no gap (a shaft drawn at its bore's exact diameter) always miss (`no gap where it stands, before it moves`): model the running clearance (`bore = shaft + 0.2`), or leave that pair out. Two parts that move together (piston and rod, a pair of gears) can't be checked against each other this way. Most checks take well under a second; a long slide in a tight fit takes a few.
+
+A lever that swings a half turn past a post:
+
+```json recipe size=60x10x6,6x6x20
+{
+  "params": { "reach": 50, "swing": 180, "postAt": 62 },
+  "steps": [
+    { "op": "extrude", "id": "lever", "distance": 6, "profile": { "outer": { "kind": "slot", "length": "reach + 10", "width": 10, "center": ["reach / 2", 0] } } },
+    { "op": "cylinder", "id": "post", "radius": 3, "height": 20, "origin": [0, "postAt", -5] }
+  ],
+  "outputs": ["lever", "post"],
+  "checks": [{ "clearance": ["lever", "post"], "min": 1, "motion": { "axis": [0, 0, 1], "angleDeg": "swing" }, "label": "lever swings free" }]
+}
+```
+
+A drawer that hits its stop before it is out:
+
+```json recipe-warning=hits-at-50-mm-of-70-mm
+{ "steps": [
+  { "op": "box", "id": "drawer", "size": [60, 80, 30] },
+  { "op": "box", "id": "stop", "size": [4, 4, 4], "origin": [28, -54, 10] }
+], "outputs": ["drawer", "stop"], "checks": [{ "clearance": ["drawer", "stop"], "min": 0.4, "motion": { "offset": [0, -70, 0] } }] }
+```
 
 Checks belong on the recipe, not on components (yet), and name whole steps: one instance of a pattern (`wheels[3]`) can't be named yet.
 

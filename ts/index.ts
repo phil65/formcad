@@ -237,6 +237,7 @@ export {
   RecipeCache,
   type RecipeCacheStats,
   type RecipeAnchor,
+  type CheckMotion,
   type RecipeCheck,
   type RecipeRequirement,
   type RecipeComponent,

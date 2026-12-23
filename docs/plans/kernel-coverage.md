@@ -193,11 +193,11 @@ way gave an answer, they agreed, except for the contact at zero clearance named 
 
 Safe steps: measure the gap, then move on by just as much as no point of the part can travel further
 than that gap, so nothing is skipped. It needs no new kernel function, only `minMeshSurfaceDistance`
-and the meshes, made once and turned. Recommended for a `motion` on a check (`turn` about an axis or
-`slide`), with `swept_parts` later for parts that touch by design. Still to do for a real version:
-the meshes' deviation (`apartGap`) in the step and in the result, an overlap test at the start (one
-part wholly inside another has a gap), and an obstacle that moves too (piston and rod), which needs
-a bound on the speed of a motion driven by a parameter.
+and the meshes, made once and turned. Built as `motion` on a `clearance` check (`ts/motion.ts`), with
+meshes fine enough for the check's `min`, the part in groups by distance from the axis, and faces
+round about the axis settled at one place. Open: parts that touch by design (`swept_parts` could), and
+an obstacle that moves too (piston and rod), which needs a bound on the speed of a motion driven by a
+parameter.
 
 ## Not planned
 

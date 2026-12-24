@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-24
+
 ### Added
 
 - A check's `motion` can follow a param: `{ "param": "crankAngle", "to": 360 }`. Each part goes where the recipe's steps put it, so parts that move together can be checked against each other: a piston and its rod, a pair of gears. Nothing is rebuilt and nothing on the way is skipped; a miss names the param's value (`hits at crankAngle 43.2 (from 0 to 360)`). A step where the param changes more than a part's place is named, with what to write instead.

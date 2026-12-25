@@ -20,6 +20,7 @@
  * - `CHECK_UNMEASURABLE`: a `checks` entry can't be measured for its bodies: neither the kernel's
  *   boolean nor their tessellation can tell (`kind: "check"`);
  * - `PARAM_OUT_OF_RANGE`: a param outside its `paramMeta` range (`kind: "params"`).
+ * - `UNKNOWN_PARAM`: an override for a param the recipe does not have (`kind: "params"`).
  */
 export type RecipeWarningCode = (typeof RECIPE_WARNING_CODES)[number];
 
@@ -41,6 +42,7 @@ export const RECIPE_WARNING_CODES = [
   "CHECK_MISS",
   "CHECK_UNMEASURABLE",
   "PARAM_OUT_OF_RANGE",
+  "UNKNOWN_PARAM",
 ] as const;
 
 /**

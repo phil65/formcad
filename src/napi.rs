@@ -625,6 +625,7 @@ enum InvokeReq {
 #[serde(untagged)]
 enum InvokeResp {
     Handle { handle: u32 },
+    StepImport { handles: Vec<u32>, unread_json: String },
     Handles { handles: Vec<u32> },
     Str { value: String },
     Rgb { rgb: Option<[u8; 3]> },
@@ -863,9 +864,9 @@ fn dispatch_invoke(req_json: &str) -> Result<String, String> {
                 Ok(InvokeResp::Str { value })
             }
             InvokeReq::ImportStep { step_text } => {
-                let solids = core::import_step(&step_text)?;
+                let (solids, unread_json) = core::import_step(&step_text)?;
                 let handles = solids.into_iter().map(|s| store.insert(s)).collect();
-                Ok(InvokeResp::Handles { handles })
+                Ok(InvokeResp::StepImport { handles, unread_json })
             }
             InvokeReq::ExtrudeProfileBoolean { profile_a_json, profile_b_json, bool_op, distance } => {
                 let s = core::extrude_profile_boolean(&profile_a_json, &profile_b_json, &bool_op, distance)?;

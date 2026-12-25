@@ -81,7 +81,8 @@ export interface StepSchema {
  */
 export interface Kernel {
   Solid: typeof Solid;
-  importStep: typeof solid.importStep;
+  importStepBodies: typeof solid.importStepBodies;
+  unreadBodiesNote: typeof solid.unreadBodiesNote;
   alignOffset: typeof solid.alignOffset;
   stackAlignOptions: typeof solid.stackAlignOptions;
   heatSetBoss: typeof parts.heatSetBoss;

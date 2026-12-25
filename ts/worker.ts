@@ -20,7 +20,16 @@ import {
   ValidationError,
   WasmTrapError,
 } from "./errors.js";
-import { export3mfAssembly, exportGlbAssembly, exportStepAssembly, exportStlAssembly, importStep, init, type Solid } from "./solid.js";
+import {
+  export3mfAssembly,
+  exportGlbAssembly,
+  exportStepAssembly,
+  exportStlAssembly,
+  importStepBodies,
+  init,
+  type Solid,
+  unreadBodiesNote,
+} from "./solid.js";
 import {
   type CadRecipe,
   RecipeCache,
@@ -479,9 +488,9 @@ export function startCadWorker(wasmUrl?: string | URL): void {
         }
       } else if (req.kind === "importStep") {
         // one WebAssembly call: it can only be cancelled before it starts or once it is done
-        const solids = importStep(req.stepText);
+        const { solids, unread } = importStepBodies(req.stepText);
         try {
-          const summary = summarizeScene(solids);
+          const summary = [summarizeScene(solids), unreadBodiesNote(unread)].filter(Boolean).join("\n\n");
           const baseName = (req.fileName ?? "imported").replace(/\.(step|stp)$/i, "");
           const { bodies, exported, transfer } = await packSolids(
             solids,

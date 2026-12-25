@@ -4,8 +4,9 @@
  * @module
  * @internal
  */
-import { ValidationError } from "../errors.js";
+import { GeometryError, ValidationError } from "../errors.js";
 import type { RecipeValidationIssue } from "../schema.js";
+import type { UnreadStepBody } from "../solid.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN } from "./define.js";
 import type { WithStepCommon } from "./values.js";
 
@@ -110,9 +111,17 @@ export const importStep = defineOp<ImportStepStep>({
   cacheText: (step, assets) =>
     typeof step.stepText === "string" ? step.stepText : step.asset && assets && Object.hasOwn(assets, step.asset) ? assets[step.asset] : "",
   assets: (step) => (typeof step.asset === "string" && step.asset.length > 0 && !step.stepText ? [step.asset] : []),
-  build(step, { assets, k }) {
+  build(step, { assets, k, warn }) {
     const stepText = resolveStepAssetText(step, assets);
-    const imported = k.importStep(stepText);
+    const { solids: imported, unread } = k.importStepBodies(stepText);
+    const refuse = (body: UnreadStepBody) =>
+      new GeometryError(
+        `importStep: body ${body.index} "${body.name}" of the STEP file could not be read (#${body.entity}: ${body.message.slice(0, 300)})`,
+        { op: "importStep", stepId: step.id },
+      );
+    // `bodyIndex` counts every body of the file, so it doesn't change with what could be read
+    const total = imported.length + unread.length;
+    const readable = Array.from({ length: total }, (_, i) => i).filter((i) => !unread.some((u) => u.index === i));
     try {
       if (imported.length === 0) {
         throw new ValidationError("importStep: STEP file contained 0 solids", {
@@ -120,26 +129,36 @@ export const importStep = defineOp<ImportStepStep>({
           stepId: step.id,
         });
       }
-      if (step.combine) return k.Solid.unionAll(imported);
+      if (step.combine) {
+        if (unread.length > 0) warn(`importStep: ${k.unreadBodiesNote(unread)}. The combined body goes without`);
+        return k.Solid.unionAll(imported);
+      }
       if (step.bodyName !== undefined) {
         const want = step.bodyName.toLowerCase();
         const found = imported.find((s) => s.name.toLowerCase() === want);
+        const lost = unread.find((u) => u.name.toLowerCase() === want);
+        if (!found && lost) throw refuse(lost);
         if (!found) {
           throw new ValidationError(
-            `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${i}:"${s.name || "unnamed"}"`).join(", ")})`,
+            `importStep: no body named "${step.bodyName}" (found: ${imported.map((s, i) => `${readable[i]}:"${s.name || "unnamed"}"`).join(", ")})`,
             { op: "importStep", stepId: step.id },
           );
         }
         return found.clone();
       }
-      const idx = step.bodyIndex ?? 0;
-      if (idx < 0 || idx >= imported.length) {
-        throw new ValidationError(
-          `importStep: bodyIndex ${idx} out of range (STEP contains ${imported.length} ${imported.length === 1 ? "body" : "bodies"})`,
-          { op: "importStep", stepId: step.id },
-        );
+      const idx = step.bodyIndex ?? readable[0];
+      if (idx < 0 || idx >= total) {
+        throw new ValidationError(`importStep: bodyIndex ${idx} out of range (STEP contains ${total} ${total === 1 ? "body" : "bodies"})`, {
+          op: "importStep",
+          stepId: step.id,
+        });
       }
-      return imported[idx].clone();
+      const lost = unread.find((u) => u.index === idx);
+      if (lost) throw refuse(lost);
+      const before = unread.filter((u) => u.index < idx);
+      if (before.length > 0)
+        warn(`importStep: ${k.unreadBodiesNote(before)}. \`bodyIndex\` counts unreadable bodies too: this is body ${idx}`);
+      return imported[readable.indexOf(idx)].clone();
     } finally {
       for (const s of imported) s.dispose();
     }

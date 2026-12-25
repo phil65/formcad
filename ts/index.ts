@@ -384,6 +384,7 @@ export {
   exportStepProducts,
   exportStlAssembly,
   importStep,
+  importStepBodies,
   init,
   type InitOptions,
   isInitialized,

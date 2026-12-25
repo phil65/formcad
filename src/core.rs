@@ -1725,15 +1725,19 @@ pub fn export_step_products(
         .map_err(|e| err_io("exportStepProducts", e))
 }
 
-pub fn import_step(step_text: &str) -> Result<Vec<CoreSolid>, String> {
+/// The bodies of a STEP file, and those it could not read as JSON (`[{index, name, entity, message}]`).
+pub fn import_step(step_text: &str) -> Result<(Vec<CoreSolid>, String), String> {
     if step_text.trim().is_empty() {
         return Err(err_validation("importStep", "STEP text cannot be empty"));
     }
     let imported = import_step_text(step_text).map_err(|e| err_io("importStep", e))?;
-    Ok(imported
+    let unread = serde_json::to_string(&imported.unread).map_err(|e| err_io("importStep", e))?;
+    let solids = imported
+        .bodies
         .into_iter()
-        .map(|(name, body)| CoreSolid::with_meta(body, name, None))
-        .collect())
+        .map(|b| CoreSolid::with_meta(b.body, b.name, b.color))
+        .collect();
+    Ok((solids, unread))
 }
 
 pub fn extrude_profile_boolean(

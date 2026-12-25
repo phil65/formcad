@@ -658,11 +658,30 @@ pub fn export_step_products(
     core::export_step_products(products_json, root, file_name.as_deref()).map_err(to_js_err)
 }
 
+/// What `importStep` read: the bodies (once), and the unreadable ones as JSON.
+#[wasm_bindgen]
+pub struct WasmStepImport {
+    solids: Vec<WasmSolid>,
+    unread_json: String,
+}
+
+#[wasm_bindgen]
+impl WasmStepImport {
+    #[wasm_bindgen(js_name = "takeSolids")]
+    pub fn take_solids(&mut self) -> Vec<WasmSolid> {
+        std::mem::take(&mut self.solids)
+    }
+
+    #[wasm_bindgen(js_name = "unreadJson")]
+    pub fn unread_json(&self) -> String {
+        self.unread_json.clone()
+    }
+}
+
 #[wasm_bindgen(js_name = "importStep")]
-pub fn import_step(step_text: &str) -> Result<Vec<WasmSolid>, JsError> {
-    core::import_step(step_text)
-        .map(|v| v.into_iter().map(WasmSolid::wrap).collect())
-        .map_err(to_js_err)
+pub fn import_step(step_text: &str) -> Result<WasmStepImport, JsError> {
+    let (solids, unread_json) = core::import_step(step_text).map_err(to_js_err)?;
+    Ok(WasmStepImport { solids: solids.into_iter().map(WasmSolid::wrap).collect(), unread_json })
 }
 
 #[wasm_bindgen(js_name = "extrudeProfileBoolean")]

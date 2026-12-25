@@ -32,7 +32,7 @@ import {
   rotationRigid,
   translationRigid,
 } from "./assembly.js";
-import { alignOffset, importStep, Solid, stackAlignOptions } from "./solid.js";
+import { alignOffset, importStepBodies, Solid, stackAlignOptions, unreadBodiesNote } from "./solid.js";
 import * as threads from "./threads.js";
 import { summarizeScene } from "./summary.js";
 import { assertValidRecipe, COPY_OPS, REPEAT_MAX, repeatRefusal } from "./schema.js";
@@ -125,7 +125,8 @@ let kernelFns: Kernel | undefined;
 const kernel = (): Kernel =>
   (kernelFns ??= {
     Solid,
-    importStep,
+    importStepBodies,
+    unreadBodiesNote,
     alignOffset,
     stackAlignOptions,
     heatSetBoss,

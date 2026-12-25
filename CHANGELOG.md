@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `patternLinear` warns when copies land on one spot: `count2` without `step2`, `step2` without `count2`, or a step of [0, 0, 0].
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

@@ -89,6 +89,23 @@ function linearPattern(step: PatternLinearStep, p: Record<string, number>): { n1
   };
 }
 
+/** Warns about copies that all land on the same spot: a direction without a count, or a count without a direction. */
+function warnStacked(step: PatternStep, p: Record<string, number>, warn: (message: string) => void): void {
+  if (step.op !== "patternLinear") return;
+  const { n1, n2, step1, step2 } = linearPattern(step, p);
+  const still = (v: Vec3) => Math.hypot(v[0], v[1], v[2]) < 1e-9;
+  if (n1 > 1 && still(step1)) {
+    warn(`patternLinear: \`step\` is [0, 0, 0], so all ${n1} copies along it are on one spot. Give the offset between two copies`);
+  }
+  if (n2 > 1 && still(step2)) {
+    const what = step.step2 === undefined ? "`count2` without `step2`" : "`step2` is [0, 0, 0]";
+    warn(`patternLinear: ${what}: all ${n2} rows are on the first one. Give \`step2\`, the offset between two rows`);
+  }
+  if (step.count2 === undefined && !still(step2)) {
+    warn("patternLinear: `step2` without `count2` makes no second row. Give `count2`, the number of rows, or leave out `step2`");
+  }
+}
+
 /** A circular pattern's count, axis and spread (`endAngleDeg` turned into the `angleDeg` it means). */
 function circularPattern(
   step: PatternCircularStep,
@@ -131,8 +148,9 @@ function patternGroup(step: PatternStep, ctx: GroupContext): AsmGroup | undefine
   if (step.separate === false) return undefined;
   const g = targetGroup(step, ctx);
   const { k, own } = ctx;
+  if (!g && step.separate !== true) return undefined;
+  warnStacked(step, ctx.p, ctx.warn);
   if (!g) {
-    if (step.separate !== true) return undefined;
     const leaf = ctx.bodyLeaf(step.target) as AsmBody;
     return {
       kind: "group",
@@ -201,9 +219,10 @@ export const patternLinear = defineOp<PatternLinearStep>({
   },
   noRepeat: "a pattern already repeats: give it the count, or repeat the step it patterns",
   carriesCutter: true,
-  build(step, { p, patternBase }) {
+  build(step, { p, patternBase, warn }) {
     const base = patternBase(step.target);
     try {
+      warnStacked(step, p, warn);
       return base.solid.patternLinear(evalNumber(step.count, p), evalVec3(step.step, p), {
         count2: step.count2 !== undefined ? evalNumber(step.count2, p) : undefined,
         step2: step.step2 ? evalVec3(step.step2, p) : undefined,

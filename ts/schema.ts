@@ -760,7 +760,7 @@ export const CAD_RECIPE_SCHEMA = {
           $ref: "#/definitions/numExpr",
           default: 0,
           description:
-            "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; not with `start`, `end` or `symmetric`.",
+            "Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; not with `start`, `end` or `symmetric`. Where the walls meet before `distance`, the body ends there, with a warning.",
         },
       },
     },

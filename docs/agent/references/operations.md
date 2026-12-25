@@ -213,7 +213,7 @@ Revolves a 2D profile around an axis lying in its plane (knobs, pulleys, bottles
 | --- | --- | --- | --- | --- |
 | `profile` | [profile](#profilespec) | yes |  | The region to revolve, on a plane that contains the axis (e.g. `{ origin: [0,0,0], x: [1,0,0], y: [0,0,1] }` for the Z axis). |
 | `axis` | [[x, y, z]](#vec3expr) | yes |  | Axis direction; the rotation is counter-clockwise about it. |
-| `angleDeg` | [number \| expr](#numexpr) |  | `360` | Sweep angle in degrees. |
+| `angleDeg` | [number \| expr](#numexpr) |  | `360` | Sweep angle in degrees, -360 to 360; negative turns the other way. |
 | `origin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the axis. |
 
 Example:
@@ -1364,7 +1364,7 @@ Extrusion options (numbers or expressions). `draftDeg` runs from the plane (`0..
 | `start` | [number \| expr](#numexpr) |  |  | Start offset along the plane normal, mm. Goes with `end` (giving one without the other is an error) and must be smaller than it; then leave out `distance`. |
 | `end` | [number \| expr](#numexpr) |  |  | End offset along the plane normal, mm, greater than `start`. Goes with `start`. |
 | `symmetric` | boolean |  | `false` | Extrude `distance` centred on the plane (`-distance/2 .. +distance/2`). Not with `draftDeg`. |
-| `draftDeg` | [number \| expr](#numexpr) |  | `0` | Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; not with `start`, `end` or `symmetric`. |
+| `draftDeg` | [number \| expr](#numexpr) |  | `0` | Taper angle of the side walls, degrees; positive narrows the profile along the extrusion. Needs a positive `distance` and a profile without holes; not with `start`, `end` or `symmetric`. Where the walls meet before `distance`, the body ends there, with a warning. |
 
 ### sweepOptions
 

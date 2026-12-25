@@ -669,6 +669,9 @@ export class Solid {
   static cone(baseRadius: number, topRadius: number, height: number, opts: CylinderOptions = {}): Solid {
     const K = ensureInit("cone").Solid;
     const base = opts.origin ?? [0, 0, 0];
+    if (baseRadius === topRadius && baseRadius > 0 && height > 0) {
+      return Solid.cylinder(baseRadius, height, { ...opts, axis: undefined })._turnedTo(opts.axis, base, "cone");
+    }
     const oz = base[2] - (opts.center ? height / 2 : 0);
     if (baseRadius === 0 && topRadius > 0 && Number.isFinite(height) && height > 0) {
       // The kernel takes the point only at the top: build it upside down and mirror it
@@ -708,6 +711,8 @@ export class Solid {
    * draft angle. `Sketch.extrude` is the same with a `Sketch`.
    */
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
+    // Centred on the plane, a negative distance is the same body
+    const length = opts.symmetric ? Math.abs(distance) : distance;
     const K = ensureInit("extrude").Solid;
     checkProfileLoops("extrude", profile);
     const payload = {
@@ -716,12 +721,13 @@ export class Solid {
       symmetric: opts.symmetric ?? false,
       draftRad: (opts.draftDeg ?? 0) * DEG_TO_RAD,
     };
-    return new Solid(wrapWasmCall("extrude", () => K.extrudeProfile(JSON.stringify(profile), distance, JSON.stringify(payload))));
+    return new Solid(wrapWasmCall("extrude", () => K.extrudeProfile(JSON.stringify(profile), length, JSON.stringify(payload))));
   }
 
   /**
-   * Revolves a planar profile by `angleDeg` (default a full turn) around the axis through `origin`
-   * along `axis` (world coordinates). The profile must not cross the axis.
+   * Revolves a planar profile by `angleDeg` (default a full turn, negative turns the other way)
+   * around the axis through `origin` along `axis` (world coordinates). The profile must not cross
+   * the axis.
    *
    * ```ts
    * // a ring: a 4 x 10 mm rectangle 8..12 mm from the Z axis, turned around it
@@ -729,6 +735,10 @@ export class Solid {
    * ```
    */
   static revolve(profile: ProfileSpec, axis: Vec3, angleDeg = 360, origin: Vec3 = [0, 0, 0]): Solid {
+    if (Math.abs(angleDeg) > 360 + 1e-6) {
+      throw new ValidationError(`revolve: \`angleDeg\` is ${angleDeg}: a full turn is 360, give -360 to 360`, { op: "revolve" });
+    }
+    if (angleDeg < 0) return Solid.revolve(profile, [-axis[0], -axis[1], -axis[2]], -angleDeg, origin);
     const K = ensureInit("revolve").Solid;
     checkProfileLoops("revolve", profile);
     return new Solid(

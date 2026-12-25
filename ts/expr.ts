@@ -33,6 +33,9 @@ const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
   mod: (a, b) => a - b * Math.floor(a / b),
 };
 
+/** How many arguments a function reads; undefined: any number. */
+const arity = (fn: string): number | undefined => (fn === "min" || fn === "max" ? undefined : MATH_FUNCS[fn].length);
+
 /** Operators of other languages, with what to write instead. */
 const FOREIGN_OPS: readonly [string, string][] = [
   ["**", "pow(a, b)"],
@@ -264,6 +267,17 @@ function parse(expr: string): Parsed {
   return parsed;
 }
 
+/**
+ * Where notes about expressions that evaluate, but hardly as meant, go: the warnings of the step being
+ * built, undefined between steps (as for selectors: a build is synchronous within a step).
+ */
+let expressionNotes: ((message: string) => void) | undefined;
+
+/** Sets where the notes of the expressions evaluated from now on go. @internal */
+export function setExpressionNotes(note: ((message: string) => void) | undefined): void {
+  expressionNotes = note;
+}
+
 const truthy = (v: number) => v !== 0;
 
 function equal(a: number, b: number): boolean {
@@ -315,6 +329,37 @@ export function evalNumber(expr: number | string, params: Record<string, number>
     if (Object.hasOwn(MATH_CONSTS, name)) continue;
     fail(`Unknown parameter "${name}" in expression "${expr}"${didYouMean(name, [...Object.keys(params), ...Object.keys(MATH_CONSTS)])}`);
   }
+  /** The first call without a value (`sqrt(-1)`), or with too few arguments. */
+  let invalid: string | undefined;
+  /** A value a condition or comparison decides on: one that is no number counts silently, so note it. */
+  const decides = (n: Node): number => {
+    const v = ev(n);
+    if (Number.isNaN(v)) {
+      expressionNotes?.(
+        `${invalid ?? "a value"} in "${expr}", and a condition decides on it. Test the argument first: if(x >= 0, sqrt(x), 0)`,
+      );
+    }
+    return v;
+  };
+  const call = (fn: string, args: number[]): number => {
+    const takes = arity(fn);
+    if (takes !== undefined && args.length > takes) {
+      const digits = fn === "round" && Number.isInteger(args[1]) && args[1] > 0 && args[1] < 10 ? 10 ** args[1] : undefined;
+      expressionNotes?.(
+        `${fn}() takes ${takes} argument${takes === 1 ? "" : "s"}, got ${args.length} in "${expr}": the rest is ignored${
+          digits ? `. For ${args[1]} decimals write round(x * ${digits}) / ${digits}` : ""
+        }`,
+      );
+    }
+    const v = MATH_FUNCS[fn](...args);
+    if (invalid === undefined && !Number.isFinite(v) && args.every(Number.isFinite)) {
+      invalid =
+        args.length < (takes ?? 1)
+          ? `${fn}() takes ${takes ?? "at least 1"} argument${(takes ?? 1) === 1 ? "" : "s"}, got ${args.length}`
+          : `${fn}(${args.map(fmtValue).join(", ")}) has no value`;
+    }
+    return v;
+  };
   const ev = (n: Node): number => {
     switch (n.k) {
       case "num":
@@ -324,7 +369,7 @@ export function evalNumber(expr: number | string, params: Record<string, number>
       case "neg":
         return -ev(n.a);
       case "not":
-        return truthy(ev(n.a)) ? 0 : 1;
+        return truthy(decides(n.a)) ? 0 : 1;
       case "bin": {
         const a = ev(n.a);
         const b = ev(n.b);
@@ -335,19 +380,19 @@ export function evalNumber(expr: number | string, params: Record<string, number>
         return a / b;
       }
       case "cmp":
-        return compare(n.op, ev(n.a), ev(n.b)) ? 1 : 0;
+        return compare(n.op, decides(n.a), decides(n.b)) ? 1 : 0;
       case "and":
-        return truthy(ev(n.a)) && truthy(ev(n.b)) ? 1 : 0;
+        return truthy(decides(n.a)) && truthy(decides(n.b)) ? 1 : 0;
       case "or":
-        return truthy(ev(n.a)) || truthy(ev(n.b)) ? 1 : 0;
+        return truthy(decides(n.a)) || truthy(decides(n.b)) ? 1 : 0;
       case "if":
-        return truthy(ev(n.c)) ? ev(n.a) : ev(n.b);
+        return truthy(decides(n.c)) ? ev(n.a) : ev(n.b);
       case "call":
-        return MATH_FUNCS[n.fn](...n.args.map(ev));
+        return call(n.fn, n.args.map(ev));
     }
   };
   const result = ev(node);
-  if (!Number.isFinite(result)) fail(`Expression "${expr}" evaluated to non-finite number`);
+  if (!Number.isFinite(result)) fail(`Expression "${expr}" evaluated to non-finite number${invalid ? `: ${invalid}` : ""}`);
   return result;
 }
 

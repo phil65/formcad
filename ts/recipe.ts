@@ -72,6 +72,7 @@ import {
   type RepeatCount,
   repeatCount,
   resolveParams,
+  setExpressionNotes,
 } from "./expr.js";
 import {
   describeFeatureNames,
@@ -1575,13 +1576,20 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
   const storing = cache !== undefined && cache._base === undefined;
   const partCache = cache ? PART_CACHES.get(cache._base ?? cache) : undefined;
 
-  const params = resolveParams(recipe.params ?? {}, paramOverrides);
-  for (const { condition, message } of recipe.requires ?? []) {
-    if (evalNumber(condition, params) !== 0) continue;
-    throw new RequirementError(`${message}: needs ${describeCondition(condition, params)}`, {
-      op: "requires",
-      hint: "The recipe refuses these param values (`requires`): change them, not the steps.",
-    });
+  const paramNotes = new Set<string>();
+  setExpressionNotes((message) => paramNotes.add(message));
+  let params: Record<string, number>;
+  try {
+    params = resolveParams(recipe.params ?? {}, paramOverrides);
+    for (const { condition, message } of recipe.requires ?? []) {
+      if (evalNumber(condition, params) !== 0) continue;
+      throw new RequirementError(`${message}: needs ${describeCondition(condition, params)}`, {
+        op: "requires",
+        hint: "The recipe refuses these param values (`requires`): change them, not the steps.",
+      });
+    }
+  } finally {
+    setExpressionNotes(undefined);
   }
   /** A step that changes nothing is an error, not a warning. */
   const strict = opts.strict ?? recipe.strict === true;
@@ -1598,6 +1606,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
   const owned: Solid[] = [];
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
   const warnings: RecipeWarning[] = paramRangeWarnings(recipe.paramMeta, paramOverrides);
+  for (const message of paramNotes) warnings.push({ stepId: "params", op: "params", message, kind: "params", code: "STEP_WARNING" });
   const paramMiss = strictFirst(warnings);
   if (paramMiss) throw strictError(paramMiss);
   /** Whether a body's name was given on purpose (`style` name, a part's or text's own name). */
@@ -1687,6 +1696,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
     inner: readonly RecipeWarning[] = [],
   ) => {
     setSelectorNotes(undefined); // the step's selectors are resolved
+    setExpressionNotes(undefined);
     warnings.push(...inner);
     // Not cached this way: the same union may be a part in another recipe
     const quiet = opDef(step.op)?.quietAsCutter;
@@ -1934,10 +1944,22 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
 
   const zeroBounds = (): BoundsInfo => ({ min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] });
 
-  /** Records a skipped step: in `skipped` and, without its warnings or `expect`, in the trace. */
+  /** Records a skipped step: in `skipped` and, without its `expect`, in the trace. */
   const finishSkipped = (step: RecipeStep, reason: string, passed: boolean, started: number) => {
     setSelectorNotes(undefined);
+    setExpressionNotes(undefined);
     skipped.push({ id: step.id, reason, absent: !passed });
+    // Only what its `when` and `repeat` noted
+    const own = stepWarnings.map((message): RecipeWarning => ({
+      stepId: step.id,
+      op: step.op,
+      message,
+      kind: "step",
+      code: stepWarningCode(message),
+    }));
+    warnings.push(...own);
+    const first = strictFirst(own);
+    if (first) throw strictError(first);
     if (!trace) return;
     const m = passed ? measureOf(step.id) : undefined;
     trace.push({
@@ -1949,7 +1971,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
       volume: m?.volume ?? 0,
       bounds: m?.bounds ?? zeroBounds(),
       solidCount: m?.solidCount ?? 0,
-      warnings: [],
+      warnings: stepWarnings,
       ...(passed && isGroup(step.id) ? { bodies: asmSolids(groups[step.id]).length } : {}),
       skipped: reason,
       ...(passed ? {} : { absent: true }),
@@ -2134,6 +2156,10 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
       stepThreads = undefined;
       stepCount = undefined;
       setSelectorNotes(stepWarnings);
+      const notes = stepWarnings;
+      setExpressionNotes((message) => {
+        if (!notes.includes(message)) notes.push(message);
+      });
       noteName(step);
       const started = trace ? now() : 0;
       try {
@@ -2222,7 +2248,8 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
             const copy = cached.clone();
             solids[step.id] = copy;
             owned.push(copy);
-            stepWarnings.push(...cache.warningsFor(cacheKey));
+            // `when` and `repeat` were evaluated again: their notes are there already
+            stepWarnings.push(...cache.warningsFor(cacheKey).filter((m) => !stepWarnings.includes(m)));
             stepHoles = cache.holesFor(cacheKey);
             stepThreads = cache.threadsFor(cacheKey);
             picks.push(...(cache.picksFor(cacheKey) ?? []));
@@ -2384,6 +2411,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
       [Symbol.dispose]: dispose,
     };
   } catch (err) {
+    setExpressionNotes(undefined);
     for (const s of owned) s.dispose();
     throw err;
   }

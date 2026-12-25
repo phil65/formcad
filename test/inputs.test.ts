@@ -75,6 +75,9 @@ describe("inputs that mean something", () => {
     expect(cone.volume).toBeCloseTo(cylinder.volume, 6);
     near(cone.min, cylinder.min);
     near(cone.max, cylinder.max);
+    // what is wrong with it is said of the cone
+    expect(() => Solid.cone(5, 5, -10)).toThrow(/^cone: height/);
+    expect(() => Solid.cone(5, 5, 10, { axis: "w" as never })).toThrow(expect.objectContaining({ op: "cone" }));
   });
 
   test("a polygon may repeat a point, and its first point at the end", () => {

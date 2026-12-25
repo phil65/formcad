@@ -666,9 +666,11 @@ export class Solid {
    * be `0` for a pointed cone), placed like `cylinder`.
    */
   static cone(baseRadius: number, topRadius: number, height: number, opts: CylinderOptions = {}): Solid {
-    if (baseRadius === topRadius && baseRadius > 0) return Solid.cylinder(baseRadius, height, opts);
     const K = ensureInit("cone").Solid;
     const base = opts.origin ?? [0, 0, 0];
+    if (baseRadius === topRadius && baseRadius > 0 && height > 0) {
+      return Solid.cylinder(baseRadius, height, { ...opts, axis: undefined })._turnedTo(opts.axis, base, "cone");
+    }
     const oz = base[2] - (opts.center ? height / 2 : 0);
     if (baseRadius === 0 && topRadius > 0 && Number.isFinite(height) && height > 0) {
       // The kernel takes the point only at the top: build it upside down and mirror it

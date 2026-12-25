@@ -25,6 +25,7 @@ use crate::export::{
     export_step_single, import_step_text, tessellate_record, write_binary_stl,
 };
 use crate::hlr_svg::project_record_svg;
+use crate::loft::{section_curves, sections_cross};
 use crate::profile::{Curve3Spec, ProfileSpec, profile_to_region, profile_to_sweep_curves};
 use crate::topology::{extract_measure, extract_topology};
 
@@ -587,12 +588,29 @@ impl CoreSolid {
         }
         let mut sections = Vec::with_capacity(specs.len());
         for s in &specs {
-            let (_plane, curves) =
-                profile_to_sweep_curves(s).map_err(|e| err_validation("loft", e))?;
-            sections.push(curves);
+            sections.push(profile_to_region(s).map_err(|e| err_validation("loft", e))?);
         }
+        let crossing = |at: Vec3| {
+            let [x, y, z] = [at.x, at.y, at.z].map(|v| (v * 1e3).round() / 1e3 + 0.0);
+            err_geometry(
+                "loft",
+                format!(
+                    "the walls pass through each other, at [{x}, {y}, {z}]: list the sections in their order along the loft, and keep the planes of neighbours from crossing inside the sections (a wider bend, smaller sections)"
+                ),
+            )
+        };
+        if let Some(at) = sections_cross(&sections) {
+            return Err(crossing(at));
+        }
+        let sections = section_curves(&sections).map_err(|e| err_geometry("loft", e))?;
         let body =
             sweep::loft(&sections, degree.clamp(1, 3), true).map_err(|e| err_geometry("loft", e))?;
+        // The kernel's checks look at each face and edge alone: walls that pass through each other
+        // are no fault to them
+        let (_, order) = body.to_record().map_err(|e| err_geometry("loft", e))?;
+        if let Some(c) = body.first_crossing(&order).map_err(|e| err_geometry("loft", e))? {
+            return Err(crossing(Vec3::new(c.at[0], c.at[1], c.at[2])));
+        }
         Ok(Self::new(body))
     }
 

@@ -6,7 +6,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
-- Expressions warn where they silently gave another value than meant: arguments a function doesn't read (`round(x, 2)` rounds to a whole number), and a value that is no number in a comparison or condition (`if(sqrt(-1) > 0, 1, 2)`). An expression without a value names the call (`sqrt(-1) has no value`).
+- Expressions (in steps, `params`, `requires`, `expect` and `checks`) warn where they silently gave another value than meant: arguments a function doesn't read (`round(x, 2)` rounds to a whole number), and a value that is no number in a comparison or condition (`if(sqrt(-1) > 0, 1, 2)`). An expression without a value names the call (`sqrt(-1) has no value`).
 
 ## [0.40.0] - 2026-12-24
 

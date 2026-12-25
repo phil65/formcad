@@ -8,6 +8,7 @@
 import type { Solid } from "../solid.js";
 import type { Vec2, Vec3 } from "../types.js";
 import { onFrame } from "./select.js";
+import { across } from "./threading.js";
 import { unit } from "./values.js";
 
 /**
@@ -96,6 +97,42 @@ export function wallsAlong(
     airSinceLastWall = false;
   }
   return walls;
+}
+
+/**
+ * Whether any of the body's surface lies within `radius` of the line from `at` along `d` (a unit
+ * vector), from the 0.5 mm lead-in to `depth`: if not, a drill there meets nothing.
+ */
+export function surfaceWithin(
+  mesh: { positions: Float32Array; indices: Uint32Array },
+  at: Vec3,
+  d: Vec3,
+  radius: number,
+  depth = Number.POSITIVE_INFINITY,
+): boolean {
+  const { positions: P, indices: I } = mesh;
+  const [e1, e2] = across(d);
+  const reach = radius + 0.2; // the mesh may be off the surface by its tolerance
+  // Each corner across the line (u, v) and along it (t)
+  const at3 = (i: number): Vec3 => {
+    const r: Vec3 = [P[i * 3] - at[0], P[i * 3 + 1] - at[1], P[i * 3 + 2] - at[2]];
+    const dot = (x: Vec3) => r[0] * x[0] + r[1] * x[1] + r[2] * x[2];
+    return [dot(e1), dot(e2), dot(d)];
+  };
+  const near = (a: Vec3, b: Vec3): boolean => {
+    const [du, dv] = [b[0] - a[0], b[1] - a[1]];
+    const s = Math.min(1, Math.max(0, -(a[0] * du + a[1] * dv) / (du * du + dv * dv || 1)));
+    return Math.hypot(a[0] + du * s, a[1] + dv * s) < reach;
+  };
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [at3(I[i]), at3(I[i + 1]), at3(I[i + 2])];
+    if (Math.max(a[2], b[2], c[2]) < -0.5 || Math.min(a[2], b[2], c[2]) > depth) continue;
+    if (near(a, b) || near(b, c) || near(c, a)) return true;
+    // The line passes inside the triangle
+    const side = (p: Vec3, q: Vec3) => Math.sign(p[0] * q[1] - p[1] * q[0]);
+    if (side(a, b) !== 0 && side(a, b) === side(b, c) && side(b, c) === side(c, a)) return true;
+  }
+  return false;
 }
 
 /**

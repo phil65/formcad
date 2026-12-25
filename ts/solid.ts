@@ -24,7 +24,7 @@ import {
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type FaceNameInfo, prismFaceNames } from "./face-names.js";
-import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
+import { entrySlope, type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import type { TraceThread } from "./recipe.js";
 import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
 import { Path2DBuilder } from "./path2d.js";
@@ -1233,12 +1233,45 @@ export class Solid {
     const positions = (typeof opts.at[0] === "number" ? [opts.at] : opts.at) as readonly Vec3[];
     if (positions.length === 0) throw new ValidationError("hole: `at` needs at least one position", { op: "hole" });
     const dir = opts.direction ?? ([0, 0, -1] as Vec3);
-    const sz = this.measure().bounds.size;
-    const throughDepth = Math.hypot(sz[0], sz[1], sz[2]) + 10;
-    const depth = opts.depth ?? throughDepth;
-    const leadIn = 0.5; // start slightly above the surface to avoid coplanar tangency
+    const { min, max, size } = this.measure().bounds;
+    const rot = rotationFromZTo(dir);
+    const len = Math.hypot(dir[0], dir[1], dir[2]);
+    const u: Vec3 = [dir[0] / len, dir[1] / len, dir[2] / len];
+    // A through hole ends past the body's farthest corner, however far off it starts
+    const past = (at: Vec3) => [0, 1, 2].reduce((sum, i) => sum + ((u[i] > 0 ? max[i] : min[i]) - at[i]) * u[i], 10);
+    const depth = opts.depth ?? Math.max(Math.hypot(size[0], size[1], size[2]) + 10, ...positions.map(past).filter(Number.isFinite));
     const r = diameter * 0.5;
+    const widest = Math.max(r, (counterbore?.diameter ?? 0) / 2, (countersink?.diameter ?? 0) / 2);
+    const cutterOf = new Map<number, Solid>();
+    const cutters: Solid[] = [];
+    try {
+      for (const at of positions) {
+        // Start slightly above the surface to avoid coplanar tangency, on a slanted one above all of its rim
+        const rise = widest * entrySlope(this, at, u);
+        const leadIn = rise > 0.5 ? 0.5 + rise : 0.5;
+        let cutter = cutterOf.get(leadIn);
+        if (!cutter) {
+          cutter = Solid.#holeCutter(r, depth, leadIn, rot, counterbore, countersink, feature);
+          cutterOf.set(leadIn, cutter);
+        }
+        cutters.push(cutter.translate(at[0], at[1], at[2]));
+      }
+      return this.#subtractEach(cutters);
+    } finally {
+      for (const c of [...cutters, ...cutterOf.values()]) c.dispose();
+    }
+  }
 
+  /** What a hole of `_hole` cuts, for an entry at the origin: from `leadIn` before it to `depth`, turned by `rot` from +Z. */
+  static #holeCutter(
+    r: number,
+    depth: number,
+    leadIn: number,
+    rot: ReturnType<typeof rotationFromZTo>,
+    counterbore: { diameter: number; depth: number } | undefined,
+    countersink: { diameter: number; angleDeg: number } | undefined,
+    feature: string | undefined,
+  ): Solid {
     // Each piece of the cutter named for the faces it leaves in the body (the caps at the lead-in
     // are cut away with the material above them)
     const name = (piece: Solid, roles: { start: string; end: string; side: string }): Solid =>
@@ -1283,21 +1316,15 @@ export class Solid {
         }
       }
 
-      const rot = rotationFromZTo(dir);
       if (rot) {
         const rotated = cutter.rotate(rot.axis, rot.angleDeg);
         cutter.dispose();
         cutter = rotated;
       }
-      const cutters: Solid[] = [];
-      try {
-        for (const [x, y, z] of positions) cutters.push(cutter.translate(x, y, z));
-        return this.#subtractEach(cutters);
-      } finally {
-        for (const c of cutters) c.dispose();
-      }
-    } finally {
+      return cutter;
+    } catch (err) {
       cutter.dispose();
+      throw err;
     }
   }
 

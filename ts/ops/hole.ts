@@ -35,7 +35,7 @@ import {
   wallMargin,
   wallProbe,
 } from "./threading.js";
-import { rimInMaterial, throughWallsWarning, wallsAlong } from "./walls.js";
+import { rimInMaterial, surfaceWithin, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** Drills holes into a body. */
 export type HoleStep = WithStepCommon<{
@@ -72,6 +72,9 @@ const NOT_WITH_THREAD: Record<string, string> = {
   counterbore:
     "a tapped hole takes no counterbore: drill the counterbore as its own `hole` step (`diameter` and `depth`) at the same points",
 };
+
+/** How many holes that miss the body get a warning each; the others share one. */
+const MISSED_SHOWN = 8;
 
 const add3 = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 
@@ -345,6 +348,21 @@ export const hole = defineOp<HoleStep>({
       const mesh = depth === undefined || thread ? target.tessellate(0.2) : undefined;
       const r3 = (v: readonly number[]): Vec3 => [round2(v[0]) || 0, round2(v[1]) || 0, round2(v[2]) || 0]; // no -0
       drilled(points.map((pt) => ({ at: r3(pt), direction: r3(d), diameter: round2(holeRadius * 2) })));
+      const head = (what: string, wide: number | undefined, instead: string) => {
+        if (wide === undefined || wide > holeRadius * 2 + 1e-9) return;
+        warn(
+          `the ${what} (${round2(wide)} mm) is not wider than the hole (${round2(holeRadius * 2)} mm): it leaves no room for a screw head. ${instead}`,
+        );
+      };
+      const metric = step.size ? METRIC_HOLES[step.size] : undefined;
+      const cb = counterbore === true ? metric?.cboreDiameter : counterbore ? counterbore.diameter : undefined;
+      const cs = countersink === true ? metric?.csinkDiameter : countersink ? countersink.diameter : undefined;
+      head("counterbore", cb, "Give a diameter (not a radius) above the hole's, or leave out `counterbore`");
+      head("countersink", cs, "Give a diameter (not a radius) above the hole's, or leave out `countersink`");
+      // Points with no material anywhere in the drill's reach; all of them: the step's `noEffect`
+      const widest = Math.max(holeRadius, (cb ?? 0) / 2, (cs ?? 0) / 2);
+      const missed: { where: string; air?: string }[] = [];
+      let coarse = mesh;
       for (const pt of points) {
         const where = `[${pt.map(round2).join(", ")}]`;
         const ahead = target.classifyPoint([pt[0] + d[0] * 0.25, pt[1] + d[1] * 0.25, pt[2] + d[2] * 0.25]);
@@ -356,11 +374,13 @@ export const hole = defineOp<HoleStep>({
             `the hole at ${where} drills away from the body: material is behind \`at\`, air ahead along \`direction\` (default [0, 0, -1], down). Reverse \`direction\`, or use \`face\``,
           );
         } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
-          warn(
-            `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`,
-          );
+          const air = `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`;
+          coarse ??= target.tessellate(0.2);
+          if (surfaceWithin(coarse, pt, d, widest, depth)) warn(air);
+          else missed.push({ where, air });
         }
         const walls = mesh && !drillsAway ? wallsAlong(target, mesh, pt, d) : undefined;
+        if (depth === undefined && walls?.length === 0 && mesh && !surfaceWithin(mesh, pt, d, widest)) missed.push({ where });
         if (walls && walls.length > 1 && depth === undefined) warn(throughWallsWarning(`the through hole at ${where}`, walls));
         if (thread && step.thread !== undefined && !drillsAway) {
           // The wall the thread is cut in, along a line in the band the thread cuts (between the
@@ -420,6 +440,22 @@ export const hole = defineOp<HoleStep>({
             },
           ]);
         }
+      }
+      if (missed.length < points.length) {
+        const beside = step.face !== undefined ? "`[u, v]` lies beside the face" : "`at` lies beside the body, or beyond it";
+        for (const { where } of missed.slice(0, MISSED_SHOWN)) {
+          warn(`the hole at ${where} misses the body: nothing is in the drill's way, so it drills nothing. ${beside}`);
+        }
+        const more = missed.length - MISSED_SHOWN;
+        if (more > 0)
+          warn(
+            `${more} more holes miss the body: ${missed
+              .slice(MISSED_SHOWN)
+              .map((m) => m.where)
+              .join(", ")}`,
+          );
+      } else {
+        for (const { air } of missed) if (air) warn(air);
       }
       if (result !== drilledBody) drilledBody.dispose();
       return result._recordThreads(made);

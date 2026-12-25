@@ -1,5 +1,5 @@
 import { ValidationError } from "./errors.js";
-import type { Vec3 } from "./types.js";
+import type { TopologyInfo, Vec3 } from "./types.js";
 
 /** The metric fastener sizes with hole presets in `METRIC_HOLES`. */
 export type MetricSize = "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8";
@@ -153,6 +153,50 @@ export function resolveHoleDimensions(opts: HoleOptions): {
   }
 
   return { diameter, counterbore, countersink };
+}
+
+/**
+ * How much the surface a hole enters at `at` rises across it, per mm to the side: the tangent of the
+ * angle between the drill's direction `u` (a unit vector) and the surface's normal. 0 when the hole
+ * goes in square, or `at` lies on no plane or cylinder with material below it (or a grazing one).
+ */
+export function entrySlope(
+  body: { topology(): TopologyInfo; classifyPoint(p: Vec3): "inside" | "outside" | "on_boundary" },
+  at: Vec3,
+  u: Vec3,
+): number {
+  const entries: { tan: number; n: Vec3; side: number }[] = [];
+  for (const face of body.topology().faces) {
+    const from = face.origin;
+    if (!from) continue;
+    let n: Vec3 | undefined;
+    const rel: Vec3 = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+    if (face.kind === "plane" && face.normal) {
+      n = face.normal;
+      if (Math.abs(rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2]) > 1e-3) continue;
+    } else if (face.kind === "cylinder" && face.axis && face.radius) {
+      const a = face.axis;
+      const along = rel[0] * a[0] + rel[1] * a[1] + rel[2] * a[2];
+      const out: Vec3 = [rel[0] - a[0] * along, rel[1] - a[1] * along, rel[2] - a[2] * along];
+      const r = Math.hypot(out[0], out[1], out[2]);
+      if (Math.abs(r - face.radius) > 1e-3) continue;
+      n = [out[0] / r, out[1] / r, out[2] / r];
+    } else {
+      continue;
+    }
+    const facing = -(u[0] * n[0] + u[1] * n[1] + u[2] * n[2]);
+    const cos = Math.abs(facing);
+    if (cos < 0.087) continue;
+    const tan = cos > 1 - 1e-9 ? 0 : Math.sqrt(1 - cos * cos) / cos;
+    entries.push({ tan, n, side: Math.sign(facing) * 0.01 });
+  }
+  if (entries.every((e) => e.tan === 0)) return 0;
+  // The flattest that has material on the drill's side of `at` only: the face itself, not just its plane
+  const beside = (n: Vec3, s: number): Vec3 => [at[0] + n[0] * s, at[1] + n[1] * s, at[2] + n[2] * s];
+  const entry = entries
+    .sort((a, b) => a.tan - b.tan)
+    .find((e) => body.classifyPoint(beside(e.n, -e.side)) === "inside" && body.classifyPoint(beside(e.n, e.side)) === "outside");
+  return entry?.tan ?? 0;
 }
 
 /**

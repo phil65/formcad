@@ -6,7 +6,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
-- The `part` op warns about sizes that make another part than asked: `extrusion2020` with a `slotWidth` above 10 (built as 10) or a `centerBore` from 8 on (it falls into pieces), `hexNutTrap` with a negative `depth` and `stepperMount` with a negative `thickness` (built downwards). A `hexNutTrap` whose `clearance` leaves no width is an error.
+- A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
+- A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
 
 ## [0.40.0] - 2026-12-24
 

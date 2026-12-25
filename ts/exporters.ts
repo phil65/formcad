@@ -163,13 +163,25 @@ export function export3mf(
     materials.push(`        <base name="${xmlEscape(name)}" displaycolor="${hexColor(color)}" />`);
 
     const { positions, indices } = entry.mesh;
-    const verts: string[] = [];
-    for (let i = 0; i < positions.length; i += 3) {
-      verts.push(`          <vertex x="${positions[i]}" y="${positions[i + 1]}" z="${positions[i + 2]}" />`);
+    // Each face of the body has its own copy of the points along its edges: 3MF wants one, so that
+    // every edge belongs to two triangles. The copies are equal to the bit
+    const vertexOf = new Map<string, number>();
+    const merged = new Uint32Array(positions.length / 3);
+    for (let i = 0; i < merged.length; i++) {
+      const vertex = `          <vertex x="${positions[i * 3]}" y="${positions[i * 3 + 1]}" z="${positions[i * 3 + 2]}" />`;
+      let at = vertexOf.get(vertex);
+      if (at === undefined) {
+        at = vertexOf.size;
+        vertexOf.set(vertex, at);
+      }
+      merged[i] = at;
     }
+    const verts = [...vertexOf.keys()];
     const tris: string[] = [];
     for (let i = 0; i < indices.length; i += 3) {
-      tris.push(`          <triangle v1="${indices[i]}" v2="${indices[i + 1]}" v3="${indices[i + 2]}" />`);
+      const [a, b, c] = [merged[indices[i]], merged[indices[i + 1]], merged[indices[i + 2]]];
+      if (a === b || b === c || c === a) continue; // two corners on one point: no area
+      tris.push(`          <triangle v1="${a}" v2="${b}" v3="${c}" />`);
     }
 
     objects.push(

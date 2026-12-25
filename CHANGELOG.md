@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- 3MF files hold closed meshes: neighbouring faces share the points along their edge, so slicers and lib3mf no longer report open edges.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

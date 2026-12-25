@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `offsetSolid` with a negative distance too deep for the body is an error that names the place: opposite faces passed each other, and the crossed body came back as a sound part.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

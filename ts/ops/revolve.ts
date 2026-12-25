@@ -67,7 +67,7 @@ export const revolve = defineOp<RevolveStep>({
       angleDeg: {
         $ref: "#/definitions/numExpr",
         default: 360,
-        description: "Sweep angle in degrees.",
+        description: "Sweep angle in degrees, -360 to 360; negative turns the other way.",
       },
       origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
     },

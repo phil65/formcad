@@ -7,7 +7,10 @@
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
 import { extrudeDirection, planeNormal, prismFaceNames } from "../face-names.js";
+import { rotationFromZTo } from "../holes.js";
 import type { RecipeValidationIssue } from "../schema.js";
+import type { Solid } from "../solid.js";
+import type { PlaneSpec, Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
 import { type NumExpr, type RecipeProfileSpec, type RepeatCopies, resolveProfile, type WithStepCommon } from "./values.js";
 
@@ -22,6 +25,22 @@ export type ExtrudeStep = WithStepCommon<
     options?: { start?: NumExpr; end?: NumExpr; symmetric?: boolean; draftDeg?: NumExpr };
   } & RepeatCopies
 >;
+
+/** How far a body extruded by `distance` along `dir` from its plane reaches. */
+function heightAlong(made: Solid, plane: PlaneSpec | undefined, dir: Vec3, distance: number): number {
+  const at: Vec3 = plane && typeof plane === "object" ? plane.origin : [0, 0, 0];
+  const along = (p: Vec3) => (p[0] - at[0]) * dir[0] + (p[1] - at[1]) * dir[1] + (p[2] - at[2]) * dir[2];
+  // A flat top at the full height is the rule; else the walls meet in an edge or a point
+  if (made.topology().faces.some((f) => f.kind === "plane" && Math.abs(along(f.center) - distance) < 1e-6)) return distance;
+  const turn = rotationFromZTo(dir);
+  if (!turn) return made.measure().bounds.max[2] - at[2];
+  const upright = made.rotate(turn.axis, -turn.angleDeg, at);
+  try {
+    return upright.measure().bounds.max[2] - at[2];
+  } finally {
+    upright.dispose();
+  }
+}
 
 export const extrude = defineOp<ExtrudeStep>({
   op: "extrude",
@@ -106,7 +125,7 @@ export const extrude = defineOp<ExtrudeStep>({
     }
     return issues;
   },
-  build(step, { p, k }) {
+  build(step, { p, k, warn }) {
     const o = step.options ?? {};
     const start = o.start !== undefined ? evalNumber(o.start, p) : undefined;
     const end = o.end !== undefined ? evalNumber(o.end, p) : undefined;
@@ -123,6 +142,14 @@ export const extrude = defineOp<ExtrudeStep>({
     };
     const made = k.Solid.extrude(profile, distance, opts);
     const dir = extrudeDirection(planeNormal(profile.plane), distance, opts);
+    if (opts.draftDeg) {
+      const height = heightAlong(made, profile.plane, dir, distance);
+      if (height < distance - 1e-6 * Math.max(1, distance)) {
+        warn(
+          `extrude: with \`draftDeg\` ${opts.draftDeg} the walls meet ${+height.toFixed(3)} mm above the plane, before the \`distance\` of ${+distance.toFixed(3)}: the body ends there. Use a smaller \`draftDeg\` or \`distance\``,
+        );
+      }
+    }
     const roles = { start: "start", end: "end", side: "side", inner: "inner" };
     // A profile with holes: which walls stand on them, from the caps' loops in the kernel's record
     const loops = profile.holes && profile.holes.length > 0 ? made._outerLoops() : undefined;

@@ -377,6 +377,15 @@ pub fn loop_spec_to_loop2(spec: &LoopSpec, want_ccw: bool) -> Result<Loop2, Stri
             }
             let area = signed_area_pts(points);
             let mut pts: Vec<Vec2> = points.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+            // A point on the one before it, or the first point again at the end, as `path` takes it
+            let same = |a: Vec2, b: Vec2| (a.x - b.x).hypot(a.y - b.y) <= 1e-9;
+            pts.dedup_by(|b, a| same(*a, *b));
+            while pts.len() > 1 && same(pts[0], pts[pts.len() - 1]) {
+                pts.pop();
+            }
+            if pts.len() < 3 {
+                return Err("polygon requires at least 3 different points".into());
+            }
             if area < 0.0 {
                 pts.reverse();
             }

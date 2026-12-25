@@ -4,6 +4,11 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `extrude` with `draftDeg` warns when the walls meet before `distance`, naming the height the body ends at.
+- `extrude` with `symmetric` takes a negative `distance`, `revolve` a negative `angleDeg` (more than a full turn is a named error), `cone` two equal radii, and a `polygon` a repeated point, such as the first one again at the end.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

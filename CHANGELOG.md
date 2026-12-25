@@ -6,9 +6,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
-- A hole at a slant to the surface has a free mouth: when it went in at more than a few degrees, a ledge of material stayed at the entry.
-- A through hole (no `depth`) goes through from any height above the body; it ended inside the body when `at` was further away than the body's diagonal plus 10 mm.
-- `hole` warns about each point that misses the body when others hit it, and about a counterbore or countersink that is not wider than the hole.
+- A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
+- A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
 
 ## [0.40.0] - 2026-12-24
 

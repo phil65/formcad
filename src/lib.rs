@@ -1,4 +1,5 @@
 mod analytic;
+mod apart;
 mod core;
 mod export;
 mod hlr_svg;

@@ -41,6 +41,9 @@ Two things to know about lofts (at `b127c88`): `sweep::loft` joins the curves of
 given, so `src/loft.rs` matches them first (`match_loft_sections` where the sections have unlike numbers of
 curves). And a body whose walls pass through each other passes every check; `Body::first_crossing` finds an
 edge that runs through a face, but not walls that overlap in one plane (the flat sides of too tight a bend).
+It costs about 2 ms for each edge and curved face that meet in a corner (3.4 s for a twisted 12-gon over 20
+sections), so `src/apart.rs` first looks for a plane between them, from their control points; only a loft where
+some pair has none goes to `first_crossing`.
 
 ## Where build time goes
 

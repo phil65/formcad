@@ -138,6 +138,12 @@ export function hexNutTrap(options: HexNutTrapOptions): Solid {
     );
   }
   const depth = options.depth ?? nut.thickness + clearance;
+  if (options.depth === undefined && depth <= 0) {
+    throw new ValidationError(
+      `hexNutTrap: \`clearance\` ${clearance} leaves no depth: ${options.size} is ${nut.thickness} mm thick. Give a \`depth\`, or a clearance above ${-nut.thickness} (0.25 is usual)`,
+      { op: "hexNutTrap" },
+    );
+  }
   const circumR = af / Math.sqrt(3); // regular hexagon circumradius from across-flats
 
   return withScope(() => {

@@ -166,39 +166,53 @@ export function slantedEntry(
   at: Vec3,
   u: Vec3,
 ): { face: number; tan: number; normal: Vec3 } | undefined {
-  const entries: { face: number; tan: number; n: Vec3; side: number }[] = [];
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const plus = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+  const slopes: { face: number; tan: number; n: Vec3; onto: (p: Vec3) => Vec3 }[] = [];
   for (const face of body.topology().faces) {
     const from = face.origin;
     if (!from) continue;
-    let n: Vec3 | undefined;
-    const rel: Vec3 = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+    let n: Vec3;
+    /** The point of the face's (endless) surface next to `p`. */
+    let onto: (p: Vec3) => Vec3;
     if (face.kind === "plane" && face.normal) {
-      n = face.normal;
-      if (Math.abs(rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2]) > 1e-3) continue;
+      const normal = face.normal;
+      n = normal;
+      onto = (p) => plus(p, normal, -dot(plus(p, from, -1), normal));
     } else if (face.kind === "cylinder" && face.axis && face.radius) {
-      const a = face.axis;
-      const along = rel[0] * a[0] + rel[1] * a[1] + rel[2] * a[2];
-      const out: Vec3 = [rel[0] - a[0] * along, rel[1] - a[1] * along, rel[2] - a[2] * along];
-      const r = Math.hypot(out[0], out[1], out[2]);
-      if (Math.abs(r - face.radius) > 1e-3) continue;
+      const { axis, radius } = face;
+      const foot = (p: Vec3) => plus(from, axis, dot(plus(p, from, -1), axis));
+      const out = plus(at, foot(at), -1);
+      const r = Math.hypot(...out);
+      if (r < 1e-9) continue;
       n = [out[0] / r, out[1] / r, out[2] / r];
+      onto = (p) => {
+        const away = plus(p, foot(p), -1);
+        return plus(foot(p), away, radius / Math.hypot(...away));
+      };
     } else {
       continue;
     }
-    const facing = -(u[0] * n[0] + u[1] * n[1] + u[2] * n[2]);
-    const cos = Math.abs(facing);
-    if (cos < 0.087) continue;
-    const tan = cos > 1 - 1e-9 ? 0 : Math.sqrt(1 - cos * cos) / cos;
-    entries.push({ face: face.index, tan, n, side: Math.sign(facing) * 0.01 });
+    if (Math.hypot(...plus(at, onto(at), -1)) > 1e-3) continue;
+    const cos = Math.abs(dot(u, n));
+    if (cos < 0.087 || cos > 1 - 1e-9) continue;
+    slopes.push({ face: face.index, tan: Math.sqrt(1 - cos * cos) / cos, n, onto });
   }
-  if (entries.every((e) => e.tan === 0)) return undefined;
-  // The flattest that has material on the drill's side of `at` only: the face itself, not just its plane
-  const beside = (n: Vec3, s: number): Vec3 => [at[0] + n[0] * s, at[1] + n[1] * s, at[2] + n[2] * s];
-  const entry = entries
-    .sort((a, b) => a.tan - b.tan)
-    .find((e) => body.classifyPoint(beside(e.n, -e.side)) === "inside" && body.classifyPoint(beside(e.n, e.side)) === "outside");
-  if (!entry || entry.tan === 0) return undefined;
-  const out = Math.sign(entry.side);
+  // Nothing slants, or the drill comes out of the body here
+  if (slopes.length === 0 || body.classifyPoint(plus(at, u, -0.02)) === "inside") return undefined;
+  // Does the face itself climb from `at`, not just the plane of one elsewhere, or a face that falls away
+  // from an edge here? Then points on it lie on the body, straight uphill and to the sides of that;
+  // of a plane that only cuts through the body here at most one does
+  const climbs = ({ n, onto }: (typeof slopes)[number]): boolean => {
+    const rise = plus([-u[0], -u[1], -u[2]], n, dot(u, n));
+    const len = Math.hypot(...rise);
+    const up: Vec3 = [rise[0] / len, rise[1] / len, rise[2] / len];
+    const level: Vec3 = [n[1] * up[2] - n[2] * up[1], n[2] * up[0] - n[0] * up[2], n[0] * up[1] - n[1] * up[0]];
+    return [-1, 0, 1].filter((s) => body.classifyPoint(onto(plus(plus(at, up, 0.05), level, 0.05 * s))) === "on_boundary").length >= 2;
+  };
+  const entry = slopes.sort((a, b) => b.tan - a.tan).find(climbs);
+  if (!entry) return undefined;
+  const out = dot(entry.n, u) < 0 ? 1 : -1;
   return { face: entry.face, tan: entry.tan, normal: [entry.n[0] * out, entry.n[1] * out, entry.n[2] * out] };
 }
 

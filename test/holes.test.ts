@@ -121,6 +121,97 @@ describe("a hole at a slant", () => {
     }
   }, 20_000);
 
+  /** An upright profile, 20 thick. */
+  const upright = (id: string, points: [number, number][]): Step => ({
+    op: "extrude",
+    id,
+    distance: 20,
+    options: { symmetric: true },
+    profile: { plane: UPRIGHT, outer: { kind: "polygon", points } },
+  });
+
+  test("the slope is that of the face it enters, not of another one's plane through the same point", () => {
+    // [20, 0, 10] lies on the 45 degree ramp, at the height of the ledge on the left
+    const ledge = upright("ledge", [
+      [0, -10],
+      [30, -10],
+      [30, 20],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
+    const at = [20, 0, 10];
+    expect(drill({ at, direction: [0, 0, -1], diameter: 8 }, [ledge]).cut).toBeCloseTo(bore(8, 20), 3);
+    // a flat top at the height where the plane of a steep face elsewhere passes: the arm 3 mm above stays whole
+    const steep = upright("steep", [
+      [0, 0],
+      [40, 0],
+      [40, 5],
+      [5, 5],
+      [5, 8],
+      [40, 8],
+      [40, 12],
+      [22.4, 12],
+      [23.4, 17],
+      [0, 17],
+    ]);
+    expect(drill({ at: [21, 0, 5], direction: [0, 0, -1], diameter: 4 }, [steep]).cut).toBeCloseTo(bore(4, 5), 3);
+  });
+
+  test("nor of a plane a few degrees off", () => {
+    // [20, 0, 10] on a 10 degree ramp, at the height of the ledge
+    const climb = 10 * Math.tan((10 * Math.PI) / 180);
+    const ledge = upright("ledge", [
+      [0, -10],
+      [40, -10],
+      [40, 10 + 2 * climb],
+      [10, 10 - climb],
+      [10, 0],
+      [5, 0],
+      [5, 10],
+      [0, 10],
+    ]);
+    expect(drill({ at: [20, 0, 10], direction: [0, 0, -1], diameter: 12 }, [ledge]).cut).toBeCloseTo(bore(12, 20), 2);
+  });
+
+  test("in a valley, and on an edge a face falls away from", () => {
+    const valley = upright("valley", [
+      [0, 0],
+      [40, 0],
+      [40, 34],
+      [20, 10],
+      [0, 34],
+    ]);
+    const down = { direction: [0, 0, -1], diameter: 8 };
+    // both sides climb: 1.2 * (4/3 r^3) over the flat mouth
+    expect(drill({ ...down, at: [20, 0, 10] }, [valley]).cut).toBeCloseTo(bore(8, 10) + 1.2 * (4 / 3) * 64, 3);
+    // a chamfer that falls from the edge, an arm 3 mm above it: the arm stays whole
+    const under = upright("under", [
+      [0, 0],
+      [25, 0],
+      [20, 5],
+      [5, 5],
+      [5, 8],
+      [40, 8],
+      [40, 12],
+      [0, 12],
+    ]);
+    expect(drill({ ...down, at: [20, 0, 5] }, [under]).cut).toBeCloseTo(bore(8, 5) - (2 / 3) * 64, 3);
+  });
+
+  test("on the edge where a flat face turns into a slope", () => {
+    const roof = upright("roof", [
+      [0, 0],
+      [40, 0],
+      [40, 10],
+      [20, 10],
+      [0, 30],
+    ]);
+    const { cut } = drill({ at: [20, 0, 10], direction: [0, 0, -1], diameter: 4 }, [roof]);
+    // half the mouth climbs the slope: 2/3 r^3 more
+    expect(cut).toBeCloseTo(bore(4, 10) + (2 / 3) * 8, 3);
+  });
+
   test("no longer mouth than it needs: a block over a square hole stays whole", () => {
     // a C: the gap over the lower arm is 3 mm high
     const c: Step = {

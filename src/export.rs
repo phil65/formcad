@@ -190,7 +190,7 @@ pub fn export_step_products(
 }
 
 /// Where the product structure places each solid of the file (`all`, by entity id), when the file is
-/// an assembly: `None` for a file whose every read solid is placed once and unmoved (a plain list of
+/// an assembly: `None` for a file whose every solid is placed once and unmoved (a plain list of
 /// parts), so such a file reads exactly as it always did. Also `None` when the product structure
 /// can't be expanded: the solids then read as they did before assemblies were placed (each once, in
 /// its own frame), rather than failing a file whose geometry is fine. Placements come in
@@ -206,15 +206,15 @@ fn assembly_placements(
         .filter(|p| all.contains(&p.entity))
         .map(|p| (p.entity, p.transform))
         .collect();
-    let of_read = || placed.iter().filter(|(e, _)| read.contains(e));
-    if of_read().next().is_none() {
+    if !placed.iter().any(|(e, _)| read.contains(e)) {
         return None;
     }
     let identity = |m: &[[f64; 4]; 4]| {
         (0..4).all(|r| (0..4).all(|c| (m[r][c] - if r == c { 1.0 } else { 0.0 }).abs() < 1e-12))
     };
-    let once = read.iter().all(|id| placed.iter().filter(|(e, _)| e == id).count() <= 1);
-    if once && of_read().all(|(_, m)| identity(m)) {
+    // The unread ones count too: a body's index is the same whatever could be read
+    let once = all.iter().all(|id| placed.iter().filter(|(e, _)| e == id).count() <= 1);
+    if once && placed.iter().all(|(_, m)| identity(m)) {
         return None;
     }
     Some(placed)

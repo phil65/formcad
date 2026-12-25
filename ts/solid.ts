@@ -1273,7 +1273,7 @@ export class Solid {
         // Start slightly above the surface to avoid coplanar tangency, on a slanted one above all of its rim
         const entry = slantedEntry(this, at, u);
         const rise = widest * (entry?.tan ?? 0);
-        const leadIn = rise > 0.5 ? 0.5 + rise : 0.5;
+        const leadIn = 0.5 + rise;
         let cutter = cutterOf.get(leadIn);
         if (!cutter) {
           cutter = Solid.#holeCutter(r, depth, leadIn, rot, counterbore, countersink, feature);

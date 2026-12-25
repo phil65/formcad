@@ -78,6 +78,29 @@ describe("STEP import of a file with an unreadable body", () => {
     expect(() => picked({ bodyIndex: 3 })).toThrow(/out of range \(STEP contains 3 bodies\)/);
   });
 
+  test("in an assembly its instances count, as if it had been read", () => {
+    using pin = Solid.box(5, 5, 10).withName("Pin");
+    using block = Solid.box(20, 20, 10).withName("Block");
+    const at = (product: number, x: number) => ({ product, placement: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1], name: "" });
+    const text = exportStepProducts(
+      [
+        { name: "Rack", bodies: [], children: [at(1, 50), at(1, 100), at(2, 0)] },
+        { name: "Block", bodies: [block], children: [] },
+        { name: "Pin", bodies: [pin], children: [] },
+      ],
+      0,
+    );
+    expect(volumes(importStep(text))).toEqual([4000, 4000, 250]);
+    const face = /CLOSED_SHELL\('[^']*',\((#\d+)/.exec(text)?.[1];
+    const torn = text.replace(new RegExp(`(\\n${face} *= *ADVANCED_FACE\\([^;]*,)#\\d+(,\\.[TF]\\.\\);)`), "$1#99999999$2");
+    const { solids, unread } = importStepBodies(torn);
+    expect(volumes(solids)).toEqual([250]);
+    expect(unread.map((u) => [u.index, u.name])).toEqual([
+      [0, "Block"],
+      [1, "Block"],
+    ]);
+  });
+
   test("by name: only the one asked for has to be readable", () => {
     expect(volumeOf({ bodyName: "pin" }, true)).toEqual({ volume: 250, warnings: [] });
     expect(() => picked({ bodyName: "block" })).toThrow(/body 1 "Block" of the STEP file could not be read/);

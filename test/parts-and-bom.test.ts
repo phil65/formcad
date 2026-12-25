@@ -144,6 +144,15 @@ describe("part sizes that make another part than asked", () => {
       "hexNutTrap: `clearance` -20 leaves no width: M3 is 5.5 mm across flats",
     );
   });
+
+  test("hexNutTrap: a clearance that leaves no depth is refused, unless a depth is given", () => {
+    for (const clearance of [-3, -2.4]) {
+      expect(() => hexNutTrap({ size: "M3", clearance })).toThrow(
+        `hexNutTrap: \`clearance\` ${clearance} leaves no depth: M3 is 2.4 mm thick`,
+      );
+    }
+    expect(part({ kind: "hexNutTrap", clearance: -3, depth: 2 })).toEqual({ z: [0, 2], solidCount: 1, warnings: [] });
+  });
 });
 
 describe("Materials, BOM & Declarative part/text ops", () => {

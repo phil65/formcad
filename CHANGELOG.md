@@ -4,15 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
-### Added
-
-- `importStepBodies(text)`: the bodies of a STEP file, and those that could not be read with their place, name, entity and reason.
-
 ### Fixed
 
-- STEP files with rounded corners read back: a box with all edges rounded, a tray with rounded walls and floor.
-- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so it may have to go up by one for a body after an unreadable one (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
-- Bodies imported from STEP keep their colours.
+- A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
+- A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
 
 ## [0.40.0] - 2026-12-24
 

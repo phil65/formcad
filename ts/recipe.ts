@@ -1551,7 +1551,7 @@ function paramRangeWarnings(meta: CadRecipe["paramMeta"], overrides: Readonly<Re
 /** Warnings for overrides that change nothing: the recipe neither declares the name nor reads it anywhere. */
 function unknownParamWarnings(recipe: CadRecipe, overrides: Readonly<Record<string, number>>): RecipeWarning[] {
   const declared = Object.keys(recipe.params ?? {});
-  const unknown = Object.keys(overrides).filter((name) => !Object.hasOwn(recipe.params ?? {}, name));
+  const unknown = Object.keys(overrides).filter((name) => overrides[name] !== undefined && !Object.hasOwn(recipe.params ?? {}, name));
   if (unknown.length === 0) return [];
   // An expression may read a name that only the overrides give
   const words = new Set<string>();

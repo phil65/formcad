@@ -97,6 +97,9 @@ describe("overrides the recipe has no param for", () => {
     using later = await runRecipeAsync(box, options);
     expect(later.warnings).toEqual(res.warnings);
     expect(() => runRecipe(box, { ...options, strict: true })).toThrow('"widht" is no param of the recipe');
+    // no value is no override
+    using none = runRecipe(box, { paramOverrides: { widht: undefined as never }, strict: true });
+    expect(none.warnings).toEqual([]);
     // no param has this name, a step has
     using step = runRecipe(box, { b: 1 });
     expect(step.warnings.map((w) => w.code)).toEqual(["UNKNOWN_PARAM"]);

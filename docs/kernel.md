@@ -37,6 +37,11 @@ One quirk seen at the previous pin: `mirror` turns a cylinder into a cone of hal
 angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
 face as a cylinder, so selectors, `inspect_model` and threads see the mirrored part as the original.
 
+Two things to know about lofts (at `b127c88`): `sweep::loft` joins the curves of the sections in the order
+given, so `src/loft.rs` matches them first (`match_loft_sections` where the sections have unlike numbers of
+curves). And a body whose walls pass through each other passes every check; `Body::first_crossing` finds an
+edge that runs through a face, but not walls that overlap in one plane (the flat sides of too tight a bend).
+
 ## Where build time goes
 
 Measured 2026-12-13 (native). Nearly all of a build is kernel time; validation and the recipe layer take a

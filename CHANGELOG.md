@@ -6,7 +6,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
-- `patternLinear` warns when copies land on one spot: `count2` without `step2`, `step2` without `count2`, or a step of [0, 0, 0].
+- A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
+- A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
 
 ## [0.40.0] - 2026-12-24
 

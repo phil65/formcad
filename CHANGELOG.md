@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **An outline that crosses itself is an error** that names the two lines and the point, in every operation that takes a profile. Before, most of them built a body that passed all checks with a wrong volume (a U-channel whose walls are thicker than half its width). A loop that only touches itself builds as before.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

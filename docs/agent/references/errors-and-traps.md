@@ -119,7 +119,8 @@ The kernel says what to do about many of these, as the error's `hint`: a size th
 | `shell: the wall folds (...)` | Shell of a loft or another freeform body: hollow it by subtracting a smaller copy instead |
 | `offsetFaces: no room` | Inward offset larger than the part |
 | `draft: not supported yet: a drafted plane is not parallel to the pull` | Draft only side walls parallel to `pull`; exclude top and bottom |
-| `extrude: not supported yet: a loop whose turning its area does not decide` | A self-crossing polygon or path |
+| `extrude: the outline crosses itself at [12, 30], where the line ... meets the line ...` | The points of a `polygon` or `path` are out of order, or a param value makes two edges swap sides (a wall thicker than half the width): limit the param, or cut the inner shape out |
+| `extrude: not supported yet: a loop whose turning its area does not decide` | A polygon or path that runs back over itself (a slit, a spike) |
 | `extrude: prism::profile::curve_on_frame: a frame that is not orthonormal` | A custom plane's `x`/`y` are not unit length or not perpendicular (`0.866` is not `cos(30°)` exactly: write `"cos(PI / 6)"`) |
 | `revolve: sweep::rotational: the profile crosses the revolution axis ...` | Keep the profile on one side of the axis |
 | `revolve: solidcore failed (status 1001)` | The axis does not lie in the profile's plane |

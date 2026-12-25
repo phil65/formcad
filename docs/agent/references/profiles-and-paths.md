@@ -26,7 +26,7 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 ```
 
 - Holes become through holes of the solid. A hole loop entirely outside `outer` is ignored; one that crosses `outer` cuts a notch into the edge.
-- Loops can run clockwise or counter-clockwise; formcad orders them. A polygon that crosses itself fails (`not supported yet: a loop whose turning its area does not decide`).
+- Loops can run clockwise or counter-clockwise; formcad orders them. A loop that crosses itself is an error that names the two lines (`the outline crosses itself at [12, 30], ...`).
 - There are no free arcs, splines or open curves in recipes. Arcs come from `circle`, `slot`, `roundedRect` and the corner fillets of `path`; anything else is built from solids with booleans.
 
 ### Loop kinds

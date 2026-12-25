@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-25
+
 ### Added
 
 - `importStepBodies(text)`: the bodies of a STEP file, and those that could not be read with their place, name, entity and reason.

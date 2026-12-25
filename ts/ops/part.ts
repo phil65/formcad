@@ -69,6 +69,9 @@ const PART_MODES: Readonly<Record<string, readonly string[]>> = {
   stepperMount: ["plate", "cutout"],
 };
 
+/** A size as given, without the noise of its arithmetic (0.1 + 0.2): rounded, 10.0001 would read as 10. */
+const exact = (v: number): number => +v.toPrecision(12);
+
 export const part = defineOp<PartStep>({
   op: "part",
   family: "part",
@@ -240,8 +243,17 @@ export const part = defineOp<PartStep>({
     return issues;
   },
   namesBody: () => true,
-  build(step, { p, k }) {
+  build(step, { p, k, warn }) {
     let result!: Solid;
+    /** A length the part runs along +Z: a negative one is built downwards. */
+    const upwards = (field: string, v: number | undefined): number | undefined => {
+      if (v !== undefined && v < 0) {
+        warn(
+          `${step.kind}: \`${field}\` ${exact(v)} is negative: the part runs down from z = 0 instead of up. Give ${exact(-v)} and move it`,
+        );
+      }
+      return v;
+    };
     switch (step.kind) {
       case "heatSetBoss":
         result = k.heatSetBoss({
@@ -260,7 +272,7 @@ export const part = defineOp<PartStep>({
       case "hexNutTrap":
         result = k.hexNutTrap({
           size: (step.size ?? "M3") as MetricSize,
-          depth: step.depth !== undefined ? evalNumber(step.depth, p) : undefined,
+          depth: upwards("depth", step.depth !== undefined ? evalNumber(step.depth, p) : undefined),
           clearance: step.clearance !== undefined ? evalNumber(step.clearance, p) : undefined,
           slotLength: step.slotLength !== undefined ? evalNumber(step.slotLength, p) : undefined,
           slotDirection: step.slotDirection,
@@ -279,20 +291,31 @@ export const part = defineOp<PartStep>({
       case "stepperMount":
         result = k.stepperMountPlate({
           size: (step.size ?? "NEMA17") as NemaSize,
-          thickness: step.thickness !== undefined ? evalNumber(step.thickness, p) : undefined,
+          thickness: upwards("thickness", step.thickness !== undefined ? evalNumber(step.thickness, p) : undefined),
           plateSize: step.plateSize !== undefined ? evalNumber(step.plateSize, p) : undefined,
           cornerRadius: step.cornerRadius !== undefined ? evalNumber(step.cornerRadius, p) : undefined,
           mode: step.mode === "cutout" ? "cutout" : "plate",
         });
         break;
-      case "extrusion2020":
+      case "extrusion2020": {
+        const slotWidth = step.slotWidth !== undefined ? evalNumber(step.slotWidth, p) : undefined;
+        const centerBore = step.centerBore !== undefined ? evalNumber(step.centerBore, p) : undefined;
+        if (slotWidth !== undefined && slotWidth > 10 + 1e-9) {
+          warn(`extrusion2020: \`slotWidth\` ${exact(slotWidth)} is built as 10, the widest mouth the profile takes`);
+        }
+        if (centerBore !== undefined && centerBore >= 8) {
+          warn(
+            `extrusion2020: a \`centerBore\` of ${exact(centerBore)} opens into the slots, so the profile falls into separate pieces. Keep it below 8 (7.5 leaves it in one)`,
+          );
+        }
         result = k.extrusion2020({
           length: step.length !== undefined ? evalNumber(step.length, p) : 100,
           profile: step.profile,
-          slotWidth: step.slotWidth !== undefined ? evalNumber(step.slotWidth, p) : undefined,
-          centerBore: step.centerBore !== undefined ? evalNumber(step.centerBore, p) : undefined,
+          slotWidth,
+          centerBore,
         });
         break;
+      }
       case "gussetRib":
         result = k.gussetRib({
           width: step.width !== undefined ? evalNumber(step.width, p) : 15,

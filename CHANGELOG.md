@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The MCP server reads a STEP file again when it changed on disk: a recipe that names it, a file `inspect_step` registered and `diff_models` used the text from the first read until the server ended.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

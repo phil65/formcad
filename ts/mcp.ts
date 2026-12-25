@@ -1188,17 +1188,33 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   const previousModels = new Map<string, CadRecipe>();
   /** A model's last `build_recipe`: its param overrides (what `inspect_model` rebuilds) and step trace. */
   const lastBuilds = new Map<string, { paramOverrides?: Record<string, number>; trace?: StepTraceEntry[] }>();
-  const assets = new Map<string, string>();
+  /** STEP assets by name: the text, and the file it was read from (none for one the host registered). */
+  const assets = new Map<string, { text: string; file?: string }>();
   const exposedTools: readonly McpToolInfo[] = options.browserMode ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name)) : MCP_TOOLS;
   const paramCheckBudgetMs = options.paramCheckBudgetMs ?? PARAM_CHECK_BUDGET_MS;
   const modelHints = options.modelHints !== false;
+
+  /**
+   * A registered asset's text; one that came from a file is read again, as the file may have
+   * changed since (a new export); a file that is gone keeps the text read last.
+   */
+  async function assetText(name: string): Promise<string | undefined> {
+    const asset = assets.get(name);
+    if (asset?.file === undefined) return asset?.text;
+    try {
+      asset.text = await readDiskText(asset.file, options.browserMode);
+    } catch {
+      // Gone since: as it was read last
+    }
+    return asset.text;
+  }
 
   async function resolveRecipeAssets(recipe: CadRecipe): Promise<Record<string, string> | undefined> {
     const names = collectRecipeAssets(recipe);
     if (names.length === 0) return undefined;
     const out: Record<string, string> = {};
     for (const name of names) {
-      const existing = assets.get(name);
+      const existing = await assetText(name);
       if (existing !== undefined) {
         out[name] = existing;
         continue;
@@ -1210,7 +1226,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             readFile(p: string, enc: string): Promise<string>;
           };
           const text = await fs.readFile(name, "utf8");
-          assets.set(name, text);
+          assets.set(name, { text, file: name });
           out[name] = text;
         } catch {
           // Leave unresolved so runRecipe raises a clear ValidationError naming available assets
@@ -1954,7 +1970,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             paramOverrides: Record<string, number> | undefined,
           ): Promise<{ outputs: readonly Solid[]; dispose(): void }> => {
             if (stepPath) {
-              const solids = importStep(assets.get(stepPath) ?? (await readDiskText(stepPath, options.browserMode)));
+              const solids = importStep((await assetText(stepPath)) ?? (await readDiskText(stepPath, options.browserMode)));
               return {
                 outputs: solids,
                 dispose: () => {
@@ -2098,8 +2114,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const assetKey = typeof args.registerAs === "string" && args.registerAs.trim() ? args.registerAs.trim() : baseName;
           const solids = importStep(stepText);
           try {
-            assets.set(assetKey, stepText);
-            if (stepPath !== assetKey) assets.set(stepPath, stepText);
+            assets.set(assetKey, { text: stepText, file: stepPath });
+            if (stepPath !== assetKey) assets.set(stepPath, { text: stepText, file: stepPath });
             const summary = summarizeScene(solids, { topology: args.includeTopology !== false });
             const ref = inspectReference(solids);
             const geometry = checkGeometry(solids);
@@ -2256,11 +2272,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     },
     /** Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode). */
     setAsset(name: string, stepText: string) {
-      assets.set(name, stepText);
+      assets.set(name, { text: stepText });
     },
     /** Reads back a registered STEP asset text. */
     getAsset(name: string): string | undefined {
-      return assets.get(name);
+      return assets.get(name)?.text;
     },
     /** Lists all registered STEP asset keys. */
     listAssets(): string[] {

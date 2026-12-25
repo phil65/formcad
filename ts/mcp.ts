@@ -39,7 +39,7 @@ import {
 } from "./render.js";
 import { formatPreviewMetrics, type PreviewViewMetrics } from "./preview-metrics.js";
 import { assertValidRecipe, CAD_RECIPE_SCHEMA, CAD_RECIPE_SCHEMA_VERSION, validateRecipe } from "./schema.js";
-import { importStep, init, type Solid, version } from "./solid.js";
+import { importStepBodies, init, type Solid, unreadBodiesNote, version } from "./solid.js";
 import { checkParams, hasNumericParams, type ParamCheckOptions } from "./param-check.js";
 import { findManualSections, manualSection, manualSectionNames, suggestManualSection } from "./manual.js";
 import { formatRecipeOutline, outlineRecipe } from "./outline.js";
@@ -1989,6 +1989,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const afterParamOverrides = overridesOf("afterParamOverrides", afterRecipe);
 
           await init();
+          const notes: string[] = [];
+          const importStep = (text: string): Solid[] => {
+            const { solids, unread } = importStepBodies(text);
+            if (unread.length > 0) notes.push(unreadBodiesNote(unread));
+            return solids;
+          };
           /** One side's bodies: the STEP file's, or the recipe's outputs. */
           const load = async (
             stepPath: string | undefined,
@@ -2040,7 +2046,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 const blocks: McpContentBlock[] = [
                   {
                     type: "text",
-                    text: `${diff.summary}${savedNote}\n\n${JSON.stringify(metrics)}`,
+                    text: `${[diff.summary, ...notes].join("\n\n")}${savedNote}\n\n${JSON.stringify(metrics)}`,
                   },
                 ];
                 if (png && args.preview !== false) {
@@ -2142,7 +2148,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const stepText = await readDiskText(stepPath, options.browserMode);
           const baseName = stepPath.split(/[\\/]/).pop() || stepPath;
           const assetKey = typeof args.registerAs === "string" && args.registerAs.trim() ? args.registerAs.trim() : baseName;
-          const solids = importStep(stepText);
+          const { solids, unread } = importStepBodies(stepText);
           try {
             assets.set(assetKey, { text: stepText, file: stepPath });
             if (stepPath !== assetKey) assets.set(stepPath, { text: stepText, file: stepPath });
@@ -2164,6 +2170,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 type: "text",
                 text: [
                   summary,
+                  ...(unread.length > 0 ? [unreadBodiesNote(unread)] : []),
                   ref.summary,
                   geometry.summary,
                   ...(analysis ? [analysis] : []),

@@ -384,6 +384,7 @@ export {
   exportStepProducts,
   exportStlAssembly,
   importStep,
+  importStepBodies,
   init,
   type InitOptions,
   isInitialized,
@@ -396,6 +397,7 @@ export {
   type StackSide,
   stackAlignOptions,
   type StepProduct,
+  type UnreadStepBody,
   version,
   type WasmSource,
 } from "./solid.js";

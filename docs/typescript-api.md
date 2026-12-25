@@ -210,7 +210,8 @@ On a solid: `toStep()`, `toStl()`, `to3mf()`, `toGlb()`, `toBrepJson()` (lossles
 `Solid.fromBrepJson`), `projectSvg(view)` for one exact hidden-line view, and `tessellate()` for a
 mesh to display. For several bodies: `exportStepAssembly`, `export3mfAssembly`, `exportGlbAssembly`,
 `exportStlAssembly`, `projectFourViewSvg` (a dimensioned drawing sheet). `importStep(text)` reads a
-STEP file into solids.
+STEP file into solids with their names and colours; `importStepBodies(text)` also lists the bodies of the
+file it could not read.
 
 `formcad/render` makes shaded PNG previews and turntable APNGs without a browser or GPU, and
 `formcad/three` turns meshes into three.js objects for a viewer (with face picking and measuring).

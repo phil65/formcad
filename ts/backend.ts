@@ -122,7 +122,8 @@ export interface KernelBackend {
   version(): string;
   exportStepAssembly(entriesJson: string, fileName?: string | null): string;
   exportStepProducts(productsJson: string, root: number, fileName?: string | null): string;
-  importStep(stepText: string): KernelSolidHandle[];
+  /** The bodies of a STEP file, and those it could not read (`UnreadStepBody[]`) as JSON. */
+  importStep(stepText: string): { solids: KernelSolidHandle[]; unreadJson: string };
   booleanProfilesJson(profileAJson: string, profileBJson: string, op: string): string;
   /** A request to the kernel's thread catalogue, answered as JSON (`ts/threads.ts`). */
   threadJson(requestJson: string): string;
@@ -725,12 +726,12 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
         file_name: fileName ?? null,
       }).value;
     },
-    importStep(stepText: string): KernelSolidHandle[] {
-      const { handles } = call<{ handles: number[] }>({
+    importStep(stepText: string): { solids: KernelSolidHandle[]; unreadJson: string } {
+      const { handles, unread_json } = call<{ handles: number[]; unread_json: string }>({
         op: "importStep",
         step_text: stepText,
       });
-      return handles.map((h) => new NativeSolid(h));
+      return { solids: handles.map((h) => new NativeSolid(h)), unreadJson: unread_json };
     },
     booleanProfilesJson(profileAJson: string, profileBJson: string, op: string): string {
       return call<{ value: string }>({

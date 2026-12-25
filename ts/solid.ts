@@ -112,7 +112,13 @@ function createWasmBackend(): KernelBackend {
     version: () => wasmVersion(),
     exportStepAssembly: (entriesJson, fileName) => wasmExportStepAssembly(entriesJson, fileName),
     exportStepProducts: (productsJson, root, fileName) => wasmExportStepProducts(productsJson, root, fileName),
-    importStep: (stepText) => wasmImportStep(stepText) as unknown as KernelSolidHandle[],
+    importStep: (stepText) => {
+      const read = wasmImportStep(stepText);
+      const unreadJson = read.unreadJson();
+      const solids = read.takeSolids() as unknown as KernelSolidHandle[];
+      read.free();
+      return { solids, unreadJson };
+    },
     booleanProfilesJson: (a, b, op) => wasmBooleanProfilesJson(a, b, op),
     threadJson: (requestJson) => wasmThreadJson(requestJson),
   };
@@ -1999,16 +2005,45 @@ export function exportGlbAssembly(
   return exportGlb(entries, options);
 }
 
-/** Imports an ISO 10303-21 STEP file into exact B-Rep `Solid` handles. */
 /** @internal A request to the kernel's thread catalogue, answered as JSON (`ts/threads.ts` reads it). */
 export function threadRequest(request: object): string {
   const kernel = ensureInit("thread");
   return wrapWasmCall("thread", () => kernel.threadJson(JSON.stringify(request)));
 }
 
+/** A body of a STEP file that could not be read. */
+export interface UnreadStepBody {
+  /** Its place among all bodies of the file, read or not, from 0. */
+  index: number;
+  name: string;
+  /** Its entity id in the file (`#123`). */
+  entity: number;
+  /** Why it could not be read. */
+  message: string;
+}
+
+/**
+ * Imports the bodies of an ISO 10303-21 STEP file as exact B-Rep `Solid` handles, with their names
+ * and colours. Bodies it can't read are left out: {@link importStepBodies} names them. Throws when
+ * it can read none.
+ */
 export function importStep(stepText: string): Solid[] {
+  return importStepBodies(stepText).solids;
+}
+
+/** Like {@link importStep}, and says which bodies of the file could not be read. */
+export function importStepBodies(stepText: string): { solids: Solid[]; unread: UnreadStepBody[] } {
   const kernel = ensureInit("importStep");
-  return wrapWasmCall("importStep", () => kernel.importStep(stepText)).map((raw) => new Solid(raw));
+  const { solids, unreadJson } = wrapWasmCall("importStep", () => kernel.importStep(stepText));
+  return { solids: solids.map((raw) => new Solid(raw)), unread: JSON.parse(unreadJson) as UnreadStepBody[] };
+}
+
+/** @internal One line that names the bodies of a STEP file that could not be read; empty for none. */
+export function unreadBodiesNote(unread: readonly UnreadStepBody[]): string {
+  if (unread.length === 0) return "";
+  const shown = unread.slice(0, 5).map((u) => `body ${u.index} "${u.name}" (#${u.entity}: ${u.message.slice(0, 300)})`);
+  const more = unread.length - shown.length;
+  return `${unread.length === 1 ? "1 body" : `${unread.length} bodies`} of the STEP file could not be read: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
 }
 
 // -----------------------------------------------------------------------------

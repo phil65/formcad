@@ -27,6 +27,7 @@ import { type FaceNameInfo, prismFaceNames } from "./face-names.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
 import type { TraceThread } from "./recipe.js";
 import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
+import { checkProfileLoops } from "./loops.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
 import { registerZlibInflateSync } from "./preview-metrics.js";
@@ -708,6 +709,7 @@ export class Solid {
    */
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
     const K = ensureInit("extrude").Solid;
+    checkProfileLoops("extrude", profile);
     const payload = {
       start: opts.start,
       end: opts.end,
@@ -728,6 +730,7 @@ export class Solid {
    */
   static revolve(profile: ProfileSpec, axis: Vec3, angleDeg = 360, origin: Vec3 = [0, 0, 0]): Solid {
     const K = ensureInit("revolve").Solid;
+    checkProfileLoops("revolve", profile);
     return new Solid(
       wrapWasmCall("revolve", () =>
         K.revolveProfile(JSON.stringify(profile), origin[0], origin[1], origin[2], axis[0], axis[1], axis[2], angleDeg * DEG_TO_RAD),
@@ -742,6 +745,7 @@ export class Solid {
    */
   static sweep(profile: ProfileSpec, path: readonly Curve3Spec[], opts: SweepOptions = {}): Solid {
     const K = ensureInit("sweep").Solid;
+    checkProfileLoops("sweep", profile);
     return new Solid(wrapWasmCall("sweep", () => K.sweepProfile(JSON.stringify(profile), JSON.stringify(path), JSON.stringify(opts))));
   }
 
@@ -751,6 +755,7 @@ export class Solid {
    */
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
     const K = ensureInit("loft").Solid;
+    if (Array.isArray(sections)) for (const section of sections) checkProfileLoops("loft", section);
     return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections), degree)));
   }
 
@@ -761,6 +766,7 @@ export class Solid {
    */
   static loftToPoint(section: ProfileSpec, tip: Vec3, opts: { round?: boolean } = {}): Solid {
     const K = ensureInit("loft").Solid;
+    checkProfileLoops("loft", section);
     return new Solid(wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section), tip[0], tip[1], tip[2], opts.round ?? false)));
   }
 
@@ -772,6 +778,7 @@ export class Solid {
     opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
   ): Solid {
     const K = ensureInit("screwSweep").Solid;
+    checkProfileLoops("screwSweep", profile);
     const o = opts.origin ?? [0, 0, 0];
     const a = opts.axis ?? [0, 0, 1];
     return new Solid(
@@ -2035,6 +2042,7 @@ export class Sketch {
 
   #boolean2d(other: Sketch, op: "union" | "subtract" | "intersect"): Sketch[] {
     const kernel = ensureInit("boolean2d");
+    for (const sketch of [this, other]) checkProfileLoops("boolean2d", sketch.toProfile());
     const raw = JSON.parse(
       wrapWasmCall("boolean2d", () => kernel.booleanProfilesJson(JSON.stringify(this.toProfile()), JSON.stringify(other.toProfile()), op)),
     ) as { outer: LoopSpec; holes: LoopSpec[] }[];

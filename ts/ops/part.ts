@@ -11,7 +11,7 @@ import type { BearingDesignation, HeatSetSize, NemaSize } from "../parts.js";
 import type { RecipeValidationIssue } from "../schema.js";
 import type { Solid } from "../solid.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_SEPARATE, STEP_WHEN } from "./define.js";
-import { type BuildAxisExpr, evalBuildAxis, type NumExpr, type RepeatCopies, round2, type WithStepCommon } from "./values.js";
+import { type BuildAxisExpr, evalBuildAxis, type NumExpr, type RepeatCopies, type WithStepCommon } from "./values.js";
 
 /** A standard part. */
 export type PartStep = WithStepCommon<
@@ -68,6 +68,9 @@ const PART_MODES: Readonly<Record<string, readonly string[]>> = {
   bearing: ["solid", "pocket"],
   stepperMount: ["plate", "cutout"],
 };
+
+/** A size as given, without the noise of its arithmetic (0.1 + 0.2): rounded, 10.0001 would read as 10. */
+const exact = (v: number): number => +v.toPrecision(12);
 
 export const part = defineOp<PartStep>({
   op: "part",
@@ -246,7 +249,7 @@ export const part = defineOp<PartStep>({
     const upwards = (field: string, v: number | undefined): number | undefined => {
       if (v !== undefined && v < 0) {
         warn(
-          `${step.kind}: \`${field}\` ${round2(v)} is negative: the part runs down from z = 0 instead of up. Give ${round2(-v)} and move it`,
+          `${step.kind}: \`${field}\` ${exact(v)} is negative: the part runs down from z = 0 instead of up. Give ${exact(-v)} and move it`,
         );
       }
       return v;
@@ -297,12 +300,12 @@ export const part = defineOp<PartStep>({
       case "extrusion2020": {
         const slotWidth = step.slotWidth !== undefined ? evalNumber(step.slotWidth, p) : undefined;
         const centerBore = step.centerBore !== undefined ? evalNumber(step.centerBore, p) : undefined;
-        if (slotWidth !== undefined && slotWidth > 10) {
-          warn(`extrusion2020: \`slotWidth\` ${round2(slotWidth)} is built as 10, the widest mouth the profile takes`);
+        if (slotWidth !== undefined && slotWidth > 10 + 1e-9) {
+          warn(`extrusion2020: \`slotWidth\` ${exact(slotWidth)} is built as 10, the widest mouth the profile takes`);
         }
         if (centerBore !== undefined && centerBore >= 8) {
           warn(
-            `extrusion2020: a \`centerBore\` of ${round2(centerBore)} opens into the slots, so the profile falls into separate pieces. Keep it below 8 (7.5 leaves it in one)`,
+            `extrusion2020: a \`centerBore\` of ${exact(centerBore)} opens into the slots, so the profile falls into separate pieces. Keep it below 8 (7.5 leaves it in one)`,
           );
         }
         result = k.extrusion2020({

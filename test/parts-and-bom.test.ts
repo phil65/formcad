@@ -117,7 +117,7 @@ describe("part sizes that make another part than asked", () => {
 
   test("extrusion2020: a slot mouth above 10 and a bore that opens into the slots warn", () => {
     const x = { kind: "extrusion2020", length: 10 };
-    expect(part({ ...x, slotWidth: 14 }).warnings).toEqual([expect.stringContaining("`slotWidth` 14 is built as 10")]);
+    expect(part({ ...x, slotWidth: 10.0001 }).warnings).toEqual([expect.stringContaining("`slotWidth` 10.0001 is built as 10")]);
     const pieces = part({ ...x, centerBore: 8 });
     expect(pieces.solidCount).toBe(4);
     expect(pieces.warnings).toEqual([expect.stringContaining("Keep it below 8")]);

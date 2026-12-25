@@ -727,7 +727,7 @@ export class Solid {
       symmetric: opts.symmetric ?? false,
       draftRad: (opts.draftDeg ?? 0) * DEG_TO_RAD,
     };
-    return new Solid(wrapWasmCall("extrude", () => K.extrudeProfile(JSON.stringify(profile), length, JSON.stringify(payload))));
+    return new Solid(wrapWasmCall("extrude", () => K.extrudeProfile(JSON.stringify(profile ?? null), length, JSON.stringify(payload))));
   }
 
   /**
@@ -749,7 +749,16 @@ export class Solid {
     checkProfileLoops("revolve", profile);
     return new Solid(
       wrapWasmCall("revolve", () =>
-        K.revolveProfile(JSON.stringify(profile), origin[0], origin[1], origin[2], axis[0], axis[1], axis[2], angleDeg * DEG_TO_RAD),
+        K.revolveProfile(
+          JSON.stringify(profile ?? null),
+          origin[0],
+          origin[1],
+          origin[2],
+          axis[0],
+          axis[1],
+          axis[2],
+          angleDeg * DEG_TO_RAD,
+        ),
       ),
     );
   }
@@ -762,7 +771,9 @@ export class Solid {
   static sweep(profile: ProfileSpec, path: readonly Curve3Spec[], opts: SweepOptions = {}): Solid {
     const K = ensureInit("sweep").Solid;
     checkProfileLoops("sweep", profile);
-    return new Solid(wrapWasmCall("sweep", () => K.sweepProfile(JSON.stringify(profile), JSON.stringify(path), JSON.stringify(opts))));
+    return new Solid(
+      wrapWasmCall("sweep", () => K.sweepProfile(JSON.stringify(profile ?? null), JSON.stringify(path ?? null), JSON.stringify(opts))),
+    );
   }
 
   /**
@@ -772,7 +783,7 @@ export class Solid {
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
     const K = ensureInit("loft").Solid;
     if (Array.isArray(sections)) for (const section of sections) checkProfileLoops("loft", section);
-    return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections), degree)));
+    return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections ?? null), degree)));
   }
 
   /**
@@ -799,7 +810,7 @@ export class Solid {
     const a = opts.axis ?? [0, 0, 1];
     return new Solid(
       wrapWasmCall("screwSweep", () =>
-        K.screwSweep(JSON.stringify(profile), o[0], o[1], o[2], a[0], a[1], a[2], pitch, turns, opts.tolerance),
+        K.screwSweep(JSON.stringify(profile ?? null), o[0], o[1], o[2], a[0], a[1], a[2], pitch, turns, opts.tolerance),
       ),
     );
   }

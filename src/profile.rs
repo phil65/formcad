@@ -200,7 +200,7 @@ fn reverse_seg2(seg: Seg2) -> Seg2 {
     }
 }
 
-fn reverse_loop(l: Loop2) -> Loop2 {
+pub fn reverse_loop(l: Loop2) -> Loop2 {
     Loop2 {
         segs: l.segs.into_iter().rev().map(reverse_seg2).collect(),
     }

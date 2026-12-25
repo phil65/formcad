@@ -72,6 +72,9 @@ describe("STEP import of a file with an unreadable body", () => {
     const last = volumeOf({ bodyIndex: 2 });
     expect(last.volume).toBe(250);
     expect(last.warnings.join()).toContain('could not be read: body 1 "Block"');
+    // `strict` can't tell a right index from an old one: the name is the way out
+    expect(last.warnings.join()).toContain('this is body 2, "Pin". Pick it with `bodyName` to be sure');
+    expect(() => picked({ bodyIndex: 2 }, true)).toThrow(/Pick it with `bodyName`/);
     expect(() => picked({ bodyIndex: 3 })).toThrow(/out of range \(STEP contains 3 bodies\)/);
   });
 

@@ -156,9 +156,17 @@ export const importStep = defineOp<ImportStepStep>({
       const lost = unread.find((u) => u.index === idx);
       if (lost) throw refuse(lost);
       const before = unread.filter((u) => u.index < idx);
-      if (before.length > 0)
-        warn(`importStep: ${k.unreadBodiesNote(before)}. \`bodyIndex\` counts unreadable bodies too: this is body ${idx}`);
-      return imported[readable.indexOf(idx)].clone();
+      const picked = imported[readable.indexOf(idx)];
+      if (before.length > 0) {
+        const same = (name: string) => name.toLowerCase() === picked.name.toLowerCase();
+        const unique = imported.filter((s) => same(s.name)).length === 1 && !unread.some((u) => same(u.name));
+        warn(
+          `importStep: ${k.unreadBodiesNote(before)}. \`bodyIndex\` counts unreadable bodies too: this is body ${idx}, "${picked.name}"${
+            unique ? `. Pick it with \`bodyName\` to be sure` : ""
+          }`,
+        );
+      }
+      return picked.clone();
     } finally {
       for (const s of imported) s.dispose();
     }

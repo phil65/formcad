@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `part` op warns about sizes that make another part than asked: `extrusion2020` with a `slotWidth` above 10 (built as 10) or a `centerBore` from 8 on (it falls into pieces), `hexNutTrap` with a negative `depth` and `stepperMount` with a negative `thickness` (built downwards). A `hexNutTrap` whose `clearance` leaves no width is an error.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

@@ -13,6 +13,7 @@ import {
   init,
   liveSolidCount,
   MATERIALS,
+  type RecipeStep,
   runRecipe,
   Solid,
   stepperMountPlate,
@@ -104,6 +105,44 @@ describe("Standard Mechanical Parts Library (formcad/parts)", () => {
     });
 
     expect(liveSolidCount()).toBe(before);
+  });
+});
+
+describe("part sizes that make another part than asked", () => {
+  const part = (fields: Record<string, unknown>) => {
+    using res = runRecipe({ steps: [{ op: "part", id: "p", ...fields } as RecipeStep] });
+    const { bounds, solidCount } = res.outputs[0].measure();
+    return { z: [bounds.min[2], bounds.max[2]].map((v) => Math.round(v) + 0), solidCount, warnings: res.warnings.map((w) => w.message) };
+  };
+
+  test("extrusion2020: a slot mouth above 10 and a bore that opens into the slots warn", () => {
+    const x = { kind: "extrusion2020", length: 10 };
+    expect(part({ ...x, slotWidth: 14 }).warnings).toEqual([expect.stringContaining("`slotWidth` 14 is built as 10")]);
+    const pieces = part({ ...x, centerBore: 8 });
+    expect(pieces.solidCount).toBe(4);
+    expect(pieces.warnings).toEqual([expect.stringContaining("Keep it below 8")]);
+    for (const profile of ["2020", "2040"]) {
+      expect(part({ ...x, profile, slotWidth: 10, centerBore: 7.9 })).toEqual({ z: [0, 10], solidCount: 1, warnings: [] });
+    }
+  });
+
+  test("hexNutTrap and stepperMount: a negative length still builds downwards, with a warning", () => {
+    expect(part({ kind: "hexNutTrap", depth: -3 })).toEqual({
+      z: [-3, 0],
+      solidCount: 1,
+      warnings: ["hexNutTrap: `depth` -3 is negative: the part runs down from z = 0 instead of up. Give 3 and move it"],
+    });
+    const plate = part({ kind: "stepperMount", thickness: -5 });
+    expect(plate.z).toEqual([-5, 0]);
+    expect(plate.warnings).toEqual([expect.stringContaining("stepperMount: `thickness` -5 is negative")]);
+    expect(part({ kind: "hexNutTrap", depth: 3, clearance: -0.1 }).warnings).toEqual([]);
+    expect(part({ kind: "stepperMount", thickness: 5 }).warnings).toEqual([]);
+  });
+
+  test("hexNutTrap: a clearance that leaves no width is refused", () => {
+    expect(() => hexNutTrap({ size: "M3", clearance: -20 })).toThrow(
+      "hexNutTrap: `clearance` -20 leaves no width: M3 is 5.5 mm across flats",
+    );
   });
 });
 

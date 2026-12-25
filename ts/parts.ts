@@ -131,6 +131,12 @@ export function hexNutTrap(options: HexNutTrapOptions): Solid {
   }
   const clearance = options.clearance ?? 0.25;
   const af = nut.acrossFlats + clearance;
+  if (af <= 0) {
+    throw new ValidationError(
+      `hexNutTrap: \`clearance\` ${clearance} leaves no width: ${options.size} is ${nut.acrossFlats} mm across flats. Give a clearance above ${-nut.acrossFlats} (0.25 is usual)`,
+      { op: "hexNutTrap" },
+    );
+  }
   const depth = options.depth ?? nut.thickness + clearance;
   const circumR = af / Math.sqrt(3); // regular hexagon circumradius from across-flats
 
@@ -293,9 +299,9 @@ export interface Extrusion2020Options {
   length: number;
   /** Profile cross-section (`"2020"` = 20×20mm, `"2040"` = 40×20mm, default `"2020"`). */
   profile?: "2020" | "2040";
-  /** T-slot mouth width in mm (default `6.0`). */
+  /** T-slot mouth width in mm, at most 10 (a wider one is built as 10; default `6.0`). */
   slotWidth?: number;
-  /** Center bore diameter in mm (default `5.0` for M5 tap). */
+  /** Center bore diameter in mm (default `5.0` for M5 tap); from 8 on it opens into the slots and the profile falls into pieces. */
   centerBore?: number;
   name?: string;
 }

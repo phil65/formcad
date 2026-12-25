@@ -4,6 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `runRecipe` and `runRecipeAsync` warn (`UNKNOWN_PARAM`) about a param override whose name the recipe doesn't have; it was ignored silently. The CLI and the MCP tools refuse such a name as before.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

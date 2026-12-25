@@ -247,4 +247,23 @@ describe("an outline that crosses itself", () => {
       ]),
     ).toBeCloseTo(250, 6);
   });
+
+  test("a profile that lacks a field keeps the kernel's error", () => {
+    const outer = (loop: unknown) => ({ outer: loop }) as never;
+    for (const profile of [
+      {} as never,
+      undefined as never,
+      outer(null),
+      outer({ kind: "polygon" }),
+      outer({ kind: "polygon", points: [[0, 0], null, [1, 1], [0, 1]] }),
+      outer({ kind: "segments", segments: [{ kind: "wave" }, { kind: "line" }] }),
+      { outer: { kind: "circle", radius: 1 }, holes: 3 } as never,
+    ]) {
+      expect(() => Solid.extrude(profile, 5)).toThrow(ValidationError);
+      expect(() => Solid.revolve(profile, [0, 0, 1])).toThrow(ValidationError);
+      expect(() => Solid.loft([profile, profile])).toThrow(ValidationError);
+    }
+    expect(() => Solid.extrude({} as never, 5)).toThrow(/missing field `outer`/);
+    expect(() => Solid.loft(undefined as never)).toThrow(ValidationError);
+  });
 });

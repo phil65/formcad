@@ -755,7 +755,7 @@ export class Solid {
    */
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
     const K = ensureInit("loft").Solid;
-    for (const section of sections) checkProfileLoops("loft", section);
+    if (Array.isArray(sections)) for (const section of sections) checkProfileLoops("loft", section);
     return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections), degree)));
   }
 

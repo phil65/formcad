@@ -215,10 +215,21 @@ function segmentText(s: Seg2Spec): string {
   return `the arc around ${mm(s.center)} (radius ${Math.round(s.radius * 1000) / 1000})`;
 }
 
+/** `findLoopCrossing`, without one for a loop that lacks a field: the kernel says which. */
+function crossingOf(loop: LoopSpec): LoopCrossing | undefined {
+  try {
+    return findLoopCrossing(loop);
+  } catch (err) {
+    if (err instanceof TypeError) return undefined;
+    throw err;
+  }
+}
+
 /** Throws when a loop of the profile crosses itself; `op` names the operation. */
 export function checkProfileLoops(op: string, profile: ProfileSpec): void {
-  for (const [i, loop] of [profile.outer, ...(profile.holes ?? [])].entries()) {
-    const crossing = findLoopCrossing(loop);
+  const holes: unknown = profile?.holes;
+  for (const [i, loop] of [profile?.outer, ...(Array.isArray(holes) ? (holes as LoopSpec[]) : [])].entries()) {
+    const crossing = crossingOf(loop);
     if (!crossing) continue;
     const segments = segmentsOf(loop) as Seg2Spec[];
     const [a, b] = crossing.segments;

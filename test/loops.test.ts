@@ -262,6 +262,7 @@ describe("an outline that crosses itself", () => {
       expect(() => Solid.extrude(profile, 5)).toThrow(ValidationError);
       expect(() => Solid.revolve(profile, [0, 0, 1])).toThrow(ValidationError);
       expect(() => Solid.loft([profile, profile])).toThrow(ValidationError);
+      expect(() => Solid.loftToPoint(profile, [0, 0, 5])).toThrow(ValidationError);
     }
     expect(() => Solid.extrude({} as never, 5)).toThrow(/missing field `outer`/);
     expect(() => Solid.loft(undefined as never)).toThrow(ValidationError);

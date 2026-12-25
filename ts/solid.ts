@@ -794,7 +794,9 @@ export class Solid {
   static loftToPoint(section: ProfileSpec, tip: Vec3, opts: { round?: boolean } = {}): Solid {
     const K = ensureInit("loft").Solid;
     checkProfileLoops("loft", section);
-    return new Solid(wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section), tip[0], tip[1], tip[2], opts.round ?? false)));
+    return new Solid(
+      wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section ?? null), tip[0], tip[1], tip[2], opts.round ?? false)),
+    );
   }
 
   /** Sweeps a 2D profile along a helical screw path around `(origin, axis)`. */

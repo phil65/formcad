@@ -22,9 +22,10 @@ All notable changes to **FormCAD** are documented in this file.
 - A through hole (no `depth`) goes through from any height above the body; it ended inside the body when `at` was further away than the body's diagonal plus 10 mm.
 - `hole` warns about each point that misses the body when others hit it, and about a counterbore or countersink that is not wider than the hole.
 - STEP files with rounded corners read back: a box with all edges rounded, a tray with rounded walls and floor.
-- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so it may have to go up by one for a body after an unreadable one (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
+- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so for a body after unreadable ones it goes up by their number (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
 - Bodies imported from STEP keep their colours.
 - The MCP server reads a STEP file again when it changed on disk: a recipe that names it, a file `inspect_step` registered and `diff_models` used the text from the first read until the server ended.
+- `export_model` warns when it overwrites the STEP file the recipe reads. Until the server ends or `inspect_step` reads the file, recipes that name it still build from the text read before.
 - 3MF files hold closed meshes: neighbouring faces share the points along their edge, so slicers and lib3mf no longer report open edges.
 - `offsetSolid` with a negative distance too deep for the body is an error that names the place: opposite faces passed each other, and the crossed body came back as a sound part.
 - `patternLinear` warns when copies land on one spot: `count2` without `step2`, `step2` without `count2`, or a step of [0, 0, 0].

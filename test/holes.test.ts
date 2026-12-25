@@ -86,6 +86,41 @@ describe("a hole at a slant", () => {
     expect(cut).toBeCloseTo(bore(4, 25) + bore(4, 10) + 2 * head, 3);
   });
 
+  test("in a narrow gap: the mouth is free, the wall over it stays whole", () => {
+    // Slots over a floor at z = 10, the wall over them rising by `rise` mm along x
+    const slotted = (height: number, rise = 0): Step => ({
+      op: "extrude",
+      id: "slotted",
+      distance: 40,
+      options: { symmetric: true },
+      profile: {
+        plane: UPRIGHT,
+        outer: {
+          kind: "polygon",
+          points: [
+            [0, 0],
+            [60, 0],
+            [60, 10],
+            [10, 10],
+            [10, 10 + height],
+            [60, 10 + height + rise],
+            [60, 40],
+            [0, 40],
+          ],
+        },
+      },
+    });
+    // The floor alone, as much as the hole should take
+    const floor: Step = { op: "box", id: "floor", size: [60, 40, 10], origin: [0, -20, 0] };
+    for (const [hole, slot] of [
+      [{ diameter: 3, countersink: { diameter: 8 }, direction: [1, 0, -1] }, slotted(3)],
+      [{ diameter: 6, direction: [1, 0.7, -1] }, slotted(2, 4)],
+    ] as const) {
+      const { cut } = drill({ at: [30, 0, 10], ...hole }, [floor]);
+      expect(drill({ at: [30, 0, 10], ...hole }, [slot])).toEqual({ cut: expect.closeTo(cut, 3), warnings: [], codes: [] });
+    }
+  }, 20_000);
+
   test("no longer mouth than it needs: a block over a square hole stays whole", () => {
     // a C: the gap over the lower arm is 3 mm high
     const c: Step = {
@@ -209,6 +244,24 @@ describe("points that miss the body", () => {
       pins as Step[],
     );
     expect(warnings.filter((w) => w.includes("misses"))).toEqual([]);
+  });
+
+  test("a blind hole that ends short of the surface is told to start on it", () => {
+    const block: Step = { op: "box", id: "block", size: [40, 40, 10] };
+    const pocketed: Step[] = [
+      { op: "box", id: "raw", size: [40, 40, 20] },
+      { op: "box", id: "room", size: [20, 20, 10], origin: [20, 20, 10] },
+      { op: "subtract", id: "pocketed", target: "raw", tool: "room" },
+    ];
+    for (const [before, short, depth] of [
+      [[block], [30, 30, 16], 5],
+      // on the plane of the top, over a pocket 10 mm deep
+      [pocketed, [30, 30, 20], 8],
+    ] as const) {
+      const { warnings, codes } = drill({ at: [[10, 10, before.length > 1 ? 20 : 10], [...short]], diameter: 4, depth }, [...before]);
+      expect(codes).toEqual(["HOLE_STARTS_IN_AIR"]);
+      expect(warnings).toEqual([expect.stringContaining(`the blind hole at [${short.join(", ")}] starts in the air`)]);
+    }
   });
 
   test("all of them: the step's own warning, as before", () => {

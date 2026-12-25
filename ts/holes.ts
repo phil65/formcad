@@ -156,16 +156,17 @@ export function resolveHoleDimensions(opts: HoleOptions): {
 }
 
 /**
- * How much the surface a hole enters at `at` rises across it, per mm to the side: the tangent of the
- * angle between the drill's direction `u` (a unit vector) and the surface's normal. 0 when the hole
- * goes in square, or `at` lies on no plane or cylinder with material below it (or a grazing one).
+ * The surface a hole enters at `at` at a slant: its face, its outward normal, and how much it rises
+ * across the hole, per mm to the side (the tangent of the angle between the drill's direction `u`, a unit
+ * vector, and the normal). None when the hole goes in square, or `at` lies on no plane or cylinder
+ * with material below it (or a grazing one).
  */
-export function entrySlope(
+export function slantedEntry(
   body: { topology(): TopologyInfo; classifyPoint(p: Vec3): "inside" | "outside" | "on_boundary" },
   at: Vec3,
   u: Vec3,
-): number {
-  const entries: { tan: number; n: Vec3; side: number }[] = [];
+): { face: number; tan: number; normal: Vec3 } | undefined {
+  const entries: { face: number; tan: number; n: Vec3; side: number }[] = [];
   for (const face of body.topology().faces) {
     const from = face.origin;
     if (!from) continue;
@@ -188,15 +189,82 @@ export function entrySlope(
     const cos = Math.abs(facing);
     if (cos < 0.087) continue;
     const tan = cos > 1 - 1e-9 ? 0 : Math.sqrt(1 - cos * cos) / cos;
-    entries.push({ tan, n, side: Math.sign(facing) * 0.01 });
+    entries.push({ face: face.index, tan, n, side: Math.sign(facing) * 0.01 });
   }
-  if (entries.every((e) => e.tan === 0)) return 0;
+  if (entries.every((e) => e.tan === 0)) return undefined;
   // The flattest that has material on the drill's side of `at` only: the face itself, not just its plane
   const beside = (n: Vec3, s: number): Vec3 => [at[0] + n[0] * s, at[1] + n[1] * s, at[2] + n[2] * s];
   const entry = entries
     .sort((a, b) => a.tan - b.tan)
     .find((e) => body.classifyPoint(beside(e.n, -e.side)) === "inside" && body.classifyPoint(beside(e.n, e.side)) === "outside");
-  return entry?.tan ?? 0;
+  if (!entry || entry.tan === 0) return undefined;
+  const out = Math.sign(entry.side);
+  return { face: entry.face, tan: entry.tan, normal: [entry.n[0] * out, entry.n[1] * out, entry.n[2] * out] };
+}
+
+/**
+ * The height over a hole's slanted entry (the plane through `at` with the outward normal `n`) at
+ * which a wall other than the entry's own `face` stands in the drill's mouth: within `radius` of its axis and no
+ * further back than `back` along `u`. `undefined` when the mouth is free that far.
+ */
+export function wallOverEntry(
+  mesh: { positions: Float32Array; indices: Uint32Array; faceIds: Uint32Array },
+  face: number,
+  at: Vec3,
+  u: Vec3,
+  n: Vec3,
+  radius: number,
+  back: number,
+): number | undefined {
+  const { positions: P, indices: I } = mesh;
+  const slack = 0.05; // the mesh may be off the surface by its tolerance
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cos = dot(n, u);
+  // Across the axis: up the slope, and level
+  const l = Math.sqrt(1 - cos * cos);
+  const e1: Vec3 = [(n[0] - u[0] * cos) / l, (n[1] - u[1] * cos) / l, (n[2] - u[2] * cos) / l];
+  const e2: Vec3 = [u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0]];
+  // What bounds the mouth, each as the points p with p * w <= c: its end, the entry, its side (16 flats)
+  const bounds: [Vec3, number][] = [
+    [[-u[0], -u[1], -u[2]], back + slack],
+    [[-n[0], -n[1], -n[2]], -1e-3],
+  ];
+  for (let k = 0; k < 16; k++) {
+    const [c, s] = [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)];
+    bounds.push([[e1[0] * c + e2[0] * s, e1[1] * c + e2[1] * s, e1[2] * c + e2[2] * s], radius + slack]);
+  }
+  let lowest: number | undefined;
+  for (let i = 0; i < I.length; i += 3) {
+    if (mesh.faceIds[i / 3] === face) continue; // the far side of a bore drilled from inside
+    let shape = [0, 1, 2].map((k): Vec3 => {
+      const j = I[i + k] * 3;
+      return [P[j] - at[0], P[j + 1] - at[1], P[j + 2] - at[2]];
+    });
+    const [a, b, c] = shape;
+    const [e, f]: Vec3[] = [
+      [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+      [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+    ];
+    const out: Vec3 = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    // Only a wall with its back to the drill: what the drill goes into faces it
+    if (dot(out, u) <= 1e-6 * Math.hypot(out[0], out[1], out[2])) continue;
+    for (const [w, c0] of bounds) {
+      if (shape.length === 0) break;
+      const kept: Vec3[] = [];
+      shape.forEach((p, k) => {
+        const q = shape[(k + 1) % shape.length];
+        const [dp, dq] = [dot(p, w) - c0, dot(q, w) - c0];
+        if (dp <= 0) kept.push(p);
+        if (dp <= 0 !== dq <= 0) {
+          const t = dp / (dp - dq);
+          kept.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]);
+        }
+      });
+      shape = kept;
+    }
+    for (const p of shape) lowest = Math.min(lowest ?? Number.POSITIVE_INFINITY, dot(p, n));
+  }
+  return lowest;
 }
 
 /**

@@ -24,7 +24,7 @@ import {
 import { export3mf, exportGlb, toFlatTriangles } from "./exporters.js";
 import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type FaceNameInfo, prismFaceNames } from "./face-names.js";
-import { entrySlope, type HoleOptions, resolveHoleDimensions, rotationFromZTo } from "./holes.js";
+import { type HoleOptions, resolveHoleDimensions, rotationFromZTo, slantedEntry, wallOverEntry } from "./holes.js";
 import type { TraceThread } from "./recipe.js";
 import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
 import { Path2DBuilder } from "./path2d.js";
@@ -1244,17 +1244,29 @@ export class Solid {
     const widest = Math.max(r, (counterbore?.diameter ?? 0) / 2, (countersink?.diameter ?? 0) / 2);
     const cutterOf = new Map<number, Solid>();
     const cutters: Solid[] = [];
+    let mesh: MeshData | undefined;
     try {
       for (const at of positions) {
         // Start slightly above the surface to avoid coplanar tangency, on a slanted one above all of its rim
-        const rise = widest * entrySlope(this, at, u);
+        const entry = slantedEntry(this, at, u);
+        const rise = widest * (entry?.tan ?? 0);
         const leadIn = rise > 0.5 ? 0.5 + rise : 0.5;
         let cutter = cutterOf.get(leadIn);
         if (!cutter) {
           cutter = Solid.#holeCutter(r, depth, leadIn, rot, counterbore, countersink, feature);
           cutterOf.set(leadIn, cutter);
         }
-        cutters.push(cutter.translate(at[0], at[1], at[2]));
+        const placed = cutter.translate(at[0], at[1], at[2]);
+        cutters.push(placed);
+        if (!entry || leadIn === 0.5) continue;
+        // In a narrow gap that would reach the wall over the mouth: end halfway to it, level with the entry
+        mesh ??= this.tessellate(0.05);
+        const n = entry.normal;
+        const over = wallOverEntry(mesh, entry.face, at, u, n, widest, leadIn);
+        if (over === undefined) continue;
+        const h = Math.max(over / 2, 0.01);
+        cutters[cutters.length - 1] = placed.splitKeep([at[0] + n[0] * h, at[1] + n[1] * h, at[2] + n[2] * h], n, "negative");
+        placed.dispose();
       }
       return this.#subtractEach(cutters);
     } finally {

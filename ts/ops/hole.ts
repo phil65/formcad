@@ -376,7 +376,8 @@ export const hole = defineOp<HoleStep>({
         } else if (depth !== undefined && ahead === "outside" && !rimInMaterial(target, pt, d, holeRadius)) {
           const air = `the blind hole at ${where} starts in the air: \`depth\` counts from \`at\`, so it comes out shallower. Put \`at\` on the surface`;
           coarse ??= target.tessellate(0.2);
-          if (surfaceWithin(coarse, pt, d, widest, depth)) warn(air);
+          // Also one that ends short of the surface: its depth is wrong, not its place
+          if (surfaceWithin(coarse, pt, d, widest)) warn(air);
           else missed.push({ where, air });
         }
         const walls = mesh && !drillsAway ? wallsAlong(target, mesh, pt, d) : undefined;

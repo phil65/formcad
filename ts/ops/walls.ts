@@ -101,15 +101,9 @@ export function wallsAlong(
 
 /**
  * Whether any of the body's surface lies within `radius` of the line from `at` along `d` (a unit
- * vector), from the 0.5 mm lead-in to `depth`: if not, a drill there meets nothing.
+ * vector), from the 0.5 mm lead-in on: if not, a drill there meets nothing, however deep it goes.
  */
-export function surfaceWithin(
-  mesh: { positions: Float32Array; indices: Uint32Array },
-  at: Vec3,
-  d: Vec3,
-  radius: number,
-  depth = Number.POSITIVE_INFINITY,
-): boolean {
+export function surfaceWithin(mesh: { positions: Float32Array; indices: Uint32Array }, at: Vec3, d: Vec3, radius: number): boolean {
   const { positions: P, indices: I } = mesh;
   const [e1, e2] = across(d);
   const reach = radius + 0.2; // the mesh may be off the surface by its tolerance
@@ -126,7 +120,7 @@ export function surfaceWithin(
   };
   for (let i = 0; i < I.length; i += 3) {
     const [a, b, c] = [at3(I[i]), at3(I[i + 1]), at3(I[i + 2])];
-    if (Math.max(a[2], b[2], c[2]) < -0.5 || Math.min(a[2], b[2], c[2]) > depth) continue;
+    if (Math.max(a[2], b[2], c[2]) < -0.5) continue;
     if (near(a, b) || near(b, c) || near(c, a)) return true;
     // The line passes inside the triangle
     const side = (p: Vec3, q: Vec3) => Math.sign(p[0] * q[1] - p[1] * q[0]);

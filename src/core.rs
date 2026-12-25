@@ -20,6 +20,7 @@ use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
 use solidcore_record::Vec3;
 use solidcore_record::brep::{Brep, Loop, Surface, part::compound};
 
+use crate::apart::shown_apart;
 use crate::export::{
     ProductItem, body_diagonal, export_step_multi, export_step_products as write_step_products,
     export_step_single, import_step_text, tessellate_record, write_binary_stl,
@@ -590,12 +591,17 @@ impl CoreSolid {
         for s in &specs {
             sections.push(profile_to_region(s).map_err(|e| err_validation("loft", e))?);
         }
+        let holes = if sections.iter().all(|(_, region)| region.holes.len() > 1) {
+            ", their holes in the same order in each"
+        } else {
+            ""
+        };
         let crossing = |at: Vec3| {
             let [x, y, z] = [at.x, at.y, at.z].map(|v| (v * 1e3).round() / 1e3 + 0.0);
             err_geometry(
                 "loft",
                 format!(
-                    "the walls pass through each other, at [{x}, {y}, {z}]: list the sections in their order along the loft, and keep the planes of neighbours from crossing inside the sections (a wider bend, smaller sections)"
+                    "the walls pass through each other, at [{x}, {y}, {z}]: list the sections in their order along the loft{holes}, and keep the planes of neighbours from crossing inside the sections (a wider bend, smaller sections)"
                 ),
             )
         };
@@ -606,9 +612,11 @@ impl CoreSolid {
         let body =
             sweep::loft(&sections, degree.clamp(1, 3), true).map_err(|e| err_geometry("loft", e))?;
         // The kernel's checks look at each face and edge alone: walls that pass through each other
-        // are no fault to them
-        let (_, order) = body.to_record().map_err(|e| err_geometry("loft", e))?;
-        if let Some(c) = body.first_crossing(&order).map_err(|e| err_geometry("loft", e))? {
+        // are no fault to them. Its search for a crossing is slow: only where one is possible
+        let (record, order) = body.to_record().map_err(|e| err_geometry("loft", e))?;
+        if !shown_apart(&record)
+            && let Some(c) = body.first_crossing(&order).map_err(|e| err_geometry("loft", e))?
+        {
             return Err(crossing(Vec3::new(c.at[0], c.at[1], c.at[2])));
         }
         Ok(Self::new(body))

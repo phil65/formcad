@@ -94,6 +94,16 @@ describe("loft between sections with as many corners", () => {
 });
 
 describe("loft whose walls cross", () => {
+  test("holes listed in another order: the error says so, but not where no section has several", () => {
+    const hole = (x: number): LoopSpec => ({ kind: "circle", radius: 3, center: [x, 0] });
+    const [a, b] = [hole(-10), hole(10)];
+    expect(volume([at(0, rect(40, 20), [a, b]), at(20, rect(40, 20), [a, b])])).toBeCloseTo((800 - 18 * Math.PI) * 20, 3);
+    expect(() => Solid.loft([at(0, rect(40, 20), [a, b]), at(20, rect(40, 20), [b, a])], 1)).toThrow(
+      /in their order along the loft, their holes in the same order in each, and keep/,
+    );
+    expect(() => Solid.loft([at(0, rect(20)), at(20, rect(10)), at(10, rect(16))], 1)).toThrow(/in their order along the loft, and keep/);
+  });
+
   test("a bend tighter than the section is an error, a wider one builds", () => {
     expect(() => Solid.loft(elbow(5, rect(20)), 1)).toThrow(GeometryError);
     expect(() => Solid.loft(elbow(5, rect(20)), 1)).toThrow(/the walls pass through each other, at \[5, 0, 0\]: list the sections/);
@@ -105,6 +115,13 @@ describe("loft whose walls cross", () => {
     const sections = [at(0, rect(20)), at(10, rect(16)), at(20, rect(10))];
     expect(volume(sections)).toBeCloseTo(4973.3333, 3);
     expect(() => Solid.loft([sections[0], sections[2], sections[1]], 1)).toThrow(/the walls pass through each other/);
+    // many walls, turned a little from section to section, and one that goes back and out through them
+    const stack = (n: number, levels: number) => Array.from({ length: levels }, (_, i) => at(4 * i, ngon(n, 10, 6 * i)));
+    const mean = ((12 * 100) / 6) * Math.sin(Math.PI / 6) * (2 + Math.cos(Math.PI / 30));
+    expect(volume(stack(12, 8))).toBeCloseTo(4 * 7 * mean, 4);
+    expect(() => Solid.loft([...stack(6, 3), at(5, ngon(6, 8, 12)), at(12, ngon(6, 14, 12))], 1)).toThrow(
+      /the walls pass through each other/,
+    );
     const steep: PlaneSpec = { origin: [0, 0, 15], x: [0.6, 0, 0.8], y: [0, 1, 0] };
     expect(volume([at(0, rect(20)), { plane: steep, outer: rect(50, 20) }])).toBeCloseTo(7500, 6);
   });

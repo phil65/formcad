@@ -2,6 +2,7 @@ mod analytic;
 mod core;
 mod export;
 mod hlr_svg;
+mod loft;
 mod profile;
 mod threads;
 mod topology;

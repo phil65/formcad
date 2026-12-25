@@ -4,9 +4,10 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- **An outline that crosses itself is an error** that names the two lines and the point, in every operation that takes a profile. Before, most of them built a body that passed all checks with a wrong volume (a U-channel whose walls are thicker than half its width). A loop that only touches itself builds as before.
+- A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
+- A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
 
 ## [0.40.0] - 2026-12-24
 

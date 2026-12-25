@@ -1188,25 +1188,51 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
   const previousModels = new Map<string, CadRecipe>();
   /** A model's last `build_recipe`: its param overrides (what `inspect_model` rebuilds) and step trace. */
   const lastBuilds = new Map<string, { paramOverrides?: Record<string, number>; trace?: StepTraceEntry[] }>();
-  /** STEP assets by name: the text, and the file it was read from (none for one the host registered). */
-  const assets = new Map<string, { text: string; file?: string }>();
+  /**
+   * STEP assets by name: the text, the file it was read from (none for one the host registered), and
+   * what `export_model` wrote over that file from a recipe that reads it.
+   */
+  const assets = new Map<string, { text: string; file?: string; written?: string }>();
   const exposedTools: readonly McpToolInfo[] = options.browserMode ? MCP_TOOLS.filter((t) => !DISK_ONLY_TOOLS.has(t.name)) : MCP_TOOLS;
   const paramCheckBudgetMs = options.paramCheckBudgetMs ?? PARAM_CHECK_BUDGET_MS;
   const modelHints = options.modelHints !== false;
 
   /**
    * A registered asset's text; one that came from a file is read again, as the file may have
-   * changed since (a new export); a file that is gone keeps the text read last.
+   * changed since (a new export); a file that is gone keeps the text read last, and so does one
+   * that holds this recipe's own export (its steps would apply twice).
    */
   async function assetText(name: string): Promise<string | undefined> {
     const asset = assets.get(name);
     if (asset?.file === undefined) return asset?.text;
     try {
-      asset.text = await readDiskText(asset.file, options.browserMode);
+      const text = await readDiskText(asset.file, options.browserMode);
+      if (text !== asset.written) {
+        asset.text = text;
+        asset.written = undefined;
+      }
     } catch {
       // Gone since: as it was read last
     }
     return asset.text;
+  }
+
+  /** The recipe's assets that come from the file `outputPath`, once an export has overwritten it. */
+  async function keepOverwritten(recipe: CadRecipe, outputPath: string): Promise<string[]> {
+    const read = collectRecipeAssets(recipe).filter((name) => assets.get(name)?.file !== undefined);
+    if (read.length === 0) return [];
+    const nodeFsSpec = "node:fs/promises";
+    const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as { realpath(p: string): Promise<string> };
+    const real = (p: string) => fs.realpath(p).catch(() => undefined);
+    const target = await real(outputPath);
+    const over: string[] = [];
+    for (const name of read) {
+      const asset = assets.get(name);
+      if (!asset?.file || target === undefined || (await real(asset.file)) !== target) continue;
+      asset.written = await readDiskText(asset.file, options.browserMode);
+      over.push(name);
+    }
+    return over;
   }
 
   async function resolveRecipeAssets(recipe: CadRecipe): Promise<Record<string, string> | undefined> {
@@ -2076,9 +2102,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
+            const over = await keepOverwritten(recipe, outputPath);
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
+            const note = over.length
+              ? `\nWarning: this overwrote the STEP file the recipe reads (${over.map((n) => `"${n}"`).join(", ")}). Until the server ends, the recipe builds from the text read before; after that its steps apply to this export. Export to another path to keep the source.`
+              : "";
             return textResult(
-              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})\n\n${geometry.summary}`,
+              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
               false,
               geometry.warnings.length > 0 ? ["geometry"] : [],
             );

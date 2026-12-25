@@ -239,6 +239,41 @@ describe("MCP & CLI brownfield STEP workflows", () => {
     }
   });
 
+  test("a recipe exported onto the STEP file it reads doesn't apply its steps twice", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-brownfield-"));
+    const file = path.join(dir, "board.step");
+    const mcp = createMcpHandler();
+    const call = async (tool: string, args: Record<string, unknown>) => {
+      const said = await mcp.callTool(tool, args);
+      return said.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    };
+    const recipe = (x: number) => ({
+      steps: [
+        { op: "importStep", id: "board", asset: file },
+        { op: "box", id: "cut", size: [2, 2, 30], origin: [x, 0, -5] },
+        { op: "subtract", id: "out", target: "board", tool: "cut" },
+      ],
+    });
+    try {
+      using box = Solid.box(20, 20, 20);
+      await fs.writeFile(file, box.toStep(), "utf8");
+      expect(await call("build_recipe", { recipe: recipe(0) })).toContain("(7920 mm³)");
+      const said = await call("export_model", { recipe: recipe(0), outputPath: path.join(dir, ".", "board.step") });
+      expect(said).toContain("Warning: this overwrote the STEP file the recipe reads");
+      expect(await call("build_recipe", { recipe: recipe(10) })).toContain("(7920 mm³)");
+      // a new file from elsewhere is read again
+      using small = Solid.box(10, 10, 10);
+      await fs.writeFile(file, small.toStep(), "utf8");
+      expect(await call("build_recipe", { recipe: recipe(0) })).toContain("(960 mm³)");
+      expect(await call("export_model", { recipe: recipe(0), outputPath: path.join(dir, "new.step") })).not.toContain("Warning");
+      await fs.writeFile(file, "", "utf8");
+      expect(await call("build_recipe", { recipe: recipe(0) })).toContain("is empty: export it again");
+    } finally {
+      mcp.dispose();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("MCP inspect_step registers asset + reports mounting holes, then build_recipe uses importStep", async () => {
     await settleGc();
     const beforeCount = liveSolidCount();

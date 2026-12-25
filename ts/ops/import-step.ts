@@ -34,6 +34,12 @@ function resolveStepAssetText(step: ImportStepStep, assets: Readonly<Record<stri
     if (typeof text === "string" && text.trim().length > 0) {
       return text;
     }
+    if (typeof text === "string") {
+      throw new ValidationError(`importStep: STEP asset "${step.asset}" is empty: export it again, or wait until it is written`, {
+        op: "importStep",
+        stepId: step.id,
+      });
+    }
     const avail = assets ? Object.keys(assets) : [];
     throw new ValidationError(
       `importStep: STEP asset "${step.asset}" not found (${avail.length > 0 ? `available: ${avail.join(", ")}` : "no assets provided"})`,

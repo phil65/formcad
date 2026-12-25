@@ -397,6 +397,7 @@ export {
   type StackSide,
   stackAlignOptions,
   type StepProduct,
+  type UnreadStepBody,
   version,
   type WasmSource,
 } from "./solid.js";

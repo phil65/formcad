@@ -9,6 +9,7 @@ use solidcore_ops::body::{
 use solidcore_ops::boolean::{self, BooleanOp};
 use solidcore_ops::check::CheckLevel;
 use solidcore_ops::history::{self, Change, FaceOrigin, Made};
+use solidcore_ops::measure::PointClass;
 use solidcore_ops::offset;
 use solidcore_ops::order::Order;
 use solidcore_ops::provenance::{Carrier, FIRST_ID, Provenance};
@@ -1227,7 +1228,41 @@ impl CoreSolid {
         let copy = self.cloned_body("offsetSolid")?;
         offset::offset_solid(&copy, distance, round)
             .map_err(|e| err_geometry("offsetSolid", e))?;
+        if distance < 0.0 {
+            self.check_inset(&copy, -distance)?;
+        }
         Ok(Self::with_meta(copy, self.name.clone(), self.color))
+    }
+
+    /// Refuses an inset whose opposite faces passed each other: the kernel returns the crossed
+    /// body as a sound solid. Every point of a true inset lies in the source, at least `depth` from
+    /// its surface: tested at the vertices and a point of each face.
+    fn check_inset(&self, inset: &Body, depth: f64) -> Result<(), String> {
+        let fail = |e| err_geometry("offsetSolid", e);
+        let (record, order) = inset.to_record().map_err(fail)?;
+        let mut points: Vec<[f64; 3]> = record.vertices.iter().map(|v| v.point).collect();
+        points.extend(inset.face_internal_points(&order).unwrap_or_default());
+        let (source, source_order) = self.body.to_record().map_err(fail)?;
+        let faces: Vec<usize> = (0..source.faces.len()).collect();
+        let nearest =
+            self.body.closest_to_points(&source_order, &faces, &points).map_err(fail)?;
+        let classes = self.body.classify_points(&points).map_err(fail)?;
+        // Spline faces are offset to a tolerance
+        let slack = 1e-4 * (1.0 + depth);
+        for ((p, near), class) in points.iter().zip(&nearest).zip(&classes) {
+            let Some(near) = near else { continue };
+            let outside = matches!(class, Ok(PointClass::Outside)) && near.distance > slack;
+            if outside || near.distance < depth - slack {
+                let [x, y, z] = p.map(|v| (v * 1e3).round() / 1e3 + 0.0);
+                return Err(err_geometry(
+                    "offsetSolid",
+                    format!(
+                        "an inset of {depth} mm is too deep: opposite faces pass each other, at [{x}, {y}, {z}]. Use less than half the smallest thickness there"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn draft_faces(

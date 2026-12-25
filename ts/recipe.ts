@@ -1560,6 +1560,28 @@ function paramRangeWarnings(meta: CadRecipe["paramMeta"], overrides: Readonly<Re
   return out;
 }
 
+/** Warnings for overrides that change nothing: the recipe neither declares the name nor reads it anywhere. */
+function unknownParamWarnings(recipe: CadRecipe, overrides: Readonly<Record<string, number>>): RecipeWarning[] {
+  const declared = Object.keys(recipe.params ?? {});
+  const unknown = Object.keys(overrides).filter((name) => overrides[name] !== undefined && !Object.hasOwn(recipe.params ?? {}, name));
+  if (unknown.length === 0) return [];
+  // An expression may read a name that only the overrides give
+  const words = new Set<string>();
+  JSON.stringify([recipe.steps, recipe.params, recipe.requires, recipe.checks], (key, value) => {
+    if (typeof value === "string" && key !== "id" && key !== "op") for (const word of value.match(/[A-Za-z_]\w*/g) ?? []) words.add(word);
+    return value;
+  });
+  return unknown
+    .filter((name) => !words.has(name))
+    .map((name) => ({
+      stepId: "params",
+      op: "params",
+      message: `"${name}" is no param of the recipe${didYouMean(name, declared)}: its value ${overrides[name]} changes nothing (params: ${declared.join(", ") || "none"})`,
+      kind: "params",
+      code: "UNKNOWN_PARAM",
+    }));
+}
+
 /** Every output is absent: switched off by a `when`. A repeated `use` leaves such a copy out. */
 class NothingToOutputError extends ValidationError {
   // To callers a ValidationError like any other
@@ -1616,7 +1638,10 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
   const stepKeys: Record<string, string> = {};
   const owned: Solid[] = [];
   const cacheStats: RecipeCacheStats = { hits: 0, misses: 0 };
-  const warnings: RecipeWarning[] = paramRangeWarnings(recipe.paramMeta, paramOverrides);
+  const warnings: RecipeWarning[] = [
+    ...unknownParamWarnings(recipe, paramOverrides),
+    ...paramRangeWarnings(recipe.paramMeta, paramOverrides),
+  ];
   for (const message of paramNotes) warnings.push({ stepId: "params", op: "params", message, kind: "params", code: "STEP_WARNING" });
   const paramMiss = strictFirst(warnings);
   if (paramMiss) throw strictError(paramMiss);

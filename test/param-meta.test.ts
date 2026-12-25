@@ -1,5 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, checkParams, formatRecipeOutline, init, outlineRecipe, runRecipe, validateRecipe } from "../ts/index.js";
+import {
+  type CadRecipe,
+  checkParams,
+  formatRecipeOutline,
+  init,
+  outlineRecipe,
+  runRecipe,
+  runRecipeAsync,
+  validateRecipe,
+} from "../ts/index.js";
 
 beforeAll(async () => {
   await init();
@@ -66,6 +75,41 @@ describe("builds with ranges", () => {
       },
     ]);
     expect(res.summary).toContain("  - params: w = 100 is above its max 80");
+  });
+});
+
+describe("overrides the recipe has no param for", () => {
+  const box: CadRecipe = { params: { width: 10, depth: 20 }, steps: [{ op: "box", id: "b", size: ["width", "depth", 10] }] };
+
+  test("a misspelled name builds the default, with a warning that names the param meant", async () => {
+    const options = { paramOverrides: { widht: 80, depth: 30 } };
+    using res = runRecipe(box, options);
+    expect(res.outputs[0].measure().bounds.size.map(Math.round)).toEqual([10, 30, 10]);
+    expect(res.warnings).toEqual([
+      {
+        stepId: "params",
+        op: "params",
+        message: '"widht" is no param of the recipe (did you mean "width"?): its value 80 changes nothing (params: width, depth)',
+        kind: "params",
+        code: "UNKNOWN_PARAM",
+      },
+    ]);
+    using later = await runRecipeAsync(box, options);
+    expect(later.warnings).toEqual(res.warnings);
+    expect(() => runRecipe(box, { ...options, strict: true })).toThrow('"widht" is no param of the recipe');
+    // no value is no override
+    using none = runRecipe(box, { paramOverrides: { widht: undefined as never }, strict: true });
+    expect(none.warnings).toEqual([]);
+    // no param has this name, a step has
+    using step = runRecipe(box, { b: 1 });
+    expect(step.warnings.map((w) => w.code)).toEqual(["UNKNOWN_PARAM"]);
+  });
+
+  test("a name that only the overrides give works as before", () => {
+    const open: CadRecipe = { steps: [{ op: "box", id: "b", size: ["2 * width", 1, 1] }] };
+    using res = runRecipe(open, { paramOverrides: { width: 3 }, strict: true });
+    expect(res.outputs[0].measure().volume).toBeCloseTo(6, 9);
+    expect(res.warnings).toEqual([]);
   });
 });
 

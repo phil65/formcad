@@ -4,10 +4,33 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `importStepBodies(text)`: the bodies of a STEP file, and those that could not be read with their place, name, entity and reason.
+
+### Changed
+
+- **An outline that crosses itself is an error** that names the two lines and the point, in every operation that takes a profile. Before, most of them built a body that passed all checks with a wrong volume (a U-channel whose walls are thicker than half its width). A loop that only touches itself builds as before.
+
 ### Fixed
 
 - A `loft` no longer twists between sections of different kinds (`rect` to `circle`, as in the docs' funnel), or listed from another corner, clockwise or on a plane facing the other way: its walls join the corners that lie nearest. Between sections with as many corners, a turn of more than half a corner is now the shorter one the other way: for a longer twist, add sections between them.
 - A `loft` whose walls pass through each other is an error that names the place: neighbouring sections that cross, as in too tight a bend, or sections out of order.
+- `extrude` with `draftDeg` warns when the walls meet before `distance`, naming the height the body ends at.
+- `extrude` with `symmetric` takes a negative `distance`, `revolve` a negative `angleDeg` (more than a full turn is a named error), `cone` two equal radii, and a `polygon` a repeated point, such as the first one again at the end.
+- A hole at a slant to the surface has a free mouth: when it went in at more than a few degrees, a ledge of material stayed at the entry.
+- A through hole (no `depth`) goes through from any height above the body; it ended inside the body when `at` was further away than the body's diagonal plus 10 mm.
+- `hole` warns about each point that misses the body when others hit it, and about a counterbore or countersink that is not wider than the hole.
+- STEP files with rounded corners read back: a box with all edges rounded, a tray with rounded walls and floor.
+- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so it may have to go up by one for a body after an unreadable one (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
+- Bodies imported from STEP keep their colours.
+- The MCP server reads a STEP file again when it changed on disk: a recipe that names it, a file `inspect_step` registered and `diff_models` used the text from the first read until the server ended.
+- 3MF files hold closed meshes: neighbouring faces share the points along their edge, so slicers and lib3mf no longer report open edges.
+- `offsetSolid` with a negative distance too deep for the body is an error that names the place: opposite faces passed each other, and the crossed body came back as a sound part.
+- `patternLinear` warns when copies land on one spot: `count2` without `step2`, `step2` without `count2`, or a step of [0, 0, 0].
+- The `part` op warns about sizes that make another part than asked: `extrusion2020` with a `slotWidth` above 10 (built as 10) or a `centerBore` from 8 on (it falls into pieces), `hexNutTrap` with a negative `depth` and `stepperMount` with a negative `thickness` (built downwards). A `hexNutTrap` whose `clearance` leaves no width is an error.
+- `runRecipe` and `runRecipeAsync` warn (`UNKNOWN_PARAM`) about a param override whose name the recipe doesn't have; it was ignored silently. The CLI and the MCP tools refuse such a name as before.
+- Expressions (in steps, `params`, `requires`, `expect` and `checks`) warn where they silently gave another value than meant: arguments a function doesn't read (`round(x, 2)` rounds to a whole number), and a value that is no number in a comparison or condition (`if(sqrt(-1) > 0, 1, 2)`). An expression without a value names the call (`sqrt(-1) has no value`).
 
 ## [0.40.0] - 2026-12-24
 

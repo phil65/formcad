@@ -36,6 +36,7 @@ All notable changes to **FormCAD** are documented in this file.
 - The param check keeps params marked `integer` as they are in its +20 % variant. It made 4 cells 4.8 and then failed `formcad build` because that is not a whole number.
 - The worker's `previewMode: "delta"` and `renderStepStoryboardPng` work for steps on a component's part or another group, and for a `union` whose first body is switched off. They failed with a TypeError.
 - Dimension lines in drawings are as long as the part and start at its edges; they ran over the margin around it as well, 1.16 times as long as their number or more. On a part too narrow for it, the number stands beside the line.
+- `patternCircular` warns when copies land on one spot, as `patternLinear` does: `endAngleDeg: 360` includes both ends, so the last copy is on the first and 5 copies make 4.
 
 ## [0.41.0] - 2026-12-25
 

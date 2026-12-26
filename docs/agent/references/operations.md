@@ -857,7 +857,7 @@ Repeats a body around an axis and unions the copies. With `angleDeg` (default 36
 | `axis` | [[x, y, z]](#vec3expr) |  | `[0, 0, 1]` | Rotation axis. |
 | `origin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the axis. |
 | `angleDeg` | [number \| expr](#numexpr) |  | `360` | Angle the copies are spread over, degrees (the last copy sits one step before it). |
-| `endAngleDeg` | [number \| expr](#numexpr) |  |  | Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`. |
+| `endAngleDeg` | [number \| expr](#numexpr) |  |  | Angle of the last copy, degrees: the copies run from 0 to it, both ends included, so 360 puts the last on the first (leave it out for a full circle). Not with `angleDeg`. |
 | `separate` | boolean |  |  | `true`: the copies stay separate parts, a group of instances. `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate. |
 
 Examples:

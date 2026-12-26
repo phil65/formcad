@@ -89,9 +89,26 @@ function linearPattern(step: PatternLinearStep, p: Record<string, number>): { n1
   };
 }
 
-/** Warns about copies that all land on the same spot: a direction without a count, or a count without a direction. */
+/**
+ * Warns about copies that land on the same spot: a direction without a count or a count without a
+ * direction, or angles a full turn apart.
+ */
 function warnStacked(step: PatternStep, p: Record<string, number>, warn: (message: string) => void): void {
-  if (step.op !== "patternLinear") return;
+  if (step.op === "patternCircular") {
+    const { count, angleDeg } = circularPattern(step, p);
+    // The first copy that comes back onto copy 0: from there on they repeat
+    const turns = (i: number) => ((angleDeg ?? 360) * i) / count / 360;
+    let places = 1;
+    while (places < count && Math.abs(turns(places) - Math.round(turns(places))) > 1e-9) places++;
+    if (places === count) return;
+    const field = step.endAngleDeg !== undefined ? "endAngleDeg" : "angleDeg";
+    const value = Math.round(evalNumber(step[field] as NumExpr, p) * 1e3) / 1e3;
+    const why = field === "endAngleDeg" && Math.abs(value) === 360 ? " includes both ends, so the last copy is on the first" : "";
+    warn(
+      `patternCircular: the ${count} copies are on only ${places} ${places === 1 ? "place" : "places"}: \`${field}\` ${value}${why}. For ${count} copies around the full circle leave \`${field}\` out`,
+    );
+    return;
+  }
   const { n1, n2, step1, step2 } = linearPattern(step, p);
   const still = (v: Vec3) => Math.hypot(v[0], v[1], v[2]) < 1e-9;
   if (n1 > 1 && still(step1)) {
@@ -268,7 +285,8 @@ export const patternCircular = defineOp<PatternCircularStep>({
       },
       endAngleDeg: {
         $ref: "#/definitions/numExpr",
-        description: "Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`.",
+        description:
+          "Angle of the last copy, degrees: the copies run from 0 to it, both ends included, so 360 puts the last on the first (leave it out for a full circle). Not with `angleDeg`.",
       },
       separate: {
         type: "boolean",
@@ -286,9 +304,10 @@ export const patternCircular = defineOp<PatternCircularStep>({
     return issues;
   },
   carriesCutter: true,
-  build(step, { p, patternBase }) {
+  build(step, { p, patternBase, warn }) {
     const base = patternBase(step.target);
     try {
+      warnStacked(step, p, warn);
       const { count, axis, origin, angleDeg } = circularPattern(step, p);
       return base.solid.patternCircular(count, { axis, origin, angleDeg });
     } finally {

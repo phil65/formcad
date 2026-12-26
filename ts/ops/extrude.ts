@@ -132,7 +132,7 @@ export const extrude = defineOp<ExtrudeStep>({
     if (step.distance === undefined && (start === undefined || end === undefined)) {
       throw new ValidationError("extrude: give `distance`, or `options.start` and `options.end`", { op: "extrude" });
     }
-    const profile = resolveProfile(step.profile, p);
+    const profile = resolveProfile(step.profile, p, warn);
     const distance = step.distance !== undefined ? evalNumber(step.distance, p) : (end as number) - (start as number);
     const opts = {
       start,

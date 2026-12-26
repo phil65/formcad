@@ -34,6 +34,57 @@ function noEffects(steps: RecipeStep[], extra: Partial<CadRecipe> = {}) {
   return res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
 }
 
+describe("one of several openings that misses", () => {
+  const cutter = (id: string, x: number, size = 4): RecipeStep => ({ op: "box", id, size: [size, size, 30], origin: [x, 10, -5] });
+  const cut = (...tool: string[]): RecipeStep => ({ op: "subtract", id: "cut", target: "block", tool });
+  const warningsOf = (steps: RecipeStep[]) => {
+    using res = runRecipe({ steps: [BLOCK, ...steps], outputs: ["cut"] });
+    return res.warnings.filter((w) => w.code !== "UNUSED_BODY").map((w) => w.message);
+  };
+
+  test("subtract names each tool that misses while others cut", () => {
+    const steps = [cutter("a", 10), cutter("b", 200), cutter("c", 300)];
+    const says = (id: string) => expect.stringContaining(`the tool "${id}" removes nothing: it does not overlap the body`);
+    expect(warningsOf([...steps, cut("a", "b", "c")])).toEqual([says("b"), says("c")]);
+    expect(warningsOf([...steps, cut("b", "a")])).toEqual([says("b")]);
+    expect(warningsOf([...steps, cut("b", "c")])).toEqual(["removed nothing: the tool does not overlap the body"]);
+    // its material is gone already: no miss
+    expect(warningsOf([cutter("wide", 10, 8), cutter("narrow", 12), cut("wide", "narrow")])).toEqual([]);
+  });
+
+  test("a profile hole beside the outline is named, in every operation with a profile", () => {
+    const outer = { kind: "rect", width: 10, height: 10, center: [30, 0] } as const;
+    const holes = [
+      { kind: "circle", radius: 2, center: [30, 0] },
+      { kind: "circle", radius: 2, center: [0, 0] },
+      {
+        kind: "polygon",
+        points: [
+          [60, 0],
+          [64, 0],
+          [64, 4],
+        ],
+      },
+    ] as const;
+    const profile = { outer, holes: [...holes] };
+    const says = (what: string) =>
+      expect.stringContaining(`hole 1 (around [0, 0]), hole 2 (around [62, 2]) of ${what} lie beside its outline, so they are no holes`);
+    const first = (step: object) => {
+      using res = runRecipe({ steps: [BLOCK, { id: "cut", ...step } as RecipeStep], outputs: ["cut"] });
+      return res.warnings.filter((w) => w.code !== "UNUSED_BODY").map((w) => w.message);
+    };
+    expect(first({ op: "extrude", profile, distance: 2 })).toEqual([says("the profile")]);
+    expect(
+      first({ op: "revolve", profile: { outer, holes: [...holes.slice(0, 1), { ...holes[1], center: [50, 0] }] }, axis: [0, 1, 0] }),
+    ).toEqual([expect.stringContaining("hole 1 (around [50, 0]) of the profile lies beside its outline, so it is no hole")]);
+    expect(first({ op: "boss", target: "block", face: "top", outer, holes, height: 2 })[0]).toEqual(says("the profile"));
+    expect(
+      first({ op: "pocket", target: "block", face: "top", outer: { ...outer, center: [30, 20] }, holes: [holes[1]], depth: 2 }),
+    ).toEqual([expect.stringContaining("hole 0 (around [0, 0])")]);
+    expect(first({ op: "extrude", profile: { outer, holes: [holes[0]] }, distance: 2 })).toEqual([]);
+  });
+});
+
 describe("STEP_NO_EFFECT: a step expected to change its target that changed nothing", () => {
   test("subtract whose tool misses: removed nothing, with a hint", () => {
     const found = noEffects([

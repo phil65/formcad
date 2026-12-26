@@ -72,6 +72,13 @@ function segmentsOf(loop: LoopSpec): Seg2Spec[] | undefined {
   return loop.points.map((a, i) => ({ kind: "line", a, b: loop.points[(i + 1) % loop.points.length] }));
 }
 
+/** Segments as pieces, those without a length left out. */
+function piecesOf(segments: readonly Seg2Spec[]): Piece[] {
+  return segments
+    .flatMap((s, i) => (s.kind === "line" ? [linePiece(i, s.a, s.b)] : s.kind === "arc" ? arcPieces(i, s) : cubicPieces(i, s)))
+    .filter((p) => dist(p.a, p.b) > TOUCH);
+}
+
 /** The point at `t` (0..1) of a piece. */
 function pointAt(p: Piece, t: number): Vec2 {
   if (!p.arc) return [p.a[0] + (p.b[0] - p.a[0]) * t, p.a[1] + (p.b[1] - p.a[1]) * t];
@@ -147,9 +154,7 @@ export function findLoopCrossing(loop: LoopSpec): LoopCrossing | undefined {
   const segments = segmentsOf(loop);
   // Fewer lines than four can't cross, and numbers that are none are the kernel's to refuse
   if (!segments || (segments.length < 4 && segments.every((s) => s.kind === "line"))) return undefined;
-  const pieces = segments
-    .flatMap((s, i) => (s.kind === "line" ? [linePiece(i, s.a, s.b)] : s.kind === "arc" ? arcPieces(i, s) : cubicPieces(i, s)))
-    .filter((p) => dist(p.a, p.b) > TOUCH);
+  const pieces = piecesOf(segments);
   const n = pieces.length;
   if (n < 2 || !pieces.every((p) => p.box.every(Number.isFinite))) return undefined;
   // An open chain has no turns to count (the kernel refuses it)
@@ -223,6 +228,74 @@ function crossingOf(loop: LoopSpec): LoopCrossing | undefined {
     if (err instanceof TypeError) return undefined;
     throw err;
   }
+}
+
+/** The outline of a loop as pieces: of a `roundedRect` or `slot` the rectangle around it. */
+function outlineOf(loop: LoopSpec): Piece[] {
+  if (loop.kind === "segments" || loop.kind === "polygon") return piecesOf(segmentsOf(loop) as Seg2Spec[]);
+  const [u, v] = loop.center ?? [0, 0];
+  if (loop.kind === "circle") return arcPieces(0, { kind: "arc", center: [u, v], radius: loop.radius, start: 0, sweep: 2 * Math.PI });
+  const [w, h] = loop.kind === "slot" ? [loop.length / 2, loop.width / 2] : [loop.width / 2, loop.height / 2];
+  const points: Vec2[] = [
+    [u - w, v - h],
+    [u + w, v - h],
+    [u + w, v + h],
+    [u - w, v + h],
+  ];
+  return piecesOf(segmentsOf({ kind: "polygon", points }) as Seg2Spec[]);
+}
+
+/** Whether the loop `a` runs inside `b` anywhere, not only along it. */
+function entersLoop(a: readonly Piece[], b: readonly Piece[]): boolean {
+  const inside = (at: Vec2) => !b.some((q) => paramOf(q, at) !== undefined) && turnsAround(b, at) !== 0;
+  let apart = true;
+  for (const p of a) {
+    const cuts = [0, 1];
+    for (const q of b) {
+      if (q.box[0] > p.box[2] + TOUCH || q.box[1] > p.box[3] + TOUCH || p.box[0] > q.box[2] + TOUCH || p.box[1] > q.box[3] + TOUCH)
+        continue;
+      for (const at of [p.a, p.b, q.a, q.b, ...meetingPoints(p, q)]) {
+        const t = paramOf(q, at) === undefined ? undefined : paramOf(p, at);
+        if (t !== undefined) cuts.push(t);
+      }
+    }
+    // Without a meeting it goes on as the piece before it did
+    if (cuts.length === 2) continue;
+    apart = false;
+    cuts.sort((x, y) => x - y);
+    if (cuts.some((t, i) => i > 0 && t - cuts[i - 1] > 1e-9 && inside(pointAt(p, (t + cuts[i - 1]) / 2)))) return true;
+  }
+  return apart && inside(a[0].a);
+}
+
+/**
+ * The holes of a profile that lie beside its outline and so open nothing, as a warning that names
+ * them; undefined where every hole takes some of the profile away. `what` names the profile.
+ */
+export function holesBesideWarning(profile: ProfileSpec, what = "the profile"): string | undefined {
+  if (!profile.holes?.length) return undefined;
+  const outer = outlineOf(profile.outer);
+  const boxOf = (loop: readonly Piece[]) =>
+    [0, 1, 2, 3].map((k) => loop.reduce((m, p) => Math[k < 2 ? "min" : "max"](m, p.box[k]), k < 2 ? Infinity : -Infinity));
+  const [u0, v0, u1, v1] = boxOf(outer);
+  const onOutline = (at: Vec2) => outer.some((q) => paramOf(q, at) !== undefined);
+  /** Whether none of the hole lies inside the outline. */
+  const liesBeside = (hole: readonly Piece[], [a0, b0, a1, b1]: readonly number[]) => {
+    if (a0 >= u1 || a1 <= u0 || b0 >= v1 || b1 <= v0) return true;
+    // Most holes lie inside: one point of theirs tells
+    const point = pointAt(hole[0], 0.5);
+    if (turnsAround(outer, point) !== 0 && !onOutline(point)) return false;
+    if (hole.every((p) => onOutline(pointAt(p, 0.5)))) return false; // the outline itself
+    return !entersLoop(hole, outer) && !entersLoop(outer, hole);
+  };
+  const beside = profile.holes.flatMap((loop, i) => {
+    const hole = outlineOf(loop);
+    const box = boxOf(hole);
+    if (![...box, u0, v0, u1, v1].every(Number.isFinite) || !liesBeside(hole, box)) return [];
+    return [`hole ${i} (around ${mm([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2])})`];
+  });
+  if (beside.length === 0) return undefined;
+  return `${beside.join(", ")} of ${what} ${beside.length === 1 ? "lies" : "lie"} beside its outline, so ${beside.length === 1 ? "it is no hole" : "they are no holes"} in it. Holes are drawn in the same coordinates as the outline: check the \`center\` or \`points\``;
 }
 
 /** Throws when a loop of the profile crosses itself; `op` names the operation. */

@@ -324,7 +324,7 @@ Example:
 
 ### `subtract`
 
-Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`STEP_NO_EFFECT`: `removed nothing`, with a hint), or fails in strict mode.
+Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing: the build warns and names it, or, when all miss, that the step removed nothing (`STEP_NO_EFFECT`, with a hint); in strict mode it fails.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |

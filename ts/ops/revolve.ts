@@ -72,9 +72,9 @@ export const revolve = defineOp<RevolveStep>({
       origin: { $ref: "#/definitions/vec3Expr", default: [0, 0, 0], description: "A point on the axis." },
     },
   },
-  build(step, { p, k }) {
+  build(step, { p, k, warn }) {
     return k.Solid.revolve(
-      resolveProfile(step.profile, p),
+      resolveProfile(step.profile, p, warn),
       evalVec3(step.axis, p),
       step.angleDeg !== undefined ? evalNumber(step.angleDeg, p) : 360,
       step.origin ? evalVec3(step.origin, p) : undefined,

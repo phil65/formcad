@@ -10,7 +10,7 @@ import { prismFaceNames } from "../face-names.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { faceFrame, onFrame } from "./select.js";
-import { type FaceSelectorSpec, type NumExpr, type RecipeLoopSpec, resolveLoop, round2, type WithStepCommon } from "./values.js";
+import { type FaceSelectorSpec, type NumExpr, type RecipeLoopSpec, resolveProfile, round2, type WithStepCommon } from "./values.js";
 import { pocketProbePoint, throughWallsWarning, wallsAlong } from "./walls.js";
 
 /** A profile on a face, extruded outward and joined. */
@@ -63,18 +63,14 @@ export const boss = defineOp<BossStep>({
     },
   },
   selectors: [["face", "face"]],
-  build(step, { p, input, k }) {
+  build(step, { p, input, k, warn }) {
     // A profile on a face, extruded outward and joined (starting just inside the face)
     const target = input(step.target);
     const frame = faceFrame(target, step.face, p, "boss");
     const height = evalNumber(step.height, p);
     if (height <= 0) throw new ValidationError(`boss: height must be > 0 (got ${height})`, { op: "boss" });
     const feature = k.Solid.extrude(
-      {
-        plane: { origin: frame.origin, x: frame.x, y: frame.y },
-        outer: resolveLoop(step.outer, p),
-        holes: step.holes?.map((h) => resolveLoop(h, p)),
-      },
+      resolveProfile({ plane: { origin: frame.origin, x: frame.x, y: frame.y }, outer: step.outer, holes: step.holes }, p, warn),
       height,
       { start: -0.05, end: height },
     );
@@ -147,11 +143,7 @@ export const pocket = defineOp<PocketStep>({
       depth = Math.hypot(size[0], size[1], size[2]) + 10;
     }
     const tool = k.Solid.extrude(
-      {
-        plane: { origin: frame.origin, x: frame.x, y: frame.y },
-        outer: resolveLoop(step.outer, p),
-        holes: step.holes?.map((h) => resolveLoop(h, p)),
-      },
+      resolveProfile({ plane: { origin: frame.origin, x: frame.x, y: frame.y }, outer: step.outer, holes: step.holes }, p, warn),
       -(depth + 0.5),
       { start: -depth, end: 0.5 },
     );

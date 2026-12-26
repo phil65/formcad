@@ -8,6 +8,7 @@
 import type { BuildAxis, SignedAxisName } from "../axis.js";
 import { ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
+import { holesBesideWarning } from "../loops.js";
 import { buildFilletedPolygonSegments } from "../path2d.js";
 import type { AxisName } from "../selectors.js";
 import type { LoopSpec, NamedPlane, PlaneSpec, ProfileSpec, Vec2, Vec3 } from "../types.js";
@@ -256,10 +257,19 @@ export function resolvePlane(plane: RecipePlaneSpec | undefined, p: Record<strin
   };
 }
 
-export function resolveProfile(spec: RecipeProfileSpec, p: Record<string, number>): ProfileSpec {
-  return {
+/** The profile with its numbers; `warn` hears of holes beside its outline (`what` names the profile). */
+export function resolveProfile(
+  spec: RecipeProfileSpec,
+  p: Record<string, number>,
+  warn: (message: string) => void,
+  what?: string,
+): ProfileSpec {
+  const profile: ProfileSpec = {
     plane: resolvePlane(spec.plane, p),
     outer: resolveLoop(spec.outer, p),
     holes: spec.holes?.map((h) => resolveLoop(h, p)),
   };
+  const beside = holesBesideWarning(profile, what);
+  if (beside) warn(beside);
+  return profile;
 }

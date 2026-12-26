@@ -37,6 +37,7 @@ All notable changes to **FormCAD** are documented in this file.
 - The worker's `previewMode: "delta"` and `renderStepStoryboardPng` work for steps on a component's part or another group, and for a `union` whose first body is switched off. They failed with a TypeError.
 - Dimension lines in drawings are as long as the part and start at its edges; they ran over the margin around it as well, 1.16 times as long as their number or more. On a part too narrow for it, the number stands beside the line.
 - `patternCircular` warns when copies land on one spot, as `patternLinear` does: `endAngleDeg: 360` includes both ends, so the last copy is on the first and 5 copies make 4.
+- A hole of a profile that lies beside its outline (`holes` of `extrude`, `revolve`, `sweep`, `loft`, `screwSweep`, `boss` and `pocket`) and a `tool` of `subtract` that misses while others cut are warnings that name them, as for the points of `hole`. They were ignored without a word; a `revolve` made a ring of its own from such a hole.
 
 ## [0.41.0] - 2026-12-25
 

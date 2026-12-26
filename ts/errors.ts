@@ -12,6 +12,7 @@
  * - `ANCHOR_TURN`: an `attach` whose anchors leave the part's turn open;
  * - `THREAD_FIT`: a `thread` on a cylinder whose diameter does not take it;
  * - `THREAD_WALL`: a thread with too little material around its root (it breaks out of the wall);
+ * - `THREAD_MIRRORED`: a `mirror` of a body with modelled threads: they are left-handed in the image;
  * - `STEP_WARNING`: another warning of a step;
  * - `UNUSED_BODY`: a step's body that nothing uses: no later step reads it, no `checks` entry
  *   names it, and it is no output (most often `outputs` misses it);
@@ -36,6 +37,7 @@ export const RECIPE_WARNING_CODES = [
   "ANCHOR_TURN",
   "THREAD_FIT",
   "THREAD_WALL",
+  "THREAD_MIRRORED",
   "STEP_WARNING",
   "UNUSED_BODY",
   "EXPECT_MISS",

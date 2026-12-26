@@ -7,6 +7,8 @@
  */
 import type { AsmGroup } from "../assembly.js";
 import { evalNumber } from "../expr.js";
+import type { TraceThread } from "../recipe.js";
+import type { Solid } from "../solid.js";
 import type { Vec3 } from "../types.js";
 import { defineOp, PLACED_REF, STEP_EXPECT, STEP_ID, STEP_REPEAT, STEP_WHEN, TARGET_REF } from "./define.js";
 import { movedGroup, shiftedGroup, targetGroup } from "./moves.js";
@@ -163,7 +165,7 @@ export const mirror = defineOp<MirrorStep>({
     required: ["op", "id", "target", "normal"],
     additionalProperties: false,
     description:
-      "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image.",
+      "Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image. A modelled thread comes out with the other hand (a warning says so): mirror first, thread the mirror image.",
     examples: [
       { op: "mirror", id: "mirrored", target: "base", normal: [1, 0, 0], origin: [20, 0, 0] },
       { op: "mirror", id: "bothHalves", target: "base", normal: [1, 0, 0], origin: [20, 0, 0], keepOriginal: true },
@@ -186,9 +188,11 @@ export const mirror = defineOp<MirrorStep>({
   },
   noRepeat: "mirroring again undoes it: use `keepOriginal` or a pattern",
   carriesCutter: true,
-  build(step, { p, input }) {
+  build(step, { p, input, k, warn }) {
     const original = input(step.target);
     const image = original.mirror(evalVec3(step.normal, p), step.origin ? evalVec3(step.origin, p) : undefined);
+    const turned = k.threads.mirroredThreadsWarning(image.threads);
+    if (turned) warn(turned);
     if (!step.keepOriginal) return image;
     try {
       return original.union(image);
@@ -201,11 +205,19 @@ export const mirror = defineOp<MirrorStep>({
     if (!g) return undefined;
     const normal = evalVec3(step.normal, ctx.p);
     const origin = step.origin ? evalVec3(step.origin, ctx.p) : undefined;
+    const threads: TraceThread[] = [];
+    const mirrored = (s: Solid) => {
+      const image = s.mirror(normal, origin);
+      threads.push(...image.threads);
+      return image;
+    };
     // A reflection is no placement: the mirrored bodies are new definitions
-    const image = ctx.k.mirrorAsm(g, (s) => s.mirror(normal, origin), ctx.own, ctx.mirrorDefinition, {
+    const image = ctx.k.mirrorAsm(g, mirrored, ctx.own, ctx.mirrorDefinition, {
       normal,
       origin,
     }) as AsmGroup;
+    const turned = ctx.k.threads.mirroredThreadsWarning(threads);
+    if (turned) ctx.warn(turned);
     if (!step.keepOriginal) return { ...image, id: step.id };
     return {
       kind: "group",

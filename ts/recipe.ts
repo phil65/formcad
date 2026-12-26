@@ -607,6 +607,7 @@ const STEP_WARNING_CODES: readonly (readonly [RecipeWarningCode, RegExp])[] = [
   ["ANCHOR_TURN", /only one of the two anchors has `x`/],
   ["THREAD_FIT", /^the (?:shaft|hole) F\d+ \(Ø[\d.]+\) does not take /],
   ["THREAD_WALL", /mm of material around its thread root/],
+  ["THREAD_MIRRORED", /modelled threads? (?:is|are) mirrored, which turns the hand/],
 ];
 
 /** A warning as the error of a strict build. */
@@ -672,6 +673,11 @@ export interface TraceThread {
   length: number;
   /** Cut into the body with its profile (`true`), or recorded only (cosmetic). */
   modelled: boolean;
+  /**
+   * Set on a modelled thread of a mirrored body: its groove turns the other way than the recipe
+   * wrote, and `designation` says the hand it has now (`M8-LH`).
+   */
+  mirrored?: true;
   /**
    * The thread's start, unit direction, face radius and length unrounded (the fields above are
    * rounded for reading): what STEP export matches the body's faces against.

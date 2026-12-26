@@ -12,8 +12,10 @@ import {
   Solid,
   threadDesignations,
   threadFits,
+  type TraceThread,
   validateRecipe,
 } from "../ts/index.js";
+import { mirrorThread } from "../ts/threads.js";
 
 beforeAll(async () => {
   await init();
@@ -622,6 +624,61 @@ describe("Solid.threads", () => {
     using cut = body.subtract(cutter);
     expect(cut.threads).toEqual([]);
   }, 30_000);
+
+  test("mirrored modelled threads are left-handed: the record and a warning say so; cosmetic ones keep their hand", () => {
+    const plate = { op: "box", id: "plate", size: [20, 20, 12] };
+    const hole = (modelled: boolean) => ({ op: "hole", id: "h", target: "plate", at: [10, 10, 12], thread: "M8", modelled });
+    const mirror = { op: "mirror", id: "m", target: "h", normal: [1, 0, 0] };
+    const build = (...steps: object[]) => runRecipe({ steps: [plate, ...steps] } as CadRecipe);
+    /** The angle of the groove around the hole at [x, 10], degrees, at height z. */
+    const groove = (s: Solid, x: number, z: number) => {
+      let [cos, sin] = [0, 0];
+      for (let a = 0; a < 2 * Math.PI; a += Math.PI / 12) {
+        if (s.classifyPoint([x + 3.75 * Math.cos(a), 10 + 3.75 * Math.sin(a), z]) === "inside") continue;
+        cos += Math.cos(a);
+        sin += Math.sin(a);
+      }
+      return (Math.atan2(sin, cos) * 180) / Math.PI;
+    };
+    const climbs = (s: Solid, x: number) => (groove(s, x, 6.2) - groove(s, x, 6) + 360) % 360 < 180;
+    const list = (s: Solid) => s.threads.map((t) => [t.designation, t.at]);
+
+    using whole = build(hole(true), { ...mirror, keepOriginal: true });
+    expect([climbs(whole.outputs[0], 10), climbs(whole.outputs[0], -10)]).toEqual([true, false]);
+    expect(list(whole.outputs[0])).toEqual([
+      ["M8", [10, 10, 12]],
+      ["M8-LH", [-10, 10, 12]],
+    ]);
+    expect(whole.warnings.map((w) => [w.stepId, w.code])).toEqual([["m", "THREAD_MIRRORED"]]);
+    expect(whole.warnings[0].message).toContain("now M8-LH");
+
+    using group = build(hole(true), { op: "group", id: "g", members: ["h"] }, { ...mirror, target: "g" });
+    expect(group.warnings.map((w) => w.code)).toEqual(["THREAD_MIRRORED"]);
+    // twice mirrored: the thread as written again
+    using twice = build(hole(true), mirror, { ...mirror, id: "back", target: "m" });
+    expect(twice.warnings.map((w) => w.stepId)).toEqual(["m"]);
+    expect(list(twice.outputs[0])).toEqual([["M8", [10, 10, 12]]]);
+    using cosmetic = build(hole(false), mirror);
+    expect(cosmetic.warnings).toEqual([]);
+    expect(list(cosmetic.outputs[0])).toEqual([["M8", [-10, 10, 12]]]);
+  }, 30_000);
+
+  test("the other hand of a designation", () => {
+    const flip = (designation: string) => {
+      const record = { designation, size: findThread(designation).designation, modelled: true } as TraceThread;
+      const flipped = mirrorThread(record);
+      expect(findThread(flipped.designation).leftHand).toBe(!findThread(designation).leftHand);
+      return flipped.designation;
+    };
+    expect(["M8", "M8-LH", "M8x1-6H", "1/4-20 UNC", "G 1/2 LH", "Tr 20x4"].map(flip)).toEqual([
+      "M8-LH",
+      "M8",
+      "M8x1-6H-LH",
+      "1/4-20 UNC-LH",
+      "G 1/2",
+      "Tr 20x4-LH",
+    ]);
+  });
 
   test("a recipe's moved and patterned threaded bodies keep their STEP names", () => {
     using res = runRecipe({

@@ -285,6 +285,31 @@ export function threadFaceNames(solid: Solid, threads: readonly TraceThread[] = 
   return names;
 }
 
+/** The designation of the same thread with the other hand: `M8` is `M8-LH`, `M8-LH` is `M8`. */
+function otherHand(t: TraceThread): string {
+  return findThread(t.designation).leftHand ? t.designation.replace(/[\s-]*LH\s*$/i, "") : `${t.designation}-LH`;
+}
+
+/**
+ * The record of a thread on the mirror image of its body. The mirrored groove of a modelled
+ * thread turns the other way, so its designation says the other hand; a cosmetic thread is only
+ * the record, and stays the thread the recipe asked for.
+ */
+export function mirrorThread(t: TraceThread): TraceThread {
+  if (!t.modelled) return t;
+  const { mirrored, ...rest } = t;
+  return { ...rest, designation: otherHand(t), ...(mirrored ? {} : { mirrored: true }) };
+}
+
+/** The warning for modelled threads whose hand the mirror image of their body turned; undefined without any. */
+export function mirroredThreadsWarning(threads: readonly TraceThread[]): string | undefined {
+  const turned = threads.filter((t) => t.modelled && t.mirrored);
+  if (turned.length === 0) return undefined;
+  const names = [...new Set(turned.map((t) => t.designation))].join(", ");
+  const some = turned.length === 1 ? "the modelled thread is" : `${turned.length} modelled threads are`;
+  return `${some} mirrored, which turns the hand of the groove: now ${names}, and a screw or nut of the thread as written does not fit. Mirror the body first and thread the mirror image (\`hole\` or \`thread\` after the \`mirror\`), or leave out \`modelled\`: a thread that is only recorded keeps its hand`;
+}
+
 /** A thread record moved with its body: `point` maps a point, `dir` a direction (unit stays unit). */
 export function moveThread(t: TraceThread, point: (p: Vec3) => Vec3, dir: (d: Vec3) => Vec3): TraceThread {
   const origin = point(t.exact.origin);

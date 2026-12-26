@@ -714,7 +714,7 @@ Example:
 
 ### `mirror`
 
-Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image.
+Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image. A modelled thread comes out with the other hand (a warning says so): mirror first, thread the mirror image.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |

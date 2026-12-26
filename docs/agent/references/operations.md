@@ -1401,7 +1401,7 @@ Chooses edges of the target body by geometry, or by the features whose faces mee
 | `{ max: "x" \| "y" \| "z" }` | Edges lying entirely at the largest coordinate along an axis (`{ max: 'z' }` = `top`). |
 | `{ min: "x" \| "y" \| "z" }` | Edges lying entirely at the smallest coordinate along an axis. |
 | `{ atZ: n, tol?: number }` | Edges lying entirely at one height. `tol`: Tolerance, mm (plain number). Default 0.001. |
-| `{ atX: n, tol?: number }` | Edges lying entirely at one X (all three of start, midpoint and end). `tol`: Tolerance, mm (plain number). Default 0.001. |
+| `{ atX: n, tol?: number }` | Edges lying entirely at one X. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ atY: n, tol?: number }` | Edges lying entirely at one Y. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ longerThan: n }` | Edges longer than a length. |
 | `{ shorterThan: n }` | Edges shorter than a length. |

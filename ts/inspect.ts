@@ -290,7 +290,7 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
       }
     }
     if (listEdges && (kindKey === undefined || edgeKind) && !facing) {
-      let q = new EdgeQuery(topo.edges);
+      let q = new EdgeQuery(topo.edges, topo.edges, topo.faces);
       if (edgeKind) q = q.where((e) => e.kind === edgeKind);
       if (query.atZ !== undefined) q = q.atZ(query.atZ, TYPED_TOL);
       if (query.radius !== undefined) q = q.radius(query.radius, TYPED_TOL);
@@ -327,7 +327,9 @@ export function inspectTopology(bodies: readonly InspectBody[], query: TopologyQ
         lines.push(`  ${describeFace(f)}${faceNamesText(solid, f)}${on}${dist}: ${faceSelectorFor(solid, all, f)}`);
       } else {
         const e = topo.edges[r.index];
-        lines.push(`  ${describeEdge(e)}${edgeNamesText(solid, e)}${on}${dist}: ${edgeSelectorFor(solid, new EdgeQuery(topo.edges), e)}`);
+        lines.push(
+          `  ${describeEdge(e)}${edgeNamesText(solid, e)}${on}${dist}: ${edgeSelectorFor(solid, new EdgeQuery(topo.edges, topo.edges, topo.faces), e)}`,
+        );
       }
     }
     if (rows.length > shown.length) {

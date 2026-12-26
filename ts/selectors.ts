@@ -49,6 +49,33 @@ function edgeDirection(e: EdgeInfo): [number, number, number] | null {
   return [dx / l, dy / l, dz / l];
 }
 
+/** The perimeter of an ellipse with the semi-axes `a` and `b` (Ramanujan). */
+function ellipsePerimeter(a: number, b: number): number {
+  const h = ((a - b) / (a + b)) ** 2;
+  return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+}
+
+/**
+ * Whether a closed edge whose start and midpoint lie level (at one coordinate along `u`) runs
+ * through that level, not along it: the upright rim of a hole, whose start and midpoint are both
+ * at the height of its centre. Told by the plane the edge lies in (its own, or that of a planar
+ * face beside it), and by a cylinder face beside it: a level loop on a cylinder is the whole
+ * ellipse the level cuts it in, or none where the cylinder lies along the level.
+ */
+export function crossesLevel(e: EdgeInfo, faces: readonly FaceInfo[], u: Vec3, tol: number): boolean {
+  // The loop is about length / π wide, and leaves the level by that times the sine of its tilt
+  const width = e.length / Math.PI;
+  if (dist3(e.start, e.end) > 1e-6 || width <= 2 * tol) return false;
+  const beside = e.faces.map((i) => faces[i]).filter((f) => f !== undefined);
+  const normals = [e.axis, ...beside.map((f) => (f.kind === "plane" ? f.normal : undefined))].filter((n) => n !== undefined);
+  if (normals.some((n) => width * Math.sqrt(Math.max(0, 1 - dot3(norm3(n), u) ** 2)) > 2 * tol)) return true;
+  return beside.some((f) => {
+    if (f.kind !== "cylinder" || !f.axis || f.radius === undefined) return false;
+    const upright = Math.abs(dot3(norm3(f.axis), u));
+    return upright < 1e-6 || Math.abs(ellipsePerimeter(f.radius, f.radius / upright) / e.length - 1) > 0.01;
+  });
+}
+
 /** The closest point to `p` on the segment `a b` (positions at offsets), into `out`. */
 function closestOnSegment(p: Vec3, pos: Float32Array, ia: number, ib: number, out: number[]): void {
   const dx = pos[ib] - pos[ia],
@@ -405,20 +432,29 @@ export type FaceSurfaceSource = () => FaceSurfaceIndex;
  * solid.fillet((e) => e.where((x) => x.length > 20), 2);    // any predicate
  * ```
  *
- * Position filters (`atZ`, `max`, `min`, `top`, `bottom`) require the whole edge (start, middle and
- * end) at the coordinate; `within` and `near` use its midpoint. Tolerances are in mm, or a cosine
+ * Position filters (`atZ`, `max`, `min`, `top`, `bottom`) require the whole edge at the
+ * coordinate; `within` and `near` use its midpoint. Tolerances are in mm, or a cosine
  * margin for directions.
  */
 export class EdgeQuery {
   readonly #all: readonly EdgeInfo[];
   readonly #items: readonly EdgeInfo[];
+  readonly #faces: readonly FaceInfo[];
 
   /**
-   * A query over `items` (default all) of the edges `all` of one body; `not` inverts against `all`.
+   * A query over `items` (default all) of the edges `all` of one body; `not` inverts against
+   * `all`. With the body's `faces`, position filters also see through a closed edge that is no
+   * circle: the rim of a cross hole in a round bar.
    */
-  constructor(all: readonly EdgeInfo[], items: readonly EdgeInfo[] = all) {
+  constructor(all: readonly EdgeInfo[], items: readonly EdgeInfo[] = all, faces: readonly FaceInfo[] = []) {
     this.#all = all;
     this.#items = items;
+    this.#faces = faces;
+  }
+
+  /** The same query with `items` selected. */
+  #with(items: readonly EdgeInfo[]): EdgeQuery {
+    return new EdgeQuery(this.#all, items, this.#faces);
   }
 
   /** The edges selected so far. */
@@ -433,7 +469,7 @@ export class EdgeQuery {
 
   /** The edges for which `pred` is true. */
   where(pred: (edge: EdgeInfo) => boolean): EdgeQuery {
-    return new EdgeQuery(this.#all, this.#items.filter(pred));
+    return this.#with(this.#items.filter(pred));
   }
 
   /** Straight edges. */
@@ -483,12 +519,25 @@ export class EdgeQuery {
     return this.perpendicular("z", tol);
   }
 
+  /** The selected edges with start, midpoint and end at `axis = value`. */
+  #level(axis: AxisName, value: number, tol: number): EdgeQuery {
+    const i = axisIndex(axis);
+    return this.where((e) => [e.start, e.midpoint, e.end].every((p) => Math.abs(p[i] - value) <= tol));
+  }
+
   /** Edges lying entirely at `axis = value`. */
   atCoord(axis: AxisName, value: number, tol = 1e-3): EdgeQuery {
-    const i = axisIndex(axis);
-    return this.where(
-      (e) => Math.abs(e.start[i] - value) <= tol && Math.abs(e.midpoint[i] - value) <= tol && Math.abs(e.end[i] - value) <= tol,
-    );
+    const u = axisVec(axis);
+    return this.#level(axis, value, tol).where((e) => !crossesLevel(e, this.#faces, u, tol));
+  }
+
+  /**
+   * The edges lying entirely at `value`; where there are none, those with their three points
+   * there (the rims of the highest of some cross holes: `circles().max("z")`).
+   */
+  #outermost(axis: AxisName, value: number, tol: number): EdgeQuery {
+    const level = this.atCoord(axis, value, tol);
+    return level.items.length > 0 ? level : this.#level(axis, value, tol);
   }
 
   /** Edges lying entirely at this X. */
@@ -516,7 +565,7 @@ export class EdgeQuery {
     for (const e of this.#items) {
       if (e.midpoint[i] > m) m = e.midpoint[i];
     }
-    return this.where((e) => Math.abs(e.start[i] - m) <= tol && Math.abs(e.midpoint[i] - m) <= tol && Math.abs(e.end[i] - m) <= tol);
+    return this.#outermost(axis, m, tol);
   }
 
   /**
@@ -529,7 +578,7 @@ export class EdgeQuery {
     for (const e of this.#items) {
       if (e.midpoint[i] < m) m = e.midpoint[i];
     }
-    return this.where((e) => Math.abs(e.start[i] - m) <= tol && Math.abs(e.midpoint[i] - m) <= tol && Math.abs(e.end[i] - m) <= tol);
+    return this.#outermost(axis, m, tol);
   }
 
   /** `max("z")`: the edges at the top of the selection (of a plain box: the 4 top edges). */
@@ -573,7 +622,7 @@ export class EdgeQuery {
         best = this.#items[i];
       }
     }
-    return new EdgeQuery(this.#all, [best]);
+    return this.#with([best]);
   }
 
   /** Edges longer than `minLen` mm. */
@@ -595,10 +644,7 @@ export class EdgeQuery {
   /** Edges in both selections. */
   and(other: EdgeQuery): EdgeQuery {
     const set = new Set(other.#items.map((e) => e.index));
-    return new EdgeQuery(
-      this.#all,
-      this.#items.filter((e) => set.has(e.index)),
-    );
+    return this.#with(this.#items.filter((e) => set.has(e.index)));
   }
 
   /** Edges in either selection. */
@@ -611,16 +657,13 @@ export class EdgeQuery {
         merged.push(e);
       }
     }
-    return new EdgeQuery(this.#all, merged);
+    return this.#with(merged);
   }
 
   /** All edges of the body that are not selected. */
   not(): EdgeQuery {
     const set = new Set(this.#items.map((e) => e.index));
-    return new EdgeQuery(
-      this.#all,
-      this.#all.filter((e) => !set.has(e.index)),
-    );
+    return this.#with(this.#all.filter((e) => !set.has(e.index)));
   }
 }
 
@@ -893,7 +936,7 @@ export function checkTopologyIndices(entity: "edge" | "face", ids: readonly numb
 export function resolveEdgeIndices(topo: TopologyInfo, selector: number[] | EdgeSelectorFn): number[] {
   const ids = Array.isArray(selector)
     ? selector
-    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new EdgeQuery(topo.edges)));
+    : ((res) => (Array.isArray(res) ? res : res.resolve()))(selector(new EdgeQuery(topo.edges, topo.edges, topo.faces)));
   checkTopologyIndices("edge", ids, topo.edges.length);
   return ids;
 }

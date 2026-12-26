@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-26
+
 ### Changed
 
 - solidcore b127c88 -> 8e16046 (483 upstream merges). Every recipe in the docs, tests and evals gives the same body as before, face and edge numbers included. Rarely, a cut that runs through a rounded corner numbers the faces another way: a pick by index may then need changing, a pick by feature name does not. Its new commands are not exposed.

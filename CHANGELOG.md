@@ -32,6 +32,7 @@ All notable changes to **FormCAD** are documented in this file.
 - `build_recipe` with `diff: true` compares with the model as it was built last, at that build's `paramOverrides`; it took the recipe's own values for the side before.
 - A `path` whose last point repeats the first (or that repeats a point in between) rounds that corner like the others; it stayed sharp, without a warning. The same for `buildFilletedPolygonSegments`.
 - After a patch that only moved a feature inside its body (a pocket, a boss, a fillet to another edge), `build_recipe` names the step (`same volume and size, centre of mass [...] (was [...])`). It said that no step's numbers changed, which the manual reads as a patch that missed. The step trace has each body's `centroid`; `diffStepTraces` compares it.
+- The param check keeps params marked `integer` as they are in its +20 % variant. It made 4 cells 4.8 and then failed `formcad build` because that is not a whole number.
 
 ## [0.41.0] - 2026-12-25
 

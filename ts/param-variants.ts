@@ -69,8 +69,8 @@ const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
  * that `paramOverrides` sets) scaled by +20 %, except those with a range in `paramMeta` (the
  * range's ends are checked instead). Parameters written as expressions are left out: they follow
  * the others. Angles (used in a `...Deg` / `angle` field) are kept, a changed angle turns parts
- * out of place; so are integers used as pattern counts (a changed count is a different design,
- * not a drift). Zeros stay zero.
+ * out of place; so are integer params (`paramMeta`) and whole numbers used as pattern counts (a
+ * changed count is a different design, not a drift). Zeros stay zero.
  */
 export function defaultParamVariant(
   recipe: CadRecipe,
@@ -86,7 +86,8 @@ export function defaultParamVariant(
     if (!numeric || hasRange(recipe, name)) continue;
     const v = base[name];
     // A switch at 1.2 is still on: scaling it only hides the change of the others
-    if (angles.has(name) || (counts.has(name) && Number.isInteger(v)) || (switches.has(name) && (v === 0 || v === 1))) {
+    const integer = recipe.paramMeta && Object.hasOwn(recipe.paramMeta, name) && recipe.paramMeta[name].integer === true;
+    if (angles.has(name) || integer || (counts.has(name) && Number.isInteger(v)) || (switches.has(name) && (v === 0 || v === 1))) {
       kept.push(name);
       continue;
     }

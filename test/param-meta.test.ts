@@ -62,6 +62,21 @@ describe("paramMeta validation", () => {
   });
 });
 
+describe("integer params without a range", () => {
+  test("the +20 % variant keeps them: a correct recipe has no issues", () => {
+    const recipe: CadRecipe = {
+      params: { cells: 4, pitch: 10 },
+      paramMeta: { cells: { integer: true, label: "Cells" } },
+      steps: [{ op: "box", id: "b", size: ["cells * pitch + 2", 20, 5] }],
+    };
+    const check = checkParams(recipe);
+    expect(check?.issues).toEqual([]);
+    expect(check?.variants.map((v) => v.values)).toEqual([{ pitch: 12 }]);
+    expect(check?.kept).toEqual(["cells"]);
+    expect(checkParams({ ...recipe, params: { cells: 4, pitch: "cells + 6" } })?.variants ?? []).toEqual([]);
+  });
+});
+
 describe("builds with ranges", () => {
   test("an override outside the range builds, with a warning from params", () => {
     using res = runRecipe(tray({ w: { min: 10, max: 80 } }), { paramOverrides: { w: 100 } });

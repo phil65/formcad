@@ -15,6 +15,7 @@ All notable changes to **FormCAD** are documented in this file.
   - STEP import: more balls with openings, closed splines, bent pipes and lofts come in whole, and files with many drilled or spline faces read faster.
   - Meshes follow a narrow bump in an extruded spline side over the whole height.
 - wasm-bindgen 0.2.130 -> 0.2.131.
+- **`export_model`, `render_preview_png` and `render_drawing_svg` with a `modelId` build it at the `paramOverrides` of its last `build_recipe`**, as `inspect_model` does, and their results say the values. Before, they went back to the recipe's own values without a word, so the exported file had another size than the part just built and inspected. `paramOverrides: {}` builds the recipe's own values. A recipe put in with `setModel` starts without the last build's overrides.
 
 ### Added
 

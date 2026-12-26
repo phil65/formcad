@@ -403,6 +403,10 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
   return { text: doc.markdown, isError: false };
 }
 
+/** `paramOverrides` of the tools that render or export a model. */
+const LAST_PARAMS =
+  "Param values to build at. Default: for a `modelId`, those of its last `build_recipe`, as `inspect_model` does; `{}` for the recipe's own values.";
+
 const MCP_TOOLS = [
   {
     name: "read_manual",
@@ -666,6 +670,7 @@ const MCP_TOOLS = [
         patches: PATCH_ARRAY_SCHEMA,
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
         layout: {
@@ -746,7 +751,11 @@ const MCP_TOOLS = [
             required: ["label", "params"],
             properties: {
               label: { type: "string", minLength: 1 },
-              params: { type: "object", additionalProperties: { type: "number" } },
+              params: {
+                type: "object",
+                description: "Param values of this variant; the others are the recipe's own, whatever the last build was at.",
+                additionalProperties: { type: "number" },
+              },
             },
           },
         },
@@ -786,12 +795,12 @@ const MCP_TOOLS = [
         beforeParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
-          description: "Optional parameter overrides applied to the `before` model.",
+          description: "Optional parameter overrides applied to the `before` model (default: the recipe's own values).",
         },
         afterParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
-          description: "Optional parameter overrides applied to the `after` model.",
+          description: "Optional parameter overrides applied to the `after` model (default: the recipe's own values).",
         },
         patches: PATCH_ARRAY_SCHEMA,
         preview: {
@@ -848,6 +857,7 @@ const MCP_TOOLS = [
         recipe: { type: "object", description: "CadRecipe as a JSON object (not a string)." },
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
         view: {
@@ -883,6 +893,7 @@ const MCP_TOOLS = [
         },
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
       },
@@ -1307,6 +1318,39 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     return recipe;
   }
 
+  /**
+   * The param overrides of the stored model's last build, for a tool that works on `recipe`: that
+   * model, or it with `patches` (a param a patch sets or removes is not overridden).
+   */
+  function lastOverrides(modelId: string, recipe: CadRecipe): Record<string, number> | undefined {
+    const stored = models.get(modelId)?.params ?? {};
+    const params = recipe.params ?? {};
+    const kept = Object.entries(lastBuilds.get(modelId)?.paramOverrides ?? {}).filter(
+      ([name]) => Object.hasOwn(params, name) && params[name] === stored[name],
+    );
+    return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+  }
+
+  /**
+   * The param values a tool that renders or exports a model builds it at: its `paramOverrides`,
+   * else (for a stored model) those of the last build, so a file or image shows the part that was
+   * built and inspected. `at` says them for the result, `kept` whether they are the last build's.
+   */
+  function overridesFor(
+    args: Record<string, unknown>,
+    recipe: CadRecipe,
+  ): { paramOverrides: Record<string, number> | undefined; at: string; kept: boolean } {
+    const given = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+    const modelId = typeof args.modelId === "string" ? args.modelId.trim() : "";
+    const last = given === undefined && args.recipe === undefined && modelId ? lastOverrides(modelId, recipe) : undefined;
+    const paramOverrides = given ?? last;
+    const at =
+      paramOverrides && Object.keys(paramOverrides).length > 0
+        ? ` at ${JSON.stringify(paramOverrides)}${last ? " (the model's last build; `paramOverrides: {}` builds the recipe's own values)" : ""}`
+        : "";
+    return { paramOverrides, at, kept: last !== undefined };
+  }
+
   /** The id `build_recipe` stores a model under when the call names none: its name, or `model`. */
   function defaultModelId(recipe: CadRecipe): string {
     const slug = (recipe.name ?? "")
@@ -1678,7 +1722,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             );
           }
           await init();
-          const paramOverrides = lastBuilds.get(modelId)?.paramOverrides;
+          const paramOverrides = lastOverrides(modelId, recipe);
           const res = runRecipe(recipe, {
             paramOverrides,
             assets: await resolveRecipeAssets(recipe),
@@ -1773,7 +1817,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_preview_png": {
           const recipe = resolveRecipeFromArgs(args);
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -1836,7 +1880,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               [
                 {
                   type: "text",
-                  text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}${notes.map((n) => `\n${n}`).join("")}`,
+                  text: `Rendered shaded preview of "${recipe.name ?? "model"}"${at} (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}${notes.map((n) => `\n${n}`).join("")}`,
                 },
                 { type: "image", data: bytesToBase64(png), mimeType: "image/png" },
               ],
@@ -2084,7 +2128,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_drawing_svg": {
           const recipe = resolveRecipeFromArgs(args);
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at, kept } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -2094,16 +2138,18 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const view = (typeof args.view === "string" ? args.view : "four-view") as "four-view" | OrthographicView;
             const showHidden = args.showHidden !== false;
             const dimensions = args.dimensions !== false;
+            // The SVG alone, for programs that read it; values the call didn't name are said after it
+            const drawn = (svg: string) =>
+              contentResult([{ type: "text", text: svg }, ...(kept ? [{ type: "text" as const, text: `Drawn${at}` }] : [])]);
             if (view === "four-view") {
               const svg = projectFourViewSvg(res.outputs[0], {
                 showHidden,
                 dimensions,
                 title: recipe.name ?? res.outputs[0].name,
               });
-              return textResult(svg);
+              return drawn(svg);
             }
-            const proj = res.outputs[0].projectSvg(view, { showHidden });
-            return textResult(proj.svg);
+            return drawn(res.outputs[0].projectSvg(view, { showHidden }).svg);
           } finally {
             res.dispose();
           }
@@ -2116,7 +2162,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             return textResult("Missing required outputPath string.", true);
           }
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -2125,7 +2171,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
             const note = over.length > 0 ? `\n${overwrittenNote(over)}` : "";
             return textResult(
-              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
+              `Wrote ${outputPath}${at} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
               false,
               geometry.warnings.length > 0 ? ["geometry"] : [],
             );
@@ -2313,6 +2359,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     /** Seeds or replaces a named recipe in the handler's stateful workbench. */
     setModel(modelId: string, recipe: CadRecipe) {
       models.set(modelId, recipe);
+      // Overrides were for the recipe before: this one's own values count
+      const last = lastBuilds.get(modelId);
+      if (last?.paramOverrides) lastBuilds.set(modelId, last.trace ? { trace: last.trace } : {});
     },
     /** Reads back a stored recipe from the handler's stateful workbench. */
     getModel(modelId: string): CadRecipe | undefined {

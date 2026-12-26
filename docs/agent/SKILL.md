@@ -141,7 +141,7 @@ The message names the step and the operation (`Step "rounded" (fillet): ...`). T
 | "Select the edge by index" or "by a `near` point" | Indices change with every edit, and a point stays where it is when a param moves the feature. Pick by feature name: `{ "feature": "boss.top" }` for faces, `{ "between": ["boss.side", "base.top"] }` for the edges where two meet (`inspect_model` lists the names); `near` for what no name picks alone. |
 | "`openFaces: ['top', 'front']`" | Not a selector: `{ "or": ["top", "front"] }`. A selector that matches nothing is an error; `openFaces: []` makes a closed hollow. |
 | "Make the label say MOTOR CONTROLLER BOARD V3" | Text costs about a second per letter. Keep it short. |
-| "`shell` the loft" | Fails on lofts: subtract a smaller loft. |
+| "`shell` the loft" | Between sections of the same kind. From `rect` to `circle` it is slow and refuses thicker walls: subtract a smaller loft. |
 | "The mirror step gives me both halves" | Only with `"keepOriginal": true`; else it returns only the copy. |
 | "patternCircular over 180° for 3 copies at 0/90/180" | `angleDeg` leaves its end empty: use `"endAngleDeg": 180` (both ends included). |
 

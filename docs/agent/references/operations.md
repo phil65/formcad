@@ -639,12 +639,12 @@ Example:
 
 ### `draft`
 
-Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.
+Tilts side faces by an angle about a neutral plane (mould draft). A flat wall that already leans is tilted by the angle on top of that; a top or bottom face (square to `pull`) can't be drafted.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `faces` | [face selector](#faceselector) | yes |  | Faces to tilt: side walls parallel to `pull` (a top or bottom face fails). |
+| `faces` | [face selector](#faceselector) | yes |  | Faces to tilt: side walls, upright or leaning (a top or bottom face fails). |
 | `angleDeg` | [number \| expr](#numexpr) | yes |  | Draft angle, degrees: positive tapers the walls inward towards `pull`, negative outward. |
 | `neutralOrigin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the neutral plane, where the faces keep their position. |
 | `neutralNormal` | [[x, y, z]](#vec3expr) |  | `[0, 0, 1]` | Normal of the neutral plane. |

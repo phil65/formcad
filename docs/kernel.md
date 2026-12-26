@@ -5,7 +5,7 @@ B-rep kernel (Apache-2.0, a port of NVIDIA's SMLib from USD BRep), compiled into
 formcad's bridge (`src/lib.rs`). The kernel is stateless (body in, body out); the recipe layer (params,
 steps, cache, selectors, warnings) is formcad's own.
 
-Today's WASM build: ~76 MiB raw, ~14.3 MiB Brotli (`pkg/formcad_bg.wasm`, `wasm-release` profile at `opt-level = 3`,
+Today's WASM build: ~85 MiB raw, ~16 MiB Brotli (`pkg/formcad_bg.wasm`, `wasm-release` profile at `opt-level = 3`,
 fast `wasm-opt` passes). Built for speed: `opt-level = "z"` made a file a third the size, but the
 kernel ran 2.8x slower.
 
@@ -33,11 +33,20 @@ variable-radius rounds, parting draft and freeform face edits; formcad does not 
 The 2026-12-23 sync from `4f54d68` to `b127c88` brings 351 upstream merges. What it adds that formcad could
 use is ranked in `docs/plans/kernel-coverage.md` ("New at `b127c88`").
 
-One quirk seen at the previous pin: `mirror` turns a cylinder into a cone of half
+The 2026-12-25 sync from `b127c88` to `8e16046` brings 483 upstream merges, nearly all of them parts that
+were refused or came out wrong. Compared at both revisions over 1,539 recipes (docs, tests, evals): 94 in 100
+bodies are the same to the last bit, the rest differ in rounding alone, and faces and edges keep their
+numbers. Three meshes have a few more triangles, and one body that read back from STEP as invalid is valid now.
+Of 400 random bodies with random features, 233 build at both with the same volume; one of them has its faces
+numbered another way (a hole that runs through a rounded corner), one an edge fewer. Four more get through a
+step that was refused. A shell that is refused in the end can take 2 to 3 times as long: the kernel tries a
+second set of rules first.
+
+One quirk (still there at `8e16046`): `mirror` turns a cylinder into a cone of half
 angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
 face as a cylinder, so selectors, `inspect_model` and threads see the mirrored part as the original.
 
-Two things to know about lofts (at `b127c88`): `sweep::loft` joins the curves of the sections in the order
+Two things to know about lofts (still so at `8e16046`): `sweep::loft` joins the curves of the sections in the order
 given, so `src/loft.rs` matches them first (`match_loft_sections` where the sections have unlike numbers of
 curves). And a body whose walls pass through each other passes every check; `Body::first_crossing` finds an
 edge that runs through a face, but not walls that overlap in one plane (the flat sides of too tight a bend).
@@ -60,7 +69,8 @@ face, so it shows on gears) and its booleans of bodies that touch or sit within 
   proof's cost grew with the face count: with one proof a 664-sided outline extruded in ~425 ms
   instead of ~740 ms. Reported as [solidcore#3716](https://github.com/tangency-labs/solidcore/issues/3716).
   Still open at `4f54d68`. Upstream has a fast path for the straight extrusion of a proven simple profile, but
-  this case is no faster: 880 ms at `5ebc253`, 985 ms at `4f54d68` (native, medians on a busy machine).
+  this case is no faster: 880 ms at `5ebc253`, 985 ms at `4f54d68` (native, medians on a busy machine). At
+  `8e16046` it is: about 0.8 s where `b127c88` takes 1.3 s in the same run.
 
 ## Alternatives to evaluate
 

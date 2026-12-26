@@ -4,6 +4,26 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore b127c88 -> 8e16046 (483 upstream merges). Every recipe in the docs, tests and evals gives the same body as before, face and edge numbers included. Rarely, a cut that runs through a rounded corner numbers the faces another way: a pick by index may then need changing, a pick by feature name does not. Its new commands are not exposed.
+  - Fillets and chamfers of exactly half the width build: a cube rounded on every edge is a ball, a bar a capsule, half a rod's end takes its own radius. More build beside notches, holes, bosses and earlier rounds, and on both edges of a low step.
+  - More shells and offsets build: posts with side bosses, turned slots, lofts moved sideways, parts with variable rounds. A shell whose hollow would stay solid or leave a thin wall is refused, and a wall far too thick is refused sooner.
+  - Booleans: more near-tangent cylinders, tori, balls and coils. A cut or an intersection that would lose a whole piece, or leave the body unchanged though the tool lies inside it, is an error instead of a wrong part.
+  - **A loft whose walls cross where a flat wall turns round is refused** also when that wall lies at an angle in the sketch. Before, it built a body that passed all checks.
+  - The error of a `revolve` that stops within a rounding of a full turn names the angle that builds.
+  - STEP import: more balls with openings, closed splines, bent pipes and lofts come in whole, and files with many drilled or spline faces read faster.
+  - Meshes follow a narrow bump in an extruded spline side over the whole height.
+- wasm-bindgen 0.2.130 -> 0.2.131.
+
+### Added
+
+- `draft` takes flat walls that already lean: they lean by the angle more, as cones do. Before, only walls parallel to `pull` could be drafted.
+
+### Fixed
+
+- The manual said that `shell` fails on lofts. It builds between sections of one kind (`rect` to `rect`, `circle` to `circle`) with an even wall; from `rect` to `circle` it is slow and refuses thicker walls.
+
 ## [0.41.0] - 2026-12-25
 
 ### Added

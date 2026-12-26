@@ -10,16 +10,16 @@ repository = "https://github.com/phil65/formcad"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "b127c8856a0f701e2cea5b37d3736ba7dd8a17a2" }
-solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "b127c8856a0f701e2cea5b37d3736ba7dd8a17a2" }
-solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "b127c8856a0f701e2cea5b37d3736ba7dd8a17a2" }
-solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "b127c8856a0f701e2cea5b37d3736ba7dd8a17a2" }
-solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "b127c8856a0f701e2cea5b37d3736ba7dd8a17a2" }
+solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8e16046ee0280f61da6052a83dbe6d724f20dfdb" }
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8e16046ee0280f61da6052a83dbe6d724f20dfdb" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8e16046ee0280f61da6052a83dbe6d724f20dfdb" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8e16046ee0280f61da6052a83dbe6d724f20dfdb" }
+solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8e16046ee0280f61da6052a83dbe6d724f20dfdb" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.131"
 js-sys = "0.3"
 
 # Native Node-API builds prioritize runtime throughput and keep unwind so panics become JS errors.

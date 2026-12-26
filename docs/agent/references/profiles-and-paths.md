@@ -202,7 +202,7 @@ Skins a solid through two or more sections, each a profile on its own plane (sec
 - `degree` (plain number, default 3): 1 gives straight (ruled) segments between sections; 2 and 3 are smooth. With n sections at most degree n - 1 takes effect, so two sections always loft straight.
 - Holes work only if every section has the same holes (a hole in one section only fails).
 - Sections can be tilted planes; keep them from crossing each other.
-- `shell` fails on lofted bodies (`the wall folds`). For a hollow loft, subtract a second, smaller loft through the same planes ([examples.md](examples.md), the funnel).
+- `shell` works on a loft between sections of the same kind (`rect` to `rect`, `circle` to `circle`) and gives an even wall. Between different kinds (`rect` to `circle`) it takes several seconds and refuses thicker walls: subtract a second, smaller loft through the same planes instead ([examples.md](examples.md), the funnel).
 - Lofts between rounded shapes (`roundedRect` to `circle`) cost much more in later booleans than `rect` or `polygon` sections (seconds instead of tenths).
 
 ## screwSweep

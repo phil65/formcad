@@ -116,9 +116,10 @@ The kernel says what to do about many of these, as the error's `hint`: a size th
 | `split: split plane does not intersect the solid` | Plane outside the body |
 | `shell: no room` | Walls too thick for the part (or for a fillet radius inside it) |
 | `shell: the result is empty` | Every face was opened (`openFaces: "all"`) |
-| `shell: the wall folds (...)` | Shell of a loft or another freeform body: hollow it by subtracting a smaller copy instead |
+| `shell: the wall folds (...)`, `shell: the offset is refused at face 3: ...` | The wall is too thick for a rounded or freeform body, often a loft: a thinner wall (the message may name the largest), or hollow it by subtracting a smaller copy |
 | `offsetFaces: no room` | Inward offset larger than the part |
-| `draft: not supported yet: a drafted plane is not parallel to the pull` | Draft only side walls parallel to `pull`; exclude top and bottom |
+| `draft: not supported yet: a drafted plane is square to the pull: ...` | Draft only side walls; exclude top and bottom |
+| `draft: not supported yet: a drafted face is not an extrusion along the pull` | A spline face, such as the walls of an `extrude` with `draftDeg`: give that step the whole angle |
 | `extrude: the outline crosses itself at [12, 30], where the line ... meets the line ...` | The points of a `polygon` or `path` are out of order, or a param value makes two edges swap sides (a wall thicker than half the width): limit the param, or cut the inner shape out |
 | `extrude: not supported yet: a loop whose turning its area does not decide` | A polygon or path that runs back over itself (a slit, a spike) |
 | `extrude: prism::profile::curve_on_frame: a frame that is not orthonormal` | A custom plane's `x`/`y` are not unit length or not perpendicular (`0.866` is not `cos(30°)` exactly: write `"cos(PI / 6)"`) |

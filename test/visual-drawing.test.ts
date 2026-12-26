@@ -184,6 +184,39 @@ describe("Dimensioned 2D engineering drawing sheets", () => {
     expect(liveSolidCount()).toBe(before);
   });
 
+  test("dimension lines are as long as the part in their view, and stand at its edges", () => {
+    for (const [sx, sy, sz] of [
+      [60, 20, 10],
+      [8, 5, 200],
+    ]) {
+      using box = Solid.box(sx, sy, sz, { origin: [5, -3, 2] });
+      const [front, right] = projectFourViewSvg(box)
+        .split(/>(?:FRONT|RIGHT|TOP|ISO)<\/text>/)
+        .slice(1);
+      const spans = [front, right].map((panel) => {
+        const num = (re: RegExp) => (re.exec(panel) ?? []).slice(1).map(Number);
+        const [x, y, w, h] = num(/<svg x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/);
+        const [vx, vy, vw, vh] = num(/viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"/);
+        const scale = Math.min(w / vw, h / vh);
+        const mm = (px: number, py: number) => [vx + vw / 2 + (px - x - w / 2) / scale, vy + vh / 2 + (py - y - h / 2) / scale];
+        return [...panel.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" marker-start/g)].map((m) => {
+          const [a, b] = [mm(Number(m[1]), Number(m[2])), mm(Number(m[3]), Number(m[4]))];
+          return a[1] === b[1] ? [a[0], b[0]] : [a[1], b[1]];
+        });
+      });
+      // front: x along, height down the sheet; right: y along
+      const expected = [
+        [5, 5 + sx],
+        [-(2 + sz), -2],
+        [-3, -3 + sy],
+        [-(2 + sz), -2],
+      ];
+      const found = spans.flat();
+      expect(found).toHaveLength(4);
+      found.forEach((span, i) => span.forEach((v, k) => expect(Math.abs(v - expected[i][k])).toBeLessThan(0.1)));
+    }
+  });
+
   test("projectFourViewSvg covers multiple side-by-side solids with combined dimensions and preserves single-solid output", () => {
     const before = liveSolidCount();
     using left = withScope(() => Solid.box(20, 12, 10).withName("Left"));

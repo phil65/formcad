@@ -184,6 +184,10 @@ function projectViewCombined(
   return { viewBox, inner: normalized.join("\n"), widthMm, heightMm };
 }
 
+/** The room a dimension's number takes on its line, px. */
+const LABEL_WIDTH = 48;
+
+/** The overall width and height of one view as dimension lines, exactly as long as the part in it. */
 function renderPanelDimensions(
   padLeft: number,
   padTop: number,
@@ -200,37 +204,49 @@ function renderPanelDimensions(
   const vbW = parts[2];
   const vbH = parts[3];
   const scale = Math.min(drawW / vbW, drawH / vbH);
-  const actualW = vbW * scale;
-  const actualH = vbH * scale;
-  const ox = padLeft + (drawW - actualW) * 0.5;
-  const oy = padTop + (drawH - actualH) * 0.5;
-
-  const yDim = oy + actualH + 14;
-  const xDim = ox + actualW + 16;
-  const midX = ox + actualW * 0.5;
-  const midY = oy + actualH * 0.5;
+  // The part lies in the middle of the view box, with the same margin on both sides
+  const midX = padLeft + drawW * 0.5;
+  const midY = padTop + drawH * 0.5;
+  const left = midX - widthMm * scale * 0.5;
+  const right = midX + widthMm * scale * 0.5;
+  const top = midY - heightMm * scale * 0.5;
+  const bottom = midY + heightMm * scale * 0.5;
+  // The dimension lines stand outside the view box, the extension lines reach from the part to them
+  const yDim = midY + vbH * scale * 0.5 + 14;
+  const xDim = midX + vbW * scale * 0.5 + 16;
+  const n = (v: number) => v.toFixed(1);
+  const line = (x1: number, y1: number, x2: number, y2: number, rest: string) =>
+    `      <line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" ${rest} />`;
+  const ARROWS = 'marker-start="url(#dim-arrow)" marker-end="url(#dim-arrow)"';
+  const FAINT = 'stroke-opacity="0.55"';
+  const number = (mm: number, x: number, y: number, anchor: "middle" | "start") =>
+    `<text x="${n(x)}" y="${n(y)}" text-anchor="${anchor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" stroke="none">${fmtMm(mm)} mm</text>`;
 
   const lines: string[] = [];
   if (widthMm > 1e-4) {
     lines.push(
       `    <g class="dim" stroke="#2563eb" stroke-width="0.9" fill="#1d4ed8">`,
-      `      <line x1="${ox.toFixed(1)}" y1="${(oy + actualH + 3).toFixed(1)}" x2="${ox.toFixed(1)}" y2="${(yDim + 4).toFixed(1)}" stroke-opacity="0.55" />`,
-      `      <line x1="${(ox + actualW).toFixed(1)}" y1="${(oy + actualH + 3).toFixed(1)}" x2="${(ox + actualW).toFixed(1)}" y2="${(yDim + 4).toFixed(1)}" stroke-opacity="0.55" />`,
-      `      <line x1="${ox.toFixed(1)}" y1="${yDim.toFixed(1)}" x2="${(ox + actualW).toFixed(1)}" y2="${yDim.toFixed(1)}" marker-start="url(#dim-arrow)" marker-end="url(#dim-arrow)" />`,
-      `      <rect x="${(midX - 24).toFixed(1)}" y="${(yDim - 7).toFixed(1)}" width="48" height="13" fill="#ffffff" stroke="none" />`,
-      `      <text x="${midX.toFixed(1)}" y="${(yDim + 3).toFixed(1)}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" stroke="none">${fmtMm(widthMm)} mm</text>`,
+      line(left, bottom + 3, left, yDim + 4, FAINT),
+      line(right, bottom + 3, right, yDim + 4, FAINT),
+      line(left, yDim, right, yDim, ARROWS),
+      // The number on a white patch in the middle of its line, or behind the end of a line too short for it
+      ...(right - left < LABEL_WIDTH + 12
+        ? [`      ${number(widthMm, right + 8, yDim + 3, "start")}`]
+        : [
+            `      <rect x="${n(midX - LABEL_WIDTH / 2)}" y="${n(yDim - 7)}" width="${LABEL_WIDTH}" height="13" fill="#ffffff" stroke="none" />`,
+            `      ${number(widthMm, midX, yDim + 3, "middle")}`,
+          ]),
       `    </g>`,
     );
   }
   if (heightMm > 1e-4) {
     lines.push(
       `    <g class="dim" stroke="#2563eb" stroke-width="0.9" fill="#1d4ed8">`,
-      `      <line x1="${(ox + actualW + 3).toFixed(1)}" y1="${oy.toFixed(1)}" x2="${(xDim + 4).toFixed(1)}" y2="${oy.toFixed(1)}" stroke-opacity="0.55" />`,
-      `      <line x1="${(ox + actualW + 3).toFixed(1)}" y1="${(oy + actualH).toFixed(1)}" x2="${(xDim + 4).toFixed(1)}" y2="${(oy + actualH).toFixed(1)}" stroke-opacity="0.55" />`,
-      `      <line x1="${xDim.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${xDim.toFixed(1)}" y2="${(oy + actualH).toFixed(1)}" marker-start="url(#dim-arrow)" marker-end="url(#dim-arrow)" />`,
-      `      <g transform="translate(${(xDim + 10).toFixed(1)}, ${midY.toFixed(1)}) rotate(-90)">`,
-      `        <rect x="-24" y="-7" width="48" height="13" fill="#ffffff" stroke="none" />`,
-      `        <text x="0" y="3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" stroke="none">${fmtMm(heightMm)} mm</text>`,
+      line(right + 3, top, xDim + 4, top, FAINT),
+      line(right + 3, bottom, xDim + 4, bottom, FAINT),
+      line(xDim, top, xDim, bottom, ARROWS),
+      `      <g transform="translate(${n(xDim + 10)}, ${n(midY)}) rotate(-90)">`,
+      `        ${number(heightMm, 0, 3, "middle")}`,
       `      </g>`,
       `    </g>`,
     );

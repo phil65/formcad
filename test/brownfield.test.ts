@@ -274,6 +274,36 @@ describe("MCP & CLI brownfield STEP workflows", () => {
     }
   });
 
+  test("a build that exports onto the STEP file it reads doesn't apply its steps twice either", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-brownfield-"));
+    const file = path.join(dir, "board.step");
+    const mcp = createMcpHandler();
+    const build = async (args: Record<string, unknown>) => {
+      const said = await mcp.callTool("build_recipe", { modelId: "m", ...args });
+      return said.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    };
+    try {
+      using box = Solid.box(20, 20, 20);
+      await fs.writeFile(file, box.toStep(), "utf8");
+      const recipe = {
+        steps: [
+          { op: "importStep", id: "board", asset: file },
+          { op: "offsetFaces", id: "out", target: "board", faces: "top", distance: 5 },
+        ],
+      };
+      const exports = [{ path: path.join(dir, "copy.step") }, { path: file }];
+      const said = await build({ recipe, exports });
+      expect(said).toContain("(10000 mm³)");
+      expect(said).toContain("Warning: this overwrote the STEP file the recipe reads");
+      expect(await build({ exports })).toContain("(10000 mm³)");
+      expect(await build({ exports: [exports[0]] })).not.toContain("this overwrote");
+      expect(await build({})).toContain("(10000 mm³)");
+    } finally {
+      mcp.dispose();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("MCP inspect_step registers asset + reports mounting holes, then build_recipe uses importStep", async () => {
     await settleGc();
     const beforeCount = liveSolidCount();

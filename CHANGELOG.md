@@ -23,6 +23,7 @@ All notable changes to **FormCAD** are documented in this file.
 ### Fixed
 
 - The manual said that `shell` fails on lofts. It builds between sections of one kind (`rect` to `rect`, `circle` to `circle`) with an even wall; from `rect` to `circle` it is slow and refuses thicker walls.
+- `build_recipe` with `exports` (and `formcad build -o`) over the STEP file the recipe reads warns, as `export_model` does, and the next build starts from the file as it was. Before, every build applied the steps to the last export once more. `setAsset` of `createMcpHandler` takes the path of the file a text was read from.
 
 ## [0.41.0] - 2026-12-25
 

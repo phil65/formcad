@@ -1217,18 +1217,27 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     return asset.text;
   }
 
-  /** The recipe's assets that come from the file `outputPath`, once an export has overwritten it. */
-  async function keepOverwritten(recipe: CadRecipe, outputPath: string): Promise<string[]> {
+  /** The warning for an export over the STEP files the recipe reads (`keepOverwritten`). */
+  function overwrittenNote(names: readonly string[]): string {
+    const after = modelHints
+      ? "Until the server ends, the recipe builds from the text read before; after that its steps apply to this export."
+      : "From the next run on, the recipe's steps apply to this export.";
+    return `Warning: this overwrote the STEP file the recipe reads (${names.map((n) => `"${n}"`).join(", ")}). ${after} Export to another path to keep the source.`;
+  }
+
+  /** The recipe's assets that come from one of the files `outputPaths`, once an export has overwritten it. */
+  async function keepOverwritten(recipe: CadRecipe, outputPaths: readonly string[]): Promise<string[]> {
     const read = collectRecipeAssets(recipe).filter((name) => assets.get(name)?.file !== undefined);
     if (read.length === 0) return [];
     const nodeFsSpec = "node:fs/promises";
     const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as { realpath(p: string): Promise<string> };
     const real = (p: string) => fs.realpath(p).catch(() => undefined);
-    const target = await real(outputPath);
+    const targets = new Set((await Promise.all(outputPaths.map(real))).filter((t) => t !== undefined));
     const over: string[] = [];
     for (const name of read) {
       const asset = assets.get(name);
-      if (!asset?.file || target === undefined || (await real(asset.file)) !== target) continue;
+      const file = asset?.file !== undefined ? await real(asset.file) : undefined;
+      if (!asset?.file || file === undefined || !targets.has(file)) continue;
       asset.written = await readDiskText(asset.file, options.browserMode);
       over.push(name);
     }
@@ -1511,6 +1520,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (exportsSkipped.length === 0) {
               for (const path of exportPaths) exportedFiles.push(await writeModelArtifact(res.outputs, path, res.tree));
             }
+            const overwritten = exportedFiles.length > 0 ? await keepOverwritten(recipe, exportPaths) : [];
 
             // Optional inline 2D HLR SVG
             let drawingSvg: string | undefined;
@@ -1590,6 +1600,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             }
             if (exportedFiles.length > 0) {
               lines.push(`exports: ${JSON.stringify(exportedFiles)}`);
+              if (overwritten.length > 0) lines.push(overwrittenNote(overwritten));
             }
             if (exportsSkipped.length > 0) {
               lines.push(
@@ -2108,11 +2119,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
-            const over = await keepOverwritten(recipe, outputPath);
+            const over = await keepOverwritten(recipe, [outputPath]);
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
-            const note = over.length
-              ? `\nWarning: this overwrote the STEP file the recipe reads (${over.map((n) => `"${n}"`).join(", ")}). Until the server ends, the recipe builds from the text read before; after that its steps apply to this export. Export to another path to keep the source.`
-              : "";
+            const note = over.length > 0 ? `\n${overwrittenNote(over)}` : "";
             return textResult(
               `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
               false,
@@ -2307,9 +2316,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     getModel(modelId: string): CadRecipe | undefined {
       return models.get(modelId);
     },
-    /** Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode). */
-    setAsset(name: string, stepText: string) {
-      assets.set(name, { text: stepText });
+    /**
+     * Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode).
+     * With `file`, the path the text was read from, it is read again when the file changes.
+     */
+    setAsset(name: string, stepText: string, file?: string) {
+      assets.set(name, { text: stepText, ...(file !== undefined ? { file } : {}) });
     },
     /** Reads back a registered STEP asset text. */
     getAsset(name: string): string | undefined {

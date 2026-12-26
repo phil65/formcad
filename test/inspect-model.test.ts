@@ -147,6 +147,16 @@ describe("MCP inspect_model", () => {
     }
   });
 
+  test("build_recipe `diff` compares with the last build, at its params", async () => {
+    const { mcp, call } = await session();
+    using _ = mcp;
+    const at50 = { modelId: "p", paramOverrides: { w: 50 }, paramCheck: false };
+    await call("build_recipe", at50);
+    const thicker = { kind: "upsertStep", step: { ...plate.steps[0], size: ["w", 30, 6] } };
+    const { text } = await call("build_recipe", { ...at50, patches: [thicker], diff: true });
+    expect(text).toContain("Bounds changed: 50×30×5 mm → 50×30×6 mm");
+  });
+
   test("errors name what exists", async () => {
     const { mcp, call } = await session();
     using _ = mcp;

@@ -1675,7 +1675,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
             if (args.diff && priorRecipe) {
               const priorAssets = await resolveRecipeAssets(priorRecipe);
-              const beforeRes = runRecipe(priorRecipe, { assets: priorAssets, cache, validate: false });
+              // What was built before: at its own overrides, as the step trace compares
+              const priorOverrides = lastOverrides(modelId, priorRecipe);
+              const beforeRes = runRecipe(priorRecipe, { paramOverrides: priorOverrides, assets: priorAssets, cache, validate: false });
               try {
                 const diff = diffSolids(beforeRes.outputs, res.outputs);
                 try {

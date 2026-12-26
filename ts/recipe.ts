@@ -255,6 +255,7 @@ function volumeTolerance(tol: number | string | undefined, approx: number): numb
 /** What `expect` and the step trace read of a step's body, or of a group's bodies together. */
 interface Measured {
   volume: number;
+  centroid: Vec3;
   bounds: BoundsInfo;
   solidCount: number;
 }
@@ -698,6 +699,8 @@ export interface StepTraceEntry {
   volume: number;
   /** `volume` minus the volume of `deps[0]` (absent for steps without an input). */
   volumeDelta?: number;
+  /** The centre of mass of the step's body (of a group: of all its bodies), mm; absent where there is no body. */
+  centroid?: Vec3;
   bounds: BoundsInfo;
   solidCount: number;
   /** The step's warnings (also in `RecipeResult.warnings`). */
@@ -1795,6 +1798,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
         cached: fromCache,
         volume: m.volume,
         ...(first ? { volumeDelta: m.volume - first.volume } : {}),
+        centroid: m.centroid,
         bounds: m.bounds,
         solidCount: m.solidCount,
         warnings: [...inner.map((w) => w.message), ...stepWarnings],
@@ -2030,6 +2034,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
       durationMs: now() - started,
       cached: false,
       volume: m?.volume ?? 0,
+      ...(m ? { centroid: m.centroid } : {}),
       bounds: m?.bounds ?? zeroBounds(),
       solidCount: m?.solidCount ?? 0,
       warnings: notes,

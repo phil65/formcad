@@ -205,6 +205,41 @@ describe("diffStepTraces", () => {
     ...over,
   });
 
+  test("a feature moved inside its body shows by the centre of mass, at the step that moved it", () => {
+    const trace = (steps: object[]) => {
+      using r = runRecipe({ steps } as CadRecipe, { trace: true });
+      return r.stepTrace as StepTraceEntry[];
+    };
+    const plate = { op: "box", id: "plate", size: [40, 30, 10] };
+    const pocket = (x: number, y: number) => ({
+      op: "pocket",
+      id: "pocket",
+      target: "plate",
+      face: "top",
+      outer: { kind: "rect", width: 6, height: 5, center: [x, y] },
+      depth: 3,
+    });
+    const rounded = { op: "fillet", id: "rounded", target: "pocket", edges: { near: [0, 0, 5] }, radius: 2 };
+    const before = trace([plate, pocket(10, 10), rounded]);
+    const diff = diffStepTraces(before, trace([plate, pocket(28, 19), rounded]));
+    expect(diff.changes.map((c) => [c.id, c.fields])).toEqual([["pocket", ["centroid"]]]);
+    expect(formatStepTraceDiff(diff)).toContain(
+      "  #1 pocket (pocket): same volume and size, centre of mass [19.94, 14.97, 4.97] (was [20.08, 15.04, 4.97])",
+    );
+    const other = { ...rounded, edges: { near: [40, 30, 5] } };
+    expect(diffStepTraces(before, trace([plate, pocket(10, 10), other])).changes.map((c) => [c.id, c.fields])).toEqual([
+      ["rounded", ["centroid"]],
+    ]);
+    // a trace from before there was a centroid
+    const { centroid: _, ...old } = entry("s", { centroid: [1, 2, 3] });
+    expect(diffStepTraces([old], [entry("s", { centroid: [1, 2, 3] })]).changes).toEqual([]);
+    // a group's is that of all its bodies
+    const group = { op: "group", id: "g", members: ["plate", "cube"] };
+    const cube = { op: "box", id: "cube", size: [10, 10, 10], origin: [100, 0, 0] };
+    const both = trace([plate, cube, group]).at(-1);
+    expect(both?.centroid?.[0]).toBeCloseTo((12000 * 20 + 1000 * 105) / 13000, 6);
+  });
+
   test("names what changed, new and removed steps; time only when much slower", () => {
     const before = [entry("a"), entry("b", { op: "subtract", volumeDelta: -100 }), entry("gone"), entry("slow", { durationMs: 400 })];
     const after = [

@@ -10,7 +10,7 @@
 import { type OpEffect, type OpFamilyId, opInfo } from "./ops.js";
 import { focusOf, type OutlineComponent, type OutlineParam, type OutlineStep, outlineRecipe } from "./outline.js";
 import type { CadRecipe, StepNoEffect, StepTraceEntry } from "./recipe.js";
-import type { BoundsInfo } from "./types.js";
+import type { BoundsInfo, Vec3 } from "./types.js";
 
 /** Options of `recipeTimeline()`. */
 export interface TimelineOptions {
@@ -188,7 +188,19 @@ function stepBuild(t: StepTraceEntry): TimelineStepBuild {
 
 /** A number of a step trace entry that `diffStepTraces` compares. */
 export type StepTraceField =
-  "op" | "volume" | "volumeDelta" | "size" | "min" | "solidCount" | "bodies" | "warnings" | "holes" | "repeat" | "skipped" | "slower";
+  | "op"
+  | "volume"
+  | "volumeDelta"
+  | "size"
+  | "min"
+  | "centroid"
+  | "solidCount"
+  | "bodies"
+  | "warnings"
+  | "holes"
+  | "repeat"
+  | "skipped"
+  | "slower";
 
 /** One step that differs between two step traces. */
 export interface StepTraceChange {
@@ -231,17 +243,22 @@ function differsVec(a: readonly number[], b: readonly number[]): boolean {
  * The steps whose geometry differs between two step traces of one model (before and after a
  * patch), matched by step id: volume, volume change, bounding size and min corner, solids,
  * group bodies, number of warnings, holes (count and where), repeat count, skipped or not; a
- * changed op. Time is no geometry and always differs: a step is `slower` only when neither build
+ * changed op; the centroid where nothing else says that the body changed, neither in the step nor
+ * in one it reads (a pocket moved inside its body). Time is no geometry and always differs: a step is `slower` only when neither build
  * took it from the cache and it took over twice as long and over 1 s. Steps only in `after` are
  * `new`, only in `before` `removed`. Pure and engine-free (`formcad/timeline`).
  */
 export function diffStepTraces(before: readonly StepTraceEntry[], after: readonly StepTraceEntry[]): StepTraceDiff {
   const old = new Map(before.map((t, i) => [t.id, { t, i }]));
   const changes: StepTraceChange[] = [];
+  /** The steps that changed or are new, and all that read one of them. */
+  const changed = new Set<string>();
   after.forEach((a, index) => {
     const prev = old.get(a.id);
     old.delete(a.id);
+    if (a.deps.some((id) => changed.has(id))) changed.add(a.id);
     if (!prev) {
+      changed.add(a.id);
       changes.push({ id: a.id, op: a.op, status: "new", index, fields: [], after: a });
       return;
     }
@@ -260,11 +277,23 @@ export function diffStepTraces(before: readonly StepTraceEntry[], after: readonl
     if (ah.length !== bh.length || ah.some((h, i) => differsVec(h.at, bh[i].at) || differs(h.diameter, bh[i].diameter))) {
       fields.push("holes");
     }
+    // It differs with nearly every other change too, and in every step after one: named only where
+    // nothing else says that the body changed
+    if (
+      !fields.some((f) => f !== "warnings") &&
+      !a.deps.some((id) => changed.has(id)) &&
+      a.centroid &&
+      b.centroid &&
+      differsVec(a.centroid, b.centroid)
+    ) {
+      fields.push("centroid");
+    }
     if (a.repeat !== b.repeat) fields.push("repeat");
     if (a.skipped !== b.skipped || Boolean(a.absent) !== Boolean(b.absent)) fields.push("skipped");
     if (!a.cached && !b.cached && a.durationMs > SLOWER_FACTOR * b.durationMs && a.durationMs > SLOWER_MS) {
       fields.push("slower");
     }
+    if (fields.some((f) => f !== "slower")) changed.add(a.id);
     if (fields.length > 0) changes.push({ id: a.id, op: a.op, status: "changed", index, fields, before: b, after: a });
   });
   for (const { t, i } of old.values()) {
@@ -326,6 +355,11 @@ function changeLine(c: StepTraceChange): string {
     parts.push(`size ${size(a)} (was ${size(b)})`);
   }
   if (has("min")) parts.push(`min corner ${fmtVec(a.bounds.min, 2)} (was ${fmtVec(b.bounds.min, 2)})`);
+  if (has("centroid") && a.centroid && b.centroid) {
+    // Enough digits that they differ: a small feature shifts the centre of a large body little
+    const digits = [2, 3, 4, 5].find((n) => fmtVec(a.centroid as Vec3, n) !== fmtVec(b.centroid as Vec3, n)) ?? 6;
+    parts.push(`same volume and size, centre of mass ${fmtVec(a.centroid, digits)} (was ${fmtVec(b.centroid, digits)})`);
+  }
   if (has("solidCount")) parts.push(`${a.solidCount} solids (was ${b.solidCount})`);
   if (has("bodies")) parts.push(`group of ${a.bodies ?? 1} bodies (was ${b.bodies ?? 1})`);
   if (has("warnings")) parts.push(`${a.warnings.length} warnings (was ${b.warnings.length})`);
@@ -349,8 +383,8 @@ function changeLine(c: StepTraceChange): string {
 /**
  * A `diffStepTraces` result as text: a heading with how many steps changed, then one line per
  * changed, new or removed step with each number that changed and what it was (`#11 cells
- * (subtract): removes 41.2 mm³ (was 38.6)`). With no change, one line that says so: a patch
- * that changed no number missed its step.
+ * (subtract): removes 41.2 mm³ (was 38.6)`). With no change, one line that says so: the patch
+ * most likely missed its step.
  */
 export function formatStepTraceDiff(diff: StepTraceDiff, heading = "Changed by this patch"): string {
   if (diff.changes.length === 0) return `${heading}: no step's numbers changed (${diff.steps} steps).`;

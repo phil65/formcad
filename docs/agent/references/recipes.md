@@ -341,7 +341,7 @@ Changed by this patch (2 of 14 steps; volumes in mm³):
   #13 out (style): volume 118400 mm³ (was 121000)
 ```
 
-It compares volume, the volume change, size, min corner, solids, group bodies, the number of warnings, holes, the repeat count and whether a step was skipped; new and removed steps say so. Time only shows when a step got over twice as slow and took over 1 s (`took 3.2 s (was 0.9 s)`). `Changed by this patch: no step's numbers changed` means the patch missed: check the step it was meant for. `diffStepTraces(before, after)` (engine-free, `formcad/timeline`) gives the same as data.
+It compares volume, the volume change, size, min corner, solids, group bodies, the number of warnings, holes, the repeat count and whether a step was skipped; new and removed steps say so. A feature that only moved inside its body shows as `same volume and size, centre of mass [...] (was [...])`. Time only shows when a step got over twice as slow and took over 1 s (`took 3.2 s (was 0.9 s)`). `Changed by this patch: no step's numbers changed` most likely means the patch missed: check the step it was meant for. Only a change that keeps the centre of mass too, such as two pockets moved apart evenly, says the same: `diff_models` with the `modelId` shows those. `diffStepTraces(before, after)` (engine-free, `formcad/timeline`) gives the same as data.
 
 ## The param check
 

@@ -37,14 +37,14 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 | `roundedRect` | `width`, `height`, `radius`, `center` | `radius` must be below half the shorter side (else an error); a full round end is a `slot`. |
 | `circle` | `radius`, `center` | Radius, not diameter. |
 | `slot` | `length`, `width`, `center` | Along u; `length` is overall (end to end). A length below the width gives a circle. Rotate the slot by choosing the plane, or rotate the solid. |
-| `polygon` | `points` | Sharp corners; don't repeat the first point at the end. |
+| `polygon` | `points` | Sharp corners. It closes itself, as `path` does: the first point need not come again at the end. |
 | `path` | `points`, `fillet` | A polygon whose corners can be rounded, each with its own radius. |
 
 `center` defaults to `[0, 0]`. Every number can be an expression.
 
 ### Filleted paths
 
-`path` takes corner points; `fillet` is the radius for every corner, and a point written as `{ "at": [u, v], "fillet": r }` overrides it for that corner (`0` keeps it sharp). The arcs are exact and tangent.
+`path` takes corner points; `fillet` is the radius for every corner, and a point written as `{ "at": [u, v], "fillet": r }` overrides it for that corner (`0` keeps it sharp). The arcs are exact and tangent. The path closes itself; the first point again at the end is the same corner.
 
 ```json recipe size=50x5x40
 {

@@ -23,11 +23,39 @@ function signedArea(pts: readonly Vec2[]): number {
 }
 
 /**
+ * `points` without repeats of the point before (the first counts as after the last: an outline
+ * closed by its first point again). Such a pair is one corner, with the `fillet` either point
+ * gives, or the larger of two.
+ */
+function distinctCorners(points: readonly CornerPoint[]): CornerPoint[] {
+  const same = (a: CornerPoint, b: CornerPoint) => dist2([a.x, a.y], [b.x, b.y]) <= 1e-7;
+  const joined = (a: CornerPoint, b: CornerPoint): CornerPoint => {
+    const fillets = [a.fillet, b.fillet].filter((r) => r !== undefined);
+    return fillets.length > 0 ? { x: a.x, y: a.y, fillet: Math.max(...fillets) } : a;
+  };
+  const out: CornerPoint[] = [];
+  for (const p of points) {
+    const last = out.at(-1);
+    if (last && same(last, p)) out[out.length - 1] = joined(last, p);
+    else out.push(p);
+  }
+  if (out.length > 1 && same(out[0], out[out.length - 1])) out[0] = joined(out[0], out.pop() as CornerPoint);
+  return out;
+}
+
+/**
  * Converts a closed polygon with optional per-vertex fillet radii into exact CCW `Seg2Spec[]`
- * (straight lines + exact tangent circular arcs).
+ * (straight lines + exact tangent circular arcs). A repeated point, such as the first one again at
+ * the end, is one corner.
  */
 export function buildFilletedPolygonSegments(points: readonly CornerPoint[], defaultRadius = 0): Seg2Spec[] {
-  if (points.length < 3) {
+  points.forEach((p, i) => {
+    if (p.fillet !== undefined && !(Number.isFinite(p.fillet) && p.fillet >= 0)) {
+      throw new ValidationError(`Corner ${i}: fillet radius must be >= 0 (got ${p.fillet})`, { op: "path2d" });
+    }
+  });
+  const pts = distinctCorners(points);
+  if (pts.length < 3) {
     throw new ValidationError("Closed 2D path requires at least 3 vertices", { op: "path2d" });
   }
   if (!Number.isFinite(defaultRadius) || defaultRadius < 0) {
@@ -36,7 +64,6 @@ export function buildFilletedPolygonSegments(points: readonly CornerPoint[], def
     });
   }
   // Ensure CCW winding
-  const pts = [...points];
   const rawVecs: Vec2[] = pts.map((p) => [p.x, p.y]);
   if (signedArea(rawVecs) < 0) {
     pts.reverse();
@@ -55,9 +82,6 @@ export function buildFilletedPolygonSegments(points: readonly CornerPoint[], def
     const curr = pts[i];
     const next = pts[(i + 1) % n];
     const r = curr.fillet ?? defaultRadius;
-    if (!Number.isFinite(r) || r < 0) {
-      throw new ValidationError(`Corner ${i}: fillet radius must be >= 0 (got ${r})`, { op: "path2d" });
-    }
 
     const v1x = prev.x - curr.x;
     const v1y = prev.y - curr.y;

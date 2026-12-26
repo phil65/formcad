@@ -30,6 +30,7 @@ All notable changes to **FormCAD** are documented in this file.
 - **`mirror` of a body with modelled threads warns (`THREAD_MIRRORED`): the mirrored groove is left-handed**, so a mirrored M8 hole takes no M8 screw. The thread is listed as `M8-LH`; it was still called M8. Mirror first and thread the mirror image. Cosmetic threads keep their hand.
 - `inspect_model` lists the threads the bodies have, where they are now and in which body: moved, mirrored and patterned ones too, and those of a component. It listed each at the place its step first cut it, and none from components.
 - `build_recipe` with `diff: true` compares with the model as it was built last, at that build's `paramOverrides`; it took the recipe's own values for the side before.
+- A `path` whose last point repeats the first (or that repeats a point in between) rounds that corner like the others; it stayed sharp, without a warning. The same for `buildFilletedPolygonSegments`.
 
 ## [0.41.0] - 2026-12-25
 

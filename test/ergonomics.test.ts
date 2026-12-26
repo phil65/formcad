@@ -108,6 +108,34 @@ describe("Path2DBuilder & 2D Sketch booleans", () => {
     expect(m.bounds.size[2]).toBeCloseTo(10, 1);
   });
 
+  test("a path that repeats a point, such as the first one at the end, rounds that corner too", () => {
+    const volume = (points: unknown[], fillet: unknown = 3) => {
+      using r = runRecipe({
+        steps: [{ op: "extrude", id: "e", profile: { outer: { kind: "path", fillet, points } }, distance: 1 }],
+      } as CadRecipe);
+      return r.outputs[0].measure().volume;
+    };
+    const [a, b, c, d] = [
+      [0, 0],
+      [30, 0],
+      [30, 15],
+      [0, 15],
+    ];
+    const corner = (r: number) => r * r * (1 - Math.PI / 4);
+    const rounded = 450 - 4 * corner(3);
+    expect(volume([a, b, c, d])).toBeCloseTo(rounded, 6);
+    expect(volume([a, b, c, d, a])).toBeCloseTo(rounded, 6);
+    expect(volume([a, b, b, c, d])).toBeCloseTo(rounded, 6);
+    expect(volume([d, c, b, a, d])).toBeCloseTo(rounded, 6); // clockwise
+    // the corner's own fillet counts at either point, the larger of two
+    const own = 450 - 3 * corner(3);
+    expect(volume([{ at: a, fillet: 5 }, b, c, d, a])).toBeCloseTo(own - corner(5), 6);
+    expect(volume([a, b, c, d, { at: a, fillet: 0 }])).toBeCloseTo(own, 6);
+    expect(volume([{ at: a, fillet: 1 }, b, c, d, { at: a, fillet: 2 }])).toBeCloseTo(own - corner(2), 6);
+    expect(() => volume([a, b, b, a])).toThrow("at least 3 vertices");
+    expect(() => volume([a, b, c, d, { at: a, fillet: -1 }])).toThrow("Corner 4: fillet radius must be >= 0 (got -1)");
+  });
+
   test("performs exact 2D planar union and subtraction between Sketches", () => {
     const a = Sketch.rect(30, 10, { center: [0, 0] });
     const b = Sketch.circle(10, { center: [15, 0] });

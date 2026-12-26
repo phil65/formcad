@@ -598,6 +598,31 @@ describe("Solid.threads", () => {
     expect(named(patterned.toStep())).toHaveLength(4);
   });
 
+  test("a modelled thread stays in the list through later cuts and unions, and leaves it with its hole", () => {
+    using plate = Solid.box(30, 20, 12);
+    using drilled = plate.hole({ at: [10, 10, 12], thread: "M8" });
+    using tapped = runRecipe({
+      steps: [
+        { op: "box", id: "plate", size: [30, 20, 12] },
+        { op: "hole", id: "tapped", target: "plate", at: [10, 10, 12], thread: "M8", modelled: true },
+      ],
+    });
+    const body = tapped.outputs[0];
+    expect(body.measure().counts.faces).toBeGreaterThan(drilled.measure().counts.faces);
+    const places = (s: Solid) => s.threads.map((t) => [t.designation, t.at, t.modelled]);
+    using rounded = body.fillet((e) => e.near([30, 20, 6]), 2);
+    expect(places(rounded)).toEqual([["M8", [10, 10, 12], true]]);
+    using second = body.translate(-30, 0, 0);
+    using both = body.union(second);
+    expect(places(both)).toEqual([
+      ["M8", [10, 10, 12], true],
+      ["M8", [-20, 10, 12], true],
+    ]);
+    using cutter = Solid.box(12, 20, 12, { origin: [4, 0, 0] });
+    using cut = body.subtract(cutter);
+    expect(cut.threads).toEqual([]);
+  }, 30_000);
+
   test("a recipe's moved and patterned threaded bodies keep their STEP names", () => {
     using res = runRecipe({
       steps: [

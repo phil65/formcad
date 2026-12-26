@@ -337,6 +337,18 @@ export interface ThreadFace {
   side: ThreadSide;
 }
 
+/** Where a face begins and ends along the unit direction `a` from `o` (from its edges' ends and midpoints). */
+export function faceExtent(topo: TopologyInfo, f: FaceInfo, o: Vec3, a: Vec3): [number, number] {
+  const ts: number[] = [];
+  for (const e of f.edges) {
+    const edge = topo.edges[e];
+    if (!edge) continue;
+    for (const p of [edge.start, edge.midpoint, edge.end]) ts.push(dot([p[0] - o[0], p[1] - o[1], p[2] - o[2]], a));
+  }
+  if (ts.length === 0) ts.push(dot([f.center[0] - o[0], f.center[1] - o[1], f.center[2] - o[2]], a));
+  return [Math.min(...ts), Math.max(...ts)];
+}
+
 /**
  * The cylinder face's axis, radius and extent (from its edges), and its side: probes just inside
  * and outside its radius along the outward normal say whether the material is around it (a hole)
@@ -351,15 +363,7 @@ export function threadFace(target: Solid, topo: TopologyInfo, f: FaceInfo, op: s
   }
   const a = unit(f.axis as Vec3);
   const o = f.origin as Vec3;
-  const ts: number[] = [];
-  for (const e of f.edges) {
-    const edge = topo.edges[e];
-    if (!edge) continue;
-    for (const p of [edge.start, edge.midpoint, edge.end]) ts.push(dot([p[0] - o[0], p[1] - o[1], p[2] - o[2]], a));
-  }
-  if (ts.length === 0) ts.push(dot([f.center[0] - o[0], f.center[1] - o[1], f.center[2] - o[2]], a));
-  const t0 = Math.min(...ts);
-  const t1 = Math.max(...ts);
+  const [t0, t1] = faceExtent(topo, f, o, a);
   const r = f.radius;
   const mid = add(o, a, (t0 + t1) / 2);
   if (!(t1 - t0 > 1e-6)) {

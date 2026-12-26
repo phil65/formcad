@@ -10,7 +10,7 @@ import { ValidationError } from "./errors.js";
 import type { TraceThread } from "./recipe.js";
 import type { Vec3 } from "./types.js";
 import { type Solid, threadRequest } from "./solid.js";
-import { threadFace } from "./ops/threading.js";
+import { faceExtent, threadFace } from "./ops/threading.js";
 import { closestNames } from "./suggest.js";
 
 /** Which of two mating threads: a tapped hole or nut (`internal`), a bolt or stud (`external`). */
@@ -225,7 +225,9 @@ export function threadFaceName(t: TraceThread): string {
 /**
  * Which faces of `solid` carry which of `threads`: its cylinder faces of a thread's radius on the
  * thread's axis line, on the thread's side (a bore is not a shaft), whose extent along the axis
- * overlaps the thread's, matched on the unrounded `exact` record. A face carries one thread.
+ * overlaps the thread's, matched on the unrounded `exact` record. A face carries one thread. The
+ * groove of a modelled thread leaves its face in strips around the axis: any of them counts, and
+ * its side is not probed (beside a strip is as much groove as wall).
  */
 export function threadFaces(solid: Solid, threads: readonly TraceThread[]): Map<number, TraceThread> {
   const found = new Map<number, TraceThread>();
@@ -241,17 +243,22 @@ export function threadFaces(solid: Solid, threads: readonly TraceThread[]): Map<
       const o = [f.origin[0] - origin[0], f.origin[1] - origin[1], f.origin[2] - origin[2]];
       const along = o[0] * d[0] + o[1] * d[1] + o[2] * d[2];
       if (Math.hypot(o[0] - along * d[0], o[1] - along * d[1], o[2] - along * d[2]) > tol) continue;
-      let face: ReturnType<typeof threadFace>;
-      try {
-        face = threadFace(solid, topo, f, "thread");
-      } catch {
-        continue; // not a whole shaft or hole: no thread's face
+      let ts: number[];
+      if (t.modelled) {
+        ts = faceExtent(topo, f, origin, d);
+      } else {
+        let face: ReturnType<typeof threadFace>;
+        try {
+          face = threadFace(solid, topo, f, "thread");
+        } catch {
+          continue; // not a whole shaft or hole: no thread's face
+        }
+        if (face.side !== t.side) continue;
+        // The face's extent on the thread's axis overlaps the thread
+        ts = [face.start, [0, 1, 2].map((i) => face.start[i] + face.axis[i] * face.length)].map(
+          (p) => (p[0] - origin[0]) * d[0] + (p[1] - origin[1]) * d[1] + (p[2] - origin[2]) * d[2],
+        );
       }
-      if (face.side !== t.side) continue;
-      // The face's extent on the thread's axis overlaps the thread
-      const ts = [face.start, [0, 1, 2].map((i) => face.start[i] + face.axis[i] * face.length)].map(
-        (p) => (p[0] - origin[0]) * d[0] + (p[1] - origin[1]) * d[1] + (p[2] - origin[2]) * d[2],
-      );
       if (Math.min(Math.max(...ts), length) - Math.max(Math.min(...ts), 0) <= tol) continue;
       found.set(f.index, t);
       break;

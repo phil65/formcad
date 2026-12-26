@@ -1752,7 +1752,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const asked = thickness !== undefined || printability !== undefined || machinability !== undefined || orient !== undefined;
             if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
             // The threads are records, not faces: a cosmetic thread is only here and in the trace
-            if (!asked && res.threads.length > 0) sections.push(formatThreadList(res.threads));
+            // Read off the bodies, as they are now: moved, copied, from a component, or gone with their hole
+            const threads = asked ? [] : bodies.flatMap(({ label, solid }) => solid.threads.map((thread) => ({ body: label, thread })));
+            if (threads.length > 0) sections.push(formatThreadList(threads));
             // A step that changed nothing is said here too: the faces of a body whose cut missed
             // are the target's, and an agent inspecting them should know
             const noEffect = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");

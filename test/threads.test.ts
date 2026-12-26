@@ -187,9 +187,30 @@ describe("MCP inspect_model", () => {
     const recipe = { steps: [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [10, 0], thread: "M5x0.8", depth: 10 }] };
     await call("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
     const text = await call("inspect_model", { modelId: "t", limit: 1 });
-    expect(text).toContain(
-      'Threads (1):\n  M5x0.8 (catalogue M5) tapped hole, step "tapped": from [10, 0, 12] along [0, 0, -1], drill Ø4.2',
-    );
+    expect(text).toContain('Threads (1):\n  M5x0.8 (catalogue M5) tapped hole in "tapped": from [10, 0, 12] along [0, 0, -1], drill Ø4.2');
+  });
+
+  test("lists the threads where they are in the end: moved, patterned, from a component, gone with their hole", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const tapped = [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [10, 0], thread: "M5", depth: 10 }];
+    const list = async (recipe: object, body?: string) => {
+      await mcp.callTool("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
+      const r = await mcp.callTool("inspect_model", { modelId: "t", limit: 1, ...(body ? { body } : {}) });
+      const text = r.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+      return [...text.matchAll(/tapped hole in (.*?): from (\[.*?\])/g)].map((m) => [m[1], m[2]]);
+    };
+    const row = { op: "patternLinear", id: "row", target: "tapped", count: 2, step: [50, 0, 0] };
+    expect(await list({ steps: [...tapped, row] })).toEqual([
+      ['"row"', "[10, 0, 12]"],
+      ['"row"', "[60, 0, 12]"],
+    ]);
+    expect(await list({ steps: [...tapped, row] }, "tapped")).toEqual([['step "tapped"', "[10, 0, 12]"]]);
+    const use = { op: "use", id: "part", component: "plate" };
+    const moved = { op: "translate", id: "moved", target: "part", offset: [0, 100, 0] };
+    expect(await list({ components: { plate: { steps: tapped } }, steps: [use, moved] })).toEqual([['"plate/tapped"', "[10, 100, 12]"]]);
+    const half = { op: "box", id: "half", size: [30, 40, 20], origin: [0, -20, 0] };
+    expect(await list({ steps: [...tapped, half, { op: "subtract", id: "cut", target: "tapped", tool: "half" }] })).toEqual([]);
   });
 });
 

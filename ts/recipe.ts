@@ -803,7 +803,11 @@ export interface RecipeResult {
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
   stepTrace?: StepTraceEntry[];
-  /** The threads of the build (tapped holes, threaded shafts), each with the step that made it. */
+  /**
+   * The threads the recipe's own steps made (tapped holes, threaded shafts), each with its step
+   * and as that step made it. Where a body's threads are in the end, components' included, is
+   * `Solid.threads` of the outputs.
+   */
   threads: (TraceThread & { stepId: string })[];
   /**
    * The build's picks by geometry (a `near` or index selector, without a feature name in it),

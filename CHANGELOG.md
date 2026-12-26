@@ -27,6 +27,7 @@ All notable changes to **FormCAD** are documented in this file.
 - **`formcad diff` of two recipes that name the same STEP file, each in its own folder, compares the two files.** It read the second one for both sides and reported identical geometry. The same for `formcad call` with several `@recipe.json`.
 - A modelled thread stays in `Solid.threads` when a later step (a fillet, a cut elsewhere, a union) changes its body.
 - **`mirror` of a body with modelled threads warns (`THREAD_MIRRORED`): the mirrored groove is left-handed**, so a mirrored M8 hole takes no M8 screw. The thread is listed as `M8-LH`; it was still called M8. Mirror first and thread the mirror image. Cosmetic threads keep their hand.
+- `inspect_model` lists the threads the bodies have, where they are now and in which body: moved, mirrored and patterned ones too, and those of a component. It listed each at the place its step first cut it, and none from components.
 
 ## [0.41.0] - 2026-12-25
 

@@ -125,15 +125,16 @@ export function formatThreads(threads: readonly TraceThread[]): string {
 }
 
 /**
- * The threads of a build, one line each (`inspect_model`): designation, side, where it starts
- * and its direction, the drill or shaft diameter, its length, and whether it is modelled.
+ * The threads of bodies, one line each (`inspect_model`): designation, side, the body (`body`:
+ * how to name it), where it starts and its direction, the drill or shaft diameter, its length,
+ * and whether it is modelled.
  */
-export function formatThreadList(threads: readonly (TraceThread & { stepId: string })[]): string {
-  const lines = threads.map((t) => {
+export function formatThreadList(threads: readonly { body: string; thread: TraceThread }[]): string {
+  const lines = threads.map(({ body, thread: t }) => {
     const face = t.side === "internal" ? `drill Ø${fmt(t.diameter, 2)}` : `shaft Ø${fmt(t.diameter, 2)}`;
     const what = t.side === "internal" ? "tapped hole" : "external";
     const size = t.size !== t.designation ? ` (catalogue ${t.size})` : "";
-    return `  ${t.designation}${size} ${what}, step "${t.stepId}": from ${fmtVec(t.at, 2)} along ${fmtVec(t.direction, 2)}, ${face}, major Ø${fmt(t.major, 3)} pitch ${fmt(t.pitch, 3)}, ${fmt(t.length, 2)} long, ${t.modelled ? "modelled" : "cosmetic (recorded, not cut)"}`;
+    return `  ${t.designation}${size} ${what} in ${body}: from ${fmtVec(t.at, 2)} along ${fmtVec(t.direction, 2)}, ${face}, major Ø${fmt(t.major, 3)} pitch ${fmt(t.pitch, 3)}, ${fmt(t.length, 2)} long, ${t.modelled ? "modelled" : "cosmetic (recorded, not cut)"}`;
   });
   return [`Threads (${threads.length}):`, ...lines].join("\n");
 }

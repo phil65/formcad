@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { type CadRecipe, init } from "../ts/index.js";
+import { type CadRecipe, init, Solid } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 
 /** A 40 x 30 x 6 plate with two M3 holes and a range on `w`. */
@@ -121,6 +121,38 @@ describe("formcad CLI over the MCP tools", () => {
     expect(cli("inspect", "plate.cad.json", "--cnc", "--material", "Steel").out).toContain("Mild Steel (1018)");
     expect(cli("inspect", "plate.cad.json", "--orient").out).toContain("Print orientation");
     expect(cli("inspect", "ref.step", "--near", "0,0,0").err).toContain("--near: for a recipe");
+  });
+
+  test("recipes that name the same STEP file, each its own: every one reads the file next to it", async () => {
+    const recipe = JSON.stringify({ steps: [{ op: "importStep", id: "housing", asset: "housing.step" }] });
+    for (const [version, height] of [
+      ["v1", 10],
+      ["v2", 25],
+      ["v3", 0],
+    ] as const) {
+      await fs.mkdir(file(version));
+      await fs.writeFile(file(`${version}/part.json`), recipe);
+      if (height === 0) continue;
+      using housing = Solid.box(40, 30, height);
+      await fs.writeFile(file(`${version}/housing.step`), housing.toStep());
+    }
+    expect(cli("diff", "v1/part.json", "v2/part.json").out).toContain("Geometric diff: +18000 mm³ added");
+    const args = JSON.stringify({ beforeRecipe: "@v2/part.json", afterRecipe: "@v1/part.json", preview: false });
+    expect(cli("call", "diff_models", args).out).toContain("-18000 mm³ removed");
+    // not there: an error, not the other recipe's file
+    const missing = cli("diff", "v1/part.json", "v3/part.json");
+    expect(missing.code).toBe(1);
+    expect(missing.out + missing.err).toContain(`STEP asset "${path.join("v3", "housing.step")}" not found`);
+  });
+
+  test("build -o onto the STEP file the recipe reads warns", async () => {
+    using housing = Solid.box(40, 30, 10);
+    await fs.writeFile(file("own.step"), housing.toStep());
+    await fs.writeFile(file("own.json"), JSON.stringify({ steps: [{ op: "importStep", id: "housing", asset: "own.step" }] }));
+    expect(cli("build", "own.json", "-o", "own-copy.step").out).not.toContain("overwrote");
+    expect(cli("build", "own.json", "-o", "own.step").out).toContain(
+      'Warning: this overwrote the STEP file the recipe reads ("own.step"). From the next run on, the recipe\'s steps apply to this export.',
+    );
   });
 
   test("diff takes recipes and STEP files", async () => {

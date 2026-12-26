@@ -241,11 +241,28 @@ const modelIdOf = (file: string) =>
 
 type Handler = ReturnType<typeof createMcpHandler>;
 
+/** `recipe` with its `importStep` steps' asset names replaced as `names` says. */
+function renameRecipeAssets(recipe: CadRecipe, names: ReadonlyMap<string, string>): CadRecipe {
+  const rename = (steps: CadRecipe["steps"]) =>
+    steps.map((step) => {
+      const name = step.op === "importStep" && step.asset !== undefined ? names.get(step.asset) : undefined;
+      return name !== undefined ? { ...step, asset: name } : step;
+    });
+  return {
+    ...recipe,
+    steps: rename(recipe.steps),
+    ...(recipe.components
+      ? { components: Object.fromEntries(Object.entries(recipe.components).map(([k, c]) => [k, { ...c, steps: rename(c.steps) }])) }
+      : {}),
+  };
+}
+
 /**
  * A recipe file as a JSON object; the STEP files its `importStep` steps name are read from
  * next to it and registered with the handler (what the MCP server reads from its working dir).
+ * A name that another recipe of this run uses for another file gets that file's path instead.
  */
-async function loadRecipe(handler: Handler, file: string): Promise<CadRecipe> {
+async function loadRecipe(s: Session, file: string): Promise<CadRecipe> {
   const text = await fs.readFile(file, "utf8");
   let recipe: CadRecipe;
   try {
@@ -259,16 +276,21 @@ async function loadRecipe(handler: Handler, file: string): Promise<CadRecipe> {
   } catch {
     // Not a recipe's shape: the tool says what is wrong with it
   }
-  const baseDir = path.dirname(path.resolve(file));
+  const names = new Map<string, string>();
   for (const asset of assets) {
-    const resolved = path.isAbsolute(asset) ? asset : path.resolve(baseDir, asset);
+    const resolved = path.resolve(path.dirname(file), asset);
+    const taken = (name: string) => (s.assetFiles.get(name) ?? resolved) !== resolved;
+    const name = [asset, path.join(path.dirname(file), asset)].find((n) => !taken(n)) ?? resolved;
+    if (name !== asset) names.set(asset, name);
+    // Noted also when it is not there: the build names the missing asset
+    s.assetFiles.set(name, resolved);
     try {
-      handler.setAsset(asset, await fs.readFile(resolved, "utf8"));
+      s.handler.setAsset(name, await fs.readFile(resolved, "utf8"), resolved);
     } catch {
-      // Not there: the build names the missing asset
+      // See above
     }
   }
-  return recipe;
+  return names.size > 0 ? renameRecipeAssets(recipe, names) : recipe;
 }
 
 /** Tool arguments from the command line: JSON text, or `@file.json`. */
@@ -311,6 +333,8 @@ interface JsonCall {
 class Session {
   readonly handler: Handler = createMcpHandler({ paramCheckBudgetMs: Infinity, modelHints: false });
   readonly problems = new Set<McpProblem>();
+  /** The file each STEP asset name stands for, of the recipes loaded so far (`loadRecipe`). */
+  readonly assetFiles = new Map<string, string>();
   private images: Uint8Array[] = [];
   /** With `--json`: the calls so far, printed as one JSON object at the end. */
   private readonly calls: JsonCall[] | undefined;
@@ -419,7 +443,7 @@ async function build(p: Parsed): Promise<void> {
   const exports = outs.filter((o) => EXPORT_EXTS.has(path.extname(o).toLowerCase()));
   await s.call("build_recipe", {
     modelId,
-    recipe: await loadRecipe(s.handler, file),
+    recipe: await loadRecipe(s, file),
     ...(paramOverrides ? { paramOverrides } : {}),
     ...(has(p, "--no-trace") ? { trace: false } : {}),
     ...(has(p, "--no-param-check") ? { paramCheck: false } : {}),
@@ -515,7 +539,7 @@ async function inspect(p: Parsed): Promise<void> {
     "build_recipe",
     {
       modelId,
-      recipe: await loadRecipe(s.handler, file),
+      recipe: await loadRecipe(s, file),
       ...(paramOverrides ? { paramOverrides } : {}),
       trace: false,
       paramCheck: false,
@@ -556,7 +580,7 @@ async function diff(p: Parsed): Promise<void> {
     }
     const overrides = both || own ? { ...both, ...own } : undefined;
     return {
-      [`${key}Recipe`]: await loadRecipe(s.handler, file),
+      [`${key}Recipe`]: await loadRecipe(s, file),
       ...(overrides ? { [`${key}ParamOverrides`]: overrides } : {}),
     };
   };
@@ -590,7 +614,7 @@ async function compare(p: Parsed): Promise<void> {
   const s = new Session();
   const out = one(p, "-o");
   await s.call("compare_variants", {
-    recipe: await loadRecipe(s.handler, file),
+    recipe: await loadRecipe(s, file),
     variants,
     preview: out !== undefined,
     ...(printability ? { printability } : {}),
@@ -603,7 +627,7 @@ async function validate(p: Parsed): Promise<void> {
   const [file] = needInput(p, "validate");
   const s = new Session();
   await s.call("validate_recipe", {
-    recipe: await loadRecipe(s.handler, file),
+    recipe: await loadRecipe(s, file),
     ...(has(p, "--outline") ? { outline: true } : {}),
     ...(one(p, "--focus") ? { focus: one(p, "--focus") } : {}),
   });
@@ -647,7 +671,7 @@ async function call(p: Parsed): Promise<void> {
     const args = await jsonArgs(pairs[i + 1]);
     for (const key of RECIPE_KEYS) {
       const v = args[key];
-      if (typeof v === "string" && v.startsWith("@")) args[key] = await loadRecipe(s.handler, v.slice(1));
+      if (typeof v === "string" && v.startsWith("@")) args[key] = await loadRecipe(s, v.slice(1));
     }
     if (pairs.length > 2) console.log(`${i > 0 ? "\n" : ""}== ${pairs[i]}`);
     await s.call(pairs[i], args);

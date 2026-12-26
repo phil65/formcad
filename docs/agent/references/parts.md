@@ -109,7 +109,7 @@ A round boss on z = 0..`height` with the pilot bore for a brass heat-set insert 
 | size | pilot Ø | lead-in Ø x depth | min. depth | boss Ø |
 | --- | --- | --- | --- | --- |
 | M2 | 3.2 | 3.6 x 0.8 | 4.5 | 6.4 |
-| M2.5 | 4.0 | 4.4 x 0.9 | 5.5 | 7.6 |
+| M2.5 | 4.0 | 4.4 x 0.9 | 6.5 | 7.6 |
 | M3 | 4.0 | 4.5 x 1.0 | 6.5 | 8.0 |
 | M4 | 5.6 | 6.1 x 1.2 | 8.5 | 10.6 |
 | M5 | 6.4 | 7.0 x 1.4 | 10.0 | 12.2 |

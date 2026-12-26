@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, evalNumber, init, runRecipe, Solid, validateRecipe } from "../ts/index.js";
+import { type CadRecipe, evalNumber, HEAT_SET_INSERTS, init, runRecipe, Solid, validateRecipe } from "../ts/index.js";
 import { expressionNames } from "../ts/expr.js";
 import { defaultParamVariant } from "../ts/param-check.js";
 import { turnToAxis } from "../ts/axis.js";
@@ -249,4 +249,19 @@ describe("docs", () => {
     const md = await Bun.file(new URL("../docs/agent/references/parts.md", import.meta.url)).text();
     expect(md).toContain(partLookupTable());
   });
+});
+
+test("every heat-set insert fits the depth of its hole", () => {
+  // ruthex RX series: RX-M2x4, RX-M2.5x5.7, RX-M3x5.7, RX-M4x8.1, RX-M5x9.5, RX-M6x12.7
+  const lengths = { M2: 4, "M2.5": 5.7, M3: 5.7, M4: 8.1, M5: 9.5, M6: 12.7 } as const;
+  for (const [size, length] of Object.entries(lengths)) {
+    expect(HEAT_SET_INSERTS[size as keyof typeof lengths].minDepth).toBeGreaterThan(length);
+  }
+  using r = runRecipe({
+    params: { d: "heatSet('M2.5', 'depth')" },
+    steps: [{ op: "part", id: "p", kind: "heatSetBoss", size: "M2.5", height: 10 }],
+  });
+  expect(r.params.d).toBe(6.5);
+  // the bore's floor
+  expect(r.outputs[0].topology().faces.some((f) => f.kind === "plane" && Math.abs(f.center[2] - 3.5) < 1e-9)).toBe(true);
 });

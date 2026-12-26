@@ -80,8 +80,8 @@ export const screwSweep = defineOp<ScrewSweepStep>({
       },
     },
   },
-  build(step, { p, k }) {
-    return k.Solid.screwSweep(resolveProfile(step.profile, p), evalNumber(step.pitch, p), evalNumber(step.turns, p), {
+  build(step, { p, k, warn }) {
+    return k.Solid.screwSweep(resolveProfile(step.profile, p, warn), evalNumber(step.pitch, p), evalNumber(step.turns, p), {
       origin: step.origin ? evalVec3(step.origin, p) : undefined,
       axis: step.axis ? evalVec3(step.axis, p) : undefined,
       tolerance: step.tolerance,

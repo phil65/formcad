@@ -851,7 +851,7 @@ export const CAD_RECIPE_SCHEMA = {
           type: "object",
           required: ["atX"],
           additionalProperties: false,
-          description: "Edges lying entirely at one X (all three of start, midpoint and end).",
+          description: "Edges lying entirely at one X.",
           properties: {
             atX: { $ref: "#/definitions/numExpr", description: "The X value, mm." },
             tol: { type: "number", default: 0.001, description: "Tolerance, mm (plain number)." },

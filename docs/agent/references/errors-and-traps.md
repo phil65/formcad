@@ -116,9 +116,10 @@ The kernel says what to do about many of these, as the error's `hint`: a size th
 | `split: split plane does not intersect the solid` | Plane outside the body |
 | `shell: no room` | Walls too thick for the part (or for a fillet radius inside it) |
 | `shell: the result is empty` | Every face was opened (`openFaces: "all"`) |
-| `shell: the wall folds (...)` | Shell of a loft or another freeform body: hollow it by subtracting a smaller copy instead |
+| `shell: the wall folds (...)`, `shell: the offset is refused at face 3: ...` | The wall is too thick for a rounded or freeform body, often a loft: a thinner wall (the message may name the largest), or hollow it by subtracting a smaller copy |
 | `offsetFaces: no room` | Inward offset larger than the part |
-| `draft: not supported yet: a drafted plane is not parallel to the pull` | Draft only side walls parallel to `pull`; exclude top and bottom |
+| `draft: not supported yet: a drafted plane is square to the pull: ...` | Draft only side walls; exclude top and bottom |
+| `draft: not supported yet: a drafted face is not an extrusion along the pull` | A spline face, such as the walls of an `extrude` with `draftDeg`: give that step the whole angle |
 | `extrude: the outline crosses itself at [12, 30], where the line ... meets the line ...` | The points of a `polygon` or `path` are out of order, or a param value makes two edges swap sides (a wall thicker than half the width): limit the param, or cut the inner shape out |
 | `extrude: not supported yet: a loop whose turning its area does not decide` | A polygon or path that runs back over itself (a slit, a spike) |
 | `extrude: prism::profile::curve_on_frame: a frame that is not orthonormal` | A custom plane's `x`/`y` are not unit length or not perpendicular (`0.866` is not `cos(30°)` exactly: write `"cos(PI / 6)"`) |
@@ -163,6 +164,9 @@ The build succeeds and the summary ends with `Warnings (built, but most likely n
 | `only one of the two anchors has \`x\`` (`attach`) | `ANCHOR_TURN` | The part's turn about the anchor direction is left open | Give `x` on both anchors, or `spin` |
 | `the shaft F6 (Ø6) does not take M8: a shaft for it is Ø8 mm (its major diameter). This shaft takes M6` (`thread`) | `THREAD_FIT` | The cylinder's diameter is not the thread's (a shaft: its major diameter; a hole: its tap drill) | Write the size it names, or change the cylinder |
 | `the M5 tapped hole at [...] has less than 0.8 mm of material around its thread root` (`hole`, `thread`) | `THREAD_WALL` | Air within a pitch (at least 0.5 mm) of the thread's root: the thread breaks out of the wall | Move the hole away from the edge or the next hole, or take a smaller thread |
+| `the modelled thread is mirrored, which turns the hand of the groove: now M8-LH` (`mirror`) | `THREAD_MIRRORED` | The mirror image of a modelled right-hand thread is left-handed: no normal screw fits it | Mirror the body first and thread the mirror image, or leave out `modelled` |
+| `the tool "slot" removes nothing: it does not overlap the body, only the other tools cut` (`subtract`) | `STEP_WARNING` | One of several tools misses | Check that tool's position and size |
+| `hole 1 (around [40, 0]) of the profile lies beside its outline` (any `profile`, `boss`, `pocket`) | `STEP_WARNING` | A loop of `holes` outside `outer`: an `extrude` ignores it, a `revolve` makes a ring of it | Holes take the outline's coordinates, not an offset from its centre |
 | any other step warning | `STEP_WARNING` | | |
 | `"base" (Base) is built for nothing: no step reads it, no check names it, and it is no output (outputs: lid)` | `UNUSED_BODY` | Nothing uses the body; most often `outputs` misses it (without `outputs` only the last step is output), e.g. after copying a recipe without its `outputs` | Add it to `outputs`, or remove the step |
 | a step's `expect` that doesn't hold | `EXPECT_MISS` | See [recipes.md](recipes.md#expected-numbers-in-the-recipe) | |

@@ -32,7 +32,8 @@ export const draft = defineOp<DraftStep>({
     type: "object",
     required: ["op", "id", "target", "faces", "angleDeg"],
     additionalProperties: false,
-    description: "Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.",
+    description:
+      "Tilts side faces by an angle about a neutral plane (mould draft). A flat wall that already leans is tilted by the angle on top of that; a top or bottom face (square to `pull`) can't be drafted.",
     examples: [{ op: "draft", id: "drafted", target: "base", faces: { not: { or: ["top", "bottom"] } }, angleDeg: 3 }],
     properties: {
       op: { const: "draft", description: "Draft." },
@@ -43,7 +44,7 @@ export const draft = defineOp<DraftStep>({
       target: TARGET_REF,
       faces: {
         $ref: "#/definitions/faceSelector",
-        description: "Faces to tilt: side walls parallel to `pull` (a top or bottom face fails).",
+        description: "Faces to tilt: side walls, upright or leaning (a top or bottom face fails).",
       },
       angleDeg: {
         $ref: "#/definitions/numExpr",

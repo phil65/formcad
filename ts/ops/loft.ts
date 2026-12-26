@@ -90,8 +90,8 @@ export const loft = defineOp<LoftStep>({
     }
     return issues;
   },
-  build(step, { p, k }) {
-    const sections = step.sections.map((s) => resolveProfile(s, p));
+  build(step, { p, k, warn }) {
+    const sections = step.sections.map((s, i) => resolveProfile(s, p, warn, `section ${i}`));
     if (step.tip !== undefined) return k.Solid.loftToPoint(sections[0]!, evalVec3(step.tip, p), { round: step.roundTip });
     return k.Solid.loft(sections, step.degree);
   },

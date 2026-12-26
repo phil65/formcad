@@ -202,7 +202,7 @@ Order and why:
 
 Order and why:
 
-- `shell` fails on lofted bodies, so the hollow comes from subtracting a second loft through the same two planes, smaller by the wall. Both ends open because the inner loft reaches the same planes (coplanar faces subtract cleanly).
+- `shell` takes several seconds on a loft between a `rect` and a `circle` and refuses thicker walls, so the hollow comes from subtracting a second loft through the same two planes, smaller by the wall. Both ends open because the inner loft reaches the same planes (coplanar faces subtract cleanly).
 - The wall is measured horizontally, so on the sloped sides it is thinner than `wall` along the surface normal.
 - The tube is an extruded ring (a profile with a hole) that starts on the loft's top plane; flat faces meeting flush union fine.
 - `rect` to `circle` keeps the booleans fast. The same loft from a `roundedRect` takes several times longer to subtract.

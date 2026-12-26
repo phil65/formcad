@@ -54,7 +54,7 @@ The post stands centred on the plate (z 5.5..18), the tab sits on the plate's to
 | `translate` | `offset: [dx, dy, dz]` (the vector to move by) | |
 | `rotate` | `axis`, `angleDeg`, `origin` (default `[0, 0, 0]`) | Right-hand rule: +90° about Z takes +X to +Y. Rotation is about an axis **through `origin`**: to turn a part in place, give its centre as `origin`. |
 | `scale` | `factor` (> 0), `center` (default `[0, 0, 0]`) | Uniform only. Scaling about the origin also moves an off-centre part. |
-| `mirror` | `normal`, `origin` (default `[0, 0, 0]`), `keepOriginal` | The result is **only the mirrored copy**, unless `keepOriginal: true` joins it with the original (a symmetric part from one half). |
+| `mirror` | `normal`, `origin` (default `[0, 0, 0]`), `keepOriginal` | The result is **only the mirrored copy**, unless `keepOriginal: true` joins it with the original (a symmetric part from one half). Modelled threads come out left-handed: [mirror first, then thread](parts.md#threads). |
 
 A symmetric part from one half:
 

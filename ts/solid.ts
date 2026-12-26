@@ -26,7 +26,7 @@ import { type BuildAxis, turnToAxis } from "./axis.js";
 import { type FaceNameInfo, prismFaceNames } from "./face-names.js";
 import { type HoleOptions, resolveHoleDimensions, rotationFromZTo, slantedEntry, wallOverEntry } from "./holes.js";
 import type { TraceThread } from "./recipe.js";
-import { findThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
+import { findThread, mirrorThread, moveThread, threadFaceNames, threadsOnFaces } from "./threads.js";
 import { checkProfileLoops } from "./loops.js";
 import { Path2DBuilder } from "./path2d.js";
 import { registerZlibDeflateSync } from "./render.js";
@@ -794,7 +794,9 @@ export class Solid {
   static loftToPoint(section: ProfileSpec, tip: Vec3, opts: { round?: boolean } = {}): Solid {
     const K = ensureInit("loft").Solid;
     checkProfileLoops("loft", section);
-    return new Solid(wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section), tip[0], tip[1], tip[2], opts.round ?? false)));
+    return new Solid(
+      wrapWasmCall("loft", () => K.loftToPoint(JSON.stringify(section ?? null), tip[0], tip[1], tip[2], opts.round ?? false)),
+    );
   }
 
   /** Sweeps a 2D profile along a helical screw path around `(origin, axis)`. */
@@ -1566,7 +1568,10 @@ export class Solid {
     return new Solid(wrapWasmCall("scaleXYZ", () => this._raw.scaleXYZ(sx, sy, sz)));
   }
 
-  /** The mirror image across the plane through `origin` with `normal`. */
+  /**
+   * The mirror image across the plane through `origin` with `normal`. The groove of a modelled
+   * thread turns the other way in it: a mirrored `M8` is an `M8-LH` (`threads` says so).
+   */
   mirror(normal: Vec3, origin: Vec3 = [0, 0, 0]): Solid {
     const image = new Solid(
       wrapWasmCall("mirror", () => this._raw.mirror(origin[0], origin[1], origin[2], normal[0], normal[1], normal[2])),
@@ -1577,7 +1582,7 @@ export class Solid {
       const k = 2 * (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]);
       return [v[0] - k * n[0], v[1] - k * n[1], v[2] - k * n[2]];
     };
-    return this.#moved(
+    this.#moved(
       image,
       (p) => {
         const r = reflect([p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]);
@@ -1585,6 +1590,8 @@ export class Solid {
       },
       reflect,
     );
+    image.#threadsIn = image.#threadsIn.map(mirrorThread);
+    return image;
   }
 
   /**

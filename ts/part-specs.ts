@@ -31,7 +31,7 @@ export interface HeatSetInsertSpec {
 /** Standard brass heat-set threaded insert dimensions (Ruthex / CNC Kitchen standard). */
 export const HEAT_SET_INSERTS: Record<HeatSetSize, HeatSetInsertSpec> = {
   M2: { holeDiameter: 3.2, leadInDiameter: 3.6, leadInDepth: 0.8, minDepth: 4.5, minBossDiameter: 6.4 },
-  "M2.5": { holeDiameter: 4.0, leadInDiameter: 4.4, leadInDepth: 0.9, minDepth: 5.5, minBossDiameter: 7.6 },
+  "M2.5": { holeDiameter: 4.0, leadInDiameter: 4.4, leadInDepth: 0.9, minDepth: 6.5, minBossDiameter: 7.6 },
   M3: { holeDiameter: 4.0, leadInDiameter: 4.5, leadInDepth: 1.0, minDepth: 6.5, minBossDiameter: 8.0 },
   M4: { holeDiameter: 5.6, leadInDiameter: 6.1, leadInDepth: 1.2, minDepth: 8.5, minBossDiameter: 10.6 },
   M5: { holeDiameter: 6.4, leadInDiameter: 7.0, leadInDepth: 1.4, minDepth: 10.0, minBossDiameter: 12.2 },

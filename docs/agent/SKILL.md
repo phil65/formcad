@@ -117,7 +117,7 @@ then only `patches`. To insert a fillet between the two steps, insert it and poi
 
 - `upsertStep` replaces the step with that `id` in place, or puts it after `afterStepId` (a new step; an existing one moves there), else a new one goes at the end. It does not rewire other steps: a step inserted in the middle of a chain is only used once the next step targets it. `removeStep` (`stepId`), `setOutputs` (`outputs`) and `setName` (`name`) complete the steps; `removeStep` drops the outputs and checks that name the step too, and removing a step that other steps refer to is rejected. The rest of the recipe: `setChecks` (`checks`, the whole list; `[]` removes them), `setRequires` (`requires`, likewise), `setParamMeta` (`paramMeta: { "w": { "min": 20, "max": 80 } }`, each param's meta replaced whole, `null` removes it) and `setComponents` (`components: { "flute": { ... } }`, each component replaced or added whole, `null` removes it): add the component and the `use` that builds it in one call.
 - Patches are checked against the schema first. A call that fails (an invalid patch, or a build error) stores nothing: the model stays as it was, and the next call patches that.
-- The other tools (`render_preview_png`, `compare_variants`, ...) take the `modelId` too: no need to send the recipe again.
+- The other tools (`render_preview_png`, `compare_variants`, ...) take the `modelId` too: no need to send the recipe again. After a build with `paramOverrides`, `inspect_model`, `render_preview_png`, `render_drawing_svg` and `export_model` work on that build's part and say the values; give them `paramOverrides` for others, `{}` for the recipe's own.
 - `measurements: [{ faceA, faceB }]` (face indices of output 0 from the summary; `bodyA`/`bodyB` for other outputs) gives the plane-to-plane distance of parallel faces, the axis distance of parallel cylinders, and the angle.
 - One call can build, preview, measure and export: combine them to save round trips.
 
@@ -141,7 +141,7 @@ The message names the step and the operation (`Step "rounded" (fillet): ...`). T
 | "Select the edge by index" or "by a `near` point" | Indices change with every edit, and a point stays where it is when a param moves the feature. Pick by feature name: `{ "feature": "boss.top" }` for faces, `{ "between": ["boss.side", "base.top"] }` for the edges where two meet (`inspect_model` lists the names); `near` for what no name picks alone. |
 | "`openFaces: ['top', 'front']`" | Not a selector: `{ "or": ["top", "front"] }`. A selector that matches nothing is an error; `openFaces: []` makes a closed hollow. |
 | "Make the label say MOTOR CONTROLLER BOARD V3" | Text costs about a second per letter. Keep it short. |
-| "`shell` the loft" | Fails on lofts: subtract a smaller loft. |
+| "`shell` the loft" | Between sections of the same kind. From `rect` to `circle` it is slow and refuses thicker walls: subtract a smaller loft. |
 | "The mirror step gives me both halves" | Only with `"keepOriginal": true`; else it returns only the copy. |
 | "patternCircular over 180° for 3 copies at 0/90/180" | `angleDeg` leaves its end empty: use `"endAngleDeg": 180` (both ends included). |
 

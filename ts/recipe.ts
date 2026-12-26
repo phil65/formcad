@@ -255,6 +255,7 @@ function volumeTolerance(tol: number | string | undefined, approx: number): numb
 /** What `expect` and the step trace read of a step's body, or of a group's bodies together. */
 interface Measured {
   volume: number;
+  centroid: Vec3;
   bounds: BoundsInfo;
   solidCount: number;
 }
@@ -607,6 +608,7 @@ const STEP_WARNING_CODES: readonly (readonly [RecipeWarningCode, RegExp])[] = [
   ["ANCHOR_TURN", /only one of the two anchors has `x`/],
   ["THREAD_FIT", /^the (?:shaft|hole) F\d+ \(Ø[\d.]+\) does not take /],
   ["THREAD_WALL", /mm of material around its thread root/],
+  ["THREAD_MIRRORED", /modelled threads? (?:is|are) mirrored, which turns the hand/],
 ];
 
 /** A warning as the error of a strict build. */
@@ -673,6 +675,11 @@ export interface TraceThread {
   /** Cut into the body with its profile (`true`), or recorded only (cosmetic). */
   modelled: boolean;
   /**
+   * Set on a modelled thread of a mirrored body: its groove turns the other way than the recipe
+   * wrote, and `designation` says the hand it has now (`M8-LH`).
+   */
+  mirrored?: true;
+  /**
    * The thread's start, unit direction, face radius and length unrounded (the fields above are
    * rounded for reading): what STEP export matches the body's faces against.
    */
@@ -692,6 +699,8 @@ export interface StepTraceEntry {
   volume: number;
   /** `volume` minus the volume of `deps[0]` (absent for steps without an input). */
   volumeDelta?: number;
+  /** The centre of mass of the step's body (of a group: of all its bodies), mm; absent where there is no body. */
+  centroid?: Vec3;
   bounds: BoundsInfo;
   solidCount: number;
   /** The step's warnings (also in `RecipeResult.warnings`). */
@@ -797,7 +806,11 @@ export interface RecipeResult {
   warnings: RecipeWarning[];
   /** One entry per step, when the build ran with `trace: true`. */
   stepTrace?: StepTraceEntry[];
-  /** The threads of the build (tapped holes, threaded shafts), each with the step that made it. */
+  /**
+   * The threads the recipe's own steps made (tapped holes, threaded shafts), each with its step
+   * and as that step made it. Where a body's threads are in the end, components' included, is
+   * `Solid.threads` of the outputs.
+   */
   threads: (TraceThread & { stepId: string })[];
   /**
    * The build's picks by geometry (a `near` or index selector, without a feature name in it),
@@ -1090,6 +1103,25 @@ export function stepDeltaBase(recipe: CadRecipe, stepId: string): { step: Recipe
     };
   }
   return { step, base: stepDependencies(step)[0] };
+}
+
+/** The bodies of the step `id` in a build: its own, or a group's (a `use` step's too); none for an absent step. @internal */
+export function stepBodies(res: RecipeResult, id: string): readonly Solid[] {
+  if (Object.hasOwn(res.solids, id)) return [res.solids[id]];
+  return Object.hasOwn(res.groups, id) ? res.groups[id].bodies : [];
+}
+
+/**
+ * The bodies the delta of `stepId` is taken against in a build (`stepDeltaBase`): its first input
+ * that is there, as a `union` goes on without the bodies `when` leaves out. Undefined for a step
+ * without a delta. @internal
+ */
+export function stepDeltaBodies(recipe: CadRecipe, res: RecipeResult, stepId: string): readonly Solid[] | undefined {
+  const { step, base } = stepDeltaBase(recipe, stepId);
+  if (base === undefined) return undefined;
+  return stepDependencies(step)
+    .map((id) => stepBodies(res, id))
+    .find((bodies) => bodies.length > 0);
 }
 
 function collectUsedParams(value: unknown, params: Record<string, number>, out: Record<string, number>): void {
@@ -1785,6 +1817,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
         cached: fromCache,
         volume: m.volume,
         ...(first ? { volumeDelta: m.volume - first.volume } : {}),
+        centroid: m.centroid,
         bounds: m.bounds,
         solidCount: m.solidCount,
         warnings: [...inner.map((w) => w.message), ...stepWarnings],
@@ -2020,6 +2053,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
       durationMs: now() - started,
       cached: false,
       volume: m?.volume ?? 0,
+      ...(m ? { centroid: m.centroid } : {}),
       bounds: m?.bounds ?? zeroBounds(),
       solidCount: m?.solidCount ?? 0,
       warnings: notes,

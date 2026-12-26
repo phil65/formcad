@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { init, type LoopSpec, type ProfileSpec, runRecipe, type Seg2Spec, Sketch, Solid, ValidationError, type Vec2 } from "../ts/index.js";
-import { findLoopCrossing } from "../ts/loops.js";
+import { findLoopCrossing, holesBesideWarning } from "../ts/loops.js";
 
 beforeAll(async () => {
   await init();
@@ -262,8 +262,38 @@ describe("an outline that crosses itself", () => {
       expect(() => Solid.extrude(profile, 5)).toThrow(ValidationError);
       expect(() => Solid.revolve(profile, [0, 0, 1])).toThrow(ValidationError);
       expect(() => Solid.loft([profile, profile])).toThrow(ValidationError);
+      expect(() => Solid.loftToPoint(profile, [0, 0, 5])).toThrow(ValidationError);
     }
     expect(() => Solid.extrude({} as never, 5)).toThrow(/missing field `outer`/);
     expect(() => Solid.loft(undefined as never)).toThrow(ValidationError);
+  });
+});
+
+describe("holesBesideWarning", () => {
+  test("only holes wholly outside the outline", () => {
+    const square = poly([
+      [0, 0],
+      [0, 10],
+      [10, 10],
+      [10, 0],
+    ]);
+    const circle = (u: number, v: number, radius: number): LoopSpec => ({ kind: "circle", radius, center: [u, v] });
+    const beside = (outer: LoopSpec, ...holes: LoopSpec[]) =>
+      [...(holesBesideWarning({ outer, holes }) ?? "").matchAll(/hole (\d+)/g)].map((m) => +m[1]);
+    // inside, touching inside, over the edge, a corner cut off, around the outline, the outline itself
+    expect(beside(square, circle(5, 5, 2), circle(2, 5, 2), circle(0, 5, 2), circle(0, 0, 1), circle(5, 5, 20), square)).toEqual([]);
+    expect(beside(square, circle(-2, 5, 2), circle(20, 5, 2), circle(5, 5, 1))).toEqual([0, 1]);
+    // in the opening of a channel, and beside a round outline though within its box
+    expect(beside(poly(channel(3)), circle(10, 20, 2), circle(1.5, 20, 1))).toEqual([0]);
+    expect(beside(circle(0, 0, 10), circle(8.6, 8.6, 1), circle(6, 6, 1))).toEqual([0]);
+    expect(
+      beside(
+        circle(0, 0, 10),
+        { kind: "slot", length: 6, width: 2, center: [30, 0] },
+        { kind: "roundedRect", width: 4, height: 4, radius: 1 },
+      ),
+    ).toEqual([0]);
+    expect(holesBesideWarning({ outer: square })).toBeUndefined();
+    expect(beside(square, circle(Number.NaN, 0, 1))).toEqual([]);
   });
 });

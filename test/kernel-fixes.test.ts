@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, init, runRecipe, Sketch, Solid } from "../ts/index.js";
+import { type CadRecipe, init, type LoopSpec, type ProfileSpec, runRecipe, Sketch, Solid } from "../ts/index.js";
 
 beforeAll(async () => {
   await init();
@@ -43,6 +43,99 @@ describe("the kernel runs with its fixes on", () => {
       expect(left.measure().volume + shared.measure().volume).toBeCloseTo(lid.measure().volume, 3);
     } finally {
       built.dispose();
+    }
+  });
+});
+
+describe("features on leaning walls", () => {
+  test("a flat wall that leans is drafted by the angle more", () => {
+    // 20 x 20 x 10, the wall at x = 20 leaning in by 5° upwards
+    const lean = 10 * Math.tan((5 * Math.PI) / 180);
+    const wedge = (angleDeg: number) =>
+      runRecipe({
+        steps: [
+          {
+            op: "extrude",
+            id: "wedge",
+            distance: 20,
+            profile: {
+              plane: { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] },
+              outer: {
+                kind: "polygon",
+                points: [
+                  [0, 0],
+                  [20, 0],
+                  [20 - lean, 10],
+                  [0, 10],
+                ],
+              },
+            },
+          },
+          { op: "draft", id: "drafted", target: "wedge", faces: { near: [19.5, -10, 5] }, angleDeg },
+        ],
+      });
+    for (const angleDeg of [3, -5, -8]) {
+      using built = wedge(angleDeg);
+      const total = ((5 + angleDeg) * Math.PI) / 180;
+      expect(built.outputs[0].measure().volume).toBeCloseTo(4000 - 1000 * Math.tan(total), 6);
+      expect(built.outputs[0].check().valid).toBe(true);
+    }
+  });
+
+  test("a loft between sections of one kind shells to an even wall", () => {
+    const at = (z: number, outer: LoopSpec): ProfileSpec => ({ plane: { origin: [0, 0, z], x: [1, 0, 0], y: [0, 1, 0] }, outer });
+    const square = (width: number): LoopSpec => ({ kind: "rect", width, height: width });
+    const ends = (s: Solid) => s.topology().faces.flatMap((f, i) => (Math.abs(f.normal?.[2] ?? 0) > 0.999 ? [i] : []));
+    const cone = (a: number, b: number, h: number) => (h / 3) * (a * a + a * b + b * b);
+    // The walls lean by atan(0.4): 1 mm across the wall is sqrt(1.16) mm across the opening
+    const inset = 2 * Math.sqrt(1.16);
+    using pyramid = Solid.loft([at(0, square(40)), at(25, square(20))]);
+    using duct = pyramid.shell(ends(pyramid), -1);
+    expect(duct.measure().volume).toBeCloseTo(cone(40, 20, 25) - cone(40 - inset, 20 - inset, 25), 3);
+    using round = Solid.loft([at(0, { kind: "circle", radius: 20 }), at(25, { kind: "circle", radius: 10 })]);
+    using reducer = round.shell(ends(round), -1);
+    expect(reducer.measure().volume).toBeCloseTo((Math.PI / 4) * (cone(40, 20, 25) - cone(40 - inset, 20 - inset, 25)), 2);
+  });
+});
+
+describe("sizes at the limit", () => {
+  test("a round of exactly half the width makes a ball, a capsule and the end of half a rod", () => {
+    using ball = Solid.box(10, 10, 10).fillet((e) => e.where(() => true), 5);
+    expect(ball.measure().volume).toBeCloseTo((4 / 3) * Math.PI * 125, 6);
+    using capsule = Solid.box(10, 10, 30).fillet((e) => e.where(() => true), 5);
+    expect(capsule.measure().volume).toBeCloseTo((4 / 3) * Math.PI * 125 + Math.PI * 25 * 20, 6);
+    using rod = Solid.cylinder(5, 20);
+    using cutter = Solid.box(20, 20, 40, { origin: [-10, 0, -10] });
+    using half = rod.subtract(cutter);
+    using end = half.fillet((e) => e.circles().where((x) => x.midpoint[2] > 19), 5);
+    expect(end.measure().volume).toBeCloseTo((Math.PI / 2) * 25 * 15 + (Math.PI / 3) * 125, 6);
+  });
+
+  test("a loft whose groove closes on itself is refused at every angle of the sketch", () => {
+    /** A 60 x 30 plate with a V groove, its floor `floor` wide, at height `z`, turned in its plane. */
+    const section = (z: number, floor: number, degrees: number): ProfileSpec => {
+      const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+      const corners = [
+        [-30, -15],
+        [30, -15],
+        [30, 15],
+        [15, 15],
+        [floor / 2, 0],
+        [-floor / 2, 0],
+        [-15, 15],
+        [-30, 15],
+      ];
+      return {
+        plane: { origin: [0, 0, z], x: [c, s, 0], y: [-s, c, 0] },
+        outer: { kind: "polygon", points: corners.map(([x, y]) => [x, y] as [number, number]) },
+      };
+    };
+    for (const degrees of [0, 17, 33]) {
+      const loft = (floor: number) => Solid.loft([section(0, 10, degrees), section(30, floor, degrees), section(60, floor, degrees)], 2);
+      using open = loft(2.6);
+      // the floor's mean width over the length: (10 + 5 * 2.6) / 6
+      expect(open.measure().volume).toBeCloseTo(60 * (1575 - 7.5 * ((10 + 5 * 2.6) / 6)), 1);
+      expect(() => loft(0.5)).toThrow(/loft walls cross between sections/);
     }
   });
 });

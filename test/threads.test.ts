@@ -12,8 +12,10 @@ import {
   Solid,
   threadDesignations,
   threadFits,
+  type TraceThread,
   validateRecipe,
 } from "../ts/index.js";
+import { mirrorThread } from "../ts/threads.js";
 
 beforeAll(async () => {
   await init();
@@ -185,9 +187,30 @@ describe("MCP inspect_model", () => {
     const recipe = { steps: [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [10, 0], thread: "M5x0.8", depth: 10 }] };
     await call("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
     const text = await call("inspect_model", { modelId: "t", limit: 1 });
-    expect(text).toContain(
-      'Threads (1):\n  M5x0.8 (catalogue M5) tapped hole, step "tapped": from [10, 0, 12] along [0, 0, -1], drill Ø4.2',
-    );
+    expect(text).toContain('Threads (1):\n  M5x0.8 (catalogue M5) tapped hole in "tapped": from [10, 0, 12] along [0, 0, -1], drill Ø4.2');
+  });
+
+  test("lists the threads where they are in the end: moved, patterned, from a component, gone with their hole", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const tapped = [block, { op: "hole", id: "tapped", target: "block", face: "top", at: [10, 0], thread: "M5", depth: 10 }];
+    const list = async (recipe: object, body?: string) => {
+      await mcp.callTool("build_recipe", { modelId: "t", recipe, paramCheck: false, trace: false });
+      const r = await mcp.callTool("inspect_model", { modelId: "t", limit: 1, ...(body ? { body } : {}) });
+      const text = r.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+      return [...text.matchAll(/tapped hole in (.*?): from (\[.*?\])/g)].map((m) => [m[1], m[2]]);
+    };
+    const row = { op: "patternLinear", id: "row", target: "tapped", count: 2, step: [50, 0, 0] };
+    expect(await list({ steps: [...tapped, row] })).toEqual([
+      ['"row"', "[10, 0, 12]"],
+      ['"row"', "[60, 0, 12]"],
+    ]);
+    expect(await list({ steps: [...tapped, row] }, "tapped")).toEqual([['step "tapped"', "[10, 0, 12]"]]);
+    const use = { op: "use", id: "part", component: "plate" };
+    const moved = { op: "translate", id: "moved", target: "part", offset: [0, 100, 0] };
+    expect(await list({ components: { plate: { steps: tapped } }, steps: [use, moved] })).toEqual([['"plate/tapped"', "[10, 100, 12]"]]);
+    const half = { op: "box", id: "half", size: [30, 40, 20], origin: [0, -20, 0] };
+    expect(await list({ steps: [...tapped, half, { op: "subtract", id: "cut", target: "tapped", tool: "half" }] })).toEqual([]);
   });
 });
 
@@ -596,6 +619,86 @@ describe("Solid.threads", () => {
     expect(scaled.threads).toEqual([]);
     using patterned = tapped.patternLinear(2, [0, 40, 0]);
     expect(named(patterned.toStep())).toHaveLength(4);
+  });
+
+  test("a modelled thread stays in the list through later cuts and unions, and leaves it with its hole", () => {
+    using plate = Solid.box(30, 20, 12);
+    using drilled = plate.hole({ at: [10, 10, 12], thread: "M8" });
+    using tapped = runRecipe({
+      steps: [
+        { op: "box", id: "plate", size: [30, 20, 12] },
+        { op: "hole", id: "tapped", target: "plate", at: [10, 10, 12], thread: "M8", modelled: true },
+      ],
+    });
+    const body = tapped.outputs[0];
+    expect(body.measure().counts.faces).toBeGreaterThan(drilled.measure().counts.faces);
+    const places = (s: Solid) => s.threads.map((t) => [t.designation, t.at, t.modelled]);
+    using rounded = body.fillet((e) => e.near([30, 20, 6]), 2);
+    expect(places(rounded)).toEqual([["M8", [10, 10, 12], true]]);
+    using second = body.translate(-30, 0, 0);
+    using both = body.union(second);
+    expect(places(both)).toEqual([
+      ["M8", [10, 10, 12], true],
+      ["M8", [-20, 10, 12], true],
+    ]);
+    using cutter = Solid.box(12, 20, 12, { origin: [4, 0, 0] });
+    using cut = body.subtract(cutter);
+    expect(cut.threads).toEqual([]);
+  }, 30_000);
+
+  test("mirrored modelled threads are left-handed: the record and a warning say so; cosmetic ones keep their hand", () => {
+    const plate = { op: "box", id: "plate", size: [20, 20, 12] };
+    const hole = (modelled: boolean) => ({ op: "hole", id: "h", target: "plate", at: [10, 10, 12], thread: "M8", modelled });
+    const mirror = { op: "mirror", id: "m", target: "h", normal: [1, 0, 0] };
+    const build = (...steps: object[]) => runRecipe({ steps: [plate, ...steps] } as CadRecipe);
+    /** The angle of the groove around the hole at [x, 10], degrees, at height z. */
+    const groove = (s: Solid, x: number, z: number) => {
+      let [cos, sin] = [0, 0];
+      for (let a = 0; a < 2 * Math.PI; a += Math.PI / 12) {
+        if (s.classifyPoint([x + 3.75 * Math.cos(a), 10 + 3.75 * Math.sin(a), z]) === "inside") continue;
+        cos += Math.cos(a);
+        sin += Math.sin(a);
+      }
+      return (Math.atan2(sin, cos) * 180) / Math.PI;
+    };
+    const climbs = (s: Solid, x: number) => (groove(s, x, 6.2) - groove(s, x, 6) + 360) % 360 < 180;
+    const list = (s: Solid) => s.threads.map((t) => [t.designation, t.at]);
+
+    using whole = build(hole(true), { ...mirror, keepOriginal: true });
+    expect([climbs(whole.outputs[0], 10), climbs(whole.outputs[0], -10)]).toEqual([true, false]);
+    expect(list(whole.outputs[0])).toEqual([
+      ["M8", [10, 10, 12]],
+      ["M8-LH", [-10, 10, 12]],
+    ]);
+    expect(whole.warnings.map((w) => [w.stepId, w.code])).toEqual([["m", "THREAD_MIRRORED"]]);
+    expect(whole.warnings[0].message).toContain("now M8-LH");
+
+    using group = build(hole(true), { op: "group", id: "g", members: ["h"] }, { ...mirror, target: "g" });
+    expect(group.warnings.map((w) => w.code)).toEqual(["THREAD_MIRRORED"]);
+    // twice mirrored: the thread as written again
+    using twice = build(hole(true), mirror, { ...mirror, id: "back", target: "m" });
+    expect(twice.warnings.map((w) => w.stepId)).toEqual(["m"]);
+    expect(list(twice.outputs[0])).toEqual([["M8", [10, 10, 12]]]);
+    using cosmetic = build(hole(false), mirror);
+    expect(cosmetic.warnings).toEqual([]);
+    expect(list(cosmetic.outputs[0])).toEqual([["M8", [-10, 10, 12]]]);
+  }, 30_000);
+
+  test("the other hand of a designation", () => {
+    const flip = (designation: string) => {
+      const record = { designation, size: findThread(designation).designation, modelled: true } as TraceThread;
+      const flipped = mirrorThread(record);
+      expect(findThread(flipped.designation).leftHand).toBe(!findThread(designation).leftHand);
+      return flipped.designation;
+    };
+    expect(["M8", "M8-LH", "M8x1-6H", "1/4-20 UNC", "G 1/2 LH", "Tr 20x4"].map(flip)).toEqual([
+      "M8-LH",
+      "M8",
+      "M8x1-6H-LH",
+      "1/4-20 UNC-LH",
+      "G 1/2",
+      "Tr 20x4-LH",
+    ]);
   });
 
   test("a recipe's moved and patterned threaded bodies keep their STEP names", () => {

@@ -37,7 +37,7 @@ const MAX_LINES = 6;
 export interface ParamCheckOptions {
   /**
    * The parameter values to check, instead of the default variant (every numeric parameter
-   * +20 %, angles and integer counts kept). Names must be parameters of the recipe.
+   * +20 %, angles, integer params and counts kept). Names must be parameters of the recipe.
    */
   values?: Readonly<Record<string, number>>;
   /** The overrides the base build used (`runRecipe`'s `paramOverrides`); the variant starts from them. */
@@ -120,7 +120,7 @@ export interface ParamCheckVariant {
 /** The result of `checkParams`: each variant built, and what broke. */
 export interface ParamCheckResult {
   variants: ParamCheckVariant[];
-  /** Numeric parameters without a range that the +20 % variant left alone: angles, and integers used as counts. */
+  /** Numeric parameters without a range that the +20 % variant left alone: angles, integer params, and whole numbers used as counts. */
   kept: string[];
   /** Every variant's issues, in variant order. */
   issues: ParamCheckIssue[];

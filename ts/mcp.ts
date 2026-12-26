@@ -403,6 +403,10 @@ function readManual(args: Record<string, unknown>): { text: string; isError: boo
   return { text: doc.markdown, isError: false };
 }
 
+/** `paramOverrides` of the tools that render or export a model. */
+const LAST_PARAMS =
+  "Param values to build at. Default: for a `modelId`, those of its last `build_recipe`, as `inspect_model` does; `{}` for the recipe's own values.";
+
 const MCP_TOOLS = [
   {
     name: "read_manual",
@@ -666,6 +670,7 @@ const MCP_TOOLS = [
         patches: PATCH_ARRAY_SCHEMA,
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
         layout: {
@@ -746,7 +751,11 @@ const MCP_TOOLS = [
             required: ["label", "params"],
             properties: {
               label: { type: "string", minLength: 1 },
-              params: { type: "object", additionalProperties: { type: "number" } },
+              params: {
+                type: "object",
+                description: "Param values of this variant; the others are the recipe's own, whatever the last build was at.",
+                additionalProperties: { type: "number" },
+              },
             },
           },
         },
@@ -786,12 +795,12 @@ const MCP_TOOLS = [
         beforeParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
-          description: "Optional parameter overrides applied to the `before` model.",
+          description: "Optional parameter overrides applied to the `before` model (default: the recipe's own values).",
         },
         afterParamOverrides: {
           type: "object",
           additionalProperties: { type: "number" },
-          description: "Optional parameter overrides applied to the `after` model.",
+          description: "Optional parameter overrides applied to the `after` model (default: the recipe's own values).",
         },
         patches: PATCH_ARRAY_SCHEMA,
         preview: {
@@ -848,6 +857,7 @@ const MCP_TOOLS = [
         recipe: { type: "object", description: "CadRecipe as a JSON object (not a string)." },
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
         view: {
@@ -883,6 +893,7 @@ const MCP_TOOLS = [
         },
         paramOverrides: {
           type: "object",
+          description: LAST_PARAMS,
           additionalProperties: { type: "number" },
         },
       },
@@ -1217,18 +1228,27 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     return asset.text;
   }
 
-  /** The recipe's assets that come from the file `outputPath`, once an export has overwritten it. */
-  async function keepOverwritten(recipe: CadRecipe, outputPath: string): Promise<string[]> {
+  /** The warning for an export over the STEP files the recipe reads (`keepOverwritten`). */
+  function overwrittenNote(names: readonly string[]): string {
+    const after = modelHints
+      ? "Until the server ends, the recipe builds from the text read before; after that its steps apply to this export."
+      : "From the next run on, the recipe's steps apply to this export.";
+    return `Warning: this overwrote the STEP file the recipe reads (${names.map((n) => `"${n}"`).join(", ")}). ${after} Export to another path to keep the source.`;
+  }
+
+  /** The recipe's assets that come from one of the files `outputPaths`, once an export has overwritten it. */
+  async function keepOverwritten(recipe: CadRecipe, outputPaths: readonly string[]): Promise<string[]> {
     const read = collectRecipeAssets(recipe).filter((name) => assets.get(name)?.file !== undefined);
     if (read.length === 0) return [];
     const nodeFsSpec = "node:fs/promises";
     const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as { realpath(p: string): Promise<string> };
     const real = (p: string) => fs.realpath(p).catch(() => undefined);
-    const target = await real(outputPath);
+    const targets = new Set((await Promise.all(outputPaths.map(real))).filter((t) => t !== undefined));
     const over: string[] = [];
     for (const name of read) {
       const asset = assets.get(name);
-      if (!asset?.file || target === undefined || (await real(asset.file)) !== target) continue;
+      const file = asset?.file !== undefined ? await real(asset.file) : undefined;
+      if (!asset?.file || file === undefined || !targets.has(file)) continue;
       asset.written = await readDiskText(asset.file, options.browserMode);
       over.push(name);
     }
@@ -1296,6 +1316,39 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
       assertValidRecipe(recipe);
     }
     return recipe;
+  }
+
+  /**
+   * The param overrides of the stored model's last build, for a tool that works on `recipe`: that
+   * model, or it with `patches` (a param a patch sets or removes is not overridden).
+   */
+  function lastOverrides(modelId: string, recipe: CadRecipe): Record<string, number> | undefined {
+    const stored = models.get(modelId)?.params ?? {};
+    const params = recipe.params ?? {};
+    const kept = Object.entries(lastBuilds.get(modelId)?.paramOverrides ?? {}).filter(
+      ([name]) => Object.hasOwn(params, name) && params[name] === stored[name],
+    );
+    return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+  }
+
+  /**
+   * The param values a tool that renders or exports a model builds it at: its `paramOverrides`,
+   * else (for a stored model) those of the last build, so a file or image shows the part that was
+   * built and inspected. `at` says them for the result, `kept` whether they are the last build's.
+   */
+  function overridesFor(
+    args: Record<string, unknown>,
+    recipe: CadRecipe,
+  ): { paramOverrides: Record<string, number> | undefined; at: string; kept: boolean } {
+    const given = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+    const modelId = typeof args.modelId === "string" ? args.modelId.trim() : "";
+    const last = given === undefined && args.recipe === undefined && modelId ? lastOverrides(modelId, recipe) : undefined;
+    const paramOverrides = given ?? last;
+    const at =
+      paramOverrides && Object.keys(paramOverrides).length > 0
+        ? ` at ${JSON.stringify(paramOverrides)}${last ? " (the model's last build; `paramOverrides: {}` builds the recipe's own values)" : ""}`
+        : "";
+    return { paramOverrides, at, kept: last !== undefined };
   }
 
   /** The id `build_recipe` stores a model under when the call names none: its name, or `model`. */
@@ -1511,6 +1564,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (exportsSkipped.length === 0) {
               for (const path of exportPaths) exportedFiles.push(await writeModelArtifact(res.outputs, path, res.tree));
             }
+            const overwritten = exportedFiles.length > 0 ? await keepOverwritten(recipe, exportPaths) : [];
 
             // Optional inline 2D HLR SVG
             let drawingSvg: string | undefined;
@@ -1590,6 +1644,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             }
             if (exportedFiles.length > 0) {
               lines.push(`exports: ${JSON.stringify(exportedFiles)}`);
+              if (overwritten.length > 0) lines.push(overwrittenNote(overwritten));
             }
             if (exportsSkipped.length > 0) {
               lines.push(
@@ -1620,7 +1675,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
 
             if (args.diff && priorRecipe) {
               const priorAssets = await resolveRecipeAssets(priorRecipe);
-              const beforeRes = runRecipe(priorRecipe, { assets: priorAssets, cache, validate: false });
+              // What was built before: at its own overrides, as the step trace compares
+              const priorOverrides = lastOverrides(modelId, priorRecipe);
+              const beforeRes = runRecipe(priorRecipe, { paramOverrides: priorOverrides, assets: priorAssets, cache, validate: false });
               try {
                 const diff = diffSolids(beforeRes.outputs, res.outputs);
                 try {
@@ -1667,7 +1724,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             );
           }
           await init();
-          const paramOverrides = lastBuilds.get(modelId)?.paramOverrides;
+          const paramOverrides = lastOverrides(modelId, recipe);
           const res = runRecipe(recipe, {
             paramOverrides,
             assets: await resolveRecipeAssets(recipe),
@@ -1741,7 +1798,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const asked = thickness !== undefined || printability !== undefined || machinability !== undefined || orient !== undefined;
             if (!asked || query.faces === true || query.edges === true) sections.push(inspectTopology(bodies, query));
             // The threads are records, not faces: a cosmetic thread is only here and in the trace
-            if (!asked && res.threads.length > 0) sections.push(formatThreadList(res.threads));
+            // Read off the bodies, as they are now: moved, copied, from a component, or gone with their hole
+            const threads = asked ? [] : bodies.flatMap(({ label, solid }) => solid.threads.map((thread) => ({ body: label, thread })));
+            if (threads.length > 0) sections.push(formatThreadList(threads));
             // A step that changed nothing is said here too: the faces of a body whose cut missed
             // are the target's, and an agent inspecting them should know
             const noEffect = res.warnings.filter((w) => w.code === "STEP_NO_EFFECT");
@@ -1760,7 +1819,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_preview_png": {
           const recipe = resolveRecipeFromArgs(args);
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -1823,7 +1882,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               [
                 {
                   type: "text",
-                  text: `Rendered shaded preview of "${recipe.name ?? "model"}" (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}${notes.map((n) => `\n${n}`).join("")}`,
+                  text: `Rendered shaded preview of "${recipe.name ?? "model"}"${at} (${png.byteLength} bytes PNG)${savedNote}.\n\n${formatPreviewMetrics(views)}${notes.map((n) => `\n${n}`).join("")}`,
                 },
                 { type: "image", data: bytesToBase64(png), mimeType: "image/png" },
               ],
@@ -2071,7 +2130,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
         case "render_drawing_svg": {
           const recipe = resolveRecipeFromArgs(args);
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at, kept } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
@@ -2081,16 +2140,18 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const view = (typeof args.view === "string" ? args.view : "four-view") as "four-view" | OrthographicView;
             const showHidden = args.showHidden !== false;
             const dimensions = args.dimensions !== false;
+            // The SVG alone, for programs that read it; values the call didn't name are said after it
+            const drawn = (svg: string) =>
+              contentResult([{ type: "text", text: svg }, ...(kept ? [{ type: "text" as const, text: `Drawn${at}` }] : [])]);
             if (view === "four-view") {
               const svg = projectFourViewSvg(res.outputs[0], {
                 showHidden,
                 dimensions,
                 title: recipe.name ?? res.outputs[0].name,
               });
-              return textResult(svg);
+              return drawn(svg);
             }
-            const proj = res.outputs[0].projectSvg(view, { showHidden });
-            return textResult(proj.svg);
+            return drawn(res.outputs[0].projectSvg(view, { showHidden }).svg);
           } finally {
             res.dispose();
           }
@@ -2103,18 +2164,16 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             return textResult("Missing required outputPath string.", true);
           }
           await init();
-          const paramOverrides = paramOverridesArg(args.paramOverrides, recipe, "paramOverrides");
+          const { paramOverrides, at } = overridesFor(args, recipe);
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
             const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
-            const over = await keepOverwritten(recipe, outputPath);
+            const over = await keepOverwritten(recipe, [outputPath]);
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
-            const note = over.length
-              ? `\nWarning: this overwrote the STEP file the recipe reads (${over.map((n) => `"${n}"`).join(", ")}). Until the server ends, the recipe builds from the text read before; after that its steps apply to this export. Export to another path to keep the source.`
-              : "";
+            const note = over.length > 0 ? `\n${overwrittenNote(over)}` : "";
             return textResult(
-              `Wrote ${outputPath} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
+              `Wrote ${outputPath}${at} (${bytes} bytes, ${res.outputs.length} ${res.outputs.length === 1 ? "body" : "bodies"})${note}\n\n${geometry.summary}`,
               false,
               geometry.warnings.length > 0 ? ["geometry"] : [],
             );
@@ -2302,14 +2361,20 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     /** Seeds or replaces a named recipe in the handler's stateful workbench. */
     setModel(modelId: string, recipe: CadRecipe) {
       models.set(modelId, recipe);
+      // Overrides were for the recipe before: this one's own values count
+      const last = lastBuilds.get(modelId);
+      if (last?.paramOverrides) lastBuilds.set(modelId, last.trace ? { trace: last.trace } : {});
     },
     /** Reads back a stored recipe from the handler's stateful workbench. */
     getModel(modelId: string): CadRecipe | undefined {
       return models.get(modelId);
     },
-    /** Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode). */
-    setAsset(name: string, stepText: string) {
-      assets.set(name, { text: stepText });
+    /**
+     * Registers a named STEP asset for `{ op: "importStep", asset }` steps (useful in browserMode).
+     * With `file`, the path the text was read from, it is read again when the file changes.
+     */
+    setAsset(name: string, stepText: string, file?: string) {
+      assets.set(name, { text: stepText, ...(file !== undefined ? { file } : {}) });
     },
     /** Reads back a registered STEP asset text. */
     getAsset(name: string): string | undefined {

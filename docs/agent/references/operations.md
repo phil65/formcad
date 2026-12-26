@@ -324,7 +324,7 @@ Example:
 
 ### `subtract`
 
-Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`STEP_NO_EFFECT`: `removed nothing`, with a hint), or fails in strict mode.
+Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing: the build warns and names it, or, when all miss, that the step removed nothing (`STEP_NO_EFFECT`, with a hint); in strict mode it fails.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -639,12 +639,12 @@ Example:
 
 ### `draft`
 
-Tilts side faces by an angle about a neutral plane (mould draft). Only faces parallel to `pull` can be drafted.
+Tilts side faces by an angle about a neutral plane (mould draft). A flat wall that already leans is tilted by the angle on top of that; a top or bottom face (square to `pull`) can't be drafted.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Id of an earlier step whose body this step reads. The earlier body stays unchanged and usable; this step creates a new body under its own `id`. |
-| `faces` | [face selector](#faceselector) | yes |  | Faces to tilt: side walls parallel to `pull` (a top or bottom face fails). |
+| `faces` | [face selector](#faceselector) | yes |  | Faces to tilt: side walls, upright or leaning (a top or bottom face fails). |
 | `angleDeg` | [number \| expr](#numexpr) | yes |  | Draft angle, degrees: positive tapers the walls inward towards `pull`, negative outward. |
 | `neutralOrigin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the neutral plane, where the faces keep their position. |
 | `neutralNormal` | [[x, y, z]](#vec3expr) |  | `[0, 0, 1]` | Normal of the neutral plane. |
@@ -714,7 +714,7 @@ Example:
 
 ### `mirror`
 
-Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image.
+Mirrors a body across a plane. The result is only the mirrored copy, unless `keepOriginal` joins it with the original (a symmetric part from one half). A group is mirrored with all its members; `keepOriginal` then gives a group of the original and its mirror image. A modelled thread comes out with the other hand (a warning says so): mirror first, thread the mirror image.
 
 | Field | Type | Req. | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -857,7 +857,7 @@ Repeats a body around an axis and unions the copies. With `angleDeg` (default 36
 | `axis` | [[x, y, z]](#vec3expr) |  | `[0, 0, 1]` | Rotation axis. |
 | `origin` | [[x, y, z]](#vec3expr) |  | `[0, 0, 0]` | A point on the axis. |
 | `angleDeg` | [number \| expr](#numexpr) |  | `360` | Angle the copies are spread over, degrees (the last copy sits one step before it). |
-| `endAngleDeg` | [number \| expr](#numexpr) |  |  | Angle of the last copy, degrees: the copies run from 0 to it, both ends included. Not with `angleDeg`. |
+| `endAngleDeg` | [number \| expr](#numexpr) |  |  | Angle of the last copy, degrees: the copies run from 0 to it, both ends included, so 360 puts the last on the first (leave it out for a full circle). Not with `angleDeg`. |
 | `separate` | boolean |  |  | `true`: the copies stay separate parts, a group of instances. `false`: they merge into one body (also of a group: all its bodies, e.g. a cutter made as a component). Default: a body's copies merge, a group's stay separate. |
 
 Examples:
@@ -1401,7 +1401,7 @@ Chooses edges of the target body by geometry, or by the features whose faces mee
 | `{ max: "x" \| "y" \| "z" }` | Edges lying entirely at the largest coordinate along an axis (`{ max: 'z' }` = `top`). |
 | `{ min: "x" \| "y" \| "z" }` | Edges lying entirely at the smallest coordinate along an axis. |
 | `{ atZ: n, tol?: number }` | Edges lying entirely at one height. `tol`: Tolerance, mm (plain number). Default 0.001. |
-| `{ atX: n, tol?: number }` | Edges lying entirely at one X (all three of start, midpoint and end). `tol`: Tolerance, mm (plain number). Default 0.001. |
+| `{ atX: n, tol?: number }` | Edges lying entirely at one X. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ atY: n, tol?: number }` | Edges lying entirely at one Y. `tol`: Tolerance, mm (plain number). Default 0.001. |
 | `{ longerThan: n }` | Edges longer than a length. |
 | `{ shorterThan: n }` | Edges shorter than a length. |

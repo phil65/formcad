@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type CadRecipe, init, runRecipe } from "../ts/index.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { type CadRecipe, importStep, init, runRecipe } from "../ts/index.js";
 import { createMcpHandler } from "../ts/mcp.js";
 
 beforeAll(async () => {
@@ -108,6 +111,50 @@ describe("MCP inspect_model", () => {
     const wide = await inspect({ facing: "+x" });
     expect(wide).toStartWith('Model "p" at {"w":50}, all outputs:');
     expect(wide).toContain("centre [25, 0, 2.5]");
+  });
+
+  test("export, preview and drawing build at the params of the last build too, and say so", async () => {
+    const { mcp, call } = await session();
+    using _ = mcp;
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-inspect-"));
+    const file = path.join(dir, "p.step");
+    /** The exported part's width, and what the tool said. */
+    const exported = async (args: object = {}) => {
+      const { text } = await call("export_model", { modelId: "p", outputPath: file, ...args });
+      const [solid] = importStep(await fs.readFile(file, "utf8"));
+      using s = solid;
+      return [Math.round(s.measure().bounds.size[0]), /at \{.*?\}/.exec(text)?.[0]];
+    };
+    try {
+      expect(await exported()).toEqual([40, undefined]);
+      await call("build_recipe", { modelId: "p", paramOverrides: { w: 50 }, paramCheck: false });
+      expect(await exported()).toEqual([50, 'at {"w":50}']);
+      expect(await exported({ paramOverrides: {} })).toEqual([40, undefined]);
+      expect(await exported({ paramOverrides: { w: 60 } })).toEqual([60, 'at {"w":60}']);
+      expect(await exported({ recipe: plate })).toEqual([40, undefined]);
+      expect((await call("render_preview_png", { modelId: "p", layout: "single" })).text).toContain('of "plate" at {"w":50}');
+      const drawing = (await call("render_drawing_svg", { modelId: "p" })).text;
+      expect(drawing).toContain("BBOX: 50 × 30 × 5 mm");
+      expect(drawing).toContain('</svg>\nDrawn at {"w":50}');
+      // a what-if patch of the param itself counts, not the last build's value
+      const patches = [{ kind: "setParams", params: { w: 70 } }];
+      expect((await call("render_preview_png", { modelId: "p", layout: "single", patches })).text).toContain('of "plate" (');
+      // a recipe the host puts in: its own values
+      mcp.setModel("p", { ...plate, params: { w: 45 } });
+      expect(await exported()).toEqual([45, undefined]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("build_recipe `diff` compares with the last build, at its params", async () => {
+    const { mcp, call } = await session();
+    using _ = mcp;
+    const at50 = { modelId: "p", paramOverrides: { w: 50 }, paramCheck: false };
+    await call("build_recipe", at50);
+    const thicker = { kind: "upsertStep", step: { ...plate.steps[0], size: ["w", 30, 6] } };
+    const { text } = await call("build_recipe", { ...at50, patches: [thicker], diff: true });
+    expect(text).toContain("Bounds changed: 50×30×5 mm → 50×30×6 mm");
   });
 
   test("errors name what exists", async () => {

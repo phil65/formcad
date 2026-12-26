@@ -4,7 +4,9 @@
  * @module
  * @internal
  */
+import type { Solid } from "../solid.js";
 import {
+  changedNothing,
   defineOp,
   firstCause,
   presentOf,
@@ -96,6 +98,16 @@ export const union = defineOp<UnionStep>({
   },
 });
 
+/** Whether cutting `tool` out of `body` leaves it as it is. */
+function missesBody(body: Solid, tool: Solid): boolean {
+  const cut = body.subtract(tool);
+  try {
+    return changedNothing(body, cut);
+  } finally {
+    cut.dispose();
+  }
+}
+
 export const subtract = defineOp<SubtractStep>({
   op: "subtract",
   family: "boolean",
@@ -108,7 +120,7 @@ export const subtract = defineOp<SubtractStep>({
     required: ["op", "id", "target", "tool"],
     additionalProperties: false,
     description:
-      "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing; the build then warns (`STEP_NO_EFFECT`: `removed nothing`, with a hint), or fails in strict mode.",
+      "Boolean difference: removes the tool body (or bodies) from the target. A tool that misses changes nothing: the build warns and names it, or, when all miss, that the step removed nothing (`STEP_NO_EFFECT`, with a hint); in strict mode it fails.",
     examples: [{ op: "subtract", id: "drilled", target: "base", tool: "tool" }],
     properties: {
       op: { const: "subtract", description: "Subtraction." },
@@ -142,15 +154,28 @@ export const subtract = defineOp<SubtractStep>({
     return undefined;
   },
   cutsWith: (step, id) => step.target !== id && (Array.isArray(step.tool) ? step.tool : [step.tool]).includes(id),
-  build(step, { input }) {
+  build(step, { input, warn }) {
     const target = input(step.target);
     const tools = Array.isArray(step.tool) ? step.tool : [step.tool];
     let acc = target.clone();
+    /** The tools that miss the body. All of them: the step's `noEffect` says so. */
+    const missed: string[] = [];
+    let cut = false;
     try {
       for (const tid of tools) {
         const next = acc.subtract(input(tid));
+        if (tools.length > 1) {
+          // One that finds its material gone already is no miss
+          if (!changedNothing(acc, next)) cut = true;
+          else if (!cut || missesBody(target, input(tid))) missed.push(tid);
+        }
         acc.dispose();
         acc = next;
+      }
+      if (missed.length < tools.length) {
+        for (const tid of missed) {
+          warn(`the tool "${tid}" removes nothing: it does not overlap the body, only the other tools cut. Check its position and size`);
+        }
       }
       return acc;
     } catch (err) {

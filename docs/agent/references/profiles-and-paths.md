@@ -37,14 +37,14 @@ A profile is `{ plane, outer, holes }`: one closed outer loop, minus any number 
 | `roundedRect` | `width`, `height`, `radius`, `center` | `radius` must be below half the shorter side (else an error); a full round end is a `slot`. |
 | `circle` | `radius`, `center` | Radius, not diameter. |
 | `slot` | `length`, `width`, `center` | Along u; `length` is overall (end to end). A length below the width gives a circle. Rotate the slot by choosing the plane, or rotate the solid. |
-| `polygon` | `points` | Sharp corners; don't repeat the first point at the end. |
+| `polygon` | `points` | Sharp corners. It closes itself, as `path` does: the first point need not come again at the end. |
 | `path` | `points`, `fillet` | A polygon whose corners can be rounded, each with its own radius. |
 
 `center` defaults to `[0, 0]`. Every number can be an expression.
 
 ### Filleted paths
 
-`path` takes corner points; `fillet` is the radius for every corner, and a point written as `{ "at": [u, v], "fillet": r }` overrides it for that corner (`0` keeps it sharp). The arcs are exact and tangent.
+`path` takes corner points; `fillet` is the radius for every corner, and a point written as `{ "at": [u, v], "fillet": r }` overrides it for that corner (`0` keeps it sharp). The arcs are exact and tangent. The path closes itself; the first point again at the end is the same corner.
 
 ```json recipe size=50x5x40
 {
@@ -202,7 +202,7 @@ Skins a solid through two or more sections, each a profile on its own plane (sec
 - `degree` (plain number, default 3): 1 gives straight (ruled) segments between sections; 2 and 3 are smooth. With n sections at most degree n - 1 takes effect, so two sections always loft straight.
 - Holes work only if every section has the same holes (a hole in one section only fails).
 - Sections can be tilted planes; keep them from crossing each other.
-- `shell` fails on lofted bodies (`the wall folds`). For a hollow loft, subtract a second, smaller loft through the same planes ([examples.md](examples.md), the funnel).
+- `shell` works on a loft between sections of the same kind (`rect` to `rect`, `circle` to `circle`) and gives an even wall. Between different kinds (`rect` to `circle`) it takes several seconds and refuses thicker walls: subtract a second, smaller loft through the same planes instead ([examples.md](examples.md), the funnel).
 - Lofts between rounded shapes (`roundedRect` to `circle`) cost much more in later booleans than `rect` or `polygon` sections (seconds instead of tenths).
 
 ## screwSweep

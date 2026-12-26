@@ -4,6 +4,42 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore b127c88 -> 8e16046 (483 upstream merges). Every recipe in the docs, tests and evals gives the same body as before, face and edge numbers included. Rarely, a cut that runs through a rounded corner numbers the faces another way: a pick by index may then need changing, a pick by feature name does not. Its new commands are not exposed.
+  - Fillets and chamfers of exactly half the width build: a cube rounded on every edge is a ball, a bar a capsule, half a rod's end takes its own radius. More build beside notches, holes, bosses and earlier rounds, and on both edges of a low step.
+  - More shells and offsets build: posts with side bosses, turned slots, lofts moved sideways, parts with variable rounds. A shell whose hollow would stay solid or leave a thin wall is refused, and a wall far too thick is refused sooner.
+  - Booleans: more near-tangent cylinders, tori, balls and coils. A cut or an intersection that would lose a whole piece, or leave the body unchanged though the tool lies inside it, is an error instead of a wrong part.
+  - **A loft whose walls cross where a flat wall turns round is refused** also when that wall lies at an angle in the sketch. Before, it built a body that passed all checks.
+  - The error of a `revolve` that stops within a rounding of a full turn names the angle that builds.
+  - STEP import: more balls with openings, closed splines, bent pipes and lofts come in whole, and files with many drilled or spline faces read faster.
+  - Meshes follow a narrow bump in an extruded spline side over the whole height.
+- wasm-bindgen 0.2.130 -> 0.2.131.
+- **`export_model`, `render_preview_png` and `render_drawing_svg` with a `modelId` build it at the `paramOverrides` of its last `build_recipe`**, as `inspect_model` does, and their results say the values. Before, they went back to the recipe's own values without a word, so the exported file had another size than the part just built and inspected. `paramOverrides: {}` builds the recipe's own values. A recipe put in with `setModel` starts without the last build's overrides.
+- **`atZ`, `atX` and `atY` pick only edges that lie at the height**, not the upright rims of a cross hole whose centre is there: a chamfer of a step's edge took the rims along. The same for `max` and `min` where other edges lie there. A recipe that picked such rims by the height of their centre is an error now: take `{ radius: r }` or `{ between: ["drilled.wall", "base.front"] }`.
+
+### Added
+
+- `draft` takes flat walls that already lean: they lean by the angle more, as cones do. Before, only walls parallel to `pull` could be drafted.
+
+### Fixed
+
+- The manual said that `shell` fails on lofts. It builds between sections of one kind (`rect` to `rect`, `circle` to `circle`) with an even wall; from `rect` to `circle` it is slow and refuses thicker walls.
+- `build_recipe` with `exports` (and `formcad build -o`) over the STEP file the recipe reads warns, as `export_model` does, and the next build starts from the file as it was. Before, every build applied the steps to the last export once more. `setAsset` of `createMcpHandler` takes the path of the file a text was read from.
+- **`formcad diff` of two recipes that name the same STEP file, each in its own folder, compares the two files.** It read the second one for both sides and reported identical geometry. The same for `formcad call` with several `@recipe.json`.
+- A modelled thread stays in `Solid.threads` when a later step (a fillet, a cut elsewhere, a union) changes its body.
+- **`mirror` of a body with modelled threads warns (`THREAD_MIRRORED`): the mirrored groove is left-handed**, so a mirrored M8 hole takes no M8 screw. The thread is listed as `M8-LH`; it was still called M8. Mirror first and thread the mirror image. Cosmetic threads keep their hand.
+- `inspect_model` lists the threads the bodies have, where they are now and in which body: moved, mirrored and patterned ones too, and those of a component. It listed each at the place its step first cut it, and none from components.
+- `build_recipe` with `diff: true` compares with the model as it was built last, at that build's `paramOverrides`; it took the recipe's own values for the side before.
+- A `path` whose last point repeats the first (or that repeats a point in between) rounds that corner like the others; it stayed sharp, without a warning. The same for `buildFilletedPolygonSegments`.
+- After a patch that only moved a feature inside its body (a pocket, a boss, a fillet to another edge), `build_recipe` names the step (`same volume and size, centre of mass [...] (was [...])`). It said that no step's numbers changed, which the manual reads as a patch that missed. The step trace has each body's `centroid`; `diffStepTraces` compares it.
+- The param check keeps params marked `integer` as they are in its +20 % variant. It made 4 cells 4.8 and then failed `formcad build` because that is not a whole number.
+- The worker's `previewMode: "delta"` and `renderStepStoryboardPng` work for steps on a component's part or another group, and for a `union` whose first body is switched off. They failed with a TypeError.
+- Dimension lines in drawings are as long as the part and start at its edges; they ran over the margin around it as well, 1.16 times as long as their number or more. On a part too narrow for it, the number stands beside the line.
+- `patternCircular` warns when copies land on one spot, as `patternLinear` does: `endAngleDeg: 360` includes both ends, so the last copy is on the first and 5 copies make 4.
+- A hole of a profile that lies beside its outline (`holes` of `extrude`, `revolve`, `sweep`, `loft`, `screwSweep`, `boss` and `pocket`) and a `tool` of `subtract` that misses while others cut are warnings that name them, as for the points of `hole`. They were ignored without a word; a `revolve` made a ring of its own from such a hole.
+- The hole of a `heatSetBoss` for M2.5 is 6.5 mm deep by default, as `heatSet('M2.5', 'depth')` says now: the insert is 5.7 mm long and stood 0.2 mm proud in the 5.5 mm before.
+
 ## [0.41.0] - 2026-12-25
 
 ### Added
@@ -24,9 +60,10 @@ All notable changes to **FormCAD** are documented in this file.
 - A through hole (no `depth`) goes through from any height above the body; it ended inside the body when `at` was further away than the body's diagonal plus 10 mm.
 - `hole` warns about each point that misses the body when others hit it, and about a counterbore or countersink that is not wider than the hole.
 - STEP files with rounded corners read back: a box with all edges rounded, a tray with rounded walls and floor.
-- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so it may have to go up by one for a body after an unreadable one (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
+- `importStep` no longer leaves out unreadable bodies in silence. `bodyIndex` counts them, so for a body after unreadable ones it goes up by their number (a warning says so); picking one is an error, `combine` warns, and `inspect_step` and `diff_models` list them.
 - Bodies imported from STEP keep their colours.
 - The MCP server reads a STEP file again when it changed on disk: a recipe that names it, a file `inspect_step` registered and `diff_models` used the text from the first read until the server ended.
+- `export_model` warns when it overwrites the STEP file the recipe reads. Until the server ends or `inspect_step` reads the file, recipes that name it still build from the text read before.
 - 3MF files hold closed meshes: neighbouring faces share the points along their edge, so slicers and lib3mf no longer report open edges.
 - `offsetSolid` with a negative distance too deep for the body is an error that names the place: opposite faces passed each other, and the crossed body came back as a sound part.
 - `patternLinear` warns when copies land on one spot: `count2` without `step2`, `step2` without `count2`, or a step of [0, 0, 0].

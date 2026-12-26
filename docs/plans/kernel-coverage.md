@@ -177,6 +177,18 @@ Read from the merge titles and the public functions; only the first is tried. In
 3. **Taking fillets off or resizing them** (M5) handles rounds that meet three at a corner now.
 4. **Exact contact and side tests** for planes, cylinders, spheres, cones and tori (M3).
 
+### New at `8e16046` (2026-12-25)
+
+Read from the merge titles and the public functions, none tried:
+
+1. **Loft walls that overlap in one plane** (`Body::crosses_between`, slices between the sections' planes): the
+   case `first_crossing` misses. `sections_cross` in `src/loft.rs` finds it only where the planes of two
+   neighbours cross inside both sections.
+2. **Damaged STEP files** (`p21::parse_recovering`): reads on after a broken record and lists what it left out.
+   `importStepBodies` could list those records beside its unread bodies.
+3. **A section's area, perimeter and centroid** (`prism::section_measure`), exact, for `inspect_model`.
+4. **Normals of many faces in one call** (`face_normals_at_points`), for the topology of bodies with many faces.
+
 ### Moving parts: what the feasibility test showed (2026-12-23)
 
 Native kernel, throwaway binding, about 20 cases: a crank arm against posts, a hinged lid, a drawer,

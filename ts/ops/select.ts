@@ -10,7 +10,7 @@ import { edgeDistance } from "../edge-distance.js";
 import { TopologySelectorError, ValidationError } from "../errors.js";
 import { evalNumber } from "../expr.js";
 import { describeFaceNames, matchesFeature } from "../face-names.js";
-import { checkTopologyIndices, EdgeQuery, FaceQuery } from "../selectors.js";
+import { checkTopologyIndices, crossesLevel, EdgeQuery, FaceQuery } from "../selectors.js";
 import type { Solid } from "../solid.js";
 import type { EdgeInfo, FaceInfo, TopologyInfo, Vec2, Vec3 } from "../types.js";
 import { planeFromOriginNormal } from "../workplane.js";
@@ -77,7 +77,12 @@ export function describeTopology(topo: TopologyInfo, entity: "edge" | "face"): s
   };
   if (entity === "edge") {
     const flatZ = topo.edges
-      .filter((e) => Math.abs(e.start[2] - e.end[2]) < 1e-3 && Math.abs(e.midpoint[2] - e.start[2]) < 1e-3)
+      .filter(
+        (e) =>
+          Math.abs(e.start[2] - e.end[2]) < 1e-3 &&
+          Math.abs(e.midpoint[2] - e.start[2]) < 1e-3 &&
+          !crossesLevel(e, topo.faces, [0, 0, 1], 1e-3),
+      )
       .map((e) => e.start[2]);
     const radii = topo.edges.filter((e) => e.radius !== undefined).map((e) => e.radius as number);
     const lines = topo.edges.filter((e) => e.kind === "line").length;
@@ -220,7 +225,7 @@ function noteFarPick(kind: "edge" | "face", p: Vec3, picked: number, d: number, 
 }
 
 export function resolveEdgeSpec(topo: TopologyInfo, spec: EdgeSelectorSpec, params: Record<string, number>, solid?: Solid): EdgeQuery {
-  const all = new EdgeQuery(topo.edges);
+  const all = new EdgeQuery(topo.edges, topo.edges, topo.faces);
   if (Array.isArray(spec)) {
     checkTopologyIndices("edge", spec, topo.edges.length);
     return all.indices(...spec);
@@ -300,7 +305,7 @@ export function resolveEdgeSpec(topo: TopologyInfo, spec: EdgeSelectorSpec, para
   if ("or" in spec) {
     return spec.or.reduce<EdgeQuery>(
       (acc, sub, i) => (i === 0 ? resolveEdgeSpec(topo, sub, params, solid) : acc.or(resolveEdgeSpec(topo, sub, params, solid))),
-      new EdgeQuery(topo.edges, []),
+      new EdgeQuery(topo.edges, [], topo.faces),
     );
   }
   if ("not" in spec) return resolveEdgeSpec(topo, spec.not, params, solid).not();

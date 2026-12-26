@@ -115,8 +115,8 @@ export const sweep = defineOp<SweepStep>({
       options: { $ref: "#/definitions/sweepOptions", description: "Profile orientation." },
     },
   },
-  build(step, { p, k }) {
-    const profile = resolveProfile(step.profile, p);
+  build(step, { p, k, warn }) {
+    const profile = resolveProfile(step.profile, p, warn);
     if (step.options?.frame === "translate") checkTranslateSweep(profile.plane ?? "XY", step.path);
     try {
       return k.Solid.sweep(profile, step.path, step.options);

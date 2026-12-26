@@ -39,3 +39,35 @@ describe("patternLinear with copies on one spot", () => {
     expect(build({ count: 1, step: ["gap", 0, 0] }, { gap: 0 })).toEqual({ volume: 1, warnings: [] });
   });
 });
+
+describe("patternCircular with copies on one spot", () => {
+  const ring = (fields: Record<string, unknown>) =>
+    build({ op: "patternCircular", origin: [-5, 0, 0], step: undefined, count: undefined, ...fields });
+
+  test("warns where copies are a full turn apart, and says how to get them all", () => {
+    for (const [fields, volume, says] of [
+      [{ count: 5, endAngleDeg: 360 }, 4, "the 5 copies are on only 4 places: `endAngleDeg` 360 includes both ends"],
+      [{ count: 5, endAngleDeg: -360 }, 4, "the 5 copies are on only 4 places: `endAngleDeg` -360 includes both ends"],
+      [{ count: 6, angleDeg: 720 }, 3, "the 6 copies are on only 3 places: `angleDeg` 720. For 6 copies around the full circle"],
+      [{ count: 4, angleDeg: 0 }, 1, "the 4 copies are on only 1 place: `angleDeg` 0"],
+    ] as const) {
+      const joined = ring(fields);
+      expect(joined.volume).toBe(volume);
+      expect(joined.warnings).toEqual([expect.stringContaining(says)]);
+      expect(ring({ ...fields, separate: true }).warnings).toEqual(joined.warnings);
+      expect(ring({ ...fields, target: "g" }).warnings).toEqual(joined.warnings);
+    }
+  });
+
+  test("a full circle, a part of one and a single copy have none", () => {
+    for (const [fields, volume] of [
+      [{ count: 5 }, 5],
+      [{ count: 5, angleDeg: 360 }, 5],
+      [{ count: 5, angleDeg: -360 }, 5],
+      [{ count: 5, endAngleDeg: 288 }, 5],
+      [{ count: 1, endAngleDeg: 360 }, 1],
+    ] as const) {
+      expect(ring(fields)).toEqual({ volume, warnings: [] });
+    }
+  });
+});

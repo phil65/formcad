@@ -482,11 +482,12 @@ export function makeAnchor(at: Vec3, dir: Vec3, x: Vec3 | undefined, what: strin
   return { at, dir: d, x: unit3(across) };
 }
 
-/** The measurement of a group: bounds over its bodies, volume and solids summed. @internal */
-export function measureAsm(node: AsmNode): { volume: number; bounds: BoundsInfo; solidCount: number; bodies: number } {
+/** The measurement of a group: bounds and centroid over its bodies, volume and solids summed. @internal */
+export function measureAsm(node: AsmNode): { volume: number; centroid: Vec3; bounds: BoundsInfo; solidCount: number; bodies: number } {
   const solids = asmSolids(node);
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const moment: [number, number, number] = [0, 0, 0];
   let volume = 0;
   let solidCount = 0;
   for (const s of solids) {
@@ -494,15 +495,17 @@ export function measureAsm(node: AsmNode): { volume: number; bounds: BoundsInfo;
     volume += m.volume;
     solidCount += m.solidCount;
     for (let i = 0; i < 3; i++) {
+      moment[i] += m.volume * m.centroid[i];
       min[i] = Math.min(min[i], m.bounds.min[i]);
       max[i] = Math.max(max[i], m.bounds.max[i]);
     }
   }
   if (solids.length === 0) {
-    return { volume: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] }, solidCount: 0, bodies: 0 };
+    return { volume: 0, centroid: [0, 0, 0], bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] }, solidCount: 0, bodies: 0 };
   }
   return {
     volume,
+    centroid: volume !== 0 ? [moment[0] / volume, moment[1] / volume, moment[2] / volume] : [0, 0, 0],
     bounds: { min, max, size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]] },
     solidCount,
     bodies: solids.length,

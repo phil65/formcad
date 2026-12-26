@@ -418,6 +418,30 @@ describe("worker: step trace and step preview", () => {
     expect(res.diff!.addedVolumeMm3).toBe(0);
   }, 15_000);
 
+  test("delta mode of a cut in a component's part, and of a union whose first body is switched off", async () => {
+    using cad = client();
+    const inPart: CadRecipe = {
+      components: { plate: { steps: [{ op: "box", id: "b", size: [20, 20, 5] }] } },
+      steps: [
+        { op: "use", id: "part", component: "plate" },
+        { op: "hole", id: "drilled", target: "part", at: [10, 10, 5], diameter: 4 },
+      ],
+    };
+    const cut = await cad.runRecipe(inPart, { previewStepId: "drilled", previewMode: "delta" });
+    expect(cut.preview).toEqual({ stepId: "drilled", mode: "delta" });
+    expect(cut.diff!.removedVolumeMm3).toBeCloseTo(Math.PI * 4 * 5, 2);
+    expect(renderStepStoryboardPng(inPart, { showDelta: true, maxSteps: 2 }).length).toBeGreaterThan(1000);
+
+    const box = (id: string, x: number) => ({ op: "box", id, size: [5, 5, 5], origin: [x, 0, 0] }) as const;
+    const joined: CadRecipe = {
+      params: { withLid: 0 },
+      steps: [{ ...box("lid", 0), when: "withLid" }, box("a", 0), box("b", 3), { op: "union", id: "all", bodies: ["lid", "a", "b"] }],
+    };
+    const added = await cad.runRecipe(joined, { previewStepId: "all", previewMode: "delta" });
+    expect(added.preview).toEqual({ stepId: "all", mode: "delta" });
+    expect(added.diff!.addedVolumeMm3).toBeCloseTo(3 * 25, 3);
+  }, 15_000);
+
   test("delta mode on a placement step shows the body and says why", async () => {
     using cad = client();
     const res = await cad.runRecipe(plate, { previewStepId: "pinMoved", previewMode: "delta" });

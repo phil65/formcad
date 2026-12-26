@@ -1105,6 +1105,25 @@ export function stepDeltaBase(recipe: CadRecipe, stepId: string): { step: Recipe
   return { step, base: stepDependencies(step)[0] };
 }
 
+/** The bodies of the step `id` in a build: its own, or a group's (a `use` step's too); none for an absent step. @internal */
+export function stepBodies(res: RecipeResult, id: string): readonly Solid[] {
+  if (Object.hasOwn(res.solids, id)) return [res.solids[id]];
+  return Object.hasOwn(res.groups, id) ? res.groups[id].bodies : [];
+}
+
+/**
+ * The bodies the delta of `stepId` is taken against in a build (`stepDeltaBase`): its first input
+ * that is there, as a `union` goes on without the bodies `when` leaves out. Undefined for a step
+ * without a delta. @internal
+ */
+export function stepDeltaBodies(recipe: CadRecipe, res: RecipeResult, stepId: string): readonly Solid[] | undefined {
+  const { step, base } = stepDeltaBase(recipe, stepId);
+  if (base === undefined) return undefined;
+  return stepDependencies(step)
+    .map((id) => stepBodies(res, id))
+    .find((bodies) => bodies.length > 0);
+}
+
 function collectUsedParams(value: unknown, params: Record<string, number>, out: Record<string, number>): void {
   if (typeof value === "string") {
     for (const id of expressionNames(value)) {

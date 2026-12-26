@@ -18,7 +18,7 @@ import { zlibDeflateSync } from "./deflate.js";
 import { ValidationError } from "./errors.js";
 import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import { type CapturedBody, decodePng, type PanelCapture, type PreviewViewMetrics, viewMetrics } from "./preview-metrics.js";
-import { type CadRecipe, type RecipeCache, runRecipe, stepDeltaBase } from "./recipe.js";
+import { type CadRecipe, type RecipeCache, runRecipe, stepBodies, stepDeltaBase, stepDeltaBodies } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import { didYouMean } from "./suggest.js";
 import type { FaceInfo, MeshData, Rgb, Vec3 } from "./types.js";
@@ -1755,12 +1755,12 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
       const t = trace[indexOf.get(id) ?? -1];
       const x0 = (cell % columns) * cw;
       const y0 = Math.floor(cell / columns) * ch;
-      const { base } = stepDeltaBase(recipe, id);
-      const delta = options.showDelta && base !== undefined ? diffSolids(res.solids[base], res.solids[id]) : undefined;
+      const before = options.showDelta ? stepDeltaBodies(recipe, res, id) : undefined;
+      const delta = before ? diffSolids(before, stepBodies(res, id)) : undefined;
       try {
         const { bodies, disposeTemp } = delta
           ? prepareDiffBodies(delta, ghostOpacity, undefined, options.chordTolerance)
-          : prepareSolids([res.solids[id]], undefined, options.chordTolerance, false);
+          : prepareSolids(stepBodies(res, id), undefined, options.chordTolerance, false);
         try {
           rasterizePanel(buf, width, height, x0, y0, cw, ch, bodies, cam, {
             label: `${indexOf.get(id) ?? cell} ${id} (${t?.op ?? ""})`,

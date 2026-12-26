@@ -39,6 +39,7 @@ import {
   resolveParams,
   runRecipeAsync,
   stepDeltaBase,
+  stepDeltaBodies,
   type StepTraceEntry,
   yieldToEventLoop,
 } from "./recipe.js";
@@ -354,7 +355,7 @@ function previewBodies(
   stepId: string,
   mode: "solid" | "delta",
 ): { solids: Solid[]; preview: WorkerPreviewInfo; diff?: DiffMetrics; dispose: () => void } {
-  const { base, reason } = stepDeltaBase(recipe, stepId);
+  const { reason } = stepDeltaBase(recipe, stepId);
   // A group step shows the group's bodies
   if (Object.hasOwn(res.groups, stepId)) {
     return {
@@ -375,8 +376,9 @@ function previewBodies(
     });
   }
   const body = res.solids[stepId];
-  if (mode === "delta" && base !== undefined) {
-    const delta = diffSolids(res.solids[base], body);
+  const before = mode === "delta" ? stepDeltaBodies(recipe, res, stepId) : undefined;
+  if (before) {
+    const delta = diffSolids(before, body);
     const solids = [...delta.added, ...delta.removed, ...delta.unchanged];
     const { added: _a, removed: _r, unchanged: _u, dispose: _d, ...metrics } = delta;
     return { solids, preview: { stepId, mode: "delta" }, diff: metrics, dispose: () => delta.dispose() };

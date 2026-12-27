@@ -129,7 +129,13 @@ async function chat(messages: Message[], tools: unknown[]) {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
-      headers: { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${API_KEY}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/phil65/formcad",
+        "X-OpenRouter-Title": "formcad eval",
+        "X-OpenRouter-App-Visibility": "hidden",
+      },
       body: JSON.stringify({
         model: MODEL,
         messages,

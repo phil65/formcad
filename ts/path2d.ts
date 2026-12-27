@@ -201,13 +201,14 @@ export class Path2DBuilder {
 
   /**
    * Sets the current point; the first call sets the loop's start. Call it once, first: the builder
-   * makes one loop, and a later `moveTo` only moves the pen without a line.
+   * makes one loop, and a later `moveTo` only moves the pen without a line. `opts.fillet` rounds
+   * the start corner with that radius (overriding `filletCorners` there).
    */
-  moveTo(x: number, y: number): this {
+  moveTo(x: number, y: number, opts?: { fillet?: number }): this {
     this.#curr = [x, y];
     if (!this.#start) {
       this.#start = [x, y];
-      this.#polyPoints.push({ x, y });
+      this.#polyPoints.push({ x, y, fillet: opts?.fillet });
     }
     return this;
   }
@@ -336,14 +337,10 @@ export class Path2DBuilder {
     if (!this.#start) {
       throw new ValidationError("Cannot close an empty Path2DBuilder", { op: "path2d.toLoop" });
     }
-    if (this.#purePolygon && (this.#cornerFillet > 0 || this.#polyPoints.some((p) => (p.fillet ?? 0) > 0))) {
-      const pts = [...this.#polyPoints];
-      if (pts.length > 1 && dist2([pts[0].x, pts[0].y], [pts[pts.length - 1].x, pts[pts.length - 1].y]) < 1e-7) {
-        pts.pop();
-      }
+    if (this.#purePolygon && (this.#cornerFillet > 0 || this.#polyPoints.some((p) => p.fillet !== undefined && p.fillet !== 0))) {
       return {
         kind: "segments",
-        segments: buildFilletedPolygonSegments(pts, this.#cornerFillet),
+        segments: buildFilletedPolygonSegments(this.#polyPoints, this.#cornerFillet),
       };
     }
 

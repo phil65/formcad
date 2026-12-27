@@ -4,6 +4,15 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Solid.split` / `Solid.splitKeep` (and `renderPreviewPng` `sectionPlane`) now project the body's bounding-box center onto the split plane so planes whose `origin` lies far from the body still cut cleanly (#48).
+- **Breaking:** `Workplane.extrude` with only `start` or only `end` now throws a `ValidationError`, like `Solid.extrude` (it used to run from `start` to `distance`, or from the plane to `end`): give both (#49).
+- `Workplane.cut` now supports `draftDeg` (the profile has its size on the workplane), `Workplane.extrude` honours `symmetric: true` (and `draftDeg` overlap) on a parent solid, and `Solid.extrude` rejects lone `start`/`end` or `draftDeg` combined with `start`/`end`/`symmetric` with a `ValidationError` (#49).
+- `Workplane.cutThruAll()` now computes depth past the farthest bounding-box corner from the workplane origin so offset workplanes always cut through the body (#50).
+- MCP `render_drawing_svg`, `build_recipe` `drawing`, and `.svg` export (`encodeExportFile`) now render all output bodies in multi-body recipes instead of only `outputs[0]` (#51).
+- `Path2DBuilder.toLoop()` now preserves the `fillet` option on a closing `lineTo` back to the start point, and `moveTo` accepts `{ fillet }` (#52).
+
 ## [0.42.0] - 2026-12-26
 
 ### Changed

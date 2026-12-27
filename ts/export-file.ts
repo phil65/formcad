@@ -39,7 +39,7 @@ export function encodeExportFile(
       if (solids.length === 0) {
         throw new ValidationError("SVG export requires at least 1 output body.", { op: "export" });
       }
-      return projectFourViewSvg(solids[0], { title: base.slice(0, base.length - ext.length) });
+      return projectFourViewSvg(solids, { title: base.slice(0, base.length - ext.length) });
     case ".png":
       return renderPreviewPng(solids);
     case ".apng":

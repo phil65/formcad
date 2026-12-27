@@ -259,6 +259,26 @@ export class Workplane {
   }
 
   /**
+   * The profile drafted over `0..distance`, so that it has its size on the plane, on a straight foot
+   * reaching `overlap` behind the plane.
+   */
+  #drafted(outer: LoopSpec, distance: number, draftDeg: number | undefined, overlap: number): Solid {
+    const SolidCtor = getSolidCtor();
+    const profile = { plane: this.plane, outer, holes: this.#pendingHoles };
+    const body = SolidCtor.extrude(profile, distance, { draftDeg });
+    try {
+      const foot = SolidCtor.extrude(profile, overlap, { start: -overlap, end: 0 });
+      try {
+        return body.union(foot);
+      } finally {
+        foot.dispose();
+      }
+    } finally {
+      body.dispose();
+    }
+  }
+
+  /**
    * Extrudes the active 2D profile along the workplane normal by `distance` mm.
    * When attached to a parent `Solid` and `combine !== false`, automatically unions the boss
    * onto the parent solid (overlapping by a tiny epsilon to guarantee clean B-Rep union).
@@ -267,10 +287,23 @@ export class Workplane {
     const outer = this.#requireLoop();
     const SolidCtor = getSolidCtor();
     const combine = opts.combine !== false && this.#base !== null;
-    // Slight inward start overlap when bossing onto a parent face avoids coplanar tangency
-    const start = opts.start ?? (combine && distance > 0 ? -0.05 : undefined);
-    const end = opts.end ?? (start !== undefined ? distance : undefined);
-    const feature = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, distance, { ...opts, start, end });
+    const hasRange = opts.start !== undefined || opts.end !== undefined;
+    const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
+    let feature: Solid;
+    if (combine && distance > 0 && !hasRange && !opts.symmetric) {
+      // Slight inward start overlap when bossing onto a parent face avoids coplanar tangency
+      if (drafted) {
+        feature = this.#drafted(outer, distance, opts.draftDeg, 0.05);
+      } else {
+        feature = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, distance, {
+          ...opts,
+          start: -0.05,
+          end: distance,
+        });
+      }
+    } else {
+      feature = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, distance, opts);
+    }
     if (!combine || !this.#base) return feature;
     try {
       return this.#base.union(feature);
@@ -294,11 +327,22 @@ export class Workplane {
     }
     const outer = this.#requireLoop();
     const SolidCtor = getSolidCtor();
-    const tool = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, -(depth + 0.5), {
-      start: -depth,
-      end: 0.5,
-      draftDeg: opts.draftDeg,
-    });
+    const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
+    let tool: Solid;
+    if (drafted) {
+      const raw = this.#drafted(outer, depth, opts.draftDeg, 0.5);
+      try {
+        // Mirroring across the plane keeps the profile's (u, v) and turns +normal into -normal
+        tool = raw.mirror(this.#normal, this.#origin);
+      } finally {
+        raw.dispose();
+      }
+    } else {
+      tool = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, -(depth + 0.5), {
+        start: -depth,
+        end: 0.5,
+      });
+    }
     try {
       return this.#base.subtract(tool);
     } finally {
@@ -313,8 +357,10 @@ export class Workplane {
         op: "workplane.cutThruAll",
       });
     }
-    const sz = this.#base.measure().bounds.size;
-    const span = Math.hypot(sz[0], sz[1], sz[2]) + 10;
+    const { min, max, size } = this.#base.measure().bounds;
+    const u: Vec3 = [-this.#normal[0], -this.#normal[1], -this.#normal[2]];
+    const farthest = [0, 1, 2].reduce((sum, i) => sum + ((u[i] > 0 ? max[i] : min[i]) - this.#origin[i]) * u[i], 0);
+    const span = Math.max(Math.hypot(size[0], size[1], size[2]), farthest) + 10;
     return this.cut(span);
   }
 

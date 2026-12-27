@@ -259,6 +259,26 @@ export class Workplane {
   }
 
   /**
+   * The profile drafted over `0..distance`, so that it has its size on the plane, on a straight foot
+   * reaching `overlap` behind the plane.
+   */
+  #drafted(outer: LoopSpec, distance: number, draftDeg: number | undefined, overlap: number): Solid {
+    const SolidCtor = getSolidCtor();
+    const profile = { plane: this.plane, outer, holes: this.#pendingHoles };
+    const body = SolidCtor.extrude(profile, distance, { draftDeg });
+    try {
+      const foot = SolidCtor.extrude(profile, overlap, { start: -overlap, end: 0 });
+      try {
+        return body.union(foot);
+      } finally {
+        foot.dispose();
+      }
+    } finally {
+      body.dispose();
+    }
+  }
+
+  /**
    * Extrudes the active 2D profile along the workplane normal by `distance` mm.
    * When attached to a parent `Solid` and `combine !== false`, automatically unions the boss
    * onto the parent solid (overlapping by a tiny epsilon to guarantee clean B-Rep union).
@@ -273,14 +293,7 @@ export class Workplane {
     if (combine && distance > 0 && !hasRange && !opts.symmetric) {
       // Slight inward start overlap when bossing onto a parent face avoids coplanar tangency
       if (drafted) {
-        const [ox, oy, oz] = this.#origin;
-        const [nx, ny, nz] = this.#normal;
-        const offsetPlane: PlaneSpec = {
-          origin: [ox - 0.05 * nx, oy - 0.05 * ny, oz - 0.05 * nz],
-          x: this.#x,
-          y: this.#y,
-        };
-        feature = SolidCtor.extrude({ plane: offsetPlane, outer, holes: this.#pendingHoles }, distance + 0.05, opts);
+        feature = this.#drafted(outer, distance, opts.draftDeg, 0.05);
       } else {
         feature = SolidCtor.extrude({ plane: this.plane, outer, holes: this.#pendingHoles }, distance, {
           ...opts,
@@ -317,16 +330,10 @@ export class Workplane {
     const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
     let tool: Solid;
     if (drafted) {
-      const [ox, oy, oz] = this.#origin;
-      const [nx, ny, nz] = this.#normal;
-      const startOrigin: Vec3 = [ox + 0.5 * nx, oy + 0.5 * ny, oz + 0.5 * nz];
-      const offsetPlane: PlaneSpec = { origin: startOrigin, x: this.#x, y: this.#y };
-      const raw = SolidCtor.extrude({ plane: offsetPlane, outer, holes: this.#pendingHoles }, depth + 0.5, {
-        draftDeg: opts.draftDeg,
-      });
+      const raw = this.#drafted(outer, depth, opts.draftDeg, 0.5);
       try {
-        // Mirror across startOrigin keeps 2D (u, v) coordinates intact while flipping +normal to -normal
-        tool = raw.mirror(this.#normal, startOrigin);
+        // Mirroring across the plane keeps the profile's (u, v) and turns +normal into -normal
+        tool = raw.mirror(this.#normal, this.#origin);
       } finally {
         raw.dispose();
       }

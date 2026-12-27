@@ -109,6 +109,41 @@ describe("issue #49: Workplane.cut/extrude and Solid.extrude options", () => {
     expect(mDraft.volume).toBeLessThan(33000);
   });
 
+  test("a drafted cut or boss has the profile's exact size on the workplane", () => {
+    using base = Solid.box(40, 40, 20, { center: [true, true, false] });
+    /** A frustum from `r` on the plane over 5 mm, narrowing by `deg`. */
+    const frustum = (r: number, deg: number) => {
+      const end = r - 5 * Math.tan((deg * Math.PI) / 180);
+      return ((Math.PI * 5) / 3) * (r * r + end * end + r * end);
+    };
+    for (const [face, deg] of [
+      ["top", 5],
+      ["top", 10],
+      ["left", -5],
+    ] as const) {
+      const sketch = base.workplane((f) => f[face]()).circle(5, [6, 3]);
+      using cut = sketch.cut(5, { draftDeg: deg });
+      using boss = sketch.extrude(5, { draftDeg: deg });
+      expect(cut.measure().isManifold).toBe(true);
+      expect(boss.measure().isManifold).toBe(true);
+      expect(32000 - cut.measure().volume).toBeCloseTo(frustum(5, deg), 3);
+      expect(boss.measure().volume - 32000).toBeCloseTo(frustum(5, deg), 3);
+    }
+    using square = base
+      .workplane((f) => f.top())
+      .rect(10, 10)
+      .cut(5, { draftDeg: 5 });
+    const floor = 10 - 10 * Math.tan((5 * Math.PI) / 180);
+    expect(32000 - square.measure().volume).toBeCloseTo((5 / 3) * (100 + floor * floor + 10 * floor), 3);
+  }, 30_000);
+
+  test("Workplane.extrude rejects a lone start or end", () => {
+    using base = Solid.box(40, 40, 20, { center: [true, true, false] });
+    const sketch = base.workplane((f) => f.top()).rect(10, 10);
+    expect(() => sketch.extrude(10, { start: 2 })).toThrow(ValidationError);
+    expect(() => sketch.extrude(10, { end: 12 })).toThrow(ValidationError);
+  });
+
   test("Solid.extrude rejects conflicting draftDeg options and lone start/end", () => {
     const profile = { outer: { kind: "rect" as const, width: 10, height: 10 } };
 

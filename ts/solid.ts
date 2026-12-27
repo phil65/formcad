@@ -717,6 +717,19 @@ export class Solid {
    * draft angle. `Sketch.extrude` is the same with a `Sketch`.
    */
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
+    if ((opts.start !== undefined) !== (opts.end !== undefined)) {
+      throw new ValidationError(
+        "extrude: `start` and `end` go together: give both (the extrusion runs from start to end along the normal)",
+        { op: "extrude" },
+      );
+    }
+    const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
+    if (drafted && (opts.symmetric === true || opts.start !== undefined || opts.end !== undefined)) {
+      throw new ValidationError(
+        "extrude: `draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then translate",
+        { op: "extrude" },
+      );
+    }
     // Centred on the plane, a negative distance is the same body
     const length = opts.symmetric ? Math.abs(distance) : distance;
     const K = ensureInit("extrude").Solid;

@@ -467,8 +467,20 @@ impl CoreSolid {
             },
         };
         check_finite("extrude", "draftRad", opts.draft_rad)?;
+        if opts.start.is_some() != opts.end.is_some() {
+            return Err(err_validation(
+                "extrude",
+                "`start` and `end` go together: give both (the extrusion runs from start to end along the normal)",
+            ));
+        }
 
         if opts.draft_rad.abs() > 1e-9 {
+            if opts.start.is_some() || opts.end.is_some() || opts.symmetric {
+                return Err(err_validation(
+                    "extrude",
+                    "`draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then translate",
+                ));
+            }
             if distance.abs() <= 1e-12 {
                 return Err(err_validation("extrude", "distance must be non-zero"));
             }
@@ -1094,10 +1106,16 @@ impl CoreSolid {
             ));
         }
 
+        let cx = 0.5 * (lo[0] + hi[0]);
+        let cy = 0.5 * (lo[1] + hi[1]);
+        let cz = 0.5 * (lo[2] + hi[2]);
+        let dist = (cx - ox) * n[0] + (cy - oy) * n[1] + (cz - oz) * n[2];
+        let plane_origin = [cx - dist * n[0], cy - dist * n[1], cz - dist * n[2]];
+
         let extent = body_diagonal(&self.body) * 4.0 + 100.0;
         let tool = split::Tool {
             surface: Surface::Plane {
-                origin: [ox, oy, oz],
+                origin: plane_origin,
                 u_axis: u,
                 v_axis: v,
             },

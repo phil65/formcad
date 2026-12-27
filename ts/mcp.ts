@@ -11,7 +11,7 @@ import { analyzeAssembly, checkGeometry, inspectReference, MATERIALS, type Mater
 import { analyzeCncAssembly, type CncMachinabilityOptions, type CncMachine } from "./cnc.js";
 import { type PrintOrientationOptions, suggestAssemblyPrintOrientations } from "./orient.js";
 import { diffSolids } from "./diff.js";
-import { type OrthographicView, projectFourViewSvg } from "./drawing.js";
+import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
 import { FormCadError, ValidationError } from "./errors.js";
 import { explodeOffsets } from "./explode.js";
 import type { OutputNode } from "./assembly.js";
@@ -1580,12 +1580,12 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               const view = dOpts.view ?? "four-view";
               drawingSvg =
                 view === "four-view"
-                  ? projectFourViewSvg(res.outputs[0], {
+                  ? projectFourViewSvg(res.outputs, {
                       showHidden: dOpts.showHidden ?? true,
                       dimensions: dOpts.dimensions ?? true,
                       title: recipe.name ?? res.outputs[0].name,
                     })
-                  : res.outputs[0].projectSvg(view, { showHidden: dOpts.showHidden ?? true }).svg;
+                  : projectViewSvg(res.outputs, { view, showHidden: dOpts.showHidden ?? true }).svg;
             }
 
             const paramCheck = runParamCheck(
@@ -2144,14 +2144,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const drawn = (svg: string) =>
               contentResult([{ type: "text", text: svg }, ...(kept ? [{ type: "text" as const, text: `Drawn${at}` }] : [])]);
             if (view === "four-view") {
-              const svg = projectFourViewSvg(res.outputs[0], {
+              const svg = projectFourViewSvg(res.outputs, {
                 showHidden,
                 dimensions,
                 title: recipe.name ?? res.outputs[0].name,
               });
               return drawn(svg);
             }
-            return drawn(res.outputs[0].projectSvg(view, { showHidden }).svg);
+            return drawn(projectViewSvg(res.outputs, { view, showHidden }).svg);
           } finally {
             res.dispose();
           }

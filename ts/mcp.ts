@@ -2261,7 +2261,21 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
     }
   }
 
+  /**
+   * In MCP 2026-07-28 every result says how it is to be read (`resultType`). Clients that check (Codex, through the
+   * Rust SDK) drop a server whose discovery lacks that, or `ttlMs` and `cacheScope`, without a word.
+   */
   async function handleRequest(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
+    const response = await answerRequest(req);
+    const version = (req.params?._meta as Record<string, unknown> | undefined)?.[MCP_META_PROTOCOL_VERSION];
+    const newest = version === MCP_PROTOCOL_VERSION || req.method === "server/discover";
+    if (!newest || !response || !("result" in response) || typeof response.result !== "object" || response.result === null) {
+      return response;
+    }
+    return { ...response, result: { resultType: "complete", ...response.result } };
+  }
+
+  async function answerRequest(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     const id = req.id ?? null;
     if (req.id === undefined) {
       return null;
@@ -2298,6 +2312,9 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             supportedVersions: [MCP_PROTOCOL_VERSION],
             capabilities: { tools: {} },
             instructions: CAD_AGENT_GUIDE,
+            // The answer is the same for as long as this process lives, but a client may as well ask again.
+            ttlMs: 0,
+            cacheScope: "private",
             _meta: { [MCP_META_SERVER_INFO]: { name: "formcad", version: version() } },
           },
         };

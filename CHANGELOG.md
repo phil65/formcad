@@ -11,6 +11,7 @@ All notable changes to **FormCAD** are documented in this file.
 
 ### Fixed
 
+- Codex sees the MCP tools: the answer to `server/discover` (MCP 2026-07-28) now has `resultType`, `ttlMs` and `cacheScope`, which Codex's client requires (without them it dropped the server without a word), and every result of that revision says `resultType`.
 - `Solid.split` / `Solid.splitKeep` (and `renderPreviewPng` `sectionPlane`) now project the body's bounding-box center onto the split plane so planes whose `origin` lies far from the body still cut cleanly (#48).
 - **Breaking:** `Workplane.extrude` with only `start` or only `end` now throws a `ValidationError`, like `Solid.extrude` (it used to run from `start` to `distance`, or from the plane to `end`): give both (#49).
 - `Workplane.cut` now supports `draftDeg` (the profile has its size on the workplane), `Workplane.extrude` honours `symmetric: true` (and `draftDeg` overlap) on a parent solid, and `Solid.extrude` rejects lone `start`/`end` or `draftDeg` combined with `start`/`end`/`symmetric` with a `ValidationError` (#49).

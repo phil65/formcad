@@ -144,6 +144,22 @@ describe("MCP 2026-07-28 handshake", () => {
     expect(result.capabilities).toEqual({ tools: {} });
     expect(typeof result.instructions).toBe("string");
     expect((result._meta as Record<string, { name: string }>)["io.modelcontextprotocol/serverInfo"].name).toBe("formcad");
+    // What the Rust SDK (Codex) requires of a discovery: without these it drops the server without a word.
+    expect(result).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private" });
+  });
+
+  test("results say resultType in 2026-07-28 and not in the revisions that begin with initialize", async () => {
+    const { createMcpHandler } = await import("../ts/mcp.js");
+    using mcp = createMcpHandler();
+    const modern = await mcp.handleRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: { _meta: { [META]: "2026-07-28" } },
+    });
+    expect((modern?.result as Record<string, unknown>).resultType).toBe("complete");
+    const legacy = await mcp.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    expect(legacy?.result as Record<string, unknown>).not.toHaveProperty("resultType");
   });
 
   test("stateless tools/list works without a handshake; unknown versions are refused", async () => {

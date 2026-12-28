@@ -26,7 +26,7 @@ pub fn shown_apart(record: &Brep) -> bool {
         .edges
         .iter()
         .map(|e| {
-            let net = curve_net(e.nurbs.as_ref().unwrap_or(&e.curve))?;
+            let net = curve_net(e.nurbs.as_deref().unwrap_or(&e.curve))?;
             let piece = Piece { ends: [true; 2], ..Piece::new(net.within_v(e.interval)?, None)? };
             Some((e.uses.iter().map(|u| u.face).collect(), piece))
         })
@@ -35,7 +35,7 @@ pub fn shown_apart(record: &Brep) -> bool {
     let faces: Option<Vec<Piece>> = record
         .faces
         .iter()
-        .map(|f| match f.nurbs.as_ref().unwrap_or(&f.surface) {
+        .map(|f| match f.nurbs.as_deref().unwrap_or(&f.surface) {
             Surface::Plane { origin, u_axis, v_axis } => {
                 // A flat face lies in the hull of its boundary
                 let rim = f

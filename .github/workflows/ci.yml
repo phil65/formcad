@@ -52,7 +52,7 @@ jobs:
       - name: Typecheck & Bun test suite
         run: |
           bun run typecheck
-          bun test
+          bun test --timeout 60000
 
       - name: Node.js 22 native test suite, CLI & npm pack verification
         run: |

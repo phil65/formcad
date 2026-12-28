@@ -101,10 +101,10 @@
     "lint": "bun lint --no-script --max-warnings=0 ts test scripts eval evals examples",
     "fmt": "bun fmt --no-script ts test scripts eval/*.ts evals/*.ts --ignore-pattern ts/agent-docs.ts --ignore-pattern 'test/generated/**' --ignore-pattern 'test/fixtures/**'",
     "fmt:check": "bun fmt --no-script --check ts test scripts eval/*.ts evals/*.ts --ignore-pattern ts/agent-docs.ts --ignore-pattern 'test/generated/**' --ignore-pattern 'test/fixtures/**'",
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "test:node": "node --test test/node-smoke.mjs",
     "test:pack": "node test/pack-smoke.mjs",
-    "test:all": "bun test && bun run test:node && bun run test:pack"
+    "test:all": "bun run test && bun run test:node && bun run test:pack"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

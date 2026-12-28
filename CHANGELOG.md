@@ -4,6 +4,11 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- solidcore 8e16046 -> fad263d (369 upstream commits). Plates with many holes build in about half the time; more fillets, shells, offsets, lofts and cuts build. Its new commands are not exposed.
+  - **Slower:** extruding a circle much longer than it is wide (radius 3 over 70 mm) takes a second or more instead of 50 ms. `cylinder` is as fast as before.
+
 ### Fixed
 
 - `Solid.split` / `Solid.splitKeep` (and `renderPreviewPng` `sectionPlane`) now project the body's bounding-box center onto the split plane so planes whose `origin` lies far from the body still cut cleanly (#48).

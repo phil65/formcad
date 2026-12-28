@@ -42,11 +42,16 @@ numbered another way (a hole that runs through a rounded corner), one an edge fe
 step that was refused. A shell that is refused in the end can take 2 to 3 times as long: the kernel tries a
 second set of rules first.
 
-One quirk (still there at `8e16046`): `mirror` turns a cylinder into a cone of half
+The 2026-12-28 sync from `8e16046` to `fad263d` brings 369 upstream commits and one bridge change (a record's
+NURBS forms are `Shared` now). formcad's tests give the same parts; no comparison over all recipes this time.
+Plates with many holes build in half the time, slim round extrudes take far longer (both below). New commands
+are not exposed.
+
+One quirk (seen at `8e16046`): `mirror` turns a cylinder into a cone of half
 angle 0 that carries its NURBS form (a reflected frame is left-handed); `src/topology.rs` reports such a
 face as a cylinder, so selectors, `inspect_model` and threads see the mirrored part as the original.
 
-Two things to know about lofts (still so at `8e16046`): `sweep::loft` joins the curves of the sections in the order
+Two things to know about lofts (seen at `8e16046`): `sweep::loft` joins the curves of the sections in the order
 given, so `src/loft.rs` matches them first (`match_loft_sections` where the sections have unlike numbers of
 curves). And a body whose walls pass through each other passes every check; `Body::first_crossing` finds an
 edge that runs through a face, but not walls that overlap in one plane (the flat sides of too tight a bend).
@@ -71,6 +76,22 @@ face, so it shows on gears) and its booleans of bodies that touch or sit within 
   Still open at `4f54d68`. Upstream has a fast path for the straight extrusion of a proven simple profile, but
   this case is no faster: 880 ms at `5ebc253`, 985 ms at `4f54d68` (native, medians on a busy machine). At
   `8e16046` it is: about 0.8 s where `b127c88` takes 1.3 s in the same run.
+
+- **A slim circle extrudes 25 to 50 times slower at `fad263d`** (native, wall time, a busy machine): radius 3
+  over 30 mm takes 40 ms as before, over 70 mm 1.2 s instead of 45 ms, over 230 mm 3 to 4 s instead of 75 ms.
+  The result is right, and `cylinder` and the subtraction are as fast as before. The cause is not looked
+  for yet and it is not reported: profile it (`session::profiled`) on a quiet machine first.
+- **Holes in an extrude's profile cost more than the same holes as a `hole` step**, and the gap grows with
+  their number (native, CPU time, a busy machine, a 90 x 70 x 2 plate):
+
+  | Holes | profile `8e16046` | profile `fad263d` | `hole` `8e16046` | `hole` `fad263d` |
+  | --- | --- | --- | --- | --- |
+  | 40 | 1.7 s | 1.3 s | 1.2 s | 0.6 s |
+  | 80 | 6.5 s | 3.6 s | 2.5 s | 1.4 s |
+  | 150 | 21 s | 10 s | 4.5 s | 2.7 s |
+
+  `prism::extrude_planar_regions` unites even a single region in the plane, reads it back and then goes through
+  `union_all`; whether that is where the time goes is not measured.
 
 ## Alternatives to evaluate
 

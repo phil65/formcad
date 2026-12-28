@@ -50,7 +50,8 @@ back to WASM. After a Rust change rebuild the one you test with, or you test the
   in the repo.
 - Every example in `docs/agent/` and `docs/typescript-api.md` is run by the tests.
 - Errors and warnings are read by agents: say what is wrong and what to write instead.
-- All `solidcore*` entries in `Cargo.toml` move to the same rev together. Note kernel bugs and
+- All `solidcore*` entries in `Cargo.toml` move to the same rev together (steps: task `sync-solidcore`
+  in `.repodeck.toml`). Note kernel bugs and
   speed findings in `docs/kernel.md`.
 - `evals/` compares published versions with RepoDeck's runner (`evals/README.md`); it uses model quota too.
 - `bun eval/run.ts` calls paid models: ask first. `bun eval/check-reference.ts` is free and checks

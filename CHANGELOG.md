@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-28
+
 ### Changed
 
 - solidcore 8e16046 -> fad263d (369 upstream commits). Plates with many holes build in about half the time; more fillets, shells, offsets, lofts and cuts build. Its new commands are not exposed.

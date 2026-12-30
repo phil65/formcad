@@ -162,7 +162,7 @@ describe("explodeOffsets", () => {
   });
 
   test("the trolley: every part apart at factor 1, hubs slide out of their tyres", () => {
-    const recipe = JSON.parse(readFileSync(new URL("../eval/reference/trolley.json", import.meta.url), "utf8"));
+    const recipe = JSON.parse(readFileSync(new URL("../evals/reference/trolley.json", import.meta.url), "utf8"));
     const res = runRecipe(recipe);
     const offsets = explodeOffsets(res.outputs, res.tree);
     expect(offsets.length).toBe(res.outputs.length);

@@ -1,4 +1,4 @@
-# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+# Written by evals/gen-tasks.ts from evals/tasks.ts: change it there.
 task_id: trolley
 description: "A trolley of eleven parts: deck with axle carriers, two axles, four wheels with tyres"
 tags: [from-scratch]
@@ -20,7 +20,7 @@ success_criteria:
     command: bun check.ts
     json: true
     timeout: 300
-    description: the grader of eval/tasks.ts, on the model of the last successful build
+    description: the grader of evals/tasks.ts, on the model of the last successful build
 post_run:
   - command: bun ../animate.ts
     description: construction animation

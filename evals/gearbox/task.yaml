@@ -1,4 +1,4 @@
-# Written by evals/gen-tasks.ts from eval/tasks.ts: change it there.
+# Written by evals/gen-tasks.ts from evals/tasks.ts: change it there.
 task_id: gearbox
 description: "The gears of a two-stage reducer: tooth counts found by the recipe, for any ratio"
 tags: [from-scratch, search]
@@ -25,7 +25,7 @@ success_criteria:
     command: bun check.ts
     json: true
     timeout: 900
-    description: the grader of eval/tasks.ts, on the model of the last successful build
+    description: the grader of evals/tasks.ts, on the model of the last successful build
 post_run:
   - command: bun ../animate.ts
     description: construction animation

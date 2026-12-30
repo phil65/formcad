@@ -42,7 +42,7 @@ older than the bridge). No extra kernel builds (`cargo check`, profiler features
 - `docs/site/`: the guides at https://phil65.github.io/formcad/docs/ (`bun run docs:site`); they include
   sections of the README (`<!-- --8<-- [start:name] -->` markers) and the manual's chapters.
 - `docs/agent/`: the manual shipped to agents. `docs/kernel.md`: what we know about the kernel.
-- `eval/`: how well agents use the MCP tools. `eval/results/` are recorded runs: don't edit them.
+- `evals/`: did a release help agents? Tasks, their graders and references, run by RepoDeck (`evals/README.md`).
 
 ## Rules
 
@@ -60,8 +60,7 @@ older than the bridge). No extra kernel builds (`cargo check`, profiler features
   in `.repodeck.toml`). Note kernel bugs and
   speed findings in `docs/kernel.md`.
 - `evals/` compares published versions with RepoDeck's runner (`evals/README.md`); it uses model quota too.
-- `bun eval/run.ts` calls paid models: ask first. `bun eval/check-reference.ts` is free and checks
-  the graders.
+- `bun evals/check-reference.ts` is free and checks the graders.
 - User-visible changes get a line under `[Unreleased]` in `CHANGELOG.md`.
 - Ideas already evaluated, with the reasons: `docs/roadmap.md` and `docs/plans/`. Look there first.
 

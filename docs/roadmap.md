@@ -1,7 +1,7 @@
 # Roadmap: evaluated, not built yet
 
 Ideas that were evaluated (2026-12-07, during the agent API overhaul of 0.8) and deliberately
-deferred, with the reasoning, so they don't need working out again. Measure first: `eval/` can test
+deferred, with the reasoning, so they don't need working out again. Measure first: `evals/` can test
 whether a change helps agents (add a task that needs it, run it before and after).
 
 ## Part groups and assemblies: built (both stages)

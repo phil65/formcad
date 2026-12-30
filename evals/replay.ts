@@ -1,13 +1,13 @@
 /**
  * The check of an eval task (RepoDeck's `docs/evals.md`): builds again what the agent built, then
- * asks the task's grader (`eval/tasks.ts`). The MCP server kept the recipe to itself, but every
+ * asks the task's grader (`tasks.ts`). The MCP server kept the recipe to itself, but every
  * `build_recipe` call is in the run file, and formcad gives the same model for the same calls.
  */
 import fs from "node:fs";
 import { createMcpHandler } from "../ts/mcp.js";
 import { type CadRecipe, init } from "../ts/index.js";
-import type { Check } from "../eval/grading.js";
-import { TASKS } from "../eval/tasks.js";
+import type { Check } from "./grading.js";
+import { TASKS } from "./tasks.js";
 
 export interface ToolCall {
   name: string;

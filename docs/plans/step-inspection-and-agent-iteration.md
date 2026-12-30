@@ -96,7 +96,7 @@ compares face centres, so the clicked point could pick a neighbouring face.
 Haiku set `trace: true` on every build without being told (it found the parameter in the tool's
 schema) and checked its volumes against it. It never wrote `expect`, which at that point only the
 full manual described; the short guide mentions it now, not yet measured. Both runs pass
-everything, so the difference in builds and tokens is noise. Details: [eval/README.md](../../eval/README.md).
+everything, so the difference in builds and tokens is noise. Details: `git show e91bb21:eval/README.md`.
 
 ## Viewer track
 

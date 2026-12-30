@@ -32,7 +32,7 @@ describe("the kernel runs with its fixes on", () => {
   });
 
   test("a union of rounded plates subtracts from and intersects a moved copy of itself", () => {
-    const recipe = JSON.parse(readFileSync("eval/reference/case-edit.start.json", "utf8")) as CadRecipe;
+    const recipe = JSON.parse(readFileSync("evals/reference/case-edit.start.json", "utf8")) as CadRecipe;
     const built = runRecipe(recipe);
     try {
       const lid = built.outputs.find((s) => s.name === "Lid") as Solid;

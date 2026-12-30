@@ -50,7 +50,7 @@ describe("Kernel backend telemetry", () => {
 
 describe("Visual geometric diff (diffSolids + renderDiffPng)", () => {
   test("a case and its lid (the eval's case-edit start model) compare without failing the diff", () => {
-    const recipe = JSON.parse(readFileSync("eval/reference/case-edit.start.json", "utf8")) as CadRecipe;
+    const recipe = JSON.parse(readFileSync("evals/reference/case-edit.start.json", "utf8")) as CadRecipe;
     const a = runRecipe(recipe);
     const b = runRecipe(recipe, { paramOverrides: { length: (recipe.params?.length as number) + 6 } });
     try {

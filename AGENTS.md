@@ -31,7 +31,8 @@ back to WASM. After a Rust change rebuild the one you test with, or you test the
 on a busy machine and slows everything else down. TypeScript work needs no Rust build (`build:ts`). For a
 Rust change or a bump build one target once, the native one, test with it and leave WASM to CI. A
 fresh worktree also needs `pkg/`: copy it from another checkout instead of building it (its types may be
-older than the bridge). No extra kernel builds (`cargo check`, profiler features, an old revision to compare with) unless the owner asks.
+older than the bridge). The Rust unit tests
+(`cargo test --lib`) run in CI too, in one native job. No extra kernel builds (`cargo check`, profiler features, an old revision to compare with) unless the owner asks.
 
 ## Layout
 

@@ -138,6 +138,10 @@ jobs:
       - name: Build the addon
         if: ${{ !matrix.alpine }}
         run: bash scripts/build-native.sh && cp native/formcad-*.node formcad.node
+      # On one platform is enough; in the addon's profile, so the kernel is not compiled again
+      - name: Rust unit tests
+        if: ${{ matrix.package == 'formcad-linux-x64-gnu' }}
+        run: cargo test --release --lib
       # musl's Rust target links statically by default, which can't make a shared library
       - name: Build the addon (musl, in Alpine)
         if: ${{ matrix.alpine }}

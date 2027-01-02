@@ -16,6 +16,7 @@ All notable changes to **FormCAD** are documented in this file.
 - Comparisons in expressions with an overflow (`1e309 == 0`) no longer take it for equal to every number.
 - `Solid.loft` refuses a `degree` that is no whole number from 1 on both backends.
 - `renderTurntableApng` keeps one frame in memory instead of all; `encodeApngRgb` takes any iterable of frames.
+- The manual says that a line drawing of a modelled thread takes minutes in the view along its axis, and what to do instead.
 
 ## [0.43.0] - 2026-12-28
 

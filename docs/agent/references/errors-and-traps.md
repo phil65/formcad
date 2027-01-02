@@ -300,6 +300,7 @@ Times measured on a desktop CPU in 0.7.5; a busy machine or a browser is slower.
 | `fillet` on all edges then `shell` | about 20 s |
 | `text` | 0.3-1 s per letter |
 | `screwSweep` | 0.3-0.6 s per turn, a union with it about as much again |
+| Line drawing (`drawing`, `render_drawing_svg`) of a modelled thread or a `screwSweep` joined to its shaft | seconds from the side, minutes along the axis (the default four views have both): 1 turn about 10 s, 6 turns about 10 min |
 | `loft` between rounded sections, then a boolean | several seconds |
 | `patternLinear`/`patternCircular` with N copies | N - 1 unions |
 

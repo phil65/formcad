@@ -4,6 +4,8 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+## [0.44.0] - 2027-01-02
+
 ### Fixed
 
 - Hardened `decodePng`, offline PNG/APNG renderers, MCP render/variant tools, `patternLinear`/`patternCircular` copy counts, and NURBS analytic recognition against oversized dimensions, decompression bombs, runaway pattern counts, and malformed spline degrees (#72).

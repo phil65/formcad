@@ -281,6 +281,8 @@ export function setExpressionNotes(note: ((message: string) => void) | undefined
 const truthy = (v: number) => v !== 0;
 
 function equal(a: number, b: number): boolean {
+  // An overflow equals only itself: the tolerance of an infinite value would take in every number
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return a === b;
   return Math.abs(a - b) <= EQ_EPS * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
@@ -437,6 +439,12 @@ export function resolveParams(
       return Reflect.getOwnPropertyDescriptor(target, key);
     },
   });
+  const checkOverride = (key: string, val: unknown): number => {
+    if (typeof val !== "number" || !Number.isFinite(val)) {
+      throw new ValidationError(`Parameter override "${key}" must be a finite number (got ${String(val)})`, { op: "params" });
+    }
+    return val;
+  };
   const chain: string[] = [];
   function resolve(key: string): void {
     if (state.get(key) === "done") return;
@@ -448,13 +456,14 @@ export function resolveParams(
     }
     state.set(key, "busy");
     chain.push(key);
-    params[key] = Object.hasOwn(overrides, key) ? overrides[key] : evalNumber(raw[key], scope);
+    params[key] =
+      Object.hasOwn(overrides, key) && overrides[key] !== undefined ? checkOverride(key, overrides[key]) : evalNumber(raw[key], scope);
     chain.pop();
     state.set(key, "done");
   }
   for (const key of Object.keys(raw)) resolve(key);
   for (const [key, val] of Object.entries(overrides)) {
-    if (!Object.hasOwn(params, key)) params[key] = val;
+    if (val !== undefined && !Object.hasOwn(params, key)) params[key] = checkOverride(key, val);
   }
   return params;
 }

@@ -1340,16 +1340,12 @@ export interface RunRecipeAsyncOptions extends RunRecipeOptions {
  */
 export function runRecipe(recipe: CadRecipe, paramOverridesOrOpts: Record<string, number> | RunRecipeOptions = {}): RecipeResult {
   // Options, or (the older form) the overrides themselves. An override is a number, so an
-  // option key holding something else marks options (a param may be called "cache")
+  // option key holding something else marks options (a param may be called "cache"); an
+  // undefined one says nothing, whichever form it is
   const o = paramOverridesOrOpts as Record<string, unknown>;
-  const isOptions =
-    ("paramOverrides" in o && typeof o.paramOverrides !== "number") ||
-    ("cache" in o && typeof o.cache !== "number") ||
-    ("validate" in o && typeof o.validate === "boolean") ||
-    ("trace" in o && typeof o.trace === "boolean") ||
-    ("strict" in o && typeof o.strict === "boolean") ||
-    ("strictSkip" in o && Array.isArray(o.strictSkip)) ||
-    ("assets" in o && typeof o.assets !== "number");
+  const isOptions = ["paramOverrides", "cache", "validate", "trace", "strict", "strictSkip", "assets"].some(
+    (key) => o[key] !== undefined && typeof o[key] !== "number",
+  );
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
     : { paramOverrides: paramOverridesOrOpts as Record<string, number> };
@@ -1636,7 +1632,8 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
   if (!Array.isArray(recipe.steps) || recipe.steps.length === 0) {
     throw new ValidationError("Recipe must include at least one step", { op: "runRecipe" });
   }
-  const paramOverrides = opts.paramOverrides ?? {};
+  // An undefined override is none: no value, and no warning about its name or range
+  const paramOverrides = Object.fromEntries(Object.entries(opts.paramOverrides ?? {}).filter(([, v]) => v !== undefined));
   const cache = opts.cache;
   /** Whether built steps go into `cache`: not into a read-through view (`RecipeCache.readThrough`). */
   const storing = cache !== undefined && cache._base === undefined;
@@ -2498,6 +2495,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
     };
   } catch (err) {
     setExpressionNotes(undefined);
+    setSelectorNotes(undefined);
     for (const s of owned) s.dispose();
     throw err;
   }

@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+import { GeometryError } from "./errors.js";
 import { Solid } from "./solid.js";
 import type { BoundsInfo, Rgb } from "./types.js";
 
@@ -83,8 +84,9 @@ function safeBoolean(a: Solid, b: Solid, op: "subtract" | "intersect", tolMm3: n
   let out: Solid;
   try {
     out = op === "subtract" ? a.subtract(b) : a.intersect(b);
-  } catch {
+  } catch (err) {
     // The kernel throws on some empty results (coincident faces); diffSolids checks the volumes
+    if (!(err instanceof GeometryError)) throw err;
     return null;
   }
   try {
@@ -94,8 +96,9 @@ function safeBoolean(a: Solid, b: Solid, op: "subtract" | "intersect", tolMm3: n
       return null;
     }
     return out;
-  } catch {
+  } catch (err) {
     out.dispose();
+    if (!(err instanceof GeometryError)) throw err;
     return null;
   }
 }

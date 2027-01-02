@@ -147,6 +147,19 @@ fn seg2_to_svg_path(seg: &Seg2, out: &mut String, bounds: &mut [[f64; 2]; 2]) {
     }
 }
 
+fn default_up(dir: [f64; 3]) -> Vec3 {
+    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+    if len > 1e-12 && (dir[2] / len).abs() > 0.99 {
+        if dir[2] > 0.0 {
+            Vec3::new(0.0, -1.0, 0.0)
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        }
+    } else {
+        Vec3::new(0.0, 0.0, 1.0)
+    }
+}
+
 pub fn project_record_svg(
     record: &Brep,
     view_name: Option<&str>,
@@ -159,7 +172,11 @@ pub fn project_record_svg(
             View::new(Vec3::new(d[0], d[1], d[2]), Vec3::new(u[0], u[1], u[2]))
                 .map_err(|e| format!("invalid custom view: {e}"))?
         }
-        _ => named_view(view_name.unwrap_or("iso"))?,
+        (Some(d), None) => {
+            View::new(Vec3::new(d[0], d[1], d[2]), default_up(d))
+                .map_err(|e| format!("invalid custom view: {e}"))?
+        }
+        (None, _) => named_view(view_name.unwrap_or("iso"))?,
     };
 
     let opts = Options::default();
@@ -249,4 +266,32 @@ pub fn project_record_svg(
         height_mm,
         bounds_2d: bounds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_up_picks_non_parallel_axis() {
+        let top_up = default_up([0.0, 0.0, -1.0]);
+        assert!((top_up.y - 1.0).abs() < 1e-12 && top_up.z.abs() < 1e-12);
+
+        let bottom_up = default_up([0.0, 0.0, 1.0]);
+        assert!((bottom_up.y + 1.0).abs() < 1e-12 && bottom_up.z.abs() < 1e-12);
+
+        let front_up = default_up([0.0, 1.0, 0.0]);
+        assert!((front_up.z - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn custom_direction_without_up_uses_derived_up() {
+        let body = solidcore_ops::body::make_box([0.0, 0.0, 0.0], [20.0, 10.0, 5.0]).unwrap();
+        let (record, _) = body.to_record().unwrap();
+        let top = project_record_svg(&record, Some("top"), None, None, true).unwrap();
+        let custom = project_record_svg(&record, Some("iso"), Some([0.0, 0.0, -1.0]), None, true).unwrap();
+        let iso = project_record_svg(&record, Some("iso"), None, None, true).unwrap();
+        assert_eq!(custom.svg, top.svg);
+        assert_ne!(custom.svg, iso.svg);
+    }
 }

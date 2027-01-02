@@ -151,7 +151,7 @@ interface Parsed {
 }
 
 /** A coordinate triple `x,y,z`. */
-const POINT = /^-?[\d.]+(e-?\d+)?,-?[\d.]+(e-?\d+)?,-?[\d.]+(e-?\d+)?$/i;
+const POINT = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?,-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?,-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
 function parseArgs(cmd: string, args: readonly string[]): Parsed {
   const allowed = COMMAND_FLAGS[cmd] ?? [];
@@ -200,6 +200,9 @@ function num(value: string, flag: string): number {
 function point(value: string, flag: string): [number, number, number] {
   if (!POINT.test(value)) throw new Error(`${flag} needs a point x,y,z (got "${value}")`);
   const [x, y, z] = value.split(",").map(Number);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+    throw new Error(`${flag} needs a finite point x,y,z (got "${value}")`);
+  }
   return [x, y, z];
 }
 
@@ -704,7 +707,7 @@ async function main(): Promise<void> {
     tools,
     call,
   };
-  const run = commands[cmd];
+  const run = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!run) throw new Error(`Unknown command "${cmd}"\n\n${USAGE}`);
   await run(parseArgs(cmd, rest));
 }

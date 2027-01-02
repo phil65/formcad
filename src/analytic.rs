@@ -88,7 +88,7 @@ impl<'a> Rational<'a> {
         // knots = control points + degree + 1
         let pu = u_knots.len().checked_sub(nu + 1)?;
         let pv = v_knots.len().checked_sub(nv + 1)?;
-        if pu == 0 || pv == 0 {
+        if pu == 0 || pv == 0 || pu >= nu || pv >= nv {
             return None;
         }
         Some(Self { u_knots, v_knots, points, pu, pv })
@@ -216,7 +216,7 @@ const CURVE_SAMPLES: usize = 9;
 pub fn spline_curve(knots: &[f64], homogeneous: &[[f64; 4]]) -> Option<CurveFit> {
     let n = homogeneous.len();
     let p = knots.len().checked_sub(n + 1)?;
-    if n < 2 || p == 0 {
+    if n < 2 || p == 0 || p >= n {
         return None;
     }
     let (t0, t1) = (knots[p], knots[knots.len() - p - 1]);
@@ -323,5 +323,27 @@ mod tests {
         assert_eq!(spline_curve(&[0.0, 0.0, 1.0, 1.0], &line), Some(CurveFit::Line));
         let parabola = [[0.0, 0.0, 0.0, 1.0], [1.0, 2.0, 0.0, 1.0], [2.0, 0.0, 0.0, 1.0]];
         assert_eq!(spline_curve(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &parabola), None);
+    }
+
+    #[test]
+    fn rejects_degree_at_or_above_control_point_count() {
+        // n = 2 control points, 5 knots -> p = 5 - 3 = 2 >= n (must not panic)
+        let line = [[0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0]];
+        assert_eq!(spline_curve(&[0.0, 0.0, 0.0, 1.0, 1.0], &line), None);
+        assert_eq!(spline_curve(&[0.0, 0.0, 0.0, 0.5, 1.0, 1.0], &line), None);
+
+        // nu = 2, nv = 2 with pu = 2 >= nu or pv = 2 >= nv (must not panic)
+        let grid = vec![
+            vec![[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]],
+            vec![[1.0, 0.0, 0.0, 1.0], [1.0, 1.0, 0.0, 1.0]],
+        ];
+        assert_eq!(
+            rational_cylinder(&[0.0, 0.0, 0.0, 1.0, 1.0], &[0.0, 0.0, 1.0, 1.0], &grid),
+            None
+        );
+        assert_eq!(
+            rational_cylinder(&[0.0, 0.0, 1.0, 1.0], &[0.0, 0.0, 0.0, 1.0, 1.0], &grid),
+            None
+        );
     }
 }

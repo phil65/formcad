@@ -24,7 +24,7 @@ const server = Bun.serve({
     }
 
     const filePath = path.resolve(ROOT, `.${rel}`);
-    if (!filePath.startsWith(ROOT)) {
+    if (filePath !== ROOT && !filePath.startsWith(ROOT + path.sep)) {
       return new Response("Forbidden", { status: 403 });
     }
     const file = Bun.file(filePath);

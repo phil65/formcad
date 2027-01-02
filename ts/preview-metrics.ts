@@ -297,8 +297,14 @@ export interface RgbaImage {
   data: Uint8Array;
 }
 
-type InflateSyncFn = (data: Uint8Array) => Uint8Array;
+type InflateSyncFn = (data: Uint8Array, options?: { maxOutputLength?: number }) => Uint8Array;
 let inflateSync: InflateSyncFn | null = null;
+
+/**
+ * The most pixels of an image `decodePng` reads and the renderers make (16M px = 64 MB RGBA), whatever its
+ * sides: a sheet of eight variants is wide and low.
+ */
+export const MAX_IMAGE_PIXELS = 4096 * 4096;
 
 /** @internal Registered by `init()` in Node and Bun (`node:zlib`): PNG decoding needs it. */
 export function registerZlibInflateSync(fn: InflateSyncFn | null): void {
@@ -320,14 +326,18 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
   let depth = 0;
   let colorType = 0;
   let interlace = 0;
+  let hasIhdr = false;
   let palette: Uint8Array | undefined;
   let trns: Uint8Array | undefined;
   const idat: Uint8Array[] = [];
   while (pos + 8 <= bytes.length) {
     const len = view.getUint32(pos);
+    if (pos + 12 + len > bytes.length) throw new Error("truncated PNG chunk");
     const type = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
     const data = bytes.subarray(pos + 8, pos + 8 + len);
     if (type === "IHDR") {
+      if (len < 13) throw new Error("truncated PNG IHDR chunk");
+      hasIhdr = true;
       width = view.getUint32(pos + 8);
       height = view.getUint32(pos + 12);
       depth = data[8];
@@ -339,10 +349,16 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     else if (type === "IEND") break;
     pos += 12 + len;
   }
+  if (!hasIhdr) throw new Error("PNG IHDR chunk missing");
+  if (width < 1 || height < 1 || width * height > MAX_IMAGE_PIXELS) {
+    throw new Error(`unsupported PNG dimensions ${width}x${height} (at least 1x1, at most ${MAX_IMAGE_PIXELS} pixels)`);
+  }
   if (depth !== 8 || interlace !== 0)
     throw new Error(`unsupported PNG: bit depth ${depth}, interlace ${interlace} (8-bit, not interlaced only)`);
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
   if (channels === undefined) throw new Error(`unsupported PNG colour type ${colorType}`);
+  const stride = width * channels;
+  const expectedRaw = height * (stride + 1);
   const total = idat.reduce((n, d) => n + d.length, 0);
   const joined = new Uint8Array(total);
   let off = 0;
@@ -350,8 +366,8 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     joined.set(d, off);
     off += d.length;
   }
-  const raw = inflateSync(joined);
-  const stride = width * channels;
+  const raw = inflateSync(joined, { maxOutputLength: expectedRaw });
+  if (raw.length < expectedRaw) throw new Error(`truncated PNG image data (got ${raw.length} bytes, expected ${expectedRaw})`);
   const px = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];

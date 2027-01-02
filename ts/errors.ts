@@ -333,11 +333,14 @@ export function attachStepContext(err: unknown, stepId: string, op: string, labe
   if (base instanceof NotInitializedError) return new NotInitializedError(opts.op);
   if (base instanceof DisposedSolidError) return new DisposedSolidError(opts.op, stepId);
   if (base instanceof ValidationError) return new ValidationError(msg, opts);
+  if (base instanceof RequirementError) return new RequirementError(msg, opts);
   if (base instanceof TopologySelectorError) {
     return new TopologySelectorError(base.entity, msg, opts);
   }
   if (base instanceof IoError) return new IoError(msg, opts);
   if (base instanceof WasmTrapError) return new WasmTrapError(msg, opts);
+  if (base instanceof BuildTimeoutError) return new BuildTimeoutError(msg, opts);
+  if (base instanceof BuildCancelledError) return new BuildCancelledError(msg, opts);
   if (base instanceof GeometryError) return new GeometryError(msg, opts);
   if (base instanceof RecipeWarningError) return new RecipeWarningError(msg, { ...opts, code: base.code });
   return new FormCadError(msg, { ...opts, code: base.code });

@@ -300,10 +300,11 @@ export interface RgbaImage {
 type InflateSyncFn = (data: Uint8Array, options?: { maxOutputLength?: number }) => Uint8Array;
 let inflateSync: InflateSyncFn | null = null;
 
-/** Maximum PNG side length accepted by `decodePng` (guards against IHDR allocation bombs). */
-const MAX_PNG_DIM = 4096;
-/** Maximum total pixel count accepted by `decodePng` (16M px = 64 MB RGBA). */
-const MAX_PNG_PIXELS = MAX_PNG_DIM * MAX_PNG_DIM;
+/**
+ * The most pixels of an image `decodePng` reads and the renderers make (16M px = 64 MB RGBA), whatever its
+ * sides: a sheet of eight variants is wide and low.
+ */
+export const MAX_IMAGE_PIXELS = 4096 * 4096;
 
 /** @internal Registered by `init()` in Node and Bun (`node:zlib`): PNG decoding needs it. */
 export function registerZlibInflateSync(fn: InflateSyncFn | null): void {
@@ -349,8 +350,8 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     pos += 12 + len;
   }
   if (!hasIhdr) throw new Error("PNG IHDR chunk missing");
-  if (width < 1 || height < 1 || width > MAX_PNG_DIM || height > MAX_PNG_DIM || width * height > MAX_PNG_PIXELS) {
-    throw new Error(`unsupported PNG dimensions ${width}x${height} (must be 1..${MAX_PNG_DIM}, at most ${MAX_PNG_PIXELS} pixels)`);
+  if (width < 1 || height < 1 || width * height > MAX_IMAGE_PIXELS) {
+    throw new Error(`unsupported PNG dimensions ${width}x${height} (at least 1x1, at most ${MAX_IMAGE_PIXELS} pixels)`);
   }
   if (depth !== 8 || interlace !== 0)
     throw new Error(`unsupported PNG: bit depth ${depth}, interlace ${interlace} (8-bit, not interlaced only)`);

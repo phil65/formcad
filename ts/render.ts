@@ -17,7 +17,14 @@ import {
 import { zlibDeflateSync } from "./deflate.js";
 import { GeometryError, ValidationError } from "./errors.js";
 import { type ExplodeOffset, explodeOffsets } from "./explode.js";
-import { type CapturedBody, decodePng, type PanelCapture, type PreviewViewMetrics, viewMetrics } from "./preview-metrics.js";
+import {
+  type CapturedBody,
+  decodePng,
+  MAX_IMAGE_PIXELS,
+  type PanelCapture,
+  type PreviewViewMetrics,
+  viewMetrics,
+} from "./preview-metrics.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepBodies, stepDeltaBase, stepDeltaBodies } from "./recipe.js";
 import type { Solid } from "./solid.js";
 import { didYouMean } from "./suggest.js";
@@ -246,15 +253,11 @@ export function encodePngRgb(rgb: Uint8Array, width: number, height: number): Ui
   return concatBytes([PNG_SIG, pngChunk("IHDR", ihdr), pngChunk("IDAT", compressed), pngChunk("IEND", new Uint8Array(0))]);
 }
 
-/** Encodes an array of RGB24 frames into a looping APNG (full 24-bit color animated PNG). */
-export function encodeApngRgb(frames: readonly Uint8Array[], width: number, height: number, delayMs = 80): Uint8Array {
-  if (frames.length === 0) {
-    throw new Error("encodeApngRgb requires at least one frame");
-  }
-  if (frames.length === 1) {
-    return encodePngRgb(frames[0], width, height);
-  }
-
+/**
+ * Encodes RGB24 frames into a looping APNG (full 24-bit color animated PNG). Each frame is compressed as it
+ * comes, so a generator keeps only one of them in memory.
+ */
+export function encodeApngRgb(frames: Iterable<Uint8Array>, width: number, height: number, delayMs = 80): Uint8Array {
   const ihdr = new Uint8Array(13);
   const ihdrDv = new DataView(ihdr.buffer);
   ihdrDv.setUint32(0, width, false);
@@ -262,17 +265,13 @@ export function encodeApngRgb(frames: readonly Uint8Array[], width: number, heig
   ihdr[8] = 8;
   ihdr[9] = 2;
 
-  const actl = new Uint8Array(8);
-  const actlDv = new DataView(actl.buffer);
-  actlDv.setUint32(0, frames.length, false);
-  actlDv.setUint32(4, 0, false); // infinite loop
-
-  const chunks: Uint8Array[] = [PNG_SIG, pngChunk("IHDR", ihdr), pngChunk("acTL", actl)];
+  const chunks: Uint8Array[] = [];
+  let count = 0;
   let seq = 0;
   const delayNum = Math.max(10, Math.round(delayMs));
   const delayDen = 1000;
 
-  for (let i = 0; i < frames.length; i++) {
+  for (const frame of frames) {
     const fctl = new Uint8Array(26);
     const fdv = new DataView(fctl.buffer);
     fdv.setUint32(0, seq++, false);
@@ -286,8 +285,8 @@ export function encodeApngRgb(frames: readonly Uint8Array[], width: number, heig
     fctl[25] = 0; // APNG_BLEND_OP_SOURCE
     chunks.push(pngChunk("fcTL", fctl));
 
-    const compressed = zlibCompress(rgbToScanlines(frames[i], width, height));
-    if (i === 0) {
+    const compressed = zlibCompress(rgbToScanlines(frame, width, height));
+    if (count++ === 0) {
       chunks.push(pngChunk("IDAT", compressed));
     } else {
       const fdat = new Uint8Array(4 + compressed.length);
@@ -296,9 +295,19 @@ export function encodeApngRgb(frames: readonly Uint8Array[], width: number, heig
       chunks.push(pngChunk("fdAT", fdat));
     }
   }
+  if (count === 0) {
+    throw new Error("encodeApngRgb requires at least one frame");
+  }
+  const head = [PNG_SIG, pngChunk("IHDR", ihdr)];
+  const end = pngChunk("IEND", new Uint8Array(0));
+  // One frame is a plain PNG: its image without the animation's chunks
+  if (count === 1) return concatBytes([...head, chunks[1], end]);
 
-  chunks.push(pngChunk("IEND", new Uint8Array(0)));
-  return concatBytes(chunks);
+  const actl = new Uint8Array(8);
+  const actlDv = new DataView(actl.buffer);
+  actlDv.setUint32(0, count, false);
+  actlDv.setUint32(4, 0, false); // infinite loop
+  return concatBytes([...head, pngChunk("acTL", actl), ...chunks, end]);
 }
 
 // -----------------------------------------------------------------------------
@@ -1226,7 +1235,6 @@ function explodedCopies(solids: readonly Solid[], explode: NonNullable<RenderPre
 
 const MIN_RENDER_DIM = 16;
 const MAX_RENDER_DIM = 4096;
-const MAX_RENDER_PIXELS = MAX_RENDER_DIM * MAX_RENDER_DIM;
 
 function validateRenderDim(value: number, name: string, op: string, min = MIN_RENDER_DIM, max = MAX_RENDER_DIM): number {
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -1235,11 +1243,18 @@ function validateRenderDim(value: number, name: string, op: string, min = MIN_RE
   return value;
 }
 
-function validateRenderSize(width: number, height: number, op: string, maxPixels = MAX_RENDER_PIXELS): void {
+function validateRenderSize(width: number, height: number, op: string): void {
   validateRenderDim(width, "width", op);
   validateRenderDim(height, "height", op);
-  if (width * height > maxPixels) {
-    throw new ValidationError(`${op}: image size ${width}x${height} exceeds limit of ${maxPixels} pixels`, { op });
+}
+
+/** A sheet of cells may be as long as it likes, up to what `decodePng` reads back. */
+function validateSheetSize(width: number, height: number, op: string): void {
+  if (width * height > MAX_IMAGE_PIXELS) {
+    throw new ValidationError(
+      `${op}: the sheet would be ${width}x${height}, more than ${MAX_IMAGE_PIXELS} pixels: use smaller or fewer cells`,
+      { op },
+    );
   }
 }
 
@@ -1440,20 +1455,21 @@ export function renderTurntableApng(solids: Solid | readonly Solid[], options: T
     resolveOpacity(list, options.opacity, options.tree),
   );
   try {
-    const frames: Uint8Array[] = [];
-    for (let i = 0; i < frameCount; i++) {
-      const azimuthDeg = -45 + (360 * i) / frameCount;
-      const buf = new Uint8Array(width * height * 3);
-      rasterizePanel(buf, width, height, 0, 0, width, height, bodies, cameraFromSpec({ azimuthDeg, elevationDeg }), {
-        background,
-        showEdges,
-        highlightOverhangs,
-        maxOverhangDeg,
-        labelFaces: false,
-      });
-      frames.push(buf);
-    }
-    return encodeApngRgb(frames, width, height, options.delayMs ?? 80);
+    const frames = function* () {
+      for (let i = 0; i < frameCount; i++) {
+        const azimuthDeg = -45 + (360 * i) / frameCount;
+        const buf = new Uint8Array(width * height * 3);
+        rasterizePanel(buf, width, height, 0, 0, width, height, bodies, cameraFromSpec({ azimuthDeg, elevationDeg }), {
+          background,
+          showEdges,
+          highlightOverhangs,
+          maxOverhangDeg,
+          labelFaces: false,
+        });
+        yield buf;
+      }
+    };
+    return encodeApngRgb(frames(), width, height, options.delayMs ?? 80);
   } finally {
     disposeTemp();
   }
@@ -1478,11 +1494,7 @@ export function renderVariantSheetPng(
   const ch = validateRenderDim(options.cellHeight ?? 320, "cellHeight", "renderVariantSheetPng");
   const width = cw * count;
   const height = ch;
-  if (width > MAX_RENDER_DIM * 2 || width * height > MAX_RENDER_PIXELS) {
-    throw new ValidationError(`renderVariantSheetPng: contact sheet size ${width}x${height} exceeds limit (${MAX_RENDER_PIXELS} pixels)`, {
-      op: "renderVariantSheetPng",
-    });
-  }
+  validateSheetSize(width, height, "renderVariantSheetPng");
   const background = options.background ?? ([248, 250, 252] as const);
   const cam = cameraFromSpec(options.view ?? "iso");
 
@@ -1780,11 +1792,7 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
     const ch = validateRenderDim(options.cellHeight ?? 260, "cellHeight", "renderStepStoryboardPng");
     const width = cw * columns;
     const height = ch * rows;
-    if (width > MAX_RENDER_DIM * 2 || height > MAX_RENDER_DIM * 2 || width * height > MAX_RENDER_PIXELS) {
-      throw new ValidationError(`renderStepStoryboardPng: storyboard size ${width}x${height} exceeds limit (${MAX_RENDER_PIXELS} pixels)`, {
-        op: "renderStepStoryboardPng",
-      });
-    }
+    validateSheetSize(width, height, "renderStepStoryboardPng");
     const background = options.background ?? ([248, 250, 252] as const);
     const cam = cameraFromSpec(options.view ?? "iso");
     const ghostOpacity = options.ghostOpacity ?? 0.28;

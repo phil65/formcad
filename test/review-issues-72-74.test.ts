@@ -9,12 +9,15 @@ import {
   BuildCancelledError,
   BuildTimeoutError,
   type CadRecipe,
+  checkParams,
   decodePng,
   diffSolids,
+  encodeApngRgb,
   generateBom,
   init,
   renderPreviewPng,
   renderSolidDiffPng,
+  renderStepStoryboardPng,
   renderTurntableApng,
   renderVariantSheetPng,
   RequirementError,
@@ -357,5 +360,142 @@ describe("Issue #74: Three.js, errors, recipe cleanup, and CLI", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Findings of the review of PR #75", () => {
+  const recipe: CadRecipe = { params: { w: 10 }, steps: [{ op: "box", id: "b", size: ["w", 10, 10] }] };
+  const inTmp = async (run: (dir: string) => Promise<void>) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "formcad-review-"));
+    try {
+      await run(dir);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  };
+  const textOf = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? "").join("\n");
+
+  test("a build_recipe that fails leaves the export files as they were", () =>
+    inTmp(async (dir) => {
+      const mcp = createMcpHandler();
+      const file = path.join(dir, "part.step");
+      await fs.writeFile(file, "old");
+      const exports = [{ path: file }];
+      await mcp.callTool("build_recipe", { recipe, modelId: "m" });
+      for (const args of [
+        { exports, preview: { width: 100 } },
+        { exports, preview: { sectionPlane: { origin: [0, 0, 0], normal: [0, 0, 0] } } },
+        { exports, diff: { height: 5000 } },
+        { exports: [...exports, { path: path.join(dir, "part.nope") }] },
+      ]) {
+        const r = await mcp.callTool("build_recipe", { recipe, modelId: "m", ...args });
+        expect(r.isError).toBe(true);
+        expect(await fs.readFile(file, "utf8")).toBe("old");
+      }
+      const r = await mcp.callTool("build_recipe", { recipe, modelId: "m", exports, preview: { width: 120, height: 120 } });
+      expect(r.isError).toBeFalsy();
+      expect(await fs.readFile(file, "utf8")).toStartWith("ISO-10303-21");
+    }));
+
+  test("an APNG takes its frames one by one", () => {
+    const shades = [10, 120, 230];
+    const buf = new Uint8Array(4 * 4 * 3);
+    const reused = function* () {
+      for (const shade of shades) yield buf.fill(shade);
+    };
+    const all = shades.map((shade) => new Uint8Array(4 * 4 * 3).fill(shade));
+    expect(encodeApngRgb(reused(), 4, 4)).toEqual(encodeApngRgb(all, 4, 4));
+    expect(decodePng(encodeApngRgb([all[0]], 4, 4)).data[0]).toBe(10);
+    expect(() => encodeApngRgb([], 4, 4)).toThrow(/at least one frame/);
+  });
+
+  test("an undefined option or override says nothing", () => {
+    using wide = runRecipe(recipe, { w: 20, strict: undefined } as unknown as Record<string, number>);
+    expect(wide.outputs[0].measure().volume).toBeCloseTo(2000, 4);
+    expect(wide.warnings).toEqual([]);
+    using plain = runRecipe(
+      { ...recipe, paramMeta: { w: { min: 5, max: 15 } } },
+      {
+        paramOverrides: { w: undefined, other: undefined } as unknown as Record<string, number>,
+      },
+    );
+    expect(plain.outputs[0].measure().volume).toBeCloseTo(1000, 4);
+    expect(plain.warnings).toEqual([]);
+  });
+
+  test("MCP overrides that are no object, and a variant without params, are errors", async () => {
+    const mcp = createMcpHandler();
+    for (const paramOverrides of [[{ w: 20 }], "w=20", 0]) {
+      const r = await mcp.callTool("build_recipe", { recipe, paramOverrides });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("`paramOverrides` is an object");
+    }
+    for (const variant of [{ label: "wide", params: [{ w: 20 }] }, { label: "wide" }, null]) {
+      const r = await mcp.callTool("compare_variants", { recipe, variants: [{ label: "base", params: {} }, variant] });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("variants[1]");
+    }
+  });
+
+  test("a reference file over the limit is not read", () =>
+    inTmp(async (dir) => {
+      const file = path.join(dir, "huge.png");
+      await fs.writeFile(file, "");
+      await fs.truncate(file, 8 * 1024 ** 3); // sparse, and more than a buffer holds
+      const r = await createMcpHandler().callTool("render_preview_png", { recipe, reference: file });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("exceeds limit");
+    }));
+
+  test("a trap in a variant of the param check is thrown, not listed", async () => {
+    const box = Solid.box;
+    Solid.box = (w, ...rest) => {
+      if (w === 12) throw new WasmTrapError("simulated trap");
+      return box.call(Solid, w, ...rest);
+    };
+    try {
+      expect(() => checkParams(recipe)).toThrow(WasmTrapError);
+      const r = await createMcpHandler().callTool("build_recipe", { recipe });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("simulated trap");
+    } finally {
+      Solid.box = box;
+    }
+  });
+
+  test("an overflow in a comparison equals only itself", () => {
+    const value = (x: string) => resolveParams({ x }).x;
+    expect(value("if(1e309 == 0, 10, 20)")).toBe(20);
+    expect(value("1e309 != 0")).toBe(1);
+    expect(value("1e309 > 5")).toBe(1);
+    expect(value("-1e309 < 5")).toBe(1);
+    expect(value("1e309 <= 5")).toBe(0);
+    expect(value("1e309 == 1e309")).toBe(1);
+  });
+
+  test("the loft degree is a whole number from 1 on both backends", () => {
+    const sections = [0, 10].map((z) => Sketch.rect(10, 10, { plane: { origin: [0, 0, z], x: [1, 0, 0], y: [0, 1, 0] } }).toProfile());
+    for (const degree of [Number.NaN, 1.5, -1, 0]) expect(() => Solid.loft(sections, degree)).toThrow(ValidationError);
+    using body = Solid.loft(sections, 1);
+    expect(body.measure().volume).toBeCloseTo(1000, 4);
+  });
+
+  test("sheets longer than one picture's side are made, and read back", () => {
+    using box = Solid.box(10, 10, 10);
+    const sheet = renderVariantSheetPng(
+      Array.from({ length: 8 }, (_, i) => ({ label: `v${i}`, solids: [box] })),
+      { cellWidth: 600, cellHeight: 120 },
+    );
+    expect(decodePng(sheet)).toMatchObject({ width: 4800, height: 120 });
+    const steps: CadRecipe["steps"] = Array.from({ length: 9 }, (_, i) => ({ op: "box", id: `b${i}`, size: [10, 10, 10 + i] }));
+    const story = renderStepStoryboardPng({ steps }, { columns: 1, cellWidth: 16, cellHeight: 1000 });
+    expect(decodePng(story)).toMatchObject({ width: 16, height: 9000 });
+  });
+
+  test("a draft angle of rounding noise extrudes straight", () => {
+    using plate = Sketch.rect(10, 10).circleHole(2).extrude(10, { draftDeg: 1e-10 });
+    expect(plate.measure().volume).toBeCloseTo(1000 - 40 * Math.PI, 3);
+    using centred = Sketch.rect(10, 10).extrude(10, { draftDeg: 1e-10, symmetric: true });
+    expect(centred.measure().bounds.min[2]).toBeCloseTo(-5, 6);
   });
 });

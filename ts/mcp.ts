@@ -12,7 +12,7 @@ import { analyzeCncAssembly, type CncMachinabilityOptions, type CncMachine } fro
 import { type PrintOrientationOptions, suggestAssemblyPrintOrientations } from "./orient.js";
 import { diffSolids } from "./diff.js";
 import { type OrthographicView, projectFourViewSvg, projectViewSvg } from "./drawing.js";
-import { FormCadError, ValidationError } from "./errors.js";
+import { FormCadError, ValidationError, WasmTrapError } from "./errors.js";
 import { explodeOffsets } from "./explode.js";
 import type { OutputNode } from "./assembly.js";
 import { encodeExportFile, exportByteLength } from "./export-file.js";
@@ -971,7 +971,12 @@ const PARAM_CHECK_BUDGET_MS = 10_000;
  * the recipe's params: a name the recipe doesn't declare is an error, not a silent new param.
  */
 function paramOverridesArg(value: unknown, recipe: CadRecipe, key: string): Record<string, number> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(`\`${key}\` is an object from param to number, e.g. { "width": 20 } (got ${JSON.stringify(value)})`, {
+      op: "mcp",
+    });
+  }
   const declared = Object.keys(recipe.params ?? {});
   const entries = Object.entries(value as Record<string, unknown>);
   const unknown = entries.map(([k]) => k).filter((k) => !declared.includes(k));
@@ -995,8 +1000,8 @@ function paramOverridesArg(value: unknown, recipe: CadRecipe, key: string): Reco
 const RECIPE_ARGS = ["recipe", "beforeRecipe", "afterRecipe"] as const;
 
 /**
- * `build_recipe`'s param check as text: `undefined` when it is off or has nothing to vary. It
- * never throws: a check that can't run says so in its line, the build stands.
+ * `build_recipe`'s param check as text: `undefined` when it is off or has nothing to vary. A
+ * check that can't run says so in its line, the build stands; only a trap of the engine is thrown.
  */
 function runParamCheck(
   recipe: CadRecipe,
@@ -1019,6 +1024,7 @@ function runParamCheck(
         : "";
     return { text: `${result.summary}${rest}`, issues: result.issues.length };
   } catch (err) {
+    if (err instanceof WasmTrapError) throw err; // the engine is gone, and the build's bodies with it
     return { text: `Param check: could not run: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`, issues: 0 };
   }
 }
@@ -1034,18 +1040,19 @@ function formatToolError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function writeModelArtifact(
+/** Writes the bodies to each path, in the format of its extension; no file when one can't be encoded. */
+async function writeModelArtifacts(
   solids: readonly Solid[],
-  outputPath: string,
+  outputPaths: readonly string[],
   tree?: readonly OutputNode[],
-): Promise<{ path: string; bytes: number }> {
-  const data = encodeExportFile(solids, outputPath, { tree });
+): Promise<{ path: string; bytes: number }[]> {
+  const files = outputPaths.map((path) => ({ path, data: encodeExportFile(solids, path, { tree }) }));
   const nodeFsSpec = "node:fs/promises";
   const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
     writeFile(p: string, d: string | Uint8Array): Promise<void>;
   };
-  await fs.writeFile(outputPath, data);
-  return { path: outputPath, bytes: exportByteLength(data) };
+  for (const { path, data } of files) await fs.writeFile(path, data);
+  return files.map(({ path, data }) => ({ path, bytes: exportByteLength(data) }));
 }
 
 /** The outputs' overall size, `60 × 40 × 12 mm` (their common bounding box). */
@@ -1136,7 +1143,6 @@ function opacityArg(value: unknown): Record<string, number> {
   return value as Record<string, number>;
 }
 
-/** A `preview` options object as render options: `opacity` checked, with the output tree for group names. */
 const MCP_RENDER_MIN_DIM = 120;
 const MCP_RENDER_MAX_DIM = 2400;
 const MCP_MAX_VARIANTS = 8;
@@ -1153,6 +1159,7 @@ function mcpRenderDim(value: unknown, name: string, op: string): number | undefi
   return value;
 }
 
+/** A `preview` options object as render options: size and `opacity` checked, with the output tree for group names. */
 function previewOptionsArg(value: object, tree?: readonly OutputNode[], op = "build_recipe"): RenderPreviewOptions {
   const opts = { ...(value as RenderPreviewOptions) };
   opts.width = mcpRenderDim((value as Record<string, unknown>).width, "width", op);
@@ -1200,15 +1207,15 @@ async function readReferencePng(value: string, browserMode: boolean | undefined)
   const nodeFsSpec = "node:fs/promises";
   const fs = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeFsSpec)) as {
     readFile(p: string): Promise<Uint8Array>;
+    stat(p: string): Promise<{ size: number }>;
   };
   try {
-    const data = new Uint8Array(await fs.readFile(value));
-    if (data.byteLength > MAX_REFERENCE_PNG_BYTES) {
+    if ((await fs.stat(value)).size > MAX_REFERENCE_PNG_BYTES) {
       throw new ValidationError(`reference PNG "${value}" exceeds limit of ${MAX_REFERENCE_PNG_BYTES} bytes`, {
         op: "render_preview_png",
       });
     }
-    return data;
+    return new Uint8Array(await fs.readFile(value));
   } catch (err) {
     if (err instanceof ValidationError) throw err;
     throw new ValidationError(`reference: can't read "${value}" (${err instanceof Error ? err.message : String(err)})`, {
@@ -1611,20 +1618,6 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               }
             }
 
-            // Optional multi-format disk exports in the same call
-            const exportedFiles: { path: string; bytes: number }[] = [];
-            const exportPaths = Array.isArray(args.exports)
-              ? (args.exports as { path?: unknown }[])
-                  .map((exp) => (exp && typeof exp.path === "string" ? exp.path.trim() : ""))
-                  .filter(Boolean)
-              : [];
-            // In the browser there is no disk: the build is stored all the same, the exports are left out
-            const exportsSkipped = options.browserMode && exportPaths.length > 0 ? exportPaths : [];
-            if (exportsSkipped.length === 0) {
-              for (const path of exportPaths) exportedFiles.push(await writeModelArtifact(res.outputs, path, res.tree));
-            }
-            const overwritten = exportedFiles.length > 0 ? await keepOverwritten(recipe, exportPaths) : [];
-
             // Optional inline 2D HLR SVG
             let drawingSvg: string | undefined;
             if (args.drawing && res.outputs.length > 0) {
@@ -1663,6 +1656,64 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               },
               paramCheckBudgetMs,
             );
+
+            const pictures: McpContentBlock[] = [];
+            let previewViews: PreviewViewMetrics[] | undefined;
+            if (args.preview) {
+              const pOpts: RenderPreviewOptions = typeof args.preview === "object" ? previewOptionsArg(args.preview, res.tree) : {};
+              const { png, views } = renderPreviewPngWithMetrics(res.outputs, pOpts);
+              previewViews = views;
+              pictures.push({ type: "text", text: formatPreviewMetrics(views) });
+              pictures.push({
+                type: "image",
+                data: bytesToBase64(png),
+                mimeType: "image/png",
+              });
+            }
+
+            if (args.diff && priorRecipe) {
+              const priorAssets = await resolveRecipeAssets(priorRecipe);
+              // What was built before: at its own overrides, as the step trace compares
+              const priorOverrides = lastOverrides(modelId, priorRecipe);
+              const beforeRes = runRecipe(priorRecipe, { paramOverrides: priorOverrides, assets: priorAssets, cache, validate: false });
+              try {
+                const diff = diffSolids(beforeRes.outputs, res.outputs);
+                try {
+                  const dOpts: RenderDiffOptions =
+                    typeof args.diff === "object"
+                      ? {
+                          ...(args.diff as RenderDiffOptions),
+                          width: mcpRenderDim((args.diff as Record<string, unknown>).width, "width", "build_recipe"),
+                          height: mcpRenderDim((args.diff as Record<string, unknown>).height, "height", "build_recipe"),
+                        }
+                      : {};
+                  const diffPng = renderSolidDiffPng(diff, dOpts);
+                  pictures.push({ type: "text", text: diff.summary });
+                  pictures.push({
+                    type: "image",
+                    data: bytesToBase64(diffPng),
+                    mimeType: "image/png",
+                  });
+                } finally {
+                  diff.dispose();
+                }
+              } finally {
+                beforeRes.dispose();
+              }
+            }
+
+            // Optional multi-format disk exports in the same call, last: a call that fails (a wrong render
+            // option too) leaves the files as they were
+            const exportPaths = Array.isArray(args.exports)
+              ? (args.exports as { path?: unknown }[])
+                  .map((exp) => (exp && typeof exp.path === "string" ? exp.path.trim() : ""))
+                  .filter(Boolean)
+              : [];
+            // In the browser there is no disk: the build is stored all the same, the exports are left out
+            const exportsSkipped = options.browserMode ? exportPaths : [];
+            const exportedFiles =
+              exportPaths.length > 0 && !options.browserMode ? await writeModelArtifacts(res.outputs, exportPaths, res.tree) : [];
+            const overwritten = exportedFiles.length > 0 ? await keepOverwritten(recipe, exportPaths) : [];
 
             // The recipe's own numbers and checks that don't hold come first, above everything
             // (the plan is off: the most telling), and the steps that changed nothing (a cut that
@@ -1718,50 +1769,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             if (drawingSvg) {
               blocks.push({ type: "text", text: drawingSvg });
             }
-
-            let previewViews: PreviewViewMetrics[] | undefined;
-            if (args.preview) {
-              const pOpts: RenderPreviewOptions = typeof args.preview === "object" ? previewOptionsArg(args.preview, res.tree) : {};
-              const { png, views } = renderPreviewPngWithMetrics(res.outputs, pOpts);
-              previewViews = views;
-              blocks.push({ type: "text", text: formatPreviewMetrics(views) });
-              blocks.push({
-                type: "image",
-                data: bytesToBase64(png),
-                mimeType: "image/png",
-              });
-            }
-
-            if (args.diff && priorRecipe) {
-              const priorAssets = await resolveRecipeAssets(priorRecipe);
-              // What was built before: at its own overrides, as the step trace compares
-              const priorOverrides = lastOverrides(modelId, priorRecipe);
-              const beforeRes = runRecipe(priorRecipe, { paramOverrides: priorOverrides, assets: priorAssets, cache, validate: false });
-              try {
-                const diff = diffSolids(beforeRes.outputs, res.outputs);
-                try {
-                  const dOpts: RenderDiffOptions =
-                    typeof args.diff === "object"
-                      ? {
-                          ...(args.diff as RenderDiffOptions),
-                          width: mcpRenderDim((args.diff as Record<string, unknown>).width, "width", "build_recipe"),
-                          height: mcpRenderDim((args.diff as Record<string, unknown>).height, "height", "build_recipe"),
-                        }
-                      : {};
-                  const diffPng = renderSolidDiffPng(diff, dOpts);
-                  blocks.push({ type: "text", text: diff.summary });
-                  blocks.push({
-                    type: "image",
-                    data: bytesToBase64(diffPng),
-                    mimeType: "image/png",
-                  });
-                } finally {
-                  diff.dispose();
-                }
-              } finally {
-                beforeRes.dispose();
-              }
-            }
+            blocks.push(...pictures);
 
             return contentResult(blocks, false, problems, {
               modelId,
@@ -1979,6 +1987,13 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               true,
             );
           }
+          const overrides = variantSpecs.map((v, i) => {
+            const params = paramOverridesArg(v?.params, recipe, `variants[${i}].params`);
+            if (params) return params;
+            throw new ValidationError(`\`variants[${i}]\` needs \`params\` (\`{}\` for the recipe's own values)`, {
+              op: "compare_variants",
+            });
+          });
           await init();
           const stepAssets = await resolveRecipeAssets(recipe);
           const built: { label: string; res: ReturnType<typeof runRecipe> }[] = [];
@@ -1987,7 +2002,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const problems = new Set<McpProblem>();
             const withProblems: string[] = [];
             for (const [i, v] of variantSpecs.entries()) {
-              const paramOverrides = paramOverridesArg(v.params, recipe, `variants[${i}].params`);
+              const paramOverrides = overrides[i];
               const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
               built.push({ label: v.label, res });
               // What build_recipe says of a build: the recipe's own numbers and checks first, the geometry
@@ -2003,7 +2018,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               for (const p of found) problems.add(p);
               if (found.length > 0 || others.length > 0) withProblems.push(`"${v.label}"`);
               const volume = res.outputs.reduce((sum, o) => sum + o.measure().volume, 0);
-              const values = Object.entries(paramOverrides ?? {})
+              const values = Object.entries(paramOverrides)
                 .map(([k, x]) => `${k}=${x}`)
                 .join(", ");
               const lines = [
@@ -2239,7 +2254,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const stepAssets = await resolveRecipeAssets(recipe);
           const res = runRecipe(recipe, { paramOverrides, assets: stepAssets, cache, validate: false });
           try {
-            const { bytes } = await writeModelArtifact(res.outputs, outputPath, res.tree);
+            const [{ bytes }] = await writeModelArtifacts(res.outputs, [outputPath], res.tree);
             const over = await keepOverwritten(recipe, [outputPath]);
             const geometry = checkGeometry(res.outputs, { tree: res.tree });
             const note = over.length > 0 ? `\n${overwrittenNote(over)}` : "";

@@ -9,6 +9,13 @@ All notable changes to **FormCAD** are documented in this file.
 - Hardened `decodePng`, offline PNG/APNG renderers, MCP render/variant tools, `patternLinear`/`patternCircular` copy counts, and NURBS analytic recognition against oversized dimensions, decompression bombs, runaway pattern counts, and malformed spline degrees (#72).
 - Reject non-finite optional numeric parameters across both WASM and native backends, honour `Solid.projectSvg` `direction` without `up`, reject cross-plane 2D sketch booleans and drafted extrusions with holes with `ValidationError`, narrow error catching in `renderPreviewPng`/`diffSolids`, validate `material`/`machine`/`paramOverrides` with `Object.hasOwn` and finite-number checks, and fix `runRecipe` option detection for `undefined` boolean/array fields (#73).
 - Fix `disposeThreeObject` single-mesh leak, make `decodeRecipeHash` return `null` on malformed hashes, preserve `RequirementError`/`BuildTimeoutError`/`BuildCancelledError` in `attachStepContext`, clear `selectorNotes` on recipe errors, and harden `examples/playground/serve.ts` and `ts/cli.ts` (#74).
+- `build_recipe` writes its `exports` last and encodes all of them first: a call that fails (a wrong `preview` option, an unknown file extension) leaves the files as they were.
+- MCP: `paramOverrides` and a variant's `params` that are no object are an error instead of the recipe's own values, and a variant needs `params` (`{}` for the recipe's own).
+- `runRecipe(recipe, { w: 20, strict: undefined })` keeps the override: an undefined option or override says nothing, whichever form it is.
+- A WebAssembly trap in a variant of the param check is thrown, so the worker client starts a new worker, instead of being listed as an issue of the recipe.
+- Comparisons in expressions with an overflow (`1e309 == 0`) no longer take it for equal to every number.
+- `Solid.loft` refuses a `degree` that is no whole number from 1 on both backends.
+- `renderTurntableApng` keeps one frame in memory instead of all; `encodeApngRgb` takes any iterable of frames.
 
 ## [0.43.0] - 2026-12-28
 

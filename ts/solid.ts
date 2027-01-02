@@ -772,7 +772,8 @@ export class Solid {
         { op: "extrude" },
       );
     }
-    const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
+    const draftRad = (opts.draftDeg ?? 0) * DEG_TO_RAD;
+    const drafted = Math.abs(draftRad) > 1e-9; // below that the kernel extrudes straight (src/core.rs)
     if (drafted && Array.isArray(profile?.holes) && profile.holes.length > 0) {
       throw new ValidationError(
         "extrude: `draftDeg` is not supported on profiles with holes: extrude the outer profile with `draftDeg`, then subtract the holes",
@@ -793,7 +794,7 @@ export class Solid {
       start: opts.start,
       end: opts.end,
       symmetric: opts.symmetric ?? false,
-      draftRad: (opts.draftDeg ?? 0) * DEG_TO_RAD,
+      draftRad,
     };
     return new Solid(wrapWasmCall("extrude", () => K.extrudeProfile(JSON.stringify(profile ?? null), length, JSON.stringify(payload))));
   }
@@ -849,6 +850,10 @@ export class Solid {
    * them, default 3). `Sketch.loft` is the same with sketches.
    */
   static loft(sections: readonly ProfileSpec[], degree = 3): Solid {
+    // The backends turn other numbers into a whole one each in its own way
+    if (!Number.isInteger(degree) || degree < 1) {
+      throw new ValidationError(`loft: \`degree\` must be a whole number from 1 to 3 (got ${degree})`, { op: "loft" });
+    }
     const K = ensureInit("loft").Solid;
     if (Array.isArray(sections)) for (const section of sections) checkProfileLoops("loft", section);
     return new Solid(wrapWasmCall("loft", () => K.loftProfiles(JSON.stringify(sections ?? null), degree)));

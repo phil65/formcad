@@ -281,6 +281,8 @@ export function setExpressionNotes(note: ((message: string) => void) | undefined
 const truthy = (v: number) => v !== 0;
 
 function equal(a: number, b: number): boolean {
+  // An overflow equals only itself: the tolerance of an infinite value would take in every number
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return a === b;
   return Math.abs(a - b) <= EQ_EPS * Math.max(1, Math.abs(a), Math.abs(b));
 }
 

@@ -8,7 +8,7 @@
  */
 import type { OutputNode } from "./assembly.js";
 import { interferenceVolume, meshMemo } from "./analyze.js";
-import { BuildCancelledError, FormCadError, RequirementError, ValidationError } from "./errors.js";
+import { BuildCancelledError, FormCadError, RequirementError, ValidationError, WasmTrapError } from "./errors.js";
 import { focusOf, outlineRecipe, type RecipeOutline } from "./outline.js";
 import {
   type CadRecipe,
@@ -621,7 +621,8 @@ function* checkVariant(
     });
   } catch (err) {
     // cancelled (checkParamsAsync): no issue of the variant, the whole check stops
-    if (err instanceof BuildCancelledError) throw err;
+    // A trap leaves the engine unusable: the worker has to hear of it to start a new one
+    if (err instanceof BuildCancelledError || err instanceof WasmTrapError) throw err;
     if (err instanceof RequirementError) return err.message;
     return [{ kind: "error", message: `the build fails: ${oneLineError(err)}` }];
   }

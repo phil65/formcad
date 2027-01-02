@@ -264,7 +264,10 @@ describe("Issue #73: Validation & silent fallbacks", () => {
     expect(() => resolveParams({ w: 10 }, { w: Number.NaN })).toThrow(ValidationError);
     expect(() => resolveParams({ w: 10 }, { w: Number.POSITIVE_INFINITY })).toThrow(ValidationError);
     expect(() => resolveParams({ w: 10 }, { w: "20" as unknown as number })).toThrow(ValidationError);
+    expect(() => resolveParams({ w: 10 }, { w: null as unknown as number })).toThrow(ValidationError);
     expect(() => resolveParams({ w: 10 }, { extra: Number.NaN })).toThrow(ValidationError);
+    // Explicit undefined means no override (falls back to default)
+    expect(resolveParams({ w: 10 }, { w: undefined as unknown as number, extra: undefined as unknown as number })).toEqual({ w: 10 });
 
     const mcp = createMcpHandler();
     const res = await mcp.callTool("build_recipe", {

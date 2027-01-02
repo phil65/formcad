@@ -277,7 +277,7 @@ export async function init(sourceOrOptions?: WasmSource | InitOptions): Promise<
           const nodeZlibSpec = "node:zlib";
           const zlib = (await import(/* @vite-ignore */ /* webpackIgnore: true */ nodeZlibSpec)) as {
             deflateSync(data: Uint8Array): Uint8Array;
-            inflateSync(data: Uint8Array): Uint8Array;
+            inflateSync(data: Uint8Array, options?: { maxOutputLength?: number }): Uint8Array;
           };
           registerZlibDeflateSync(zlib.deflateSync);
           registerZlibInflateSync(zlib.inflateSync); // reference images (`renderPreviewPngWithMetrics`)
@@ -321,6 +321,51 @@ export function liveSolidCount(): number {
 }
 
 const DEG_TO_RAD = Math.PI / 180;
+/** Maximum total copies allowed in a single pattern operation (aligned with `REPEAT_MAX` in `recipe.ts`). */
+const PATTERN_MAX = 512;
+
+function requireFiniteOpt(op: string, name: string, value: number | undefined): void {
+  if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) {
+    throw new ValidationError(`${op}: \`${name}\` must be a finite number (got ${value})`, { op });
+  }
+}
+
+function defaultProjectionUp(dir: Vec3): Vec3 {
+  const len = Math.hypot(dir[0], dir[1], dir[2]);
+  if (len > 1e-12 && Math.abs(dir[2] / len) > 0.99) {
+    return dir[2] > 0 ? [0, -1, 0] : [0, 1, 0];
+  }
+  return [0, 0, 1];
+}
+
+function resolveSketchPlaneFrame(plane: PlaneSpec): { origin: Vec3; x: Vec3; y: Vec3 } | null {
+  if (typeof plane === "string") {
+    switch (plane.toUpperCase()) {
+      case "XY":
+      case "TOP":
+        return { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
+      case "XZ":
+      case "FRONT":
+        return { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, -1] };
+      case "YZ":
+      case "RIGHT":
+        return { origin: [0, 0, 0], x: [0, 1, 0], y: [0, 0, 1] };
+      default:
+        return null;
+    }
+  }
+  return { origin: plane.origin, x: plane.x, y: plane.y };
+}
+
+function assertSameSketchPlane(a: PlaneSpec, b: PlaneSpec): void {
+  const fa = resolveSketchPlaneFrame(a);
+  const fb = resolveSketchPlaneFrame(b);
+  if (!fa || !fb) return;
+  const near = (u: Vec3, v: Vec3) => Math.abs(u[0] - v[0]) <= 1e-6 && Math.abs(u[1] - v[1]) <= 1e-6 && Math.abs(u[2] - v[2]) <= 1e-6;
+  if (!near(fa.origin, fb.origin) || !near(fa.x, fb.x) || !near(fa.y, fb.y)) {
+    throw new ValidationError("2D boolean requires both sketches to be on the same plane", { op: "boolean2d" });
+  }
+}
 const HEX_COLOR_RE = /^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 /** Placement of `Solid.box`. */
@@ -717,6 +762,10 @@ export class Solid {
    * draft angle. `Sketch.extrude` is the same with a `Sketch`.
    */
   static extrude(profile: ProfileSpec, distance: number, opts: ExtrudeOptions = {}): Solid {
+    requireFiniteOpt("extrude", "distance", distance);
+    requireFiniteOpt("extrude", "start", opts.start);
+    requireFiniteOpt("extrude", "end", opts.end);
+    requireFiniteOpt("extrude", "draftDeg", opts.draftDeg);
     if ((opts.start !== undefined) !== (opts.end !== undefined)) {
       throw new ValidationError(
         "extrude: `start` and `end` go together: give both (the extrusion runs from start to end along the normal)",
@@ -724,6 +773,12 @@ export class Solid {
       );
     }
     const drafted = opts.draftDeg !== undefined && opts.draftDeg !== 0;
+    if (drafted && Array.isArray(profile?.holes) && profile.holes.length > 0) {
+      throw new ValidationError(
+        "extrude: `draftDeg` is not supported on profiles with holes: extrude the outer profile with `draftDeg`, then subtract the holes",
+        { op: "extrude" },
+      );
+    }
     if (drafted && (opts.symmetric === true || opts.start !== undefined || opts.end !== undefined)) {
       throw new ValidationError(
         "extrude: `draftDeg` works only from the plane (0..distance), not with `symmetric` or `start`/`end`: draft from the plane, then translate",
@@ -819,6 +874,9 @@ export class Solid {
     turns: number,
     opts: { origin?: Vec3; axis?: Vec3; tolerance?: number } = {},
   ): Solid {
+    requireFiniteOpt("screwSweep", "pitch", pitch);
+    requireFiniteOpt("screwSweep", "turns", turns);
+    requireFiniteOpt("screwSweep", "tolerance", opts.tolerance);
     const K = ensureInit("screwSweep").Solid;
     checkProfileLoops("screwSweep", profile);
     const o = opts.origin ?? [0, 0, 0];
@@ -1036,6 +1094,7 @@ export class Solid {
    * Default: every edge.
    */
   smoothEdges(edges?: number[], angleDeg = 2.9): (boolean | null)[] {
+    requireFiniteOpt("smoothEdges", "angleDeg", angleDeg);
     const indices = edges ?? this.topology().edges.map((e) => e.index);
     if (indices.length === 0) return [];
     const flags = wrapWasmCall("smoothEdges", () => this._raw.edgesSmooth(new Uint32Array(indices), angleDeg * DEG_TO_RAD));
@@ -1044,6 +1103,7 @@ export class Solid {
 
   /** Follows smooth tangent edge chains starting from the selected edges (tolerance in degrees). */
   tangentChain(edges: number[] | EdgeSelectorFn, angleDeg = 2.9): number[] {
+    requireFiniteOpt("tangentChain", "angleDeg", angleDeg);
     const indices = resolveEdgeIndices(this.topology(), edges);
     if (indices.length === 0) return [];
     return wrapWasmCall("tangentChain", () => Array.from(this._raw.tangentChain(new Uint32Array(indices), angleDeg * DEG_TO_RAD)));
@@ -1643,6 +1703,11 @@ export class Solid {
         op: "patternLinear",
       });
     }
+    if (n1 * n2 > PATTERN_MAX) {
+      throw new ValidationError(`patternLinear produces ${n1 * n2} copies (${n1} x ${n2}), at most ${PATTERN_MAX} allowed`, {
+        op: "patternLinear",
+      });
+    }
     const s2 = opts.step2 ?? ([0, 0, 0] as const);
     const copies: Solid[] = [];
     try {
@@ -1671,6 +1736,11 @@ export class Solid {
       });
     }
     const n = Math.round(count);
+    if (n > PATTERN_MAX) {
+      throw new ValidationError(`patternCircular count must be <= ${PATTERN_MAX} (got ${n})`, {
+        op: "patternCircular",
+      });
+    }
     const axis = opts.axis ?? ([0, 0, 1] as const);
     const origin = opts.origin ?? ([0, 0, 0] as const);
     const span = opts.angleDeg ?? 360;
@@ -1838,6 +1908,7 @@ export class Solid {
    * default: relative to the body's size.
    */
   tessellate(chordTolerance?: number): MeshData {
+    requireFiniteOpt("tessellate", "chordTolerance", chordTolerance);
     const rawMesh = wrapWasmCall("tessellate", () => this._raw.tessellate(chordTolerance));
     try {
       return {
@@ -1878,6 +1949,7 @@ export class Solid {
 
   /** Exports binary STL bytes. */
   toStl(chordTolerance?: number): Uint8Array {
+    requireFiniteOpt("exportStl", "chordTolerance", chordTolerance);
     return wrapWasmCall("exportStl", () => this._raw.exportStlBinary(chordTolerance));
   }
 
@@ -1916,7 +1988,8 @@ export class Solid {
    */
   projectSvg(view: OrthographicView = "iso", options: ProjectSvgOptions = {}): ProjectedSvg {
     const dirJson = options.direction ? JSON.stringify(options.direction) : undefined;
-    const upJson = options.up ? JSON.stringify(options.up) : undefined;
+    const derivedUp = options.direction && !options.up ? defaultProjectionUp(options.direction) : undefined;
+    const upJson = options.up ? JSON.stringify(options.up) : derivedUp ? JSON.stringify(derivedUp) : undefined;
     return JSON.parse(
       wrapWasmCall("projectSvg", () => this._raw.projectSvgJson(view, dirJson, upJson, options.showHidden ?? true)),
     ) as ProjectedSvg;
@@ -2158,6 +2231,7 @@ export class Sketch {
   #boolean2d(other: Sketch, op: "union" | "subtract" | "intersect"): Sketch[] {
     const kernel = ensureInit("boolean2d");
     for (const sketch of [this, other]) checkProfileLoops("boolean2d", sketch.toProfile());
+    assertSameSketchPlane(this.#plane, other.#plane);
     const raw = JSON.parse(
       wrapWasmCall("boolean2d", () => kernel.booleanProfilesJson(JSON.stringify(this.toProfile()), JSON.stringify(other.toProfile()), op)),
     ) as { outer: LoopSpec; holes: LoopSpec[] }[];

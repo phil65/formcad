@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" preserve="true" />
+import { ValidationError } from "./errors.js";
 
 /** The kernel backend `init()` loaded: the Node-API addon (`native`) or WebAssembly (`wasm`). */
 export type KernelBackendKind = "native" | "wasm";
@@ -159,7 +160,14 @@ export function createNativeBackend(addon: NativeAddon): KernelBackend {
       : null;
 
   function call<T>(req: Record<string, unknown>): T {
-    return JSON.parse(addon.invoke(JSON.stringify(req))) as T;
+    const json = JSON.stringify(req, (key, value) => {
+      if (typeof value === "number" && !Number.isFinite(value)) {
+        const op = String(req.op);
+        throw new ValidationError(`${op}: ${key || "argument"} must be a finite number (got ${value})`, { op });
+      }
+      return value;
+    });
+    return JSON.parse(addon.invoke(json)) as T;
   }
 
   class NativeSolid implements KernelSolidHandle {

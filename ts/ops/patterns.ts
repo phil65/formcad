@@ -69,6 +69,9 @@ function patternCopies(step: PatternStep, p: Record<string, number>, k: Kernel):
   return copies;
 }
 
+/** Maximum total copies allowed in a single pattern step (aligned with `REPEAT_MAX` in `recipe.ts`). */
+const PATTERN_MAX = 512;
+
 /** A linear pattern's counts and steps, checked as `Solid.patternLinear` checks them. */
 function linearPattern(step: PatternLinearStep, p: Record<string, number>): { n1: number; n2: number; step1: Vec3; step2: Vec3 } {
   const count = evalNumber(step.count, p);
@@ -81,9 +84,16 @@ function linearPattern(step: PatternLinearStep, p: Record<string, number>): { n1
       throw new ValidationError(`patternLinear ${name} must be >= 1 (got ${v})`, { op: "patternLinear" });
     }
   }
+  const n1 = Math.round(count);
+  const n2 = Math.round(count2);
+  if (n1 * n2 > PATTERN_MAX) {
+    throw new ValidationError(`patternLinear produces ${n1 * n2} copies (${n1} x ${n2}), at most ${PATTERN_MAX} allowed`, {
+      op: "patternLinear",
+    });
+  }
   return {
-    n1: Math.round(count),
-    n2: Math.round(count2),
+    n1,
+    n2,
     step1: evalVec3(step.step, p),
     step2: step.step2 ? evalVec3(step.step2, p) : [0, 0, 0],
   };
@@ -138,6 +148,9 @@ function circularPattern(
     throw new ValidationError(`patternCircular count must be >= 1 (got ${raw})`, { op: "patternCircular" });
   }
   const count = Math.round(raw);
+  if (count > PATTERN_MAX) {
+    throw new ValidationError(`patternCircular count must be <= ${PATTERN_MAX} (got ${count})`, { op: "patternCircular" });
+  }
   // endAngleDeg includes both ends: spread over end * count / (count - 1)
   const angleDeg =
     step.endAngleDeg !== undefined

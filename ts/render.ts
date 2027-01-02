@@ -15,7 +15,7 @@ import {
   type SolidDiffResult,
 } from "./diff.js";
 import { zlibDeflateSync } from "./deflate.js";
-import { ValidationError } from "./errors.js";
+import { GeometryError, ValidationError } from "./errors.js";
 import { type ExplodeOffset, explodeOffsets } from "./explode.js";
 import { type CapturedBody, decodePng, type PanelCapture, type PreviewViewMetrics, viewMetrics } from "./preview-metrics.js";
 import { type CadRecipe, type RecipeCache, runRecipe, stepBodies, stepDeltaBase, stepDeltaBodies } from "./recipe.js";
@@ -1108,7 +1108,8 @@ function prepareSolids(
           const cut = target.splitKeep(sectionPlane.origin, sectionPlane.normal, sectionPlane.keep ?? "negative");
           tempSolids.push(cut);
           target = cut;
-        } catch {
+        } catch (err) {
+          if (!(err instanceof GeometryError)) throw err;
           // If the section plane misses this body, keep it if it lies on the kept side
           const c = target.measure().centroid;
           const n = sectionPlane.normal;
@@ -1223,6 +1224,25 @@ function explodedCopies(solids: readonly Solid[], explode: NonNullable<RenderPre
   return copies;
 }
 
+const MIN_RENDER_DIM = 16;
+const MAX_RENDER_DIM = 4096;
+const MAX_RENDER_PIXELS = MAX_RENDER_DIM * MAX_RENDER_DIM;
+
+function validateRenderDim(value: number, name: string, op: string, min = MIN_RENDER_DIM, max = MAX_RENDER_DIM): number {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new ValidationError(`${op}: \`${name}\` must be an integer between ${min} and ${max} (got ${value})`, { op });
+  }
+  return value;
+}
+
+function validateRenderSize(width: number, height: number, op: string, maxPixels = MAX_RENDER_PIXELS): void {
+  validateRenderDim(width, "width", op);
+  validateRenderDim(height, "height", op);
+  if (width * height > maxPixels) {
+    throw new ValidationError(`${op}: image size ${width}x${height} exceeds limit of ${maxPixels} pixels`, { op });
+  }
+}
+
 function renderPreview(
   list: readonly Solid[],
   options: RenderPreviewOptions,
@@ -1232,6 +1252,7 @@ function renderPreview(
   const layout = options.layout ?? "four-view";
   const width = options.width ?? (layout === "single" ? 640 : 960);
   const height = options.height ?? (layout === "single" ? 480 : layout === "six-view" ? 640 : 720);
+  validateRenderSize(width, height, "renderPreviewPng");
   const background = options.background ?? ([248, 250, 252] as const);
   const showEdges = options.showEdges ?? true;
   const highlightOverhangs = options.highlightOverhangs ?? false;
@@ -1395,9 +1416,16 @@ export function occlusionByUnit(
  */
 export function renderTurntableApng(solids: Solid | readonly Solid[], options: TurntableApngOptions = {}): Uint8Array {
   const list = Array.isArray(solids) ? solids : [solids];
-  const frameCount = Math.max(4, Math.min(72, Math.round(options.frames ?? 24)));
+  const rawFrames = options.frames ?? 24;
+  if (!Number.isInteger(rawFrames) || rawFrames < 4 || rawFrames > 72) {
+    throw new ValidationError(`renderTurntableApng: \`frames\` must be an integer between 4 and 72 (got ${rawFrames})`, {
+      op: "renderTurntableApng",
+    });
+  }
+  const frameCount = rawFrames;
   const width = options.width ?? 480;
   const height = options.height ?? 360;
+  validateRenderSize(width, height, "renderTurntableApng");
   const elevationDeg = options.elevationDeg ?? 28;
   const background = options.background ?? ([248, 250, 252] as const);
   const showEdges = options.showEdges ?? true;
@@ -1446,10 +1474,15 @@ export function renderVariantSheetPng(
   } = {},
 ): Uint8Array {
   const count = Math.max(1, variants.length);
-  const cw = options.cellWidth ?? 360;
-  const ch = options.cellHeight ?? 320;
+  const cw = validateRenderDim(options.cellWidth ?? 360, "cellWidth", "renderVariantSheetPng");
+  const ch = validateRenderDim(options.cellHeight ?? 320, "cellHeight", "renderVariantSheetPng");
   const width = cw * count;
   const height = ch;
+  if (width > MAX_RENDER_DIM * 2 || width * height > MAX_RENDER_PIXELS) {
+    throw new ValidationError(`renderVariantSheetPng: contact sheet size ${width}x${height} exceeds limit (${MAX_RENDER_PIXELS} pixels)`, {
+      op: "renderVariantSheetPng",
+    });
+  }
   const background = options.background ?? ([248, 250, 252] as const);
   const cam = cameraFromSpec(options.view ?? "iso");
 
@@ -1567,9 +1600,11 @@ export function renderSolidDiffPng(diff: SolidDiffResult, options: RenderDiffOpt
   const width = options.width ?? (layout === "single" ? 640 : 960);
   const showLegend = options.showLegend ?? true;
   const legendH = showLegend ? 26 : 0;
+  if (options.height !== undefined) validateRenderDim(options.height, "height", "renderSolidDiffPng");
   const panelAreaH =
     options.height !== undefined ? Math.max(60, options.height - legendH) : layout === "single" ? 480 : layout === "six-view" ? 640 : 720;
   const totalHeight = panelAreaH + legendH;
+  validateRenderSize(width, totalHeight, "renderSolidDiffPng");
   const background = options.background ?? ([248, 250, 252] as const);
   const showEdges = options.showEdges ?? true;
   const ghostOpacity = options.ghostOpacity ?? 0.28;
@@ -1741,10 +1776,15 @@ export function renderStepStoryboardPng(recipe: CadRecipe, options: StepStoryboa
 
     const columns = Math.max(1, Math.min(options.columns ?? 4, ids.length || 1));
     const rows = Math.max(1, Math.ceil(ids.length / columns));
-    const cw = options.cellWidth ?? 320;
-    const ch = options.cellHeight ?? 260;
+    const cw = validateRenderDim(options.cellWidth ?? 320, "cellWidth", "renderStepStoryboardPng");
+    const ch = validateRenderDim(options.cellHeight ?? 260, "cellHeight", "renderStepStoryboardPng");
     const width = cw * columns;
     const height = ch * rows;
+    if (width > MAX_RENDER_DIM * 2 || height > MAX_RENDER_DIM * 2 || width * height > MAX_RENDER_PIXELS) {
+      throw new ValidationError(`renderStepStoryboardPng: storyboard size ${width}x${height} exceeds limit (${MAX_RENDER_PIXELS} pixels)`, {
+        op: "renderStepStoryboardPng",
+      });
+    }
     const background = options.background ?? ([248, 250, 252] as const);
     const cam = cameraFromSpec(options.view ?? "iso");
     const ghostOpacity = options.ghostOpacity ?? 0.28;

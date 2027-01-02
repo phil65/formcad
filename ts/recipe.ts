@@ -1345,10 +1345,10 @@ export function runRecipe(recipe: CadRecipe, paramOverridesOrOpts: Record<string
   const isOptions =
     ("paramOverrides" in o && typeof o.paramOverrides !== "number") ||
     ("cache" in o && typeof o.cache !== "number") ||
-    ("validate" in o && typeof o.validate === "boolean") ||
-    ("trace" in o && typeof o.trace === "boolean") ||
-    ("strict" in o && typeof o.strict === "boolean") ||
-    ("strictSkip" in o && Array.isArray(o.strictSkip)) ||
+    ("validate" in o && typeof o.validate !== "number") ||
+    ("trace" in o && typeof o.trace !== "number") ||
+    ("strict" in o && typeof o.strict !== "number") ||
+    ("strictSkip" in o && typeof o.strictSkip !== "number") ||
     ("assets" in o && typeof o.assets !== "number");
   const opts: RunRecipeOptions = isOptions
     ? (paramOverridesOrOpts as RunRecipeOptions)
@@ -2498,6 +2498,7 @@ export function* evaluateRecipe(recipe: CadRecipe, opts: RunRecipeOptions): Gene
     };
   } catch (err) {
     setExpressionNotes(undefined);
+    setSelectorNotes(undefined);
     for (const s of owned) s.dispose();
     throw err;
   }

@@ -17,7 +17,7 @@ use solidcore_ops::pick;
 use solidcore_ops::prism;
 use solidcore_ops::split;
 use solidcore_ops::sweep::{self, DraftCorner, SweepFrame};
-use solidcore_record::Vec3;
+use solidcore_record::{Plane, Vec3};
 use solidcore_record::brep::{Brep, Loop, Surface, part::compound};
 
 use crate::apart::shown_apart;
@@ -475,6 +475,12 @@ impl CoreSolid {
         }
 
         if opts.draft_rad.abs() > 1e-9 {
+            if !spec.holes.is_empty() {
+                return Err(err_validation(
+                    "extrude",
+                    "`draftDeg` is not supported on profiles with holes: extrude the outer profile with `draftDeg`, then subtract the holes",
+                ));
+            }
             if opts.start.is_some() || opts.end.is_some() || opts.symmetric {
                 return Err(err_validation(
                     "extrude",
@@ -1819,6 +1825,16 @@ pub fn import_step(step_text: &str) -> Result<(Vec<CoreSolid>, String), String> 
     Ok((solids, unread))
 }
 
+fn vec3_near(a: Vec3, b: Vec3, tol: f64) -> bool {
+    (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol && (a.z - b.z).abs() <= tol
+}
+
+fn planes_match(a: &Plane, b: &Plane) -> bool {
+    vec3_near(a.origin, b.origin, 1e-6)
+        && vec3_near(a.x, b.x, 1e-6)
+        && vec3_near(a.y, b.y, 1e-6)
+}
+
 pub fn extrude_profile_boolean(
     profile_a_json: &str,
     profile_b_json: &str,
@@ -1838,8 +1854,14 @@ pub fn extrude_profile_boolean(
         .map_err(|e| err_validation("extrudeProfileBoolean", e))?;
     let (plane, reg_a) =
         profile_to_region(&spec_a).map_err(|e| err_validation("extrudeProfileBoolean", e))?;
-    let (_plane_b, reg_b) =
+    let (plane_b, reg_b) =
         profile_to_region(&spec_b).map_err(|e| err_validation("extrudeProfileBoolean", e))?;
+    if !planes_match(&plane, &plane_b) {
+        return Err(err_validation(
+            "extrudeProfileBoolean",
+            "2D boolean requires both sketches to be on the same plane",
+        ));
+    }
     let bool_op = match op {
         "union" => BooleanOp::Union,
         "subtract" => BooleanOp::Subtract,
@@ -1928,10 +1950,16 @@ pub fn boolean_profiles_json(
         serde_json::from_str(profile_a_json).map_err(|e| err_validation("boolean2d", e))?;
     let spec_b: ProfileSpec =
         serde_json::from_str(profile_b_json).map_err(|e| err_validation("boolean2d", e))?;
-    let (_plane, reg_a) =
+    let (plane_a, reg_a) =
         profile_to_region(&spec_a).map_err(|e| err_validation("boolean2d", e))?;
-    let (_plane_b, reg_b) =
+    let (plane_b, reg_b) =
         profile_to_region(&spec_b).map_err(|e| err_validation("boolean2d", e))?;
+    if !planes_match(&plane_a, &plane_b) {
+        return Err(err_validation(
+            "boolean2d",
+            "2D boolean requires both sketches to be on the same plane",
+        ));
+    }
     let bool_op = match op {
         "union" => BooleanOp::Union,
         "subtract" => BooleanOp::Subtract,
@@ -1970,4 +1998,41 @@ pub fn boolean_profiles_json(
         });
     }
     serde_json::to_string(&out).map_err(|e| err_io("boolean2d", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_drafted_extrude_with_holes() {
+        let profile = r#"{"plane":"XY","outer":{"kind":"rect","width":20,"height":20},"holes":[{"kind":"circle","radius":4}]}"#;
+        let opts = r#"{"draftRad":0.1}"#;
+        let err = match CoreSolid::extrude_profile(profile, 10.0, Some(opts)) {
+            Ok(_) => panic!("expected validation error"),
+            Err(e) => e,
+        };
+        assert!(err.starts_with("[VALIDATION_ERROR]"), "got: {err}");
+        assert!(err.contains("holes"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_2d_boolean_on_different_planes() {
+        let xy = r#"{"plane":"XY","outer":{"kind":"rect","width":20,"height":20},"holes":[]}"#;
+        let xz = r#"{"plane":"XZ","outer":{"kind":"rect","width":10,"height":10},"holes":[]}"#;
+        let err_b = boolean_profiles_json(xy, xz, "subtract").unwrap_err();
+        assert!(err_b.starts_with("[VALIDATION_ERROR]"), "got: {err_b}");
+        assert!(err_b.contains("same plane"), "got: {err_b}");
+
+        let err_e = match extrude_profile_boolean(xy, xz, "subtract", 10.0) {
+            Ok(_) => panic!("expected validation error"),
+            Err(e) => e,
+        };
+        assert!(err_e.starts_with("[VALIDATION_ERROR]"), "got: {err_e}");
+        assert!(err_e.contains("same plane"), "got: {err_e}");
+
+        // Same plane (named XY vs equivalent custom frame) still succeeds
+        let xy_custom = r#"{"plane":{"origin":[0,0,0],"x":[1,0,0],"y":[0,1,0]},"outer":{"kind":"rect","width":10,"height":10},"holes":[]}"#;
+        assert!(boolean_profiles_json(xy, xy_custom, "subtract").is_ok());
+    }
 }

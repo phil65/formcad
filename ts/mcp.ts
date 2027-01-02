@@ -973,14 +973,22 @@ const PARAM_CHECK_BUDGET_MS = 10_000;
 function paramOverridesArg(value: unknown, recipe: CadRecipe, key: string): Record<string, number> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const declared = Object.keys(recipe.params ?? {});
-  const unknown = Object.keys(value).filter((k) => !declared.includes(k));
+  const entries = Object.entries(value as Record<string, unknown>);
+  const unknown = entries.map(([k]) => k).filter((k) => !declared.includes(k));
   if (unknown.length > 0) {
     throw new ValidationError(
       `Unknown param${unknown.length === 1 ? "" : "s"} ${unknown.map((k) => `"${k}"${didYouMean(k, declared)}`).join(", ")} in \`${key}\` (recipe parameters: ${declared.join(", ") || "none"})`,
       { op: "mcp" },
     );
   }
-  return value as Record<string, number>;
+  const out: Record<string, number> = {};
+  for (const [k, v] of entries) {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new ValidationError(`Parameter override "${k}" in \`${key}\` must be a finite number (got ${String(v)})`, { op: "mcp" });
+    }
+    out[k] = v;
+  }
+  return out;
 }
 
 /** Tool arguments that carry a whole recipe (a JSON object). */
@@ -1055,6 +1063,12 @@ function sizeText(solids: readonly Solid[]): string {
   return `${[0, 1, 2].map((i) => String(Math.round((max[i] - min[i]) * 100) / 100)).join(" × ")} mm`;
 }
 
+function parseMaterialArg(value: unknown, op: string): MaterialName | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && Object.hasOwn(MATERIALS, value)) return value as MaterialName;
+  throw new ValidationError(`Unknown material "${String(value)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, { op });
+}
+
 /** `printability` tool options as `analyzeAssembly` options. */
 function printabilityOptions(o: Record<string, unknown>, tree: readonly OutputNode[] | undefined): PrintabilityOptions {
   return {
@@ -1062,16 +1076,24 @@ function printabilityOptions(o: Record<string, unknown>, tree: readonly OutputNo
     maxOverhangDeg: typeof o.maxOverhangDeg === "number" ? o.maxOverhangDeg : undefined,
     minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
     bedSizeMm: Array.isArray(o.bedSizeMm) && o.bedSizeMm.length === 3 ? (o.bedSizeMm as [number, number, number]) : undefined,
-    material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+    material: parseMaterialArg(o.material, "inspect_model"),
   };
 }
 
 /** `machinability` tool options as `analyzeCncAssembly` options. */
 function machinabilityOptions(o: Record<string, unknown>, tree: readonly OutputNode[] | undefined): CncMachinabilityOptions {
+  let machine: CncMachine | undefined;
+  if (o.machine !== undefined) {
+    if (o.machine === "3axis" || o.machine === "5axis" || o.machine === "lathe") {
+      machine = o.machine;
+    } else {
+      throw new ValidationError(`Unknown machine "${String(o.machine)}". Valid machines: 3axis, 5axis, lathe`, { op: "inspect_model" });
+    }
+  }
   return {
     ...(tree ? { tree } : {}),
-    machine: o.machine === "3axis" || o.machine === "5axis" || o.machine === "lathe" ? (o.machine as CncMachine) : undefined,
-    material: typeof o.material === "string" && o.material in MATERIALS ? (o.material as MaterialName) : undefined,
+    machine,
+    material: parseMaterialArg(o.material, "inspect_model"),
     minWallMm: typeof o.minWallMm === "number" ? o.minWallMm : undefined,
     minEndmillRadiusMm: typeof o.minEndmillRadiusMm === "number" ? o.minEndmillRadiusMm : undefined,
     warnBoreDepthRatio: typeof o.warnBoreDepthRatio === "number" ? o.warnBoreDepthRatio : undefined,
@@ -1115,8 +1137,26 @@ function opacityArg(value: unknown): Record<string, number> {
 }
 
 /** A `preview` options object as render options: `opacity` checked, with the output tree for group names. */
-function previewOptionsArg(value: object, tree?: readonly OutputNode[]): RenderPreviewOptions {
+const MCP_RENDER_MIN_DIM = 120;
+const MCP_RENDER_MAX_DIM = 2400;
+const MCP_MAX_VARIANTS = 8;
+const MAX_REFERENCE_PNG_BYTES = 16 * 1024 * 1024;
+
+function mcpRenderDim(value: unknown, name: string, op: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < MCP_RENDER_MIN_DIM || value > MCP_RENDER_MAX_DIM) {
+    throw new ValidationError(
+      `${op}: \`${name}\` must be an integer between ${MCP_RENDER_MIN_DIM} and ${MCP_RENDER_MAX_DIM} (got ${String(value)})`,
+      { op },
+    );
+  }
+  return value;
+}
+
+function previewOptionsArg(value: object, tree?: readonly OutputNode[], op = "build_recipe"): RenderPreviewOptions {
   const opts = { ...(value as RenderPreviewOptions) };
+  opts.width = mcpRenderDim((value as Record<string, unknown>).width, "width", op);
+  opts.height = mcpRenderDim((value as Record<string, unknown>).height, "height", op);
   if (opts.opacity !== undefined) opts.opacity = opacityArg(opts.opacity);
   if (tree) opts.tree = tree;
   else delete opts.tree;
@@ -1139,7 +1179,19 @@ function isInlinePng(value: string): boolean {
 
 async function readReferencePng(value: string, browserMode: boolean | undefined): Promise<Uint8Array> {
   const b64 = inlinePngBase64(value);
-  if (b64 !== undefined) return Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  if (b64 !== undefined) {
+    const clean = b64.replace(/\s+/g, "");
+    if (Math.ceil((clean.length * 3) / 4) > MAX_REFERENCE_PNG_BYTES) {
+      throw new ValidationError(`reference PNG exceeds limit of ${MAX_REFERENCE_PNG_BYTES} bytes`, { op: "render_preview_png" });
+    }
+    try {
+      return Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
+    } catch (err) {
+      throw new ValidationError(`reference: invalid base64 PNG (${err instanceof Error ? err.message : String(err)})`, {
+        op: "render_preview_png",
+      });
+    }
+  }
   if (browserMode) {
     throw new ValidationError(`Can't read "${value}": no disk access here (browser mode); pass the PNG as a data URL.`, {
       op: "render_preview_png",
@@ -1150,8 +1202,15 @@ async function readReferencePng(value: string, browserMode: boolean | undefined)
     readFile(p: string): Promise<Uint8Array>;
   };
   try {
-    return new Uint8Array(await fs.readFile(value));
+    const data = new Uint8Array(await fs.readFile(value));
+    if (data.byteLength > MAX_REFERENCE_PNG_BYTES) {
+      throw new ValidationError(`reference PNG "${value}" exceeds limit of ${MAX_REFERENCE_PNG_BYTES} bytes`, {
+        op: "render_preview_png",
+      });
+    }
+    return data;
   } catch (err) {
+    if (err instanceof ValidationError) throw err;
     throw new ValidationError(`reference: can't read "${value}" (${err instanceof Error ? err.message : String(err)})`, {
       op: "render_preview_png",
       hint: "Give the path of a PNG file, or the PNG as base64 or a data:image/png;base64, URL.",
@@ -1681,7 +1740,14 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               try {
                 const diff = diffSolids(beforeRes.outputs, res.outputs);
                 try {
-                  const dOpts: RenderDiffOptions = typeof args.diff === "object" ? (args.diff as RenderDiffOptions) : {};
+                  const dOpts: RenderDiffOptions =
+                    typeof args.diff === "object"
+                      ? {
+                          ...(args.diff as RenderDiffOptions),
+                          width: mcpRenderDim((args.diff as Record<string, unknown>).width, "width", "build_recipe"),
+                          height: mcpRenderDim((args.diff as Record<string, unknown>).height, "height", "build_recipe"),
+                        }
+                      : {};
                   const diffPng = renderSolidDiffPng(diff, dOpts);
                   blocks.push({ type: "text", text: diff.summary });
                   blocks.push({
@@ -1826,8 +1892,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
             const pOpts: RenderPreviewOptions = {
               layout: args.layout as RenderPreviewOptions["layout"],
               view: args.view as RenderPreviewOptions["view"],
-              width: typeof args.width === "number" ? args.width : undefined,
-              height: typeof args.height === "number" ? args.height : undefined,
+              width: mcpRenderDim(args.width, "width", "render_preview_png"),
+              height: mcpRenderDim(args.height, "height", "render_preview_png"),
               showEdges: typeof args.showEdges === "boolean" ? args.showEdges : undefined,
               highlightOverhangs: typeof args.highlightOverhangs === "boolean" ? args.highlightOverhangs : undefined,
               maxOverhangDeg: typeof args.maxOverhangDeg === "number" ? args.maxOverhangDeg : undefined,
@@ -1864,7 +1930,7 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
               const bytes =
                 args.turntable || args.outputPath.toLowerCase().endsWith(".apng")
                   ? renderTurntableApng(res.outputs, {
-                      frames: typeof args.frames === "number" ? args.frames : 24,
+                      frames: args.frames === undefined ? 24 : (args.frames as number),
                       width: pOpts.width,
                       height: pOpts.height,
                       showEdges: pOpts.showEdges,
@@ -1900,6 +1966,11 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
           const variantSpecs = args.variants as { label: string; params: Record<string, number> }[];
           if (!Array.isArray(variantSpecs) || variantSpecs.length === 0) {
             return textResult("compare_variants requires a non-empty `variants` array.", true);
+          }
+          if (variantSpecs.length > MCP_MAX_VARIANTS) {
+            throw new ValidationError(`compare_variants accepts at most ${MCP_MAX_VARIANTS} variants (got ${variantSpecs.length})`, {
+              op: "compare_variants",
+            });
           }
           const printability = args.printability;
           if (printability !== undefined && (!printability || typeof printability !== "object" || Array.isArray(printability))) {
@@ -2082,8 +2153,8 @@ export function createMcpHandler(options: McpHandlerOptions = {}) {
                 const dOpts: RenderDiffOptions = {
                   layout: args.layout as RenderDiffOptions["layout"],
                   view: args.view as RenderDiffOptions["view"],
-                  width: typeof args.width === "number" ? args.width : undefined,
-                  height: typeof args.height === "number" ? args.height : undefined,
+                  width: mcpRenderDim(args.width, "width", "diff_models"),
+                  height: mcpRenderDim(args.height, "height", "diff_models"),
                   ghostOpacity: typeof args.ghostOpacity === "number" ? args.ghostOpacity : undefined,
                   sectionPlane: args.sectionPlane as RenderDiffOptions["sectionPlane"],
                 };

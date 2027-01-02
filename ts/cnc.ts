@@ -482,7 +482,7 @@ function resolveMachine(machine: CncMachine | undefined): CncMachine {
 export function analyzeMachinability(solid: Solid, options: CncMachinabilityOptions = {}): CncMachinabilityReport {
   const machine = resolveMachine(options.machine);
   const materialKey: MaterialName = options.material ?? "Aluminum6061";
-  const materialSpec = MATERIALS[materialKey];
+  const materialSpec = Object.hasOwn(MATERIALS, materialKey) ? MATERIALS[materialKey] : undefined;
   if (!materialSpec) {
     throw new ValidationError(`Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
       op: "analyzeMachinability",
@@ -997,7 +997,7 @@ export function analyzeMachinability(solid: Solid, options: CncMachinabilityOpti
 export function analyzeCncAssembly(solids: readonly Solid[], options: CncMachinabilityOptions = {}): CncAssemblyReport {
   const machine = resolveMachine(options.machine);
   const materialKey: MaterialName = options.material ?? "Aluminum6061";
-  const materialSpec = MATERIALS[materialKey];
+  const materialSpec = Object.hasOwn(MATERIALS, materialKey) ? MATERIALS[materialKey] : undefined;
   if (!materialSpec) {
     throw new ValidationError(`Unknown material "${String(materialKey)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
       op: "analyzeCncAssembly",

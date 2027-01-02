@@ -4,6 +4,12 @@ All notable changes to **FormCAD** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Hardened `decodePng`, offline PNG/APNG renderers, MCP render/variant tools, `patternLinear`/`patternCircular` copy counts, and NURBS analytic recognition against oversized dimensions, decompression bombs, runaway pattern counts, and malformed spline degrees (#72).
+- Reject non-finite optional numeric parameters across both WASM and native backends, honour `Solid.projectSvg` `direction` without `up`, reject cross-plane 2D sketch booleans and drafted extrusions with holes with `ValidationError`, narrow error catching in `renderPreviewPng`/`diffSolids`, validate `material`/`machine`/`paramOverrides` with `Object.hasOwn` and finite-number checks, and fix `runRecipe` option detection for `undefined` boolean/array fields (#73).
+- Fix `disposeThreeObject` single-mesh leak, make `decodeRecipeHash` return `null` on malformed hashes, preserve `RequirementError`/`BuildTimeoutError`/`BuildCancelledError` in `attachStepContext`, clear `selectorNotes` on recipe errors, and harden `examples/playground/serve.ts` and `ts/cli.ts` (#74).
+
 ## [0.43.0] - 2026-12-28
 
 ### Changed

@@ -204,13 +204,24 @@ function resolveMaterial(options: Pick<PrintabilityOptions, "material" | "densit
         op: "analyze",
       });
     }
+    if (options.material !== undefined) {
+      if (!Object.hasOwn(MATERIALS, options.material)) {
+        throw new ValidationError(`Unknown material "${String(options.material)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
+          op: "analyze",
+        });
+      }
+      return {
+        label: MATERIALS[options.material].name,
+        density: options.densityGPerCm3,
+      };
+    }
     return {
-      label: options.material ? MATERIALS[options.material].name : `Custom (${options.densityGPerCm3} g/cm³)`,
+      label: `Custom (${options.densityGPerCm3} g/cm³)`,
       density: options.densityGPerCm3,
     };
   }
   const key = options.material ?? "PLA";
-  const spec = MATERIALS[key];
+  const spec = Object.hasOwn(MATERIALS, key) ? MATERIALS[key] : undefined;
   if (!spec) {
     throw new ValidationError(`Unknown material "${String(key)}". Valid materials: ${Object.keys(MATERIALS).join(", ")}`, {
       op: "analyze",

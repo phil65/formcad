@@ -239,17 +239,19 @@ export function buildThreeMeasureLine(
 
 /** Recursively disposes all Three.js geometries and materials in a group or mesh. */
 export function disposeThreeObject(root: ThreeObjectLike): void {
+  const disposeOne = (obj: ThreeObjectLike) => {
+    obj.geometry?.dispose?.();
+    if (Array.isArray(obj.material)) {
+      for (const m of obj.material) m.dispose();
+    } else {
+      obj.material?.dispose?.();
+    }
+  };
   while (root.children.length > 0) {
     const child = root.children.pop()!;
-    child.traverse((obj) => {
-      obj.geometry?.dispose?.();
-      if (Array.isArray(obj.material)) {
-        for (const m of obj.material) m.dispose();
-      } else {
-        obj.material?.dispose?.();
-      }
-    });
+    child.traverse(disposeOne);
   }
+  disposeOne(root);
 }
 
 /** The caliper reading between two faces (`measureBetweenFaces`). */
@@ -477,8 +479,12 @@ export function decodeRecipeHash(hash: string): unknown | null {
   if (!match) return null;
   let b64 = match[1].replaceAll("-", "+").replaceAll("_", "/");
   while (b64.length % 4 !== 0) b64 += "=";
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return JSON.parse(new TextDecoder().decode(bytes));
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
